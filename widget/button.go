@@ -49,8 +49,10 @@ type Button struct {
 	// Ghost leaves the fill clear until the pointer is over the button.
 	Ghost bool
 	// Wrap sets a label too long for the width the button is given on more lines, broken between words and
-	// centred, and the button grows taller to hold them, where it would end the label in "…". It is for a page of
-	// buttons as wide as the page, on a phone whose text is large. A label that fits shows as without Wrap.
+	// centred, and the button grows taller to hold them, where it would end the label in "…". A word too wide for
+	// a line of its own is broken between its letters. It is for a page of buttons as wide as the page, on a
+	// phone whose text is large. A label that fits shows as without Wrap. Given too little height for every line,
+	// the button shows the lines that fit, and the last ends in "…".
 	Wrap bool
 	// Kind says how much the button stands out: plain, primary for the
 	// action a dialog expects, or danger for one that destroys, such as
@@ -80,9 +82,11 @@ type Button struct {
 	// self is the node the button sends from, when it is part of a larger one.
 	self gunim.Node
 	ell  shapedText
-	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them.
-	lines   laidText
-	wrapped bool
+	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
+	// most lines the last layout had height for, 0 for no limit.
+	lines    laidText
+	wrapped  bool
+	maxLines int
 }
 
 // NewButton returns a button showing label.
@@ -211,13 +215,19 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	switch {
 	case b.Label != "" || b.Icon == nil:
 		w = b.content(th) + 2*ButtonPadding.Get(th)
-		b.wrapped = false
+		b.wrapped, b.maxLines = false, 0
 		if b.Wrap && b.Label != "" && w > c.Max.W && !math.IsInf(float64(c.Max.W), 1) {
+			pad := b.wrapPad(th, h)
 			para := b.wrap(th, c.Max.W)
+			if room := c.Max.H - 2*pad; para.Size.H > room && para.LineHeight > 0 && !math.IsInf(float64(c.Max.H), 1) {
+				// Only the lines that fit, the last ending in "…".
+				b.maxLines = max(int(room/para.LineHeight), 1)
+				para = b.wrap(th, c.Max.W)
+			}
 			b.wrapped = len(para.Lines) > 1
 			if b.wrapped {
 				w = c.Max.W
-				h = max(h, para.Size.H+2*b.wrapPad(th, h))
+				h = max(h, para.Size.H+2*pad)
 			}
 		}
 	case b.IconSize.Key() != "":
@@ -240,13 +250,14 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	return b.size
 }
 
-// wrap lays the label out on more lines, in a button width wide.
+// wrap lays the label out on more lines, in a button width wide, with the padding Paint leaves, and no more than
+// maxLines lines.
 func (b *Button) wrap(th *theme.Live, width float32) text.Paragraph {
-	room := width - 2*ButtonPadding.Get(th)
+	room := width - 2*min(ButtonPadding.Get(th), width/4)
 	if b.Icon != nil {
 		room -= b.iconSize(th) + IconGap.Get(th)
 	}
-	return b.lines.layout(faceIn(Font, th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter}, max(room, 1))
+	return b.lines.layout(faceIn(Font, th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter, MaxLines: b.maxLines}, max(room, 1))
 }
 
 // wrapPad is the room above and below a wrapped label: what a button of one line h high leaves round its line.

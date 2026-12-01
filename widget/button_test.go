@@ -214,3 +214,33 @@ func TestAButtonThatWrapsTakesAClickOnItsLowerLines(t *testing.T) {
 		t.Fatalf("the button says %q", info.Name)
 	}
 }
+
+// Given too little height for every line, a button that wraps shows the lines that fit, inside its box, and the last
+// ends in "…". A very narrow one keeps its lines inside the padding Paint leaves.
+func TestAButtonThatWrapsKeepsToAShortHeightAndANarrowWidth(t *testing.T) {
+	long := "A label far too long for the narrow box it is given here"
+	f := gunim.Frame{Scale: 1}
+	one := NewButton(long).Layout(gunim.Constraints{Max: geom.Sz(120, 1000)}, f, gunim.Children{})
+	b := NewButton(long)
+	b.Wrap = true
+	tall := b.Layout(gunim.Constraints{Max: geom.Sz(120, 1000)}, f, gunim.Children{})
+	short := geom.Sz(120, one.H*2)
+	box := b.Layout(gunim.Constraints{Max: short}, f, gunim.Children{})
+	if box.H > short.H || box.H >= tall.H {
+		t.Fatalf("in %v a button that wraps is %v, %v with room", short, box, tall)
+	}
+	if !b.lines.p.Truncated {
+		t.Fatal("the lines that don't fit weren't cut")
+	}
+	if bad := spills(painted(b, box), box, ringReach); len(bad) > 0 {
+		t.Fatalf("in a short box it drew past its %v box: %v", box, bad)
+	}
+	for _, w := range []float32{40, 60} {
+		n := NewButton(long)
+		n.Wrap = true
+		box := n.Layout(gunim.Constraints{Max: geom.Sz(w, 1000)}, f, gunim.Children{})
+		if bad := spills(painted(n, box), box, ringReach); len(bad) > 0 {
+			t.Fatalf("%v wide, it drew past its %v box: %v", w, box, bad)
+		}
+	}
+}
