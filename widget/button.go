@@ -9,6 +9,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -17,6 +18,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -46,6 +48,10 @@ type Button struct {
 	Active bool
 	// Ghost leaves the fill clear until the pointer is over the button.
 	Ghost bool
+	// Wrap sets a label too long for the width the button is given on more lines, broken between words and
+	// centred, and the button grows taller to hold them, where it would end the label in "…". It is for a page of
+	// buttons as wide as the page, on a phone whose text is large. A label that fits shows as without Wrap.
+	Wrap bool
 	// Kind says how much the button stands out: plain, primary for the
 	// action a dialog expects, or danger for one that destroys, such as
 	// Delete.
@@ -74,6 +80,9 @@ type Button struct {
 	// self is the node the button sends from, when it is part of a larger one.
 	self gunim.Node
 	ell  shapedText
+	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them.
+	lines   laidText
+	wrapped bool
 }
 
 // NewButton returns a button showing label.
@@ -202,6 +211,15 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	switch {
 	case b.Label != "" || b.Icon == nil:
 		w = b.content(th) + 2*ButtonPadding.Get(th)
+		b.wrapped = false
+		if b.Wrap && b.Label != "" && w > c.Max.W && !math.IsInf(float64(c.Max.W), 1) {
+			para := b.wrap(th, c.Max.W)
+			b.wrapped = len(para.Lines) > 1
+			if b.wrapped {
+				w = c.Max.W
+				h = max(h, para.Size.H+2*b.wrapPad(th, h))
+			}
+		}
 	case b.IconSize.Key() != "":
 		w = b.iconSize(th) + 2*IconPadding.Get(th)
 		h = w
@@ -220,6 +238,21 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 		b.tone.Animate(1, anim.Tween{Duration: toneTime})
 	}
 	return b.size
+}
+
+// wrap lays the label out on more lines, in a button width wide.
+func (b *Button) wrap(th *theme.Live, width float32) text.Paragraph {
+	room := width - 2*ButtonPadding.Get(th)
+	if b.Icon != nil {
+		room -= b.iconSize(th) + IconGap.Get(th)
+	}
+	return b.lines.layout(faceIn(Font, th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter}, max(room, 1))
+}
+
+// wrapPad is the room above and below a wrapped label: what a button of one line h high leaves round its line.
+func (b *Button) wrapPad(th *theme.Live, h float32) float32 {
+	line := b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)).Height()
+	return max((h-line)/2, 4)
 }
 
 // node is the button as the tree knows it, which is the whole widget
@@ -292,6 +325,14 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		}
 		drawIcon(p, th, b.Icon, geom.Rc(x, (box.H-s)/2, s, s), inked, 1)
 		x += s + IconGap.Get(th)
+	}
+	if b.wrapped && b.Label != "" && x < end {
+		para := b.wrap(th, box.W)
+		if b.Icon == nil {
+			x = (box.W - para.Size.W) / 2
+		}
+		para.Paint(p, geom.Pt(x, (box.H-para.Size.H)/2), inked)
+		return
 	}
 	if b.Label != "" && x < end {
 		run := fitRun(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), &b.ell, end-x)

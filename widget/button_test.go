@@ -7,6 +7,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 )
 
 // focusProbe returns what reports the node with the keyboard in w, the stage's window.
@@ -150,5 +151,66 @@ func TestAButtonThatKeepsFocusLeavesTheKeyboardOnAClick(t *testing.T) {
 	tab(w, run, 0)
 	if f := focused(); f != b {
 		t.Fatalf("Tab from the field put the keyboard on %T, want the button", f)
+	}
+}
+
+// A button that wraps sets a label too long for its width on more lines, grows taller to hold them, and draws them
+// all inside its box, with an icon too. A label that fits, and a button that doesn't wrap, keep one line's height.
+func TestAButtonThatWrapsGrowsToHoldItsLabel(t *testing.T) {
+	long := "A label far too long for the narrow box it is given here"
+	f := gunim.Frame{Scale: 1}
+	in := gunim.Constraints{Max: geom.Sz(120, 1000)}
+	one := NewButton(long).Layout(in, f, gunim.Children{})
+	short := NewButton("Go")
+	short.Wrap = true
+	if got := short.Layout(in, f, gunim.Children{}); got.H != one.H {
+		t.Fatalf("a short label that wraps is %v high, want one line's %v", got.H, one.H)
+	}
+	for _, withIcon := range []bool{false, true} {
+		b := NewButton(long)
+		b.Wrap = true
+		if withIcon {
+			b.Icon = icon.Copy
+		}
+		box := b.Layout(in, f, gunim.Children{})
+		if box.W != 120 || box.H < 3*one.H/2 {
+			t.Fatalf("with icon %v: a long label that wraps is %v, want 120 wide and taller than %v", withIcon, box, one.H)
+		}
+		ops := painted(b, box)
+		if bad := spills(ops, box, ringReach); len(bad) > 0 {
+			t.Fatalf("with icon %v: drew past its %v box: %v", withIcon, box, bad)
+		}
+		var lines int
+		for _, op := range ops {
+			if _, ok := op.(*paint.TextOp); ok {
+				lines++
+			}
+		}
+		if lines < 2 {
+			t.Fatalf("with icon %v: %d lines of text, want the label on more than one", withIcon, lines)
+		}
+	}
+	// With room, a long label that wraps is one line, as without Wrap.
+	b := NewButton(long)
+	b.Wrap = true
+	if got, want := b.Layout(gunim.Constraints{Max: geom.Sz(2000, 1000)}, f, gunim.Children{}), NewButton(long).Layout(gunim.Constraints{Max: geom.Sz(2000, 1000)}, f, gunim.Children{}); got != want {
+		t.Fatalf("with room, a button that wraps is %v, want %v", got, want)
+	}
+}
+
+// A button that wraps still takes a click anywhere on its lines, and says its whole label.
+func TestAButtonThatWrapsTakesAClickOnItsLowerLines(t *testing.T) {
+	b := NewButton("A label far too long for the narrow box it is given here")
+	b.Wrap = true
+	b.OnClick = Sends(pressed{1})
+	w, run := stage(t, &frame{child: Column(b), size: geom.Sz(120, 400)})
+	run(1)
+	click(w, 60, b.size.H-6)
+	run(1)
+	if got := sent(w); len(got) != 1 {
+		t.Fatalf("a click on the last line sent %v", got)
+	}
+	if info := b.Access(); info.Name != b.Label {
+		t.Fatalf("the button says %q", info.Name)
 	}
 }
