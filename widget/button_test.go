@@ -244,3 +244,24 @@ func TestAButtonThatWrapsKeepsToAShortHeightAndANarrowWidth(t *testing.T) {
 		}
 	}
 }
+
+// In a column, which gives its children no height limit, and in a row, which gives them no width limit, a button that
+// wraps does so only for a width limit, with every line it needs.
+func TestAButtonThatWrapsInAColumnTakesEveryLine(t *testing.T) {
+	long := "A label far too long for the narrow box it is given here"
+	b := NewButton(long)
+	b.Wrap = true
+	_, run := stage(t, &frame{child: Column(b), size: geom.Sz(120, 400)})
+	run(1)
+	one := NewButton(long).Layout(gunim.Constraints{Max: geom.Sz(120, 1000)}, gunim.Frame{Scale: 1}, gunim.Children{})
+	if b.size.W != 120 || b.size.H < 2*one.H || b.lines.p.Truncated {
+		t.Fatalf("in a column 120 wide a button that wraps is %v, cut %v", b.size, b.lines.p.Truncated)
+	}
+	r := NewButton(long)
+	r.Wrap = true
+	_, run = stage(t, &frame{child: Row(r), size: geom.Sz(2000, 400)})
+	run(1)
+	if r.size.H != one.H {
+		t.Fatalf("in a row with room a button that wraps is %v high, want one line's %v", r.size.H, one.H)
+	}
+}

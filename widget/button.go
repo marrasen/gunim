@@ -9,7 +9,6 @@ package widget
 
 import (
 	"image/color"
-	"math"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -216,10 +215,10 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	case b.Label != "" || b.Icon == nil:
 		w = b.content(th) + 2*ButtonPadding.Get(th)
 		b.wrapped, b.maxLines = false, 0
-		if b.Wrap && b.Label != "" && w > c.Max.W && !math.IsInf(float64(c.Max.W), 1) {
+		if b.Wrap && b.Label != "" && bounded(c.Max.W) && w > c.Max.W {
 			pad := b.wrapPad(th, h)
 			para := b.wrap(th, c.Max.W)
-			if room := c.Max.H - 2*pad; para.Size.H > room && para.LineHeight > 0 && !math.IsInf(float64(c.Max.H), 1) {
+			if room := c.Max.H - 2*pad; bounded(c.Max.H) && para.Size.H > room && para.LineHeight > 0 {
 				// Only the lines that fit, the last ending in "…".
 				b.maxLines = max(int(room/para.LineHeight), 1)
 				para = b.wrap(th, c.Max.W)
