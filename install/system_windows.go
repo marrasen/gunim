@@ -127,8 +127,110 @@ func register(a *App, in Installation) error {
 		}
 		changed = true
 	}
+	if len(a.Schemes) > 0 || len(ownedSchemes(classesKey, a)) > 0 {
+		if err := setSchemes(classesKey, a, in); err != nil {
+			return err
+		}
+		changed = true
+	}
 	if changed {
 		assocChanged()
+	}
+	return nil
+}
+
+// schemeLabel is what Windows calls links of scheme s.
+func schemeLabel(a *App, s Scheme) string {
+	if s.Label != "" {
+		return s.Label
+	}
+	return a.Name + " link"
+}
+
+// schemeCommand is the command line that opens a link of scheme s in
+// the program at exe: the program, s's Args, and the link, quoted.
+func schemeCommand(exe string, s Scheme) string {
+	var cmd strings.Builder
+	cmd.WriteString(`"` + exe + `"`)
+	for _, arg := range s.Args {
+		cmd.WriteString(" " + windows.EscapeArg(arg))
+	}
+	cmd.WriteString(` "%1"`)
+	return cmd.String()
+}
+
+// setSchemes has links of each of a's schemes open the program of
+// install in, with keys under classes, the user's classes key but in
+// tests. Each key is marked the program's, so it is taken away even
+// once the program has moved; a scheme of the program's no longer in
+// a.Schemes is taken away now. A scheme another program has registered
+// is left to it.
+func setSchemes(classes string, a *App, in Installation) error {
+	want := map[string]bool{}
+	for _, s := range a.Schemes {
+		want[s.Name] = true
+		key := classes + s.Name
+		if getValue(key, "Owner") != a.id() {
+			if cmd := getDefault(key + `\shell\open\command`); cmd != "" && !a.ours(in, commandProgram(cmd)) {
+				continue
+			}
+		}
+		if err := setDefault(key, "URL:"+schemeLabel(a, s)); err != nil {
+			return fmt.Errorf("register %s: links: %w", s.Name, err)
+		}
+		for _, v := range []struct{ name, value string }{{"URL Protocol", ""}, {"Owner", a.id()}} {
+			if err := setValue(key, v.name, v.value); err != nil {
+				return fmt.Errorf("register %s: links: %w", s.Name, err)
+			}
+		}
+		if err := setDefault(key+`\DefaultIcon`, `"`+in.Exe+`",0`); err != nil {
+			return fmt.Errorf("register %s: links: %w", s.Name, err)
+		}
+		if err := setDefault(key+`\shell\open\command`, schemeCommand(in.Exe, s)); err != nil {
+			return fmt.Errorf("register %s: links: %w", s.Name, err)
+		}
+	}
+	for _, name := range ownedSchemes(classes, a) {
+		if !want[name] {
+			if err := deleteTree(classes + name); err != nil {
+				return fmt.Errorf("take away %s: links: %w", name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// ownedSchemes are the schemes under classes marked the program's.
+func ownedSchemes(classes string, a *App) []string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, strings.TrimSuffix(classes, `\`), registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	names, err := k.ReadSubKeyNames(-1)
+	_ = k.Close()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, n := range names {
+		// Kinds of file and CLSID are no schemes, and hold no mark.
+		if strings.HasPrefix(n, ".") || !validScheme(strings.ToLower(n)) {
+			continue
+		}
+		if getValue(classes+n, "Owner") == a.id() {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// dropSchemes takes away every scheme under classes marked the
+// program's.
+func dropSchemes(classes string, a *App) error {
+	for _, name := range ownedSchemes(classes, a) {
+		if err := deleteTree(classes + name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -589,6 +691,12 @@ func unregister(a *App, in Installation) error {
 	_ = setAutostart(a, in.Exe, nil, false)
 	if a.Folders != nil {
 		if err := setFolders(a, in.Exe, false); err != nil {
+			return err
+		}
+		assocChanged()
+	}
+	if owned := ownedSchemes(classesKey, a); len(owned) > 0 {
+		if err := dropSchemes(classesKey, a); err != nil {
 			return err
 		}
 		assocChanged()

@@ -309,3 +309,94 @@ func TestAccentOf(t *testing.T) {
 		t.Error("a clear icon gave an accent")
 	}
 }
+
+// A scheme gets a desktop file of its own that starts the program with
+// its Args and the link, named the default for its links; an update
+// without it takes it away, and the uninstall takes every one away.
+func TestSchemes(t *testing.T) {
+	home, program := testHome(t)
+	// No xdg-mime: the default is written in mimeapps.list as it would.
+	t.Setenv("PATH", t.TempDir())
+	a := testApp()
+	a.Schemes = []Scheme{{Name: "studio", Args: []string{"-join"}}, {Name: "studio-old", Label: "Old link"}}
+	s, err := sessionFor(a, program, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range s.Offers {
+		if strings.Contains(strings.ToLower(o.Label), "link") {
+			t.Errorf("a scheme is offered: %+v", o)
+		}
+	}
+	in, err := s.Install(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := filepath.Join(home, ".local", "share", "applications")
+	file := filepath.Join(apps, "studio-deluxe-studio-link.desktop")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Exec=" + in.Exe + " -join %u\n", "MimeType=x-scheme-handler/studio;\n", "NoDisplay=true\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("scheme's desktop file lacks %q:\n%s", want, raw)
+		}
+	}
+	if main, _ := os.ReadFile(filepath.Join(apps, "studio-deluxe.desktop")); strings.Contains(string(main), "x-scheme-handler") {
+		t.Errorf("the program's own desktop file opens links:\n%s", main)
+	}
+	list := filepath.Join(home, ".config", "mimeapps.list")
+	if raw, _ := os.ReadFile(list); !strings.Contains(string(raw), "[Default Applications]\n") ||
+		!strings.Contains(string(raw), "x-scheme-handler/studio=studio-deluxe-studio-link.desktop;\n") ||
+		!strings.Contains(string(raw), "x-scheme-handler/studio-old=studio-deluxe-studio-old-link.desktop;\n") {
+		t.Errorf("mimeapps.list:\n%s", raw)
+	}
+
+	// The update that drops studio-old takes its file and default away.
+	a.Version = "v1.3.0"
+	a.Schemes = a.Schemes[:1]
+	up, err := sessionFor(a, program, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := up.Install(context.Background(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(apps, "studio-deluxe-studio-old-link.desktop")); err == nil {
+		t.Error("the dropped scheme's desktop file is still there")
+	}
+	if raw, _ := os.ReadFile(list); strings.Contains(string(raw), "studio-old") || !strings.Contains(string(raw), "studio-link.desktop") {
+		t.Errorf("mimeapps.list after the update:\n%s", raw)
+	}
+
+	gone, err := sessionFor(a, program, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gone.Uninstall(context.Background(), false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the scheme's desktop file is still there")
+	}
+	if raw, _ := os.ReadFile(list); strings.Contains(string(raw), "studio-deluxe") {
+		t.Errorf("mimeapps.list after the uninstall:\n%s", raw)
+	}
+}
+
+// A scheme's default goes in the [Default Applications] group, made
+// where missing, in place of one there before.
+func TestSetMimeDefault(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"", "[Default Applications]\nx-scheme-handler/k=k.desktop;\n"},
+		{"[Added Associations]\na/b=c.desktop;\n", "[Added Associations]\na/b=c.desktop;\n\n[Default Applications]\nx-scheme-handler/k=k.desktop;\n"},
+		{"[Default Applications]\na/b=c.desktop;\n[Added Associations]\nd/e=f.desktop;\n",
+			"[Default Applications]\na/b=c.desktop;\nx-scheme-handler/k=k.desktop;\n[Added Associations]\nd/e=f.desktop;\n"},
+		{"[Default Applications]\nx-scheme-handler/k=old.desktop;\n", "[Default Applications]\nx-scheme-handler/k=k.desktop;\n"},
+	} {
+		if got := setMimeDefault(c.in, "x-scheme-handler/k", "k.desktop"); got != c.want {
+			t.Errorf("setMimeDefault(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

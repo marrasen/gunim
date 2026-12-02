@@ -81,6 +81,13 @@ type App struct {
 	// place of the system's file manager, on Windows: a folder or a
 	// drive opened anywhere, and Win+E.
 	Folders *Folders
+	// Schemes are the kinds of link the program opens, as "kakel" for
+	// kakel:// links: a page in a browser, or anything else, that opens
+	// such a link starts the program with it. They are no offer. Each
+	// install and each update registers them, so an install from before
+	// they were added gets them at its next update, and the uninstall
+	// takes them away. On Windows and Linux; elsewhere nothing is done.
+	Schemes []Scheme
 	// Autostart, when set, offers to start the program with the
 	// computer.
 	Autostart *Autostart
@@ -189,6 +196,35 @@ type Folders struct {
 	// empty, and Verb what a folder's menu says, "Open in <Name>" when
 	// empty.
 	Label, Verb string
+}
+
+// Scheme is a kind of link the program opens.
+type Scheme struct {
+	// Name is the scheme, the part of the link before the colon, as
+	// "kakel": a lower-case letter, then lower-case letters, digits, "+",
+	// "-" and ".".
+	Name string
+	// Label is what the system calls such a link, "<Name> link" when
+	// empty, with the program's Name.
+	Label string
+	// Args are what the program is started with for a link, which
+	// follows them as the last argument, whole, as the system hands it
+	// on.
+	Args []string
+}
+
+// validScheme reports whether name is a scheme a link can start with,
+// in lower case.
+func validScheme(name string) bool {
+	if name == "" || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	for _, c := range []byte(name) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '+' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
 }
 
 // Autostart is the offer to start the program with the computer.
@@ -375,6 +411,16 @@ func (a *App) check() error {
 				return errors.New("install: file type " + t.Name + " has extension " + e + ", which wants a dot and a name")
 			}
 		}
+	}
+	seen := map[string]bool{}
+	for _, sc := range a.Schemes {
+		if !validScheme(sc.Name) {
+			return errors.New("install: scheme " + sc.Name + " is not a lower-case letter followed by lower-case letters, digits, + - and .")
+		}
+		if seen[sc.Name] {
+			return errors.New("install: scheme " + sc.Name + " is given twice")
+		}
+		seen[sc.Name] = true
 	}
 	if a.Updates != nil {
 		if _, err := a.updateKey(); err != nil {
