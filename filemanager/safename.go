@@ -3,6 +3,7 @@ package filemanager
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -57,6 +58,10 @@ func cleanName(name, empty string) string {
 			cut--
 		}
 		s = strings.TrimRight(stem[:cut], ". ") + ext
+		if strings.Trim(s, ". ") == "" {
+			// Nothing but dots was left.
+			return empty
+		}
 	}
 	return s
 }
@@ -73,42 +78,65 @@ func reservedName(name string) bool {
 	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
 		return true
 	}
-	if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) {
-		c := stem[3]
-		return c >= '1' && c <= '9'
+	// COM and LPT with one digit, 0 to 9, or a superscript 1, 2 or 3,
+	// which Windows takes as the digit.
+	if len(stem) < 4 || stem[:3] != "COM" && stem[:3] != "LPT" {
+		return false
 	}
-	return false
+	r, n := utf8.DecodeRuneInString(stem[3:])
+	return 3+n == len(stem) && (r >= '0' && r <= '9' || r == '¹' || r == '²' || r == '³')
 }
 
 // zipRel is the name in a zip of the item at p, under the folder top
 // whose items the zip holds, on a file system that writes paths as ps:
-// its path from top, with / between its names, each name cleaned as
-// safeSaveName cleans one. A path that leads out of top, or is whole,
-// is refused, as a zip that holds one writes outside where it is
-// unpacked.
+// its path from top, with / between its names, which are kept as they
+// are. A path that leads out of top, or is whole, is refused, as a zip
+// that holds one writes outside where it is unpacked. The top itself, as
+// of a drive zipped whole, is ".".
 func zipRel(ps PathStyle, top, p string) (string, error) {
 	rel, err := ps.Rel(top, p)
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %w", ps.Show(p), err)
 	}
-	parts := strings.Split(rel, ps.Sep())
-	if strings.HasPrefix(rel, ps.Sep()) || strings.HasPrefix(rel, "/") || ps.VolumeName(rel) != "" {
+	outside := strings.HasPrefix(rel, ps.Sep()) || strings.HasPrefix(rel, "/") || ps.VolumeName(rel) != ""
+	if outside || slices.Contains(strings.Split(rel, ps.Sep()), "..") {
 		return "", fmt.Errorf("%s is outside the folder zipped", ps.Show(p))
 	}
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		switch part {
-		case "", ".":
-			continue
-		case "..":
-			return "", fmt.Errorf("%s is outside the folder zipped", ps.Show(p))
-		}
-		out = append(out, cleanName(part, "_"))
+	if ps.Sep() != "/" {
+		rel = strings.ReplaceAll(rel, ps.Sep(), "/")
 	}
-	if len(out) == 0 {
-		return "", fmt.Errorf("%s is outside the folder zipped", ps.Show(p))
+	return rel, nil
+}
+
+// zipEntry is the name in the zip of the item at p under top, as zipRel
+// gives it. In a download from a far file system that is not trusted,
+// each name is cleaned as safeSaveName cleans one, and made unique in
+// the zip, ignoring case, with " (2)" and on before its extension, so two
+// names the host chose cannot land as one when it is unpacked. Items come
+// after the folder they are in, as a walk visits them.
+func (r *runner) zipEntry(ps PathStyle, top, p string) (string, error) {
+	rel, err := zipRel(ps, top, p)
+	if err != nil || !r.env.untrusted || rel == "." {
+		return rel, err
 	}
-	return strings.Join(out, "/"), nil
+	if r.zipAs == nil {
+		r.zipAs, r.zipTaken = map[string]string{}, map[string]bool{}
+	}
+	prefix := r.zipAs[ps.Clean(ps.Dir(p))]
+	base := cleanName(ps.Base(p), "_")
+	stem, ext := base, path.Ext(base)
+	if ext != base {
+		stem = strings.TrimSuffix(base, ext)
+	} else {
+		ext = ""
+	}
+	name := path.Join(prefix, base)
+	for n := 2; r.zipTaken[strings.ToLower(name)]; n++ {
+		name = path.Join(prefix, fmt.Sprintf("%s (%d)%s", stem, n, ext))
+	}
+	r.zipTaken[strings.ToLower(name)] = true
+	r.zipAs[ps.Clean(p)] = name
+	return name, nil
 }
 
 // sandboxes counts, for each file system by its ID, the sandboxed windows

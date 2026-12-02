@@ -505,7 +505,7 @@ func (a *app) download(paths []string) {
 	name = safeSaveName(name)
 	c := a.c.c
 	go func() {
-		f, err := c.SaveStream(a.ctx, driver.SaveOptions{Title: "Download", Name: name})
+		f, err := c.SaveStream(a.ctx, driver.SaveOptions{Title: "Download", Name: name, Untrusted: true})
 		a.post(func() {
 			switch {
 			case err == nil && f == nil:
@@ -527,7 +527,10 @@ func (a *app) startDownload(f driver.SavedFile, paths []string, one bool) {
 	r := a.ops.running[id]
 	r.pause = &pauseGate{}
 	r.from, r.to = from, "This computer"
-	e := env{fs: a.fs, pause: r.pause, report: func(p progress) { a.post(func() { a.progressed(id, p) }) }}
+	// What a window that behaves as a page in a browser shows is of a far
+	// file system that is not trusted.
+	e := env{fs: a.fs, pause: r.pause, report: func(p progress) { a.post(func() { a.progressed(id, p) }) },
+		untrusted: a.sandboxed()}
 	held := driver.HeldInMemory(f)
 	a.ops.wg.Go(func() {
 		run := (&runner{ctx: ctx, env: e, rec: record{kind: OpCopy}}).spreading()
