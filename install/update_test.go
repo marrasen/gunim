@@ -235,6 +235,10 @@ func TestCheckApp(t *testing.T) {
 		{Name: "x", Schemes: []Scheme{{Name: "1kakel"}}},
 		{Name: "x", Schemes: []Scheme{{Name: "ka kel"}}},
 		{Name: "x", Schemes: []Scheme{{Name: "kakel"}, {Name: "kakel"}}},
+		{Name: "x", Schemes: []Scheme{{Name: "https"}}},
+		{Name: "x", Schemes: []Scheme{{Name: "file"}}},
+		{Name: "x", Schemes: []Scheme{{Name: "javascript"}}},
+		{Name: "x", Schemes: []Scheme{{Name: "ms-settings"}}},
 	} {
 		if err := bad.check(); err == nil {
 			t.Errorf("%+v passed", bad)

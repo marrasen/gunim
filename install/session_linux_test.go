@@ -400,3 +400,101 @@ func TestSetMimeDefault(t *testing.T) {
 		}
 	}
 }
+
+// A link another program opens, as the user picked it, stays that
+// program's at the install and at each update, as mimeapps.list or
+// xdg-mime says it; one no program opens, or the program's own, is the
+// program's. A mimeapps.list that is a link is written through it,
+// with its mode kept.
+func TestSchemeLeavesAnotherProgramsLinks(t *testing.T) {
+	home, program := testHome(t)
+	t.Setenv("PATH", t.TempDir())
+	a := testApp()
+	a.Schemes = []Scheme{{Name: "studio"}, {Name: "free"}}
+	kept := filepath.Join(t.TempDir(), "dotfiles", "mimeapps.list")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept, []byte("[Default Applications]\nx-scheme-handler/studio=other.desktop;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(home, ".config", "mimeapps.list")
+	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept, list); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"v1.2.0", "v1.3.0"} {
+		a.Version = version
+		s, err := sessionFor(a, program, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Install(context.Background(), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := os.ReadFile(list)
+		if !strings.Contains(string(raw), "x-scheme-handler/studio=other.desktop;\n") ||
+			!strings.Contains(string(raw), "x-scheme-handler/free=studio-deluxe-free-link.desktop;\n") ||
+			strings.Count(string(raw), "x-scheme-handler/free=") != 1 {
+			t.Errorf("%s: mimeapps.list:\n%s", version, raw)
+		}
+	}
+	if fi, err := os.Lstat(list); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("mimeapps.list is no longer a link: %v", err)
+	}
+	if fi, err := os.Stat(kept); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the file the link leads to: %v, %v; want mode 0600", fi, err)
+	}
+}
+
+// With xdg-mime, its answer says who opens a link now: the program
+// names itself the default only where none or it is.
+func TestSchemeAsksXdgMime(t *testing.T) {
+	_, program := testHome(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	log := filepath.Join(t.TempDir(), "calls")
+	answers := t.TempDir()
+	t.Setenv("XDG_MIME_LOG", log)
+	t.Setenv("XDG_MIME_ANSWERS", answers)
+	// Shell builtins only, as PATH holds nothing else.
+	script := "#!/bin/sh\necho \"$*\" >> \"$XDG_MIME_LOG\"\n" +
+		"f=\"$XDG_MIME_ANSWERS/${3#x-scheme-handler/}\"\n" +
+		"if [ \"$1\" = query ] && [ -f \"$f\" ]; then read -r l < \"$f\"; echo \"$l\"; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "xdg-mime"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, answer := range map[string]string{
+		"taken": "other.desktop\n",
+		"mine":  "studio-deluxe-mine-link.desktop\n",
+	} {
+		if err := os.WriteFile(filepath.Join(answers, name), []byte(answer), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := testApp()
+	a.FileTypes = nil
+	a.Schemes = []Scheme{{Name: "taken"}, {Name: "mine"}, {Name: "free"}}
+	s, err := sessionFor(a, program, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(context.Background(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(log)
+	calls := string(raw)
+	for _, want := range []string{
+		"default studio-deluxe-mine-link.desktop x-scheme-handler/mine\n",
+		"default studio-deluxe-free-link.desktop x-scheme-handler/free\n",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("xdg-mime was not asked %q:\n%s", want, calls)
+		}
+	}
+	if !strings.Contains(calls, "query default x-scheme-handler/taken\n") || strings.Contains(calls, "default studio-deluxe-taken") {
+		t.Errorf("the link another program opens was taken:\n%s", calls)
+	}
+}

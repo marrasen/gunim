@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -202,15 +203,34 @@ type Folders struct {
 type Scheme struct {
 	// Name is the scheme, the part of the link before the colon, as
 	// "kakel": a lower-case letter, then lower-case letters, digits, "+",
-	// "-" and ".".
+	// "-" and ".". A scheme the system or a browser has a meaning for is
+	// refused: http, https, file, ftp, mailto, tel, javascript, data,
+	// about and the others [reservedScheme] lists, and every ms-… one.
 	Name string
 	// Label is what the system calls such a link, "<Name> link" when
 	// empty, with the program's Name.
 	Label string
 	// Args are what the program is started with for a link, which
-	// follows them as the last argument, whole, as the system hands it
-	// on.
+	// follows them as the last argument. Windows pastes the link into
+	// the command line as it comes, and a link with a quote in it, from
+	// a program that does not escape it as a browser does, arrives split
+	// into more arguments, as further flags. So a program takes a link
+	// only through [App.SchemeLink], before it reads its flags.
 	Args []string
+}
+
+// reservedSchemes are the schemes an App may not register, as the
+// system or a browser has a meaning for each.
+var reservedSchemes = []string{
+	"about", "blob", "chrome", "data", "edge", "file", "ftp", "ftps", "http", "https",
+	"javascript", "mailto", "news", "res", "search", "search-ms", "sftp", "shell", "sms",
+	"ssh", "tel", "urn", "vbscript", "view-source", "ws", "wss",
+}
+
+// reservedScheme reports whether name is one of reservedSchemes, or an
+// ms-… scheme, Windows' own.
+func reservedScheme(name string) bool {
+	return slices.Contains(reservedSchemes, name) || strings.HasPrefix(name, "ms-")
 }
 
 // validScheme reports whether name is a scheme a link can start with,
@@ -225,6 +245,35 @@ func validScheme(name string) bool {
 		}
 	}
 	return true
+}
+
+// SchemeLink is the link the program was started with to open, given
+// its arguments, as os.Args[1:], and false when it was not started for
+// a link. It takes exactly one of the App's Schemes' Args, in order,
+// followed by one argument more, the link: it starts with that
+// scheme's name and a colon, in any case, and holds no character a
+// link never holds as it is, as a space, a quote or a backslash. Any
+// other arguments are refused whole, as a link split by a quote in it
+// would come: call it before the program reads its flags, and take a
+// link from nowhere else.
+func (a *App) SchemeLink(args []string) (string, bool) {
+	for _, s := range a.Schemes {
+		n := len(s.Args)
+		if len(args) != n+1 || !slices.Equal(args[:n], s.Args) {
+			continue
+		}
+		link := args[n]
+		if len(link) <= len(s.Name)+1 || !strings.EqualFold(link[:len(s.Name)+1], s.Name+":") {
+			continue
+		}
+		if strings.ContainsFunc(link, func(r rune) bool {
+			return r <= ' ' || r == 0x7f || strings.ContainsRune("\"<>\\^`{|}", r)
+		}) {
+			continue
+		}
+		return link, true
+	}
+	return "", false
 }
 
 // Autostart is the offer to start the program with the computer.
@@ -416,6 +465,9 @@ func (a *App) check() error {
 	for _, sc := range a.Schemes {
 		if !validScheme(sc.Name) {
 			return errors.New("install: scheme " + sc.Name + " is not a lower-case letter followed by lower-case letters, digits, + - and .")
+		}
+		if reservedScheme(sc.Name) {
+			return errors.New("install: scheme " + sc.Name + " is the system's or a browser's")
 		}
 		if seen[sc.Name] {
 			return errors.New("install: scheme " + sc.Name + " is given twice")

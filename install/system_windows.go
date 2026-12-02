@@ -127,10 +127,9 @@ func register(a *App, in Installation) error {
 		}
 		changed = true
 	}
-	if len(a.Schemes) > 0 || len(ownedSchemes(classesKey, a)) > 0 {
-		if err := setSchemes(classesKey, a, in); err != nil {
-			return err
-		}
+	if c, err := setSchemes(userSchemeKeys(a), a, in); err != nil {
+		return err
+	} else if c {
 		changed = true
 	}
 	if changed {
@@ -149,6 +148,8 @@ func schemeLabel(a *App, s Scheme) string {
 
 // schemeCommand is the command line that opens a link of scheme s in
 // the program at exe: the program, s's Args, and the link, quoted.
+// Windows puts the link in as it comes, so a quote or a backslash in
+// it can split it into more arguments: [App.SchemeLink] refuses those.
 func schemeCommand(exe string, s Scheme) string {
 	var cmd strings.Builder
 	cmd.WriteString(`"` + exe + `"`)
@@ -159,80 +160,100 @@ func schemeCommand(exe string, s Scheme) string {
 	return cmd.String()
 }
 
+// schemeKeys are where the program's schemes are registered: classes,
+// the user's classes key, list, the key whose Schemes value names the
+// schemes registered, and taken, which reports whether a scheme with
+// no key of the user's is registered for the machine. Tests give keys
+// of their own.
+type schemeKeys struct {
+	classes, list string
+	taken         func(name string) bool
+}
+
+// userSchemeKeys are the user's own keys: the user's classes, the
+// program's entry under Installed apps, and the classes as Windows
+// merges them, the machine's under the user's.
+func userSchemeKeys(a *App) schemeKeys {
+	return schemeKeys{classes: classesKey, list: uninstallKeys + a.id(), taken: classKeyExists}
+}
+
+// listed are the schemes k.list names, as setSchemes kept them.
+func (k schemeKeys) listed() []string {
+	return strings.FieldsFunc(getValue(k.list, "Schemes"), func(r rune) bool { return r == ';' })
+}
+
 // setSchemes has links of each of a's schemes open the program of
-// install in, with keys under classes, the user's classes key but in
-// tests. Each key is marked the program's, so it is taken away even
-// once the program has moved; a scheme of the program's no longer in
-// a.Schemes is taken away now. A scheme another program has registered
-// is left to it.
-func setSchemes(classes string, a *App, in Installation) error {
+// install in. Each key is marked the program's, so it is taken away
+// even once the program has moved, and the names are kept in k.list; a
+// scheme of the program's no longer in a.Schemes is taken away now. A
+// scheme another program has, the user's or the machine's, is left to
+// it. changed reports whether any value written differed from before.
+func setSchemes(k schemeKeys, a *App, in Installation) (changed bool, err error) {
+	set := func(path, name, value string) error {
+		if v, err := readValue(path, name); err == nil && v == value {
+			return nil
+		}
+		changed = true
+		return setValue(path, name, value)
+	}
 	want := map[string]bool{}
+	var mine []string
 	for _, s := range a.Schemes {
 		want[s.Name] = true
-		key := classes + s.Name
-		if getValue(key, "Owner") != a.id() {
-			if cmd := getDefault(key + `\shell\open\command`); cmd != "" && !a.ours(in, commandProgram(cmd)) {
-				continue
-			}
-		}
-		if err := setDefault(key, "URL:"+schemeLabel(a, s)); err != nil {
-			return fmt.Errorf("register %s: links: %w", s.Name, err)
-		}
-		for _, v := range []struct{ name, value string }{{"URL Protocol", ""}, {"Owner", a.id()}} {
-			if err := setValue(key, v.name, v.value); err != nil {
-				return fmt.Errorf("register %s: links: %w", s.Name, err)
-			}
-		}
-		if err := setDefault(key+`\DefaultIcon`, `"`+in.Exe+`",0`); err != nil {
-			return fmt.Errorf("register %s: links: %w", s.Name, err)
-		}
-		if err := setDefault(key+`\shell\open\command`, schemeCommand(in.Exe, s)); err != nil {
-			return fmt.Errorf("register %s: links: %w", s.Name, err)
-		}
-	}
-	for _, name := range ownedSchemes(classes, a) {
-		if !want[name] {
-			if err := deleteTree(classes + name); err != nil {
-				return fmt.Errorf("take away %s: links: %w", name, err)
-			}
-		}
-	}
-	return nil
-}
-
-// ownedSchemes are the schemes under classes marked the program's.
-func ownedSchemes(classes string, a *App) []string {
-	k, err := registry.OpenKey(registry.CURRENT_USER, strings.TrimSuffix(classes, `\`), registry.ENUMERATE_SUB_KEYS)
-	if err != nil {
-		return nil
-	}
-	names, err := k.ReadSubKeyNames(-1)
-	_ = k.Close()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, n := range names {
-		// Kinds of file and CLSID are no schemes, and hold no mark.
-		if strings.HasPrefix(n, ".") || !validScheme(strings.ToLower(n)) {
+		key := k.classes + s.Name
+		if getValue(key, "Owner") != a.id() && (keyExists(key) || k.taken(s.Name)) {
 			continue
 		}
-		if getValue(classes+n, "Owner") == a.id() {
-			out = append(out, n)
+		mine = append(mine, s.Name)
+		for _, v := range []struct{ path, name, value string }{
+			{key, "", "URL:" + schemeLabel(a, s)},
+			{key, "URL Protocol", ""},
+			{key, "Owner", a.id()},
+			{key + `\DefaultIcon`, "", `"` + in.Exe + `",0`},
+			{key + `\shell\open\command`, "", schemeCommand(in.Exe, s)},
+		} {
+			if err := set(v.path, v.name, v.value); err != nil {
+				return changed, fmt.Errorf("register %s: links: %w", s.Name, err)
+			}
 		}
 	}
-	return out
+	for _, name := range k.listed() {
+		if !want[name] && getValue(k.classes+name, "Owner") == a.id() {
+			changed = true
+			if err := deleteTree(k.classes + name); err != nil {
+				return changed, fmt.Errorf("take away %s: links: %w", name, err)
+			}
+		}
+	}
+	list := strings.Join(mine, ";")
+	if getValue(k.list, "Schemes") == list {
+		return changed, nil
+	}
+	if list == "" {
+		if r, err := registry.OpenKey(registry.CURRENT_USER, k.list, registry.SET_VALUE); err == nil {
+			_ = r.DeleteValue("Schemes")
+			_ = r.Close()
+		}
+		return changed, nil
+	}
+	return changed, setValue(k.list, "Schemes", list)
 }
 
-// dropSchemes takes away every scheme under classes marked the
-// program's.
-func dropSchemes(classes string, a *App) error {
-	for _, name := range ownedSchemes(classes, a) {
-		if err := deleteTree(classes + name); err != nil {
-			return err
+// dropSchemes takes away every scheme k.list names that is marked the
+// program's, and says whether it took any.
+func dropSchemes(k schemeKeys, a *App) (bool, error) {
+	var errs []error
+	took := false
+	for _, name := range k.listed() {
+		if getValue(k.classes+name, "Owner") != a.id() {
+			continue
+		}
+		took = true
+		if err := deleteTree(k.classes + name); err != nil {
+			errs = append(errs, fmt.Errorf("take away %s: links: %w", name, err))
 		}
 	}
-	return nil
+	return took, errors.Join(errs...)
 }
 
 // The classes a folder opens by, a drive's, and This PC's, whose
@@ -399,6 +420,18 @@ func getValue(path, name string) string {
 	defer func() { _ = k.Close() }()
 	v, _, _ := k.GetStringValue(name)
 	return v
+}
+
+// readValue is the value name of the user's key path, and an error
+// where it is not there.
+func readValue(path, name string) (string, error) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = k.Close() }()
+	v, _, err := k.GetStringValue(name)
+	return v, err
 }
 
 // listInstalled writes the program's entry under Installed apps.
@@ -680,7 +713,10 @@ func detect(a *App, _ string) map[string]bool {
 	return out
 }
 
-// unregister takes away all that register adds.
+// unregister takes away all that register adds. A part that cannot be
+// taken away does not stop the rest; the entry under Installed apps,
+// which names the schemes, stays while any part failed, so another
+// uninstall can try again.
 func unregister(a *App, in Installation) error {
 	if menu, err := startMenu(a); err == nil {
 		_ = os.Remove(menu)
@@ -689,21 +725,22 @@ func unregister(a *App, in Installation) error {
 		_ = os.Remove(desk)
 	}
 	_ = setAutostart(a, in.Exe, nil, false)
+	var errs []error
 	if a.Folders != nil {
 		if err := setFolders(a, in.Exe, false); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		assocChanged()
 	}
-	if owned := ownedSchemes(classesKey, a); len(owned) > 0 {
-		if err := dropSchemes(classesKey, a); err != nil {
-			return err
+	if took, err := dropSchemes(userSchemeKeys(a), a); took || err != nil {
+		if err != nil {
+			errs = append(errs, err)
 		}
 		assocChanged()
 	}
 	for _, t := range a.FileTypes {
 		if err := dropType(a, t); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
 	if len(a.FileTypes) > 0 {
@@ -715,10 +752,10 @@ func unregister(a *App, in Installation) error {
 		}
 		assocChanged()
 	}
-	if err := deleteTree(uninstallKeys + a.id()); err != nil {
-		return err
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
-	return nil
+	return deleteTree(uninstallKeys + a.id())
 }
 
 // removeFiles takes the files away, and the folders under dir and dir

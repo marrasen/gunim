@@ -276,11 +276,12 @@ func ownSchemeFiles(a *App, in Installation, p places) []string {
 
 // claimScheme makes the desktop file desk the one that opens links of
 // media type mime, through xdg-mime, or, without it, in the user's
-// mimeapps.list as xdg-mime writes it.
+// mimeapps.list as xdg-mime writes it: only while no program is, or
+// desk is already, so a program the user picked since keeps them.
 func claimScheme(desk, mime string) {
-	if xdg, err := exec.LookPath("xdg-mime"); err == nil {
-		runTool(xdg, "default", desk, mime)
-		return
+	xdg, err := exec.LookPath("xdg-mime")
+	if err != nil {
+		xdg = ""
 	}
 	c, err := configHome()
 	if err != nil {
@@ -291,7 +292,55 @@ func claimScheme(desk, mime string) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	_ = write(path, []byte(setMimeDefault(string(raw), mime, desk)), 0o644)
+	now := mimeDefault(string(raw), mime)
+	if xdg != "" {
+		now = strings.TrimSpace(toolOutput(xdg, "query", "default", mime))
+	}
+	if now != "" && now != desk {
+		return
+	}
+	if xdg != "" {
+		runTool(xdg, "default", desk, mime)
+		return
+	}
+	_ = writeConfig(path, []byte(setMimeDefault(string(raw), mime, desk)))
+}
+
+// mimeDefault is the first desktop file the [Default Applications]
+// group of the mimeapps.list list names for mime, or "".
+func mimeDefault(list, mime string) string {
+	group := false
+	for _, line := range strings.Split(list, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			group = t == "[Default Applications]"
+			continue
+		}
+		key, value, ok := strings.Cut(t, "=")
+		if !group || !ok || strings.TrimSpace(key) != mime {
+			continue
+		}
+		for _, e := range strings.Split(value, ";") {
+			if e = strings.TrimSpace(e); e != "" {
+				return e
+			}
+		}
+	}
+	return ""
+}
+
+// writeConfig writes data to the user's settings file at path: where
+// path is a link, as to a folder of the user's settings kept apart, to
+// the file it leads to, and with the mode that file has.
+func writeConfig(path string, data []byte) error {
+	mode := os.FileMode(0o644)
+	if to, err := filepath.EvalSymlinks(path); err == nil {
+		path = to
+		if fi, err := os.Stat(to); err == nil {
+			mode = fi.Mode().Perm()
+		}
+	}
+	return write(path, data, mode)
 }
 
 // setMimeDefault is the mimeapps.list list with desk the default for
@@ -503,7 +552,7 @@ func forgetDefaults(desks ...string) {
 		}
 	}
 	if changed {
-		_ = writeFile(path, []byte(strings.Join(out, "\n")), 0o644)
+		_ = writeConfig(path, []byte(strings.Join(out, "\n")))
 	}
 }
 
@@ -788,6 +837,17 @@ func runTool(name string, args ...string) {
 	ctx, cancel := context.WithTimeout(context.Background(), toolWait)
 	defer cancel()
 	_ = exec.CommandContext(ctx, name, args...).Run()
+}
+
+// toolOutput runs one of those tools and is what it printed, or "".
+func toolOutput(name string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), toolWait)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // launch starts the program at exe with args, on its own, with env
