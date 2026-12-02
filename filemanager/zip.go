@@ -38,10 +38,8 @@ func zipName(ps PathStyle, paths []string) string {
 			stem = base
 		}
 	}
-	if stem == "" {
-		stem = "Archive"
-	}
-	return stem + zipExt
+	// A far file system names it, and may name it to do harm.
+	return cleanName(stem, "Archive") + zipExt
 }
 
 // withZipExt is name, ending in .zip: a name the user typed without it
@@ -148,12 +146,9 @@ func (r *runner) zipTree(zw *zipcrypt.Writer, src, skip string) error {
 		if skip != "" && ps.Same(p, skip) {
 			return nil
 		}
-		rel, err := ps.Rel(top, p)
+		rel, err := zipRel(ps, top, p)
 		if err != nil {
-			return fmt.Errorf("reading %s: %w", ps.Show(p), err)
-		}
-		if ps.Sep() != "/" {
-			rel = strings.ReplaceAll(rel, ps.Sep(), "/")
+			return err
 		}
 		info, err := d.Info()
 		if err != nil {

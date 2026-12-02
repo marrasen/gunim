@@ -142,6 +142,19 @@ func (l *localFile) Close() error {
 	return err
 }
 
+// uploadPaths uploads the files at paths on this computer, after streams,
+// into the folder into, as Upload does. It reads what they are off the
+// serve loop.
+func (a *app) uploadPaths(into string, paths []string, streams ...*input.Stream) {
+	paths = slices.Clone(paths)
+	a.ops.wg.Go(func() {
+		streams = append(streams, localStreams(paths)...)
+		// Files not read yet hold nothing open, so a window closed
+		// meanwhile leaves nothing behind.
+		a.post(func() { a.uploadInto(into, streams) })
+	})
+}
+
 // handleExchange takes the intents of uploads and downloads.
 func (a *app) handleExchange(in gunim.Intent) bool {
 	switch v := in.(type) {
@@ -151,10 +164,7 @@ func (a *app) handleExchange(in gunim.Intent) bool {
 			a.uploadInto(v.Into, streams)
 			break
 		}
-		go func() {
-			streams = append(streams, localStreams(v.Paths)...)
-			a.post(func() { a.uploadInto(v.Into, streams) })
-		}()
+		a.uploadPaths(v.Into, v.Paths, streams...)
 	case Command:
 		switch v.Name {
 		case CmdUpload:
@@ -486,10 +496,13 @@ func (a *app) download(paths []string) {
 	// A file goes as it is, an archive too, though the window walks into
 	// it.
 	one := len(paths) == 1 && len(es) == 1 && !es[0].Dir
+	// The far file system names the file, and the name may lead
+	// elsewhere, or hide what the file is: it is cleaned first.
 	name := a.ps.Base(paths[0])
 	if !one {
 		name = zipName(a.ps, paths)
 	}
+	name = safeSaveName(name)
 	c := a.c.c
 	go func() {
 		f, err := c.SaveStream(a.ctx, driver.SaveOptions{Title: "Download", Name: name})
@@ -524,6 +537,38 @@ func (a *app) startDownload(f driver.SavedFile, paths []string, one bool) {
 		stopped := ctx.Err() != nil
 		a.post(func() { a.downloadEnded(id, f.Name(), err, stopped) })
 	})
+}
+
+// downloadSlack is how far past its size a file downloaded alone may
+// grow while it is read, as a log written to meanwhile does.
+const downloadSlack = 1 << 20
+
+// cappedReader reads r, and fails once more than left bytes come.
+type cappedReader struct {
+	r          io.Reader
+	left, size int64
+	what       string
+}
+
+// Read implements [io.Reader].
+func (c *cappedReader) Read(b []byte) (int, error) {
+	if c.left <= 0 {
+		// One byte more tells a file that ends here from one that goes on.
+		var one [1]byte
+		if n, err := c.r.Read(one[:]); n > 0 {
+			return 0, fmt.Errorf("%s grew past its size of %s while it downloaded, so the download stopped", c.what,
+				humanBytes(c.size))
+		} else if err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	if int64(len(b)) > c.left {
+		b = b[:c.left]
+	}
+	n, err := c.r.Read(b)
+	c.left -= int64(n)
+	return n, err
 }
 
 // tooLarge is a download larger than a browser that holds it in memory
@@ -562,7 +607,10 @@ func (r *runner) downloadAll(f io.Writer, paths []string, one, held bool) error 
 		if err != nil {
 			return fmt.Errorf("reading %s: %w", ps.Show(paths[0]), err)
 		}
-		err = r.pourAs(f, in, ps.Show(paths[0]), "the download", true)
+		// A far file that goes on past its size, as a pipe can, would
+		// fill the disk: it stops a little after.
+		capped := &cappedReader{r: in, left: info.Size() + downloadSlack, what: ps.Show(paths[0]), size: info.Size()}
+		err = r.pourAs(f, capped, ps.Show(paths[0]), "the download", true)
 		if cerr := in.Close(); err == nil && cerr != nil {
 			err = fmt.Errorf("reading %s: %w", ps.Show(paths[0]), cerr)
 		}

@@ -100,6 +100,10 @@ func (a *app) dropFiles(v DropFiles) {
 		v.Copy = true
 	}
 	if v.FS != a.fs.ID() || v.To != a.fs.ID() {
+		if v.FS != v.To && (sandboxedFS(v.FS) || a.sandboxed()) {
+			a.fail(keptHint + ".")
+			return
+		}
 		if a.opts.Transfer == nil {
 			a.fail("Items cannot go between file systems yet.")
 			return

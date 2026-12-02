@@ -444,12 +444,9 @@ func (r *runner) zipTreeAhead(zw *zipcrypt.Writer, src, skip string) error {
 	ahead, stop := r.readAhead(items)
 	defer stop()
 	for i, it := range items {
-		rel, err := ps.Rel(top, it.path)
+		rel, err := zipRel(ps, top, it.path)
 		if err != nil {
-			return fmt.Errorf("reading %s: %w", ps.Show(it.path), err)
-		}
-		if ps.Sep() != "/" {
-			rel = strings.ReplaceAll(rel, ps.Sep(), "/")
+			return err
 		}
 		r.p.current = it.path
 		var body io.Reader

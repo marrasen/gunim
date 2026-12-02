@@ -156,6 +156,8 @@ type dropTarget struct {
 func planDrop(t dropTarget, transfers bool, d FileDrag, mods input.Mods) (DropFiles, widget.DropHint, bool) {
 	across := d.FS != t.fs
 	switch {
+	case across && (d.kept || sandboxedFS(d.FS)):
+		return DropFiles{}, widget.DropHint{Text: keptHint}, false
 	case (across || !t.own) && !transfers:
 		if !t.own {
 			return DropFiles{}, widget.DropHint{Text: "Cannot drop on another file system"}, false
@@ -287,6 +289,9 @@ func (v *dndView) zone(child gunim.Node, spot func(input.Drop, *gunim.UI) (widge
 			// On a desktop they come as paths, and are opened as they go.
 			f, _ := d.Data.(input.Files)
 			paths := f.Paths
+			if fd, ok := d.Data.(FileDrag); ok {
+				paths = fd.Paths
+			}
 			if d.Data == nil {
 				paths = d.Paths
 			}
@@ -712,13 +717,17 @@ const readOnlyHint = "These files can only be looked at"
 // uploads reports whether d carries files of the user's computer to a
 // window that behaves as a page in a browser: in a browser they come with
 // no paths, and as streams once they are dropped, and on a desktop, in a
-// sandboxed window, as paths.
+// sandboxed window, as paths, from another program or from a window of
+// the program on the computer's own file system.
 func (v *dndView) uploads(d input.Drop) bool {
 	if !v.b.shell.Browser {
 		return false
 	}
-	if _, ok := d.Data.(input.Files); ok {
+	switch data := d.Data.(type) {
+	case input.Files:
 		return true
+	case FileDrag:
+		return data.FS == "" && !data.kept && !data.scripted && len(data.Paths) > 0
 	}
 	return d.Data == nil && len(d.Paths) > 0
 }

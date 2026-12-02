@@ -146,7 +146,11 @@ type Options struct {
 	// opens only in the window's own viewer. Nothing hands a file of the
 	// window to this computer's programs or its file manager: no Open
 	// with, no Show in system file manager, no dragging out, no new window
-	// and no icons of the system's. ReadOnly dims Upload, and refuses it.
+	// and no icons of the system's. Its items go to no other file system
+	// through the window, a drop or a paste in another, in any hub, and
+	// Transfer is not used: files of this computer come in as Upload's do.
+	// ReadOnly dims Upload, and refuses it. ItemActions and PlaceMenu stay
+	// the program's to keep safe: the window runs what they give.
 	Sandboxed bool
 	// Memory, when above zero, is about the most the window's pictures
 	// take: the thumbnails, and one picture at a time read and decoded for
@@ -279,6 +283,9 @@ type app struct {
 	// opts are the options the window opened with, which a window it
 	// opens takes too.
 	opts Options
+	// sandboxIDs are the file systems a sandboxed window showed, as
+	// markSandboxed counted them.
+	sandboxIDs map[string]bool
 	// hub is the windows of the process, win the handle of this one,
 	// and dnd what drops need.
 	hub *Hub
@@ -375,6 +382,7 @@ func launch(ctx context.Context, c gunim.Client, o Options, h *Hub) (*app, error
 func (a *app) join(h *Hub, w *Window) {
 	a.hub = joinHub(a, h)
 	a.fs = a.archived(a.fs)
+	a.markSandboxed()
 	a.win = w
 	w.a = a
 	a.publishClip()
@@ -423,7 +431,7 @@ func newApp(ctx context.Context, c screen, o Options) (*app, error) {
 	a.shell = Shell{Light: a.prefs.Light, ShowHidden: a.prefs.ShowHidden, ShowPreview: !a.prefs.HidePreview,
 		SystemIcons: a.systemIconsOn(),
 		Sidebar:     a.prefs.Sidebar, FS: a.fs.ID(), Paths: a.ps, NoTrash: tr == nil, NoTrashCan: !canOpen(tr),
-		Transfers: o.Transfer != nil, PlaceMenu: o.PlaceMenu != nil, Actions: o.ItemActions, Name: o.Name, UploadEdited: a.prefs.UploadEdited,
+		Transfers: o.Transfer != nil && !a.sandboxed(), PlaceMenu: o.PlaceMenu != nil, Actions: o.ItemActions, Name: o.Name, UploadEdited: a.prefs.UploadEdited,
 		ReadOnly: o.ReadOnly, Browser: a.sandboxed(), Top: a.top.path, TopName: a.top.name}
 	a.shell.Where, a.shell.Fetches = a.where(), a.fetches()
 	a.shell.OpenWith = a.openWithOn()
@@ -698,6 +706,7 @@ func (a *app) stopAll() {
 	a.usage.stop()
 	a.bin.end()
 	a.hub.leave(a)
+	a.unmarkSandboxed()
 	close(a.stopped)
 	a.ops.wg.Wait()
 }
