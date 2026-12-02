@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,9 @@ func main() {
 	run := func(own, godebug string) string {
 		t.Helper()
 		exe := filepath.Join(dir, "p")
+		if runtime.GOOS == "windows" {
+			exe += ".exe"
+		}
 		build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", linkFlags(own, godebug), "-o", exe, ".")
 		build.Dir = dir
 		build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GODEBUG=")
