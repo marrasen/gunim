@@ -822,13 +822,10 @@ func (b *builder) goLib(pkg, abi string, minSDK int, godebug string) (string, er
 	// below takes their place.
 	var own string
 	if godebug != "" {
-		list := exec.CommandContext(b.ctx, "go", "list", "-f", "{{.DefaultGODEBUG}}", pkg)
-		list.Env, list.Stderr = env, os.Stderr
-		got, err := list.Output()
-		if err != nil {
+		var err error
+		if own, err = ownGODEBUG(b.ctx, "", pkg, env); err != nil {
 			return "", fmt.Errorf("the GODEBUG of %s for %s: %w", pkg, abi, err)
 		}
-		own = strings.TrimSpace(string(got))
 	}
 	cmd := exec.CommandContext(b.ctx, "go", "build", "-buildmode=c-shared", "-trimpath", linkFlags(own, godebug), "-o", lib, pkg)
 	cmd.Env = env
@@ -837,6 +834,15 @@ func (b *builder) goLib(pkg, abi string, minSDK int, godebug string) (string, er
 		return "", fmt.Errorf("build %s for %s: %w", pkg, abi, err)
 	}
 	return lib, checkPages(lib)
+}
+
+// ownGODEBUG is the package's own GODEBUG, from its module's go.mod and its //go:debug lines, as go build would
+// build it in. dir is where go runs, "" for here, and env its environment.
+func ownGODEBUG(ctx context.Context, dir, pkg string, env []string) (string, error) {
+	list := exec.CommandContext(ctx, "go", "list", "-f", "{{.DefaultGODEBUG}}", pkg)
+	list.Dir, list.Env, list.Stderr = dir, env, os.Stderr
+	got, err := list.Output()
+	return strings.TrimSpace(string(got)), err
 }
 
 // linkFlags is go build's -ldflags. own is the package's own GODEBUG, and godebug the settings to add,
