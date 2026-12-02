@@ -138,6 +138,16 @@ type Options struct {
 	// asks for it. [Window.SetReadOnly] changes it while the window is
 	// open.
 	ReadOnly bool
+	// Sandboxed is for a far file system that is not trusted, as a
+	// guest's view of another person's share: the window behaves as it
+	// does in a page in a browser. Download and Upload are offered, and go
+	// through the system's save and file dialogs, a piece at a time, and
+	// files dropped from this computer are uploaded as Upload does. A file
+	// opens only in the window's own viewer. Nothing hands a file of the
+	// window to this computer's programs or its file manager: no Open
+	// with, no Show in system file manager, no dragging out, no new window
+	// and no icons of the system's. ReadOnly dims Upload, and refuses it.
+	Sandboxed bool
 	// Memory, when above zero, is about the most the window's pictures
 	// take: the thumbnails, and one picture at a time read and decoded for
 	// a thumbnail, the preview or the viewer, which is refused where it
@@ -414,13 +424,17 @@ func newApp(ctx context.Context, c screen, o Options) (*app, error) {
 		SystemIcons: a.systemIconsOn(),
 		Sidebar:     a.prefs.Sidebar, FS: a.fs.ID(), Paths: a.ps, NoTrash: tr == nil, NoTrashCan: !canOpen(tr),
 		Transfers: o.Transfer != nil, PlaceMenu: o.PlaceMenu != nil, Actions: o.ItemActions, Name: o.Name, UploadEdited: a.prefs.UploadEdited,
-		ReadOnly: o.ReadOnly, Browser: inBrowser || o.browser, Top: a.top.path, TopName: a.top.name}
+		ReadOnly: o.ReadOnly, Browser: a.sandboxed(), Top: a.top.path, TopName: a.top.name}
 	a.shell.Where, a.shell.Fetches = a.where(), a.fetches()
 	a.shell.OpenWith = a.openWithOn()
 	a.nav.sort, a.nav.desc = a.prefs.Sort, a.prefs.Desc
 	a.tree.on = a.prefs.DeepFilter
 	return a, nil
 }
+
+// sandboxed reports whether the window behaves as a page in a browser:
+// in one, or asked to on a desktop, as [Options.Sandboxed] says.
+func (a *app) sandboxed() bool { return inBrowser || a.opts.browser || a.opts.Sandboxed }
 
 // startup fills the window once the browser is mounted.
 func (a *app) startup(o Options) {

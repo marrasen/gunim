@@ -481,6 +481,10 @@ func (a *app) openWindowOn(dir, sel string) {
 	if a.pane != nil && a.pane.host.Open != nil {
 		open = a.pane.host.Open
 	}
+	if a.sandboxed() {
+		// A page has no other window, and Ctrl+N asks for nothing it has.
+		return
+	}
 	if open == nil {
 		a.fail("Another window cannot open here.")
 		return

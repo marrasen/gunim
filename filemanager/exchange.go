@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -20,17 +22,21 @@ import (
 )
 
 // Files to and from the user's computer, for a window in a browser,
-// which has none of the computer's folders: Upload puts files the user
+// which has none of the computer's folders, or a sandboxed one on a
+// desktop ([Options.Sandboxed]): Upload puts files the user
 // picks, or drops on the window, into a folder, and Download saves items
 // where the user says, a folder or several items as one zip. Each is an
 // operation of the window, with its card, and reads and writes a piece
 // at a time, so no file is ever whole in memory.
 
 // UploadDropped says files of the user's computer were dropped on the
-// folder Into: Token names them, as the view put them aside.
+// folder Into: Token names those a browser handed over as streams, as the
+// view put them aside, and Paths those a desktop names, in a sandboxed
+// window.
 type UploadDropped struct {
 	Into  string
 	Token int
+	Paths []string
 }
 
 func init() { gunim.RegisterType[UploadDropped]("files.uploaddropped") }
@@ -83,11 +89,72 @@ func closeStreams(streams []*input.Stream) {
 	}
 }
 
+// localStreams are the files at paths on this computer, as streams that
+// open each as it is first read, so a drop of many holds few open. A
+// folder fails as one, with input.ErrFolder, as a browser's does, and one
+// that cannot be read fails at its first Read.
+func localStreams(paths []string) []*input.Stream {
+	out := make([]*input.Stream, 0, len(paths))
+	for _, p := range paths {
+		name := filepath.Base(p)
+		info, err := os.Stat(p)
+		switch {
+		case err != nil:
+			out = append(out, input.NewStream(name, "", -1, &localFile{err: err}))
+		case info.IsDir():
+			out = append(out, input.NewStream(name, "", -1, &localFile{err: input.ErrFolder}))
+		default:
+			out = append(out, input.NewStream(name, "", info.Size(), &localFile{path: p}))
+		}
+	}
+	return out
+}
+
+// localFile is a file of this computer, opened as it is first read, or
+// failing with err.
+type localFile struct {
+	path string
+	f    *os.File
+	err  error
+}
+
+// Read implements [io.Reader], opening the file first.
+func (l *localFile) Read(b []byte) (int, error) {
+	if l.err != nil {
+		return 0, l.err
+	}
+	if l.f == nil {
+		if l.f, l.err = os.Open(l.path); l.err != nil {
+			return 0, l.err
+		}
+	}
+	return l.f.Read(b)
+}
+
+// Close implements [io.Closer]; a file never opened has nothing to
+// close.
+func (l *localFile) Close() error {
+	if l.f == nil {
+		return nil
+	}
+	err := l.f.Close()
+	l.f, l.err = nil, os.ErrClosed
+	return err
+}
+
 // handleExchange takes the intents of uploads and downloads.
 func (a *app) handleExchange(in gunim.Intent) bool {
 	switch v := in.(type) {
 	case UploadDropped:
-		a.uploadInto(v.Into, takeDropped(v.Token))
+		streams := takeDropped(v.Token)
+		if len(v.Paths) == 0 {
+			a.uploadInto(v.Into, streams)
+			break
+		}
+		go func() {
+			streams = append(streams, localStreams(v.Paths)...)
+			a.post(func() { a.uploadInto(v.Into, streams) })
+		}()
 	case Command:
 		switch v.Name {
 		case CmdUpload:
