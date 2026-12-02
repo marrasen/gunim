@@ -201,10 +201,27 @@ func setSchemes(k schemeKeys, a *App, in Installation) (changed bool, err error)
 	for _, s := range a.Schemes {
 		want[s.Name] = true
 		key := k.classes + s.Name
-		if getValue(key, "Owner") != a.id() && (keyExists(key) || k.taken(s.Name)) {
+		if getValue(key, "Owner") == a.id() || !keyExists(key) && !k.taken(s.Name) {
+			mine = append(mine, s.Name)
+		}
+	}
+	// The list names every key about to be written before any is, so a
+	// register that fails part way leaves no key of the program's off
+	// it; it is trimmed to the schemes kept once all are written.
+	all := k.listed()
+	for _, name := range mine {
+		if !slices.Contains(all, name) {
+			all = append(all, name)
+		}
+	}
+	if err := writeSchemeList(k, all); err != nil {
+		return changed, err
+	}
+	for _, s := range a.Schemes {
+		if !slices.Contains(mine, s.Name) {
 			continue
 		}
-		mine = append(mine, s.Name)
+		key := k.classes + s.Name
 		for _, v := range []struct{ path, name, value string }{
 			{key, "", "URL:" + schemeLabel(a, s)},
 			{key, "URL Protocol", ""},
@@ -225,18 +242,23 @@ func setSchemes(k schemeKeys, a *App, in Installation) (changed bool, err error)
 			}
 		}
 	}
-	list := strings.Join(mine, ";")
+	return changed, writeSchemeList(k, mine)
+}
+
+// writeSchemeList keeps names as the schemes registered, in k.list.
+func writeSchemeList(k schemeKeys, names []string) error {
+	list := strings.Join(names, ";")
 	if getValue(k.list, "Schemes") == list {
-		return changed, nil
+		return nil
 	}
 	if list == "" {
 		if r, err := registry.OpenKey(registry.CURRENT_USER, k.list, registry.SET_VALUE); err == nil {
 			_ = r.DeleteValue("Schemes")
 			_ = r.Close()
 		}
-		return changed, nil
+		return nil
 	}
-	return changed, setValue(k.list, "Schemes", list)
+	return setValue(k.list, "Schemes", list)
 }
 
 // dropSchemes takes away every scheme k.list names that is marked the

@@ -292,9 +292,13 @@ func claimScheme(desk, mime string) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
+	// xdg-mime knows more places than mimeapps.list, but a query that
+	// fails or says nothing falls back to the list.
 	now := mimeDefault(string(raw), mime)
 	if xdg != "" {
-		now = strings.TrimSpace(toolOutput(xdg, "query", "default", mime))
+		if out, ok := toolOutput(xdg, "query", "default", mime); ok && strings.TrimSpace(out) != "" {
+			now = strings.TrimSpace(out)
+		}
 	}
 	if now != "" && now != desk {
 		return
@@ -839,15 +843,13 @@ func runTool(name string, args ...string) {
 	_ = exec.CommandContext(ctx, name, args...).Run()
 }
 
-// toolOutput runs one of those tools and is what it printed, or "".
-func toolOutput(name string, args ...string) string {
+// toolOutput runs one of those tools and is what it printed, and
+// false when it failed.
+func toolOutput(name string, args ...string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), toolWait)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, name, args...).Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
+	return string(out), err == nil
 }
 
 // launch starts the program at exe with args, on its own, with env

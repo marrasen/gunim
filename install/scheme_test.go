@@ -31,6 +31,11 @@ func TestSchemeLink(t *testing.T) {
 		// And with a space in the link, one argument with a space.
 		{[]string{"-join", "kakel:x -e calc"}, ""},
 		{[]string{"-join", "kakel:x\n"}, ""},
+		// Past ASCII, as browsers percent-encode it: a no-break space,
+		// a right-to-left override, and bytes that are no UTF-8.
+		{[]string{"-join", "kakel:x\u00a0-e"}, ""},
+		{[]string{"-join", "kakel:\u202eexe.x"}, ""},
+		{[]string{"-join", "kakel:x\xff"}, ""},
 		{[]string{"-join"}, ""},
 		{[]string{"-join", "kakel:"}, ""},
 		{[]string{"-join", "https://example.com"}, ""},
@@ -52,5 +57,38 @@ func TestSchemeLink(t *testing.T) {
 	}
 	if !slices.IsSorted(reservedSchemes) {
 		t.Error("reservedSchemes is not in order")
+	}
+}
+
+// SchemeStart says the system started the program for a link, a link
+// SchemeLink refuses too, and nothing else.
+func TestSchemeStart(t *testing.T) {
+	a := App{Name: "Kakel", Schemes: []Scheme{
+		{Name: "kakel", Args: []string{"-join"}},
+		{Name: "kakel-open"},
+	}}
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"-join", "kakel://join?x=1"}, true},
+		{[]string{"-join", "kakel:x", "-e", "calc.exe"}, true},
+		{[]string{"-join", `kakel:x"`}, true},
+		{[]string{"-join"}, true},
+		{[]string{"kakel-open:files"}, true},
+		{[]string{"KAKEL-OPEN:x", "-e", "calc"}, true},
+		{nil, false},
+		{[]string{"-e", "calc"}, false},
+		{[]string{"-tray"}, false},
+		{[]string{"-e", "-join", "kakel:x"}, false},
+		{[]string{"kakel-open"}, false},
+	} {
+		start := a.SchemeStart(c.args)
+		if start != c.want {
+			t.Errorf("SchemeStart(%q) = %v, want %v", c.args, start, c.want)
+		}
+		if _, ok := a.SchemeLink(c.args); ok && !start {
+			t.Errorf("SchemeLink took %q, which SchemeStart says is no link", c.args)
+		}
 	}
 }

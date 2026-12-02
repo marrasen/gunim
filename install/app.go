@@ -214,8 +214,14 @@ type Scheme struct {
 	// follows them as the last argument. Windows pastes the link into
 	// the command line as it comes, and a link with a quote in it, from
 	// a program that does not escape it as a browser does, arrives split
-	// into more arguments, as further flags. So a program takes a link
-	// only through [App.SchemeLink], before it reads its flags.
+	// into more arguments, as further flags. So, before it reads its
+	// flags, a program asks [App.SchemeStart] whether it was started for
+	// a link, and takes the link only through [App.SchemeLink]; when it
+	// was started for a link SchemeLink refuses, it logs that and quits,
+	// and never reads its flags. Args must not double as flags the
+	// program reads itself. A program that hands its arguments to a copy
+	// of itself already running takes a link there through SchemeLink
+	// too.
 	Args []string
 }
 
@@ -267,13 +273,33 @@ func (a *App) SchemeLink(args []string) (string, bool) {
 			continue
 		}
 		if strings.ContainsFunc(link, func(r rune) bool {
-			return r <= ' ' || r == 0x7f || strings.ContainsRune("\"<>\\^`{|}", r)
+			return r <= ' ' || r >= 0x7f || strings.ContainsRune("\"<>\\^`{|}", r)
 		}) {
 			continue
 		}
 		return link, true
 	}
 	return "", false
+}
+
+// SchemeStart reports whether the system started the program for a
+// link, given its arguments, as os.Args[1:], whether or not
+// [App.SchemeLink] takes the link: they begin with one of the App's
+// Schemes' Args, or, for a scheme with none, the first starts with the
+// scheme's name and a colon, in any case, as a link split on Windows
+// still does. A program started for a link SchemeLink refuses quits,
+// and reads no flags.
+func (a *App) SchemeStart(args []string) bool {
+	for _, s := range a.Schemes {
+		n := len(s.Args)
+		if n > 0 && len(args) >= n && slices.Equal(args[:n], s.Args) {
+			return true
+		}
+		if n == 0 && len(args) > 0 && len(args[0]) > len(s.Name) && strings.EqualFold(args[0][:len(s.Name)+1], s.Name+":") {
+			return true
+		}
+	}
+	return false
 }
 
 // Autostart is the offer to start the program with the computer.

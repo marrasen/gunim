@@ -498,3 +498,46 @@ func TestSchemeAsksXdgMime(t *testing.T) {
 		t.Errorf("the link another program opens was taken:\n%s", calls)
 	}
 }
+
+// An xdg-mime whose query fails, or says nothing, leaves the answer to
+// mimeapps.list: a link it names another program for stays that
+// program's.
+func TestSchemeFailedQueryReadsTheList(t *testing.T) {
+	home, program := testHome(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("XDG_MIME_LOG", log)
+	// Shell builtins only, as PATH holds nothing else. A query of
+	// "taken" fails, and one of "empty" says nothing.
+	script := "#!/bin/sh\necho \"$*\" >> \"$XDG_MIME_LOG\"\n" +
+		"if [ \"$1\" = query ] && [ \"$3\" = x-scheme-handler/taken ]; then echo nope.desktop; exit 3; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "xdg-mime"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	list := filepath.Join(home, ".config", "mimeapps.list")
+	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(list, []byte("[Default Applications]\nx-scheme-handler/taken=other.desktop;\nx-scheme-handler/empty=other.desktop;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := testApp()
+	a.FileTypes = nil
+	a.Schemes = []Scheme{{Name: "taken"}, {Name: "empty"}, {Name: "free"}}
+	s, err := sessionFor(a, program, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(context.Background(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(log)
+	calls := string(raw)
+	if strings.Contains(calls, "default studio-deluxe-taken") || strings.Contains(calls, "default studio-deluxe-empty") {
+		t.Errorf("a link mimeapps.list names another program for was taken:\n%s", calls)
+	}
+	if !strings.Contains(calls, "default studio-deluxe-free-link.desktop x-scheme-handler/free\n") {
+		t.Errorf("the free link was not taken:\n%s", calls)
+	}
+}
