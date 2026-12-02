@@ -700,6 +700,14 @@ What gunim writes to Android's log holds no name or address of a file.
 `gunimapk -quiet` keeps the program's own output out of it too, and a
 panic's message and stacks.
 
+Go on Android gives memory it no longer needs back lazily, and Android
+counts it as the program's until the system runs short. `gunimapk`
+builds programs that give it back at once, as Go on Linux does, with the
+runtime setting `madvdontneed=1`. `-godebug` sets other settings of Go's
+runtime, comma separated, as GODEBUG takes them. A program on Android
+can't take GODEBUG from its environment, as Go there starts with none.
+`-godebug=` leaves the runtime as Go has it.
+
 `Client.Share` hands text and files to other apps through Android's
 share sheet, and `Client.CanShare` says where there is one to show.
 `Client.Vibrate` runs the phone's vibration motor in a pattern of on
