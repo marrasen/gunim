@@ -1420,8 +1420,13 @@ func (c Client) KeepAwake(on bool) error {
 // kind says that Android did not tell in time, so a program shows no secret
 // then. What the program set of its window by itself, in Java, stays. It
 // returns
-// [driver.ErrNoSecurer] where gunim can't, as on a desktop now. It is safe
-// from any goroutine.
+// [driver.ErrNoSecurer] where gunim can't, as on Linux and macOS now. It is
+// safe from any goroutine.
+//
+// On Windows it sets the window's display affinity: from Windows 10
+// version 2004 screenshots, recordings and shared screens leave the window
+// out, and before that they show it black. Windows draws no other
+// program's window over another, so nothing more is needed there.
 func (c Client) Secure(on bool) error {
 	s, ok := c.w.dw.(driver.Securer)
 	if !ok {
