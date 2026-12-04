@@ -23,9 +23,9 @@ const (
 	wdaExcludeFromCapture = 0x11
 )
 
-// Secure implements [driver.Securer], on the main thread. Windows draws
-// no other program's window over another, so only screen capture is
-// kept out.
+// Secure implements [driver.Securer], on the main thread. It keeps the
+// window out of screen capture only: other programs' windows, as one
+// kept on top, can still be drawn over it.
 func (w *Window) Secure(on bool) error {
 	return w.d.call(func() error {
 		if procSetWindowDisplayAffinity.Find() != nil {
