@@ -125,7 +125,10 @@ const handTime = 3 * time.Second
 
 // Hand hands h to the copy running for dir, and reports whether one
 // took it. With none running, or one that does not answer, it reports
-// false, and the caller runs as the one. A handover whose encoding is
+// false, and the caller runs as the one. What listens on the port in
+// the file but does not prove the token, such as a copy running from
+// before the proof, gets nothing: Hand reports false with an error,
+// and the caller runs as the one then too. A handover whose encoding is
 // longer than maxLine is not sent, and Hand returns an error.
 func Hand(dir string, h Handover) (bool, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, File))
@@ -168,9 +171,13 @@ func Hand(dir string, h Handover) (bool, error) {
 		return false, nil
 	}
 	// Only the two short lines are read back: whatever answers has no
-	// way to make this copy hold more.
+	// way to make this copy hold more. The one running answers the hello
+	// at once, so what is silent for proveTime is not it, and this copy
+	// runs as the one without waiting the whole handTime.
 	in := bufio.NewReader(io.LimitReader(conn, int64(answerSize+len("ok\n"))))
+	_ = conn.SetReadDeadline(time.Now().Add(min(proveTime, handTime)))
 	answer, err := in.ReadString('\n')
+	_ = conn.SetReadDeadline(time.Now().Add(handTime))
 	theirs, proven := checkAnswer(answer, r.Token, ours)
 	if !proven {
 		// A copy running from before the proof drops the hello, and
@@ -198,7 +205,7 @@ func Hand(dir string, h Handover) (bool, error) {
 // starting to prove the token in turn.
 func checkAnswer(answer, token string, ours []byte) ([]byte, bool) {
 	proof, theirs, ok := strings.Cut(strings.TrimSuffix(answer, "\n"), " ")
-	if !ok || len(answer) != answerSize || answer[len(answer)-1] != '\n' {
+	if !ok || len(answer) != answerSize {
 		return nil, false
 	}
 	if subtle.ConstantTimeCompare([]byte(proof), mac(token, runningMark, ours)) != 1 {
@@ -282,13 +289,9 @@ func Listen(ctx context.Context, dir string) (handovers <-chan Handover, stop fu
 		return nil, nil, err
 	}
 	// Written whole, then moved into place, so a copy starting reads
-	// all of it or none.
-	part := path + ".part"
-	if err := os.WriteFile(part, raw, 0o600); err != nil {
-		_ = l.Close()
-		return nil, nil, err
-	}
-	if err := os.Rename(part, path); err != nil {
+	// all of it or none. Each copy writes a part of its own, so two
+	// starting at once cannot mix their parts.
+	if err := writeWhole(path, raw); err != nil {
 		_ = l.Close()
 		return nil, nil, err
 	}
@@ -327,6 +330,27 @@ func Listen(ctx context.Context, dir string) (handovers <-chan Handover, stop fu
 		}
 	}()
 	return out, stop, nil
+}
+
+// writeWhole writes raw to a new file only the user can read, next to
+// path, and moves it to path.
+func writeWhole(path string, raw []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
+	if err != nil {
+		return err
+	}
+	part := f.Name()
+	_, err = f.Write(raw)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(part, path)
+	}
+	if err != nil {
+		_ = os.Remove(part)
+	}
+	return err
 }
 
 // serve takes one handover, from a copy that proves the token, and

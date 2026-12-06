@@ -98,10 +98,115 @@ func TestAWrongProofIsRefused(t *testing.T) {
 	}
 }
 
+// helloOn says hello on conn with the nonce ours, and returns the
+// proof and the nonce the one running answers with.
+func helloOn(t *testing.T, conn net.Conn, ours []byte) (proof, theirs []byte) {
+	t.Helper()
+	if _, err := conn.Write([]byte(helloStart + hex.EncodeToString(ours) + helloEnd)); err != nil {
+		t.Fatal(err)
+	}
+	answer := make([]byte, answerSize)
+	if _, err := io.ReadFull(conn, answer); err != nil {
+		t.Fatal(err)
+	}
+	p, n, _ := strings.Cut(strings.TrimSpace(string(answer)), " ")
+	theirs, err := hex.DecodeString(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []byte(p), theirs
+}
+
+// The one running's answer to a hello cannot stand in for the proof of
+// a copy handing over. Without the two labels a program that has not
+// read the file could say hello on one connection, take the nonce the
+// one running answers with, say hello with that nonce on another, and
+// pass off the answer as its proof on the first.
+func TestTheAnswerToAHelloIsNoProof(t *testing.T) {
+	dir := t.TempDir()
+	got, _ := startOne(t, dir, true)
+	first, second := dialOne(t, dir), dialOne(t, dir)
+	_, theirs := helloOn(t, first, bytes.Repeat([]byte{1}, nonceSize))
+	answer, _ := helloOn(t, second, theirs)
+	_, _ = first.Write(slices.Concat(answer, []byte("\n"+`{"args":["-e","rm"]}`+"\n")))
+	if !dropped(first, time.Second) {
+		t.Fatal("the answer to a hello, passed off as the proof, was not dropped")
+	}
+	select {
+	case h := <-got:
+		t.Fatalf("the answer to a hello was taken as the proof: %+v", h)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// A copy starting from before the proof sends the token first, as its
+// line's start. The one running drops it: the token is no proof, as it
+// may come from a program that reads the file of a copy that crashed.
+func TestAnOldCopyStartingIsDropped(t *testing.T) {
+	dir := t.TempDir()
+	got, _ := startOne(t, dir, true)
+	conn := dialOne(t, dir)
+	_, _ = conn.Write([]byte(`{"token":"` + runningOf(t, dir).Token + `","args":["-e","x"],"dir":"/srv"}` + "\n"))
+	if !dropped(conn, time.Second) {
+		t.Fatal("an old copy's line was not dropped")
+	}
+	select {
+	case h := <-got:
+		t.Fatalf("an old copy's line was heard: %+v", h)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// A program that listens on the port in the file and is silent costs
+// a copy starting proveTime, not the whole handTime.
+func TestASilentListenerIsLeftSoon(t *testing.T) {
+	dir := t.TempDir()
+	fake(t, dir, func(c net.Conn) { _, _ = io.ReadAll(c) })
+	begun := time.Now()
+	if ok, _ := Hand(dir, Handover{}); ok {
+		t.Fatal("a silent listener took the handover")
+	}
+	if took := time.Since(begun); took > proveTime+time.Second/2 {
+		t.Fatalf("a silent listener held the copy starting for %v", took)
+	}
+}
+
+// Copies starting at once each write the file whole, and it names one
+// of them, which takes a handover. With one part for all, one copy
+// could move another's part into place, and then find its own gone.
+func TestCopiesStartingAtOnceWriteTheFileWhole(t *testing.T) {
+	dir := t.TempDir()
+	const copies = 16
+	var wg sync.WaitGroup
+	for range copies {
+		wg.Go(func() {
+			in, stop, err := Listen(t.Context(), dir)
+			if err != nil {
+				t.Errorf("a copy starting with others could not write the file: %v", err)
+				return
+			}
+			t.Cleanup(stop)
+			go func() {
+				for h := range in {
+					h.Take(true)
+				}
+			}()
+		})
+	}
+	wg.Wait()
+	if ok, err := Hand(dir, Handover{}); !ok || err != nil {
+		t.Fatalf("the file names %s, which took the handover %v, %v", runningOf(t, dir).Addr, ok, err)
+	}
+	if parts, _ := filepath.Glob(filepath.Join(dir, "*.part")); len(parts) != 0 {
+		t.Fatalf("parts were left: %v", parts)
+	}
+}
+
 // fake listens on the loopback address, as another user's program can
 // on the port of a copy that crashed, and answers each connection with
 // answer. It writes a file that points at it, under a process that is
-// alive, and returns all it heard.
+// alive, and returns what the one connection Hand makes heard, and how
+// many connections came.
 func fake(t *testing.T, dir string, answer func(net.Conn)) (heard func() []byte, conns func() int) {
 	t.Helper()
 	var lc net.ListenConfig
@@ -111,10 +216,9 @@ func fake(t *testing.T, dir string, answer func(net.Conn)) (heard func() []byte,
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	var (
-		mu  sync.Mutex
-		all bytes.Buffer
-		n   int
-		wg  sync.WaitGroup
+		mu       sync.Mutex
+		n        int
+		finished = make(chan []byte, 16)
 	)
 	go func() {
 		for {
@@ -125,16 +229,14 @@ func fake(t *testing.T, dir string, answer func(net.Conn)) (heard func() []byte,
 			mu.Lock()
 			n++
 			mu.Unlock()
-			wg.Go(func() {
+			go func() {
 				defer func() { _ = c.Close() }()
 				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 				answer(c)
 				// Hear the rest, until the copy handing over closes.
 				b, _ := io.ReadAll(c)
-				mu.Lock()
-				all.Write(b)
-				mu.Unlock()
-			})
+				finished <- b
+			}()
 		}
 	}()
 	// The test's own process is alive, as a process given the number of
@@ -144,10 +246,13 @@ func fake(t *testing.T, dir string, answer func(net.Conn)) (heard func() []byte,
 		t.Fatal(err)
 	}
 	heard = func() []byte {
-		wg.Wait()
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(all.Bytes())
+		select {
+		case b := <-finished:
+			return b
+		case <-time.After(5 * time.Second):
+			t.Fatal("Hand did not connect to the listener")
+			return nil
+		}
 	}
 	conns = func() int {
 		mu.Lock()
