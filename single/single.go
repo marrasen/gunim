@@ -345,12 +345,30 @@ func writeWhole(path string, raw []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = os.Rename(part, path)
+		err = rename(part, path)
 	}
 	if err != nil {
 		_ = os.Remove(part)
 	}
 	return err
+}
+
+// renameTime is how long rename keeps trying.
+const renameTime = time.Second
+
+// rename moves from to to, trying again for up to renameTime. Windows
+// refuses to replace a file while another process replaces it too, as
+// when two copies start at once: the second gets "access is denied"
+// until the first is done.
+func rename(from, to string) error {
+	until := time.Now().Add(renameTime)
+	for {
+		err := os.Rename(from, to)
+		if err == nil || time.Now().After(until) {
+			return err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // serve takes one handover, from a copy that proves the token, and
