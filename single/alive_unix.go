@@ -13,6 +13,10 @@ func alive(pid int) bool {
 	return err == nil || err == syscall.EPERM
 }
 
+// started returns when the process numbered pid started, or zero, as
+// here, where it is not known.
+func started(int) int64 { return 0 }
+
 // letToFront lets the process numbered pid bring its windows to the
 // front: only Windows asks for that.
 func letToFront(int) {}
