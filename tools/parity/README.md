@@ -71,11 +71,11 @@ The port is the screen an app author would build today. It uses stock widgets on
 no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Parts out now:
 
 - the tooltip over "New link" (#558),
-- the round avatars with initials,
-- the status dots before "On through" and "You changed 2 things",
-- the coloured words in the sidebar's badges ("1 in", "Anna in", "Off"): a `NavItem` shows a number only.
+- the round avatars with initials (#554),
+- the status dots before "On through" and "You changed 2 things".
 
-Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
+The sidebar is one `NavList`: captions head its groups, a caption row drawn by a node holds the line about Anna,
+and its rows carry badges of words in their tones (#556).
 
 As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font: gunim's
 defaults, Inter and DejaVu Sans Mono, are the mockup's.

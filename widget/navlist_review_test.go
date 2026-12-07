@@ -39,7 +39,7 @@ func TestTheChosenRowTakesItsOwnInkWhereAThemeSetsIt(t *testing.T) {
 	items[1].Count = 3
 	n := NewNavList(items...)
 	n.SetSelected(1, nil)
-	live := laidNav(n, theme.Make("contrast", theme.Set(NavSelectedInk, ink)))
+	live := laidNav(n, theme.Make("contrast", theme.Set(NavSelectedInk, ink), theme.Set(NavSelectedBadgeInk, ink)))
 	ops := paintedIn(n, n.size, live)
 	chosen := navTexts(ops, n.top(1), n.top(1)+n.rowH)
 	if len(chosen) != 2 || chosen[0] != ink || chosen[1] != ink {
@@ -121,8 +121,9 @@ func TestANavListsRowsGrowWithLargeText(t *testing.T) {
 	}
 	for i := range len(navPages()) - 1 {
 		for _, op := range ops {
+			// The labels: a badge's words are set smaller.
 			o, ok := op.(*paint.TextOp)
-			if !ok {
+			if !ok || o.Size != big {
 				continue
 			}
 			top := o.Transform.F - line.Ascent
@@ -135,7 +136,7 @@ func TestANavListsRowsGrowWithLargeText(t *testing.T) {
 
 func TestACountReadsAsItsLabel(t *testing.T) {
 	items := navPages()
-	items[3].CountLabel = "4 files"
+	items[3].BadgeLabel = "4 files"
 	n := NewNavList(items...)
 	laidNav(n, Dark())
 	paintedIn(n, n.size, nil)

@@ -64,8 +64,10 @@ func TestEverySolidHighlightFillCarriesTheHighlightText(t *testing.T) {
 	}
 	// The navigation list's tokens, where they are in this build.
 	if _, ok := theme.Lookup("nav.selected"); ok {
-		if v, _ := th.Value("nav.selected.ink"); v != blackContrast.HighlightText {
-			t.Errorf("the chosen row of a navigation list is drawn in %v, want the highlight text", v)
+		for _, k := range []string{"nav.selected.ink", "nav.selected.badge.ink"} {
+			if v, _ := th.Value(k); v != blackContrast.HighlightText {
+				t.Errorf("%s, on the chosen row of a navigation list, is %v, want the highlight text", k, v)
+			}
 		}
 	}
 }

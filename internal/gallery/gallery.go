@@ -271,7 +271,7 @@ func places() *widget.Card {
 	nav := widget.NewNavList(
 		widget.NavItem{Label: "Overview", Icon: icon.Home},
 		widget.NavItem{Label: "Storage", Icon: icon.HardDrive},
-		widget.NavItem{Label: "Can't sync", Icon: icon.CircleAlert, Count: 4, CountLabel: "4 files", CountInk: widget.ToastWarningInk},
+		widget.NavItem{Label: "Can't sync", Icon: icon.CircleAlert, Count: 4, BadgeLabel: "4 files", BadgeInk: widget.ToastWarningInk},
 		widget.NavItem{Label: "Time travel", Icon: icon.History, Trail: icon.ExternalLink, Acts: true},
 	)
 	nav.Tooltip = "Pages"
