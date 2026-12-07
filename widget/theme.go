@@ -83,7 +83,8 @@ var (
 	ButtonPrimaryEdge = theme.Color("button.primary.edge", color.NRGBA{})
 	ButtonDangerEdge  = theme.Color("button.danger.edge", color.NRGBA{})
 	ButtonEdgeWidth   = theme.Length("button.edge.width", 1)
-	// ButtonGap is the room between a button's icon and its label. Unset, it is [IconGap].
+	// ButtonGap is the room between a button's icon and its label. While a theme leaves it unset, it follows
+	// [IconGap], whose default, 6, it shares.
 	ButtonGap = theme.Length("button.gap", 6)
 	// ButtonSmallHeight, ButtonSmallPadding, ButtonSmallRadius and ButtonSmallIcon are the height, the room at the
 	// ends, the corners and the icon's size of a [Button] with Small set.
@@ -180,7 +181,6 @@ func Light() theme.Theme {
 		theme.Set(KeyboardFill, color.NRGBA{R: 0xd5, G: 0xd9, B: 0xe1, A: 0xff}),
 		theme.Set(KeyboardKeyFill, color.NRGBA{R: 0xb8, G: 0xbf, B: 0xcc, A: 0xff}),
 		theme.Set(TextSize, 15),
-		theme.Set(ChipSize, 13.5),
 		theme.Set(StatusOn, color.NRGBA{R: 0x1f, G: 0x9a, B: 0x5e, A: 0xff}),
 		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb8, G: 0x2e, B: 0x27, A: 0xff}),
 		theme.Set(Quick, anim.Spring{Response: 0.35, Damping: 0.9}),

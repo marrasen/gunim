@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
@@ -246,5 +247,127 @@ func TestAnAvatarAndAStatusDotLeadAChip(t *testing.T) {
 	}
 	if !inRow {
 		t.Fatal("the status dot in a row drew nothing")
+	}
+}
+
+// shares returns how much of the avatar each layer shows, from ops drawn in order, each over the ones before at its
+// opacity: by picture, and under nil the initials' round.
+func shares(ops []paint.Op) map[*paint.Image]float32 {
+	out := map[*paint.Image]float32{}
+	cover := func(img *paint.Image, o float32) {
+		for k := range out {
+			out[k] *= 1 - o
+		}
+		out[img] += o
+	}
+	for _, op := range ops {
+		switch op := op.(type) {
+		case *paint.ImageOp:
+			cover(op.Image, op.Opacity)
+		case *paint.RRectOp:
+			cover(nil, float32(op.Fill.Solid.A)/255)
+		}
+	}
+	return out
+}
+
+// A picture changed back to the one fading out fades back in from where it is, with no frame where it drops; and a
+// third picture mid-fade leaves the one under it showing, fading in from where the one before had got to.
+func TestAnAvatarsPictureFadesFromWhereItIsOnEveryFrame(t *testing.T) {
+	pic := func() *paint.Image { return paint.NewImage(image.NewRGBA(image.Rect(0, 0, 8, 8))) }
+	a, b, c := pic(), pic(), pic()
+	cases := []struct {
+		name   string
+		start  *paint.Image
+		steps  []*paint.Image
+		watch  *paint.Image
+		rising bool
+	}{
+		// A, then the initials, then A again: A only climbs back.
+		{"a picture taken away and given back", a, []*paint.Image{nil, a}, a, true},
+		// The initials, then A, then the initials again: A only falls back.
+		{"a picture given and taken away", nil, []*paint.Image{a, nil}, a, false},
+		// A, then B, then C: C only climbs, from where B had got to.
+		{"a third picture mid-fade", a, []*paint.Image{b, c}, c, true},
+		// A, then B, then A again.
+		{"back to the first of two pictures", a, []*paint.Image{b, a}, a, true},
+	}
+	for _, tc := range cases {
+		av := NewAvatar("Anna Berg")
+		av.Image = tc.start
+		w, run := stage(t, &frame{child: topRow(av), size: geom.Sz(100, 100)})
+		u := stageUI(t, w, run)
+		av.Image = tc.steps[0]
+		u.Invalidate()
+		run(4)
+		before := shares(w.Offscreen().Ops())
+		if s := before[tc.steps[0]]; s <= 0.05 || s >= 0.95 {
+			t.Fatalf("%s: four frames in, the new layer shows %v, want it part way", tc.name, s)
+		}
+		av.Image = tc.steps[1]
+		u.Invalidate()
+		last := before[tc.watch]
+		if tc.watch == c {
+			// C takes B's place, at B's strength.
+			last = before[b]
+		}
+		var under float32 = -1
+		if tc.name == "a third picture mid-fade" {
+			under = before[a]
+		}
+		for f := range 60 {
+			run(1)
+			now := shares(w.Offscreen().Ops())
+			s := now[tc.watch]
+			// The frame of the change has stepped the springs before layout heard of it, so it goes on one frame's
+			// step the way it was going; from then on it only goes the new way.
+			if f == 0 && (s-last > 0.25 || last-s > 0.25) {
+				t.Fatalf("%s: the picture jumped from %v to %v as it changed", tc.name, last, s)
+			}
+			if f > 0 && (tc.rising && s < last-0.001 || !tc.rising && s > last+0.001) {
+				t.Fatalf("%s: frame %d, the picture went from %v to %v", tc.name, f, last, s)
+			}
+			if under >= 0 && now[a] > under+0.001 {
+				t.Fatalf("%s: frame %d, the picture under went from %v to %v", tc.name, f, under, now[a])
+			}
+			if under >= 0 && f == 0 && now[a] < under-0.25 {
+				t.Fatalf("%s: the picture under dropped from %v to %v in one frame", tc.name, under, now[a])
+			}
+			if under >= 0 {
+				under = now[a]
+			}
+			last = s
+		}
+		want := float32(0)
+		if tc.rising {
+			want = 1
+		}
+		if d := last - want; d > 0.001 || d < -0.001 {
+			t.Fatalf("%s: the picture ended at %v, want %v", tc.name, last, want)
+		}
+	}
+}
+
+// A status dot with no words and an avatar with no name say nothing: they are left out of the screen reader's tree,
+// and a form's label goes to the field beside them.
+func TestAWordlessDotOrAvatarSaysNothing(t *testing.T) {
+	field := NewTextField()
+	form := NewForm()
+	form.Add("Relay", Row(NewStatusDot(theme.Token[color.NRGBA]{}), NewAvatar(""), field))
+	named := NewStatusDot(theme.Token[color.NRGBA]{})
+	named.Label = "Online"
+	w, run := stage(t, &frame{child: Column(form, named, NewAvatar("Anna Berg")), size: geom.Sz(600, 300)})
+	w.Offscreen().ListenForAccess()
+	run(2)
+	tree := w.Offscreen().AccessTree()
+	images := findAll(tree.Root, access.RoleImage)
+	if len(images) != 2 || images[0].Name != "Online" || images[1].Name != "Anna Berg" {
+		t.Fatalf("the tree holds %d images, want the named dot and the named avatar", len(images))
+	}
+	if find(tree.Root, access.RoleTextField, "Relay") == nil {
+		t.Fatal("the form's label went to a node that says nothing, not to the field")
+	}
+	if len(findAll(tree.Root, access.RoleNone)) != 0 {
+		t.Fatal("a node that says nothing is in the tree")
 	}
 }

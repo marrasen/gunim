@@ -703,7 +703,7 @@ func controlType(n *access.Node) int32 {
 		return ctText
 	case access.RoleRadioButton:
 		return ctRadioButton
-	case access.RoleGroup:
+	case access.RoleGroup, access.RoleNone:
 		return ctGroup
 	}
 	return ctGroup

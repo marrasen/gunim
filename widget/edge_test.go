@@ -223,9 +223,15 @@ func TestAChipTakesItsSizeEdgeAndPadding(t *testing.T) {
 	if ts := textOps(ops); len(ts) != 1 || ts[0].Transform.Apply(ts[0].Glyphs[0].At).X > 9 {
 		t.Fatal("the label starts past the chip's padding")
 	}
-	old := NewChip("level", "error")
-	if s := layIn(old, nil, geom.Sz(400, 100)); s.W == 0 || old.labelText.size != ChipSize.Default() {
-		t.Fatalf("by default the chip's words are %v, want %v", old.labelText.size, ChipSize.Default())
+	// Unset, chip.size follows the theme's text size, as 0.9 of it, and the user's text scale too.
+	for i, th := range []theme.Theme{theme.Make("plain"), theme.Make("big", theme.Set(TextSize, 16)),
+		theme.ScaleText(theme.Make("scaled", theme.Set(TextSize, 13)), 1.5)} {
+		live := theme.NewLive(th)
+		old := NewChip("level", "error")
+		layIn(old, live, geom.Sz(400, 100))
+		if want := TextSize.Get(live) * 0.9; old.labelText.size != want {
+			t.Errorf("in theme %d the chip's words are %v, want %v", i, old.labelText.size, want)
+		}
 	}
 }
 
@@ -246,5 +252,29 @@ func TestAQuietDangerButtonIsRedWordsAndARingOnAFaintRed(t *testing.T) {
 	b.hover.Jump(1)
 	if rs := ringed(painted(b, box)); rs[0].Fill.Solid != ButtonQuietHover.Default() {
 		t.Fatalf("under the pointer the quiet button is %v, want its hover fill", rs[0].Fill.Solid)
+	}
+}
+
+// A chip of keys shows its lead before the keys, and takes room for it.
+func TestAChipOfKeysShowsItsLead(t *testing.T) {
+	plain := NewChip("", "Find")
+	plain.Keys = []string{"Ctrl", "K"}
+	c := NewChip("", "Find")
+	c.Keys = []string{"Ctrl", "K"}
+	dot := NewStatusDot(theme.Token[color.NRGBA]{})
+	c.Lead = dot
+	w, _ := stage(t, &frame{child: Column(topRow(plain), topRow(c)), size: geom.Sz(400, 100)})
+	h, d := ChipHeight.Default(), StatusDotSize.Default()
+	if want := plain.size.W + (h-d)/2 + d + IconGap.Default(); c.size.W != want {
+		t.Fatalf("the chip of keys with a lead is %v wide, want %v", c.size.W, want)
+	}
+	var drawn bool
+	for _, r := range rrects(w.Offscreen().Ops()) {
+		if r.Fill.Solid == StatusOn.Default() {
+			drawn = true
+		}
+	}
+	if !drawn {
+		t.Fatal("the chip of keys drew no lead")
 	}
 }

@@ -69,7 +69,8 @@ type Avatar struct {
 	swap   *textSwap
 	shaped shapedText
 	wasRun shapedText
-	// pic is how far the picture has faded in over was, the one before.
+	// shot is the picture shown, and was the one before while shot fades in over it, pic how far; a nil picture is the
+	// initials on their round.
 	pic  *anim.Float
 	shot *paint.Image
 	was  *paint.Image
@@ -161,15 +162,30 @@ func (a *Avatar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	d := a.size(th)
 	a.swap.set(a.initials(), a.colourKey(), geom.Sz(d, d), th, !a.laid)
 	if a.Image != a.shot {
-		if a.laid {
-			a.was = a.shot
-			a.pic.Jump(0)
-			a.pic.Animate(1, Quick.Get(th))
-		}
-		a.shot = a.Image
+		a.showPicture(a.Image, th)
 	}
 	a.laid = true
 	return c.Constrain(geom.Sz(d, d))
+}
+
+// showPicture fades img in over what shows, a nil img being the initials. Back to the picture fading out, it fades in
+// again from where it is, and the other goes the way it came. A third picture mid-fade takes the place of the one
+// fading in, at its strength, and the one before goes on showing under it.
+func (a *Avatar) showPicture(img *paint.Image, th *theme.Live) {
+	t := clamp01(a.pic.Value())
+	switch {
+	case !a.laid:
+		a.pic.Jump(1)
+	case t < 1 && img == a.was:
+		a.was = a.shot
+		a.pic.Jump(1 - t)
+	case t < 1:
+	default:
+		a.was = a.shot
+		a.pic.Jump(0)
+	}
+	a.shot = img
+	a.pic.Animate(1, Quick.Get(th))
 }
 
 // Paint implements [gunim.Node].
@@ -182,32 +198,37 @@ func (a *Avatar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return
 	}
 	r := geom.Rc((box.W-d)/2, (box.H-d)/2, d, d)
-	t := clamp01(a.pic.Value())
-	if t >= 1 {
-		a.was = nil
+	// The picture before shows whole under the one fading in.
+	if t := clamp01(a.pic.Value()); t < 1 {
+		a.paintPicture(p, th, r, a.was, 1)
+		a.paintPicture(p, th, r, a.shot, t)
+		return
 	}
-	if a.shot == nil || t < 1 {
-		p.RRect(r, d/2, paint.Solid(a.swap.ink(a.fill(th))))
-		a.paintInitials(p, th, r.Min, d)
-	}
-	if a.was != nil {
-		under := float32(1)
-		if a.shot == nil {
-			under = 1 - t
-		}
-		p.Image(a.was, r, paint.ImageOpts{Src: squareOf(a.was), Radius: d / 2, Opacity: under})
-	}
-	if a.shot != nil {
-		p.Image(a.shot, r, paint.ImageOpts{Src: squareOf(a.shot), Radius: d / 2, Opacity: t})
-	}
+	a.paintPicture(p, th, r, a.shot, 1)
 }
 
-// paintInitials draws the initials in the middle of the d wide square at at, and the ones before as they fade out.
-func (a *Avatar) paintInitials(p *paint.Painter, th *theme.Live, at geom.Point, d float32) {
+// paintPicture draws img in the round r at strength t, or the initials on their round where img is nil.
+func (a *Avatar) paintPicture(p *paint.Painter, th *theme.Live, r geom.Rect, img *paint.Image, t float32) {
+	if t <= 0.001 {
+		return
+	}
+	d := r.Size().W
+	if img != nil {
+		p.Image(img, r, paint.ImageOpts{Src: squareOf(img), Radius: d / 2, Opacity: t})
+		return
+	}
+	p.RRect(r, d/2, paint.Solid(paint.Faded(a.swap.ink(a.fill(th)), t)))
+	a.paintInitials(p, th, r.Min, d, t)
+}
+
+// paintInitials draws the initials in the middle of the d wide square at at, at strength t, and the ones before as
+// they fade out.
+func (a *Avatar) paintInitials(p *paint.Painter, th *theme.Live, at geom.Point, d, t float32) {
 	ink := AvatarInk.Get(th)
 	if a.Ink.Key() != "" {
 		ink = a.Ink.Get(th)
 	}
+	ink = paint.Faded(ink, t)
 	size := d * AvatarText.Get(th)
 	face := a.face(th)
 	draw := func(run text.Run, c color.NRGBA) {
@@ -228,8 +249,11 @@ func squareOf(img *paint.Image) geom.Rect {
 	return geom.Rc((float32(w)-s)/2, (float32(h)-s)/2, s, s)
 }
 
-// Access implements [gunim.Accessible]: an avatar reads as the name of whose it is.
+// Access implements [gunim.Accessible]: an avatar reads as the name of whose it is. One with no name says nothing.
 func (a *Avatar) Access() access.Info {
+	if a.Name == "" {
+		return access.Info{Role: access.RoleNone}
+	}
 	return access.Info{Role: access.RoleImage, Name: a.Name}
 }
 
@@ -319,7 +343,11 @@ func (s *StatusDot) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	p.DrawRRect(op)
 }
 
-// Access implements [gunim.Accessible]: the dot reads as its Label.
+// Access implements [gunim.Accessible]: the dot reads as its Label. One with no Label says nothing, and the words
+// beside it say the status.
 func (s *StatusDot) Access() access.Info {
+	if s.Label == "" {
+		return access.Info{Role: access.RoleNone}
+	}
 	return access.Info{Role: access.RoleImage, Name: s.Label}
 }
