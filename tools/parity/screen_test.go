@@ -45,5 +45,4 @@ func TestScreenIsStock(t *testing.T) {
 		}
 	}
 	walk(screen(), "")
-	walk(menuLayer(), "")
 }

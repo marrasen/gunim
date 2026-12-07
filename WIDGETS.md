@@ -197,8 +197,27 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
   differs on purpose.
 - **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
   that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
+  An unset token reads as the zero value.
 - **Another package's light values** go in an exported `Light []theme.Entry`, added as
   `widget.Light().With(calendar.Light...)`. `calendar` and `audioui` do this.
+
+**Boxes.** `widget.Box` is the CSS `div`: padding, a fill or a top-to-bottom gradient, a radius, an edge drawn inside
+it, drop shadows, a fixed or least size, and the child aligned in the room left. `Card` is a `Box` with the card's
+tokens. `widget.Overlay` lays children over a base, each at an `Align` of it plus an offset, as `position: absolute`
+does. Build a design's boxes from these, not from a node of your own.
+
+```go
+code := widget.NewBox(label)
+code.Fill, code.Radius = widget.FieldFill, theme.Fixed[float32](8)
+code.Edge = theme.Fixed(line)                 // 1 px, inside the box, round its corners
+code.Height, code.Align = 28, widget.AtLeft   // the label centred down the left
+code.Padding = theme.Fixed(geom.Insets{Left: 10, Right: 10})
+
+side := widget.NewBox(nav)
+side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight  // a line down its right side
+
+page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
+```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
 fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
