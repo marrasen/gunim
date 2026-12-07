@@ -27,12 +27,16 @@ var bothThemes = map[string]bool{
 	"livegraph.head": true,
 	// Rings drawn on the desktop around the window, not on the window's background.
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
-	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
-	"nav.selected.ink": true,
+	// A navigation list's inks, which follow Ink, Placeholder or the label's ink unless a theme sets them.
+	"nav.selected.ink": true, "nav.ink": true, "nav.icon.ink": true, "nav.selected.icon.ink": true,
+	"nav.selected.badge.ink": true,
+	"nav.caption.ink":        true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
+	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
+	"tab.rule": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
