@@ -40,7 +40,7 @@ func TestAButtonsLabelSitsWhereChromePutsIt(t *testing.T) {
 	w, run := stage(t, fr)
 	u := stageUI(t, w, run)
 	do(t, w, func(u *gunim.UI) {
-		u.UseTheme(theme.Make("mockup", theme.Set(Font, text.Inter(false)), theme.Set(TextSize, 13),
+		u.UseTheme(theme.Make("mockup", theme.Set(Font, text.Inter(false, false)), theme.Set(TextSize, 13),
 			theme.Set(ButtonHeight, 32)))
 	})
 	run(240)

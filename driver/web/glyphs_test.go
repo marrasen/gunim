@@ -46,7 +46,7 @@ func hasColorEmoji() bool {
 // reader sees it. What a face has stays the face's.
 func TestTheBrowserDrawsWhatNoFaceHas(t *testing.T) {
 	face := text.Default()
-	for _, s := range []string{"中", "한", "⇒", "א", "ไ", "x\u0302", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f1f8\U0001f1ea", "\U0001f44d\U0001f3fd"} {
+	for _, s := range []string{"中", "한", "⤳", "א", "ไ", "x\u20d7", "\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f1f8\U0001f1ea", "\U0001f44d\U0001f3fd"} {
 		run := face.Shape(s, 20)
 		f := fromBrowser(t, s, run.Glyphs)
 		var m text.Mask

@@ -121,8 +121,10 @@ func TestADialogsOKLeavesAndComesBackAsTheOthersGlide(t *testing.T) {
 			run(1)
 			at := bounds(d.cancel)
 			s := d.slots[d.ok].shown()
-			// The room OK leaves, and its gap, is what Cancel has moved by.
-			if want := okAt.Max.X - (width+gap)*s; abs32(at.Max.X-want) > 0.1 {
+			// The room OK leaves, and its gap, is what Cancel has moved by. okAt and gap are measured at rest, where
+			// each box is snapped to the nearest pixel, and Cancel moving is drawn where layout puts it: the two
+			// differ by OK's snap times 1-s and Cancel's times s, half a pixel at most (WIDGETS.md, "Crisp at rest").
+			if want := okAt.Max.X - (width+gap)*s; abs32(at.Max.X-want) > 0.5+0.01 {
 				t.Fatalf("%s, frame %d: with OK %v in, Cancel ends at %v, want %v", when, i, s, at.Max.X, want)
 			}
 			if d := bounds(d.cancel).Min.X - bounds(more).Max.X; abs32(d-gap) > 0.1 {

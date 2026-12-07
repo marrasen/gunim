@@ -25,7 +25,8 @@ func TestAHandleDragsItsEndOfTheSelection(t *testing.T) {
 	// the window's top left.
 	win.SetOrigin(f.handleAt[1].Min)
 	grip := geom.Pt(handleW/2, handleH-8)
-	from, to := ty.xOf(7), ty.xOf(18) // the end of two, the end of four
+	// The tip moves from the caret at the end of two to the caret at the end of four.
+	from, to := f.caretRect(7).Min.X, f.caretRect(18).Min.X
 	p.Input(input.PointerDown{Pos: grip, Button: input.ButtonPrimary, Clicks: 1, Touch: true})
 	if f.menuItems != nil {
 		t.Fatal("the menu stayed open while a handle dragged")

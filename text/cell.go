@@ -22,17 +22,19 @@ import (
 
 var monoFaces = builtins{
 	name:  "Go Mono",
-	fonts: [4][]byte{gomono.TTF, gomonobold.TTF, gomonoitalic.TTF, gomonobolditalic.TTF},
+	fonts: func() [4][]byte { return [4][]byte{gomono.TTF, gomonobold.TTF, gomonoitalic.TTF, gomonobolditalic.TTF} },
 }
 
 // GoMono returns Go Mono, a monospaced face for code and terminals, in
 // the style asked for.
 func GoMono(bold, italic bool) *Face { return monoFaces.get(bold, italic) }
 
-// builtins is a family of four built-in faces, each parsed on first use.
+// builtins is a family of up to four built-in faces, each parsed on first use: regular, bold, italic and bold
+// italic. fonts returns their files. It is a function, so the files are linked into a program only where it asks
+// for the family.
 type builtins struct {
 	name  string
-	fonts [4][]byte
+	fonts func() [4][]byte
 	once  [4]sync.Once
 	faces [4]*Face
 }
@@ -46,7 +48,7 @@ func (b *builtins) get(bold, italic bool) *Face {
 		i |= 2
 	}
 	b.once[i].Do(func() {
-		f, err := Parse(b.fonts[i])
+		f, err := Parse(b.fonts()[i])
 		if err != nil {
 			panic("text: the built-in " + b.name + " font fails to parse: " + err.Error())
 		}

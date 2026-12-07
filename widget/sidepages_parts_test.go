@@ -125,13 +125,22 @@ func TestSidePagesNoBadgeNoGap(t *testing.T) {
 	s.SetItems(items, u)
 	// On every frame the words only ever give up room, a little on the
 	// first and never more than a quarter of the whole in one, and the
-	// star, right of the badge, never moves.
+	// star, right of the badge, never moves. In the frame the row lands it
+	// snaps to the nearest pixel, which may give back half a pixel at most
+	// (WIDGETS.md, "Crisp at rest"); from then on it stands still.
 	ends := make([]float32, 1, 121)
 	ends[0] = end
+	landed := false
 	for i := range 120 {
 		run(1)
 		_, now := wordsEdges(t, s, u, "a")
-		if was := ends[len(ends)-1]; now > was+0.01 || (i == 0 && was-now > 6) {
+		was := ends[len(ends)-1]
+		switch gain := now - was; {
+		case landed && abs32(gain) > 0.01:
+			t.Fatalf("frame %d: landed, the words end at %v, from %v", i, now, was)
+		case gain > 0.01 && gain <= 0.5 && i > 0:
+			landed = true
+		case gain > 0.01 || (i == 0 && was-now > 6):
 			t.Fatalf("frame %d: the words end at %v, from %v", i, now, was)
 		}
 		if b, _ := u.Bounds(a.buttons[0]); abs32(b.Min.X-star.Min.X) > 0.01 {

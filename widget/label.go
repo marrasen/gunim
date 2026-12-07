@@ -110,8 +110,8 @@ func (l *Label) MinWidth(f gunim.Frame) float32 {
 	if key := (wordKey{face, l.Text, size}); key != l.wordOf {
 		words := strings.Fields(l.Text)
 		l.word = 0
-		// The widest word is among the longest few.
-		for _, i := range longest(words, 8) {
+		// The widest word is among the widest few by their characters' advances.
+		for _, i := range widest(face, len(words), 8, func(i int) string { return words[i] }) {
 			l.word = max(l.word, face.Shape(words[i], size).Advance)
 		}
 		l.wordOf = key
