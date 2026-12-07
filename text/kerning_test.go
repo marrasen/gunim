@@ -31,7 +31,11 @@ func TestInterKerning(t *testing.T) {
 		{"P-", true, -60},
 		{"-3", true, -15},
 	} {
-		f := Inter(c.semibold, false)
+		weight := Regular
+		if c.semibold {
+			weight = SemiBold
+		}
+		f := Inter(weight, false)
 		r := []rune(c.pair)
 		apart := f.Shape(string(r[0]), size).Advance + f.Shape(string(r[1]), size).Advance
 		got := f.Shape(c.pair, size).Advance - apart
@@ -40,7 +44,7 @@ func TestInterKerning(t *testing.T) {
 		}
 	}
 	// The three letters together take both of their pairs.
-	f := Inter(false, false)
+	f := Inter(Regular, false)
 	apart := f.Shape("P", size).Advance + f.Shape("-", size).Advance + f.Shape("3", size).Advance
 	if got, want := f.Shape("P-3", size).Advance-apart, float32(-93-23); math.Abs(float64(got-want)) > 0.5 {
 		t.Errorf(`"P-3" is kerned by %v, want %v`, got, want)

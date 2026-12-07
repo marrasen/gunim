@@ -18,7 +18,7 @@ func monoWithMarks(t *testing.T) *Face {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return f.Fallback(Inter(false, false))
+	return f.Fallback(Inter(Regular, false))
 }
 
 // A mark no font has is left out, and those beside it that a font has are drawn.
