@@ -509,7 +509,8 @@ vec4 shade(out vec4 cover) {
 		float spread = v_extra.w;
 		vec4 r = v_rect + vec4(-spread, -spread, spread, spread);
 		float d = sdRRect(v_local - v_extra.xy, r, v_param.x + spread);
-		float blur = max(v_extra.z, 0.5);
+		// Unblurred, the edge softens over one device pixel, as a fill's.
+		float blur = max(v_extra.z, 0.5 * rrectWidth(v_local - v_extra.xy, r, v_param.x + spread));
 		col = premul(v_color0) * (1.0 - smoothstep(-blur, blur, d));
 		if (v_param.y > 0.5) {
 			// Kept outside the shape, as CSS's box-shadow is.
@@ -561,7 +562,9 @@ vec4 shade(out vec4 cover) {
 		float spread = v_extra.w;
 		vec4 r = v_rect + vec4(spread, spread, -spread, -spread);
 		float d = sdRRect(v_local - v_extra.xy, r, max(v_param.x - spread, 0.0));
-		float blur = max(v_extra.z, 0.5);
+		// Unblurred, the edge softens over one device pixel, as a fill's,
+		// so a ring a device pixel wide covers one row at any scale.
+		float blur = max(v_extra.z, 0.5 * rrectWidth(v_local - v_extra.xy, r, max(v_param.x - spread, 0.0)));
 		float inside = rrectCover(v_local, v_rect, v_param.x);
 		col = premul(v_color0) * smoothstep(-blur, blur, d) * inside;
 	} else {

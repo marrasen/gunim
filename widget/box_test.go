@@ -2,7 +2,9 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -129,15 +131,36 @@ func TestABoxDrawsInFewQuads(t *testing.T) {
 		t.Errorf("an edge 1.5 wide is drawn %v wide", rr[1].Inset[0].Spread)
 	}
 
-	// Sides draw straight lines along the edges they pick, and no ring.
+	// Sides draw in the same rounded rectangle, as inset shadows moved off the sides they light, and no ring.
 	b.Shadows, b.EdgeWidth = nil, theme.Token[float32]{}
-	b.Sides = EdgeRight | EdgeBottom
-	rr = rrects(painted(b, size))
-	if len(rr) != 3 || rr[0].Inset[0].Color.A != 0 {
-		t.Fatalf("a box with lines on two sides drew %d rounded rectangles, the first %+v; want its fill and two lines", len(rr), rr[0])
-	}
-	if rr[1].Rect != geom.Rc(119, 0, 1, 40) || rr[2].Rect != geom.Rc(0, 39, 120, 1) || rr[1].Fill.Solid != line {
-		t.Errorf("the lines are %v and %v, want the right and bottom edges", rr[1].Rect, rr[2].Rect)
+	for _, c := range []struct {
+		sides Sides
+		want  [2]geom.Point
+	}{
+		{EdgeRight, [2]geom.Point{geom.Pt(-1, 0)}},
+		{EdgeTop, [2]geom.Point{geom.Pt(0, 1)}},
+		{EdgeRight | EdgeBottom, [2]geom.Point{geom.Pt(-1, -1)}},
+		{EdgeTop | EdgeBottom, [2]geom.Point{geom.Pt(0, 1), geom.Pt(0, -1)}},
+		{EdgeTop | EdgeRight | EdgeBottom, [2]geom.Point{geom.Pt(-1, 1), geom.Pt(-1, -1)}},
+		{EdgeLeft | EdgeTop | EdgeRight, [2]geom.Point{geom.Pt(1, 1), geom.Pt(-1, 1)}},
+	} {
+		b.Sides = c.sides
+		rr = rrects(painted(b, size))
+		if len(rr) != 1 {
+			t.Fatalf("a box with lines on sides %04b drew %d rounded rectangles, want 1", c.sides, len(rr))
+		}
+		in := rr[0].Inset
+		for i := range in {
+			if c.want[i] == (geom.Point{}) {
+				if in[i].Color.A != 0 {
+					t.Errorf("sides %04b drew an inset shadow too many: %+v", c.sides, in[i])
+				}
+				continue
+			}
+			if in[i].Offset != c.want[i] || in[i].Spread != 0 || in[i].Color != line {
+				t.Errorf("sides %04b drew inset %d as %+v, want it moved %v in the edge's colour", c.sides, i, in[i], c.want[i])
+			}
+		}
 	}
 
 	// A fill with an end runs down the box.
@@ -154,6 +177,20 @@ func TestABoxDrawsInFewQuads(t *testing.T) {
 	again := rrects(painted(g, size))
 	if again[0].Fill.Gradient != rr[0].Fill.Gradient {
 		t.Error("a box made its gradient anew for a frame that draws it the same")
+	}
+	// Through a glide of its colours it draws its two gradients in turn, each frame's apart from the frame before's.
+	seen := map[*paint.Gradient]bool{}
+	var last *paint.Gradient
+	for i := range 20 {
+		g.Fill = theme.Fixed(color.NRGBA{R: uint8(i), A: 0xff})
+		gr := rrects(painted(g, size))[0].Fill.Gradient
+		if gr == last || gr.Start.R != uint8(i) {
+			t.Fatalf("frame %d of a glide drew %+v, over the frame before's", i, gr)
+		}
+		seen[gr], last = true, gr
+	}
+	if len(seen) != 2 {
+		t.Errorf("a gliding gradient box made %d gradients, want its own 2", len(seen))
 	}
 	if spilt := spills(painted(b, size), size, 0); len(spilt) > 0 {
 		t.Errorf("a box drew outside itself: %v", spilt)
@@ -194,75 +231,83 @@ func TestABoxIsSteadyWhileItsChildIs(t *testing.T) {
 	}
 }
 
-// boxEdges returns where the window's last frame drew the box filled with fill, in window space.
-func boxEdges(t *testing.T, w *gunim.Window, fill color.NRGBA) geom.Rect {
-	t.Helper()
-	for _, op := range w.Offscreen().Ops() {
-		if o, ok := op.(*paint.RRectOp); ok && o.Fill.Solid == fill {
-			return geom.Rect{Min: o.Transform.Apply(o.Rect.Min), Max: o.Transform.Apply(o.Rect.Max)}
-		}
-	}
-	t.Fatal("the frame drew no box")
-	return geom.Rect{}
-}
-
 // A box laid out on a half pixel stands on whole pixels at rest, through every frame of a theme switch that glides
-// its colours, and its 1 px edge covers one row of pixels, as Chrome draws it.
+// its colours, and its 1 px edge covers one row of device pixels, as Chrome draws it: at a scale of 1, and at the
+// fractional scales of 1.25 and 1.5 too. A line down one side of a rounded box follows its corners.
 func TestABoxsEdgeIsCrispOnAHalfPixel(t *testing.T) {
 	fill := color.NRGBA{R: 0x20, G: 0x24, B: 0x2d, A: 0xff}
 	line := color.NRGBA{R: 0xd0, G: 0xd4, B: 0xdd, A: 0xff}
-	b := NewBox(nil)
-	b.Fill, b.Edge, b.Width, b.Height = theme.Fixed(fill), theme.Fixed(line), 81.5, 30.5
-	bottom := NewBox(nil)
-	bottom.Fill, bottom.Edge, bottom.Sides, bottom.Width, bottom.Height = theme.Fixed(fill), theme.Fixed(line), EdgeBottom, 60, 20
-	ground := NewBox(nil)
-	ground.Width, ground.Height = 300, 200
-	o := NewOverlay(ground).Add(b, AtTopLeft, geom.Pt(10.5, 10.5)).Add(bottom, AtTopLeft, geom.Pt(20.5, 60.5))
-	w, run := stage(t, &frame{child: o, size: geom.Sz(300, 200)})
-	u := stageUI(t, w, run)
-	run(2)
-	whole := func(r geom.Rect) bool {
-		return r.Min.X == paint.Round(r.Min.X) && r.Min.Y == paint.Round(r.Min.Y) &&
-			r.Max.X == paint.Round(r.Max.X) && r.Max.Y == paint.Round(r.Max.Y)
-	}
-	got := boxEdges(t, w, fill)
-	if !whole(got) {
-		t.Fatalf("at rest a box laid out at 10.5, 10.5 is drawn over %v, want whole pixels", got)
-	}
-	// Every frame of a theme switch keeps it there.
-	do(t, w, func(u *gunim.UI) { u.UseTheme(Light()) })
-	for i := range 40 {
-		run(1)
-		if r := boxEdges(t, w, fill); r != got {
-			t.Fatalf("frame %d of a theme switch drew the box over %v, then %v", i, got, r)
+	for _, zoom := range []float32{1, 1.25, 1.5} {
+		b := NewBox(nil)
+		b.Fill, b.Edge, b.Width, b.Height = theme.Fixed(fill), theme.Fixed(line), 81.5, 30.5
+		bottom := NewBox(nil)
+		bottom.Fill, bottom.Edge, bottom.Sides, bottom.Width, bottom.Height = theme.Fixed(fill), theme.Fixed(line), EdgeBottom, 60, 20
+		round := NewBox(nil)
+		round.Fill, round.Edge, round.Sides, round.Radius = theme.Fixed(fill), theme.Fixed(line), EdgeRight, theme.Fixed[float32](10)
+		round.Width, round.Height = 80, 40
+		ground := NewBox(nil)
+		ground.Width, ground.Height = 300, 200
+		o := NewOverlay(ground).Add(b, AtTopLeft, geom.Pt(10.5, 10.5)).Add(bottom, AtTopLeft, geom.Pt(20.5, 60.5)).
+			Add(round, AtTopLeft, geom.Pt(150.5, 100.5))
+		w, run := stage(t, &frame{child: o, size: geom.Sz(300, 200)})
+		w.Offscreen().SetZoom(zoom)
+		u := stageUI(t, w, run)
+		run(2)
+		sc := w.Offscreen().Scale()
+		device := func(n gunim.Node) geom.Rect {
+			r, ok := u.Bounds(n)
+			if !ok {
+				t.Fatalf("at zoom %v a box was not drawn", zoom)
+			}
+			return geom.Rect{Min: r.Min.Mul(sc), Max: r.Max.Mul(sc)}
 		}
-	}
+		whole := func(r geom.Rect) bool {
+			for _, v := range []float32{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y} {
+				if d := v - paint.Round(v); d > 1e-3 || d < -1e-3 {
+					return false
+				}
+			}
+			return true
+		}
+		got := device(b)
+		if !whole(got) {
+			t.Fatalf("at zoom %v and rest a box laid out at 10.5, 10.5 is drawn over %v device pixels, want whole ones", zoom, got)
+		}
 
-	img := gunimtest.Pixels(t, w)
-	top := int(got.Min.Y)
-	mid := int(got.Min.X+got.Max.X) / 2
-	if c := img.At(mid, top); !colourNear(c, line, 12) {
-		t.Errorf("the edge's row %d is %v, want the edge's %v", top, c, line)
-	}
-	if c := img.At(mid, top+1); !colourNear(c, fill, 12) {
-		t.Errorf("the row under the edge is %v, want the fill's %v: the edge spread over two rows", c, fill)
-	}
-	left := int(got.Min.X)
-	if c := img.At(left, int(got.Min.Y+got.Max.Y)/2); !colourNear(c, line, 12) {
-		t.Errorf("the edge's column %d is %v, want the edge's %v", left, c, line)
-	}
-	if c := img.At(left+1, int(got.Min.Y+got.Max.Y)/2); !colourNear(c, fill, 12) {
-		t.Errorf("the column in from the edge is %v, want the fill's %v", c, fill)
-	}
-	// The bottom side is one crisp row too.
-	r, _ := u.Bounds(bottom)
-	row := int(paint.Round(r.Max.Y)) - 1
-	x := int(r.Min.X+r.Max.X) / 2
-	if c := img.At(x, row); !colourNear(c, line, 12) {
-		t.Errorf("the bottom line's row %d is %v, want %v", row, c, line)
-	}
-	if c := img.At(x, row-1); !colourNear(c, fill, 12) {
-		t.Errorf("the row over the bottom line is %v, want the fill's %v", c, fill)
+		img := gunimtest.Pixels(t, w)
+		near := func(x, y int, want color.NRGBA, what string) {
+			t.Helper()
+			if c := img.At(x, y); !colourNear(c, want, 12) {
+				t.Errorf("at zoom %v %s, pixel %d,%d, is %v, want %v", zoom, what, x, y, c, want)
+			}
+		}
+		top, mid := int(got.Min.Y), int(got.Min.X+got.Max.X)/2
+		near(mid, top, line, "the edge's top row")
+		near(mid, top+1, fill, "the row under the edge")
+		left, midY := int(got.Min.X), int(got.Min.Y+got.Max.Y)/2
+		near(left, midY, line, "the edge's left column")
+		near(left+1, midY, fill, "the column in from the edge")
+
+		r := device(bottom)
+		row, x := int(r.Max.Y)-1, int(r.Min.X+r.Max.X)/2
+		near(x, row, line, "the bottom line's row")
+		near(x, row-1, fill, "the row over the bottom line")
+
+		r = device(round)
+		col, y := int(r.Max.X)-1, int(r.Min.Y+r.Max.Y)/2
+		near(col, y, line, "the right line's column")
+		near(col-1, y, fill, "the column in from the right line")
+		near(col, int(r.Min.Y), Background.Default(), "the box's rounded top right corner")
+		if zoom == 1 {
+			// Every frame of a theme switch keeps it there.
+			do(t, w, func(u *gunim.UI) { u.UseTheme(Light()) })
+			for i := range 40 {
+				run(1)
+				if r := device(b); r != got {
+					t.Fatalf("frame %d of a theme switch drew the box over %v, then %v", i, got, r)
+				}
+			}
+		}
 	}
 }
 
@@ -332,8 +377,9 @@ func TestAnOverlayReadsItsBaseFirst(t *testing.T) {
 	}
 }
 
-// A child moved with Place springs there from where it shows, on every frame, and lands; a base that changes size
-// takes its children along at once.
+// A child moved with Place springs there from where it shows, on every frame, and lands. Placed again mid-glide, at
+// the same place or another, it carries on at the pace it had. A base that changes size takes its children along at
+// once.
 func TestAnOverlaysChildSpringsToANewPlace(t *testing.T) {
 	base, kid := newSpot(300, 200), newSpot(20, 10)
 	o := NewOverlay(base).Add(kid, AtTopLeft, geom.Pt(10, 10))
@@ -350,32 +396,78 @@ func TestAnOverlaysChildSpringsToANewPlace(t *testing.T) {
 	stage(t, &frame{child: o2, size: geom.Sz(100, 100)})
 	at(t, early, geom.Pt(90, 90))
 
-	do(t, w, func(u *gunim.UI) { o.Place(kid, AtBottomRight, geom.Pt(-10, -10), u) })
+	length := func(p geom.Point) float32 { return float32(math.Hypot(float64(p.X), float64(p.Y))) }
+	// glide runs n frames and returns each frame's step. It fails on a step longer than a fifth of the way, about 62
+	// px, and on one 30 px longer or shorter than the step before: a jump, or a stop.
+	var prev float32
+	glide := func(n int) []float32 {
+		t.Helper()
+		steps := make([]float32, 0, n)
+		for i := range n {
+			last := kid.at
+			run(1)
+			step := length(kid.at.Sub(last))
+			if step > 62 || step-prev > 30 || prev-step > 30 {
+				t.Fatalf("frame %d: the child stepped %v px after %v, from %v to %v", i, step, prev, last, kid.at)
+			}
+			steps, prev = append(steps, step), step
+		}
+		return steps
+	}
 	want := geom.Pt(300-20-10, 200-10-10)
-	last := kid.at
-	moved := false
-	for i := range 120 {
-		run(1)
-		d := kid.at.Sub(last)
-		if kid.at.X < 10 || kid.at.Y < 10 || kid.at.X > want.X+4 || kid.at.Y > want.Y+4 {
-			t.Fatalf("frame %d: the child is at %v, outside its way from 10,10 to %v", i, kid.at, want)
-		}
-		if d.X > 120 || d.Y > 90 {
-			t.Fatalf("frame %d: the child jumped from %v to %v", i, last, kid.at)
-		}
-		if kid.at != want && kid.at != (geom.Pt(10, 10)) {
-			moved = true
-		}
-		last = kid.at
+	do(t, w, func(u *gunim.UI) { o.Place(kid, AtBottomRight, geom.Pt(-10, -10), u) })
+	steps := glide(6)
+	if steps[5] < 3 {
+		t.Fatalf("six frames into a glide of %v px the child steps %v px", length(want.Sub(geom.Pt(10, 10))), steps[5])
 	}
-	if !moved {
-		t.Fatal("the child never showed between its places")
+	// The same place again changes nothing.
+	do(t, w, func(u *gunim.UI) { o.Place(kid, AtBottomRight, geom.Pt(-10, -10), u) })
+	again := glide(1)
+	if again[0] < steps[5]*0.7 {
+		t.Fatalf("placed again where it was heading, the child's step fell from %v to %v px", steps[5], again[0])
 	}
+	// Another place mid-glide carries the pace on toward it.
+	do(t, w, func(u *gunim.UI) { o.Place(kid, AtBottomRight, geom.Pt(-40, -10), u) })
+	turned := glide(1)
+	if turned[0] < again[0]*0.5 {
+		t.Fatalf("placed elsewhere mid-glide, the child's step fell from %v to %v px", again[0], turned[0])
+	}
+	glide(120)
+	want = geom.Pt(300-20-40, 200-10-10)
 	at(t, kid, want)
 
 	// The base grows: the child keeps to its corner on the next frame.
 	base.size = geom.Sz(350, 250)
 	u.Invalidate()
 	run(1)
-	at(t, kid, geom.Pt(350-20-10, 250-10-10))
+	at(t, kid, geom.Pt(350-20-40, 250-10-10))
+
+	// A child inserted once the overlay shows stands at its place on its first frame, and one placed before it is
+	// inserted is left alone.
+	late := newSpot(30, 30)
+	o.Place(late, AtCenter, geom.Point{}, nil)
+	if _, ok := o.items[late]; ok {
+		t.Fatal("placing a node that is no child of the overlay kept it")
+	}
+	do(t, w, func(u *gunim.UI) { o.Insert(late, AtBottomRight, geom.Pt(-5, -5), u) })
+	run(1)
+	at(t, late, geom.Pt(350-30-5, 250-30-5))
+	if o.Step(time.Second / 60) {
+		t.Fatal("a child inserted once the overlay showed springs")
+	}
+
+	// A child removed leaves no trace.
+	do(t, w, func(u *gunim.UI) { u.Remove(late) })
+	run(60)
+	if _, ok := o.items[late]; ok || len(o.nodes) != 2 {
+		t.Fatalf("a removed child is kept: %d nodes", len(o.nodes))
+	}
+	// Nor does a child added and never inserted.
+	never := newSpot(5, 5)
+	o.Add(never, AtCenter, geom.Point{})
+	u.Invalidate()
+	run(1)
+	if _, ok := o.items[never]; ok || len(o.nodes) != 2 {
+		t.Fatalf("a child added once the overlay showed, and never inserted, is kept: %d nodes", len(o.nodes))
+	}
 }

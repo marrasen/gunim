@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -18,16 +19,18 @@ import (
 // base, as a scrim does.
 //
 // The children take no part in the base's layout. They are drawn over it
-// in the order they were added, the last on top, and a click goes to the
-// topmost child under the pointer, then to the base. A child takes clicks
-// only inside the overlay's box, so keep what it should take there; its
-// shadow may reach past. A screen reader reads the base first, then the
-// children in the order they were added, so add them in the order they
-// read. The keyboard's Tab order is the same.
+// in the order they were added, the last on top. A click goes to the
+// topmost child whose box holds the pointer, and to the base only where
+// no child's box does: a child that covers the base takes every click on
+// it. A child takes clicks only inside the overlay's box; its shadow may
+// reach past it. A screen reader reads the base first, then the children
+// in the order they were added, so add them in the order they read. The
+// keyboard's Tab order is the same.
 //
 // [Overlay.Place] moves a child once it shows: it springs to its new
-// place with the theme's [Reflow] motion. As the base changes size, the
-// children keep to their places at once.
+// place with the theme's [Reflow] motion, carrying on from where and how
+// fast it moves. As the base changes size, the children keep to their
+// places at once. A child that arrives shows at its place at once.
 //
 //	o := widget.NewOverlay(avatar)
 //	o.Add(dot, widget.AtBottomRight, geom.Pt(2, 2))
@@ -35,9 +38,10 @@ type Overlay struct {
 	base  gunim.Node
 	nodes []gunim.Node
 	items map[gunim.Node]*overlaid
-	// size is the base's size as last laid out.
+	// size is the base's size as last laid out, and pass counts layouts,
+	// so one finds the children that have gone.
 	size geom.Size
-	laid bool
+	pass uint64
 }
 
 // overlaid is a child's place, the size it was last laid out at, and how
@@ -47,6 +51,10 @@ type overlaid struct {
 	off   geom.Point
 	size  geom.Size
 	shift *anim.Point
+	// laid is set once the child has been laid out, and seen is the pass
+	// that last laid it out.
+	laid bool
+	seen uint64
 }
 
 // NewOverlay returns an overlay over base, with no children on it yet.
@@ -56,29 +64,44 @@ func NewOverlay(base gunim.Node) *Overlay {
 
 // Add puts n over the base at at, moved by offset, over the children
 // added before it, and returns the overlay. Add before the overlay is
-// mounted. Once it is, give a node its place with [Overlay.Place] and
-// add it with [gunim.UI.Insert].
+// mounted; once it is, use [Overlay.Insert].
 func (o *Overlay) Add(n gunim.Node, at Align, offset geom.Point) *Overlay {
 	o.nodes = append(o.nodes, n)
 	o.items[n] = &overlaid{at: at, off: offset, shift: anim.NewPoint(geom.Point{})}
 	return o
 }
 
-// Place moves n, a child of the overlay, to at, moved by offset. Once the
-// overlay has been laid out, n springs there from where it shows; before,
-// it jumps. u may be nil.
+// Insert puts n over the base at at, moved by offset, over the children
+// there now, in an overlay that may be mounted. It shows at its place at
+// once. With a nil u it is [Overlay.Add].
+func (o *Overlay) Insert(n gunim.Node, at Align, offset geom.Point, u *gunim.UI) {
+	if u == nil || o.pass == 0 {
+		o.Add(n, at, offset)
+		return
+	}
+	o.items[n] = &overlaid{at: at, off: offset, shift: anim.NewPoint(geom.Point{})}
+	o.nodes = append(slices.Clip(o.nodes), n)
+	u.Insert(o, n)
+}
+
+// Place moves n, a child of the overlay, to at, moved by offset. Once n
+// has been laid out, it springs there from where it shows, carrying on
+// from how fast it moves; before, it jumps. A node that is no child of the
+// overlay is left alone. u may be nil.
 func (o *Overlay) Place(n gunim.Node, at Align, offset geom.Point, u *gunim.UI) {
 	it, ok := o.items[n]
 	if !ok {
-		it = &overlaid{shift: anim.NewPoint(geom.Point{})}
-		o.items[n] = it
+		return
 	}
-	if o.laid {
-		room := o.size
-		was := it.at.spot(room, it.size).Add(it.off)
-		now := at.spot(room, it.size).Add(offset)
-		it.shift.Jump(it.shift.Value().Add(was.Sub(now)))
-		it.shift.Animate(geom.Point{}, Reflow.Get(u.Theme()))
+	if it.laid {
+		was := it.at.spot(o.size, it.size).Add(it.off)
+		now := at.spot(o.size, it.size).Add(offset)
+		if was == now {
+			it.at, it.off = at, offset
+			return
+		}
+		anim.Shift(it.shift, was.Sub(now))
+		it.shift.Retarget(geom.Point{}, Reflow.Get(u.Theme()))
 	}
 	it.at, it.off = at, offset
 	u.Invalidate()
@@ -101,15 +124,17 @@ func (o *Overlay) Step(dt time.Duration) bool {
 
 // Layout implements [gunim.Node].
 func (o *Overlay) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+	o.pass++
 	var size geom.Size
 	for kid := range kids.All {
 		if kid.Node() == o.base {
 			size = kid.Layout(c)
 			kid.Place(geom.Point{})
-			o.size = size
 			break
 		}
 	}
+	o.size = size
+	gone := false
 	for kid := range kids.All {
 		n := kid.Node()
 		if n == o.base {
@@ -117,14 +142,36 @@ func (o *Overlay) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children
 		}
 		it, ok := o.items[n]
 		if !ok {
+			// A child inserted with UI.Insert alone covers the base.
 			it = &overlaid{shift: anim.NewPoint(geom.Point{})}
 			o.items[n] = it
 		}
 		it.size = kid.Layout(it.at.within(gunim.Tight(size)))
 		kid.Place(it.at.spot(size, it.size).Add(it.off).Add(it.shift.Value()))
+		it.laid, it.seen = true, o.pass
 	}
-	o.laid = true
+	for _, it := range o.items {
+		gone = gone || it.seen != o.pass
+	}
+	if gone {
+		o.forget()
+	}
 	return size
+}
+
+// forget drops the children the last layout no longer held: removed, or
+// added and never inserted. It makes a new list of nodes, as the window
+// may hold the one Children gave.
+func (o *Overlay) forget() {
+	for n, it := range o.items {
+		if it.seen != o.pass {
+			delete(o.items, n)
+		}
+	}
+	o.nodes = slices.DeleteFunc(slices.Clone(o.nodes), func(n gunim.Node) bool {
+		_, ok := o.items[n]
+		return n != o.base && !ok
+	})
 }
 
 // Paint implements [gunim.Node].

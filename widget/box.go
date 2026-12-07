@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
@@ -9,18 +10,22 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// Align places a child in room larger than itself. X and Y each run from
-// 0, the start, through 0.5, the middle, to 1, the end. The zero Align
-// stretches the child over the whole room; every other keeps the child at
-// its own size.
+// Align places a child in room larger than itself. The zero Align
+// stretches the child over the whole room. [AlignAt] and the named places,
+// such as [AtCenter], keep the child at its own size.
 type Align struct {
-	X, Y float32
+	x, y float32
 	at   bool
 }
 
-// AlignAt returns the Align that puts a child x of the way across its
-// room and y of the way down, at its own size.
-func AlignAt(x, y float32) Align { return Align{X: x, Y: y, at: true} }
+// AlignAt returns the Align that puts a child x of the way across its room
+// and y of the way down, at its own size. x and y each run from 0, the
+// start, through 0.5, the middle, to 1, the end.
+func AlignAt(x, y float32) Align { return Align{x: x, y: y, at: true} }
+
+// At returns how far across and down its room a places a child, and false
+// for the zero Align, which stretches it.
+func (a Align) At() (x, y float32, ok bool) { return a.x, a.y, a.at }
 
 // The nine places an [Align] names most often.
 var (
@@ -52,7 +57,7 @@ func (a Align) spot(room, s geom.Size) geom.Point {
 	if a.Stretches() {
 		return geom.Point{}
 	}
-	return geom.Pt((room.W-s.W)*a.X, (room.H-s.H)*a.Y)
+	return geom.Pt((room.W-s.W)*a.x, (room.H-s.H)*a.y)
 }
 
 // Sides picks edges of a [Box].
@@ -86,9 +91,10 @@ const (
 //	side := widget.NewBox(nav)
 //	side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight
 //
-// It draws one rounded rectangle for its fill, edge and first shadow, one
-// more for each other shadow, and one for each side in Sides. At rest it
-// stands on whole device pixels, so a 1 px edge covers one row. It holds
+// It draws one rounded rectangle for its fill, edge and first shadow, and
+// one more for each other shadow: a quad for the fill and the first
+// shadow, and one or two for the edge. At rest it stands on whole device
+// pixels, so a 1 px edge covers one row of pixels. It holds
 // no springs: a box is carried from frame to frame while its child is
 // (see [gunim.Steady]). It takes no input and has no part for a screen
 // reader; its child has.
@@ -102,9 +108,11 @@ type Box struct {
 	Radius theme.Token[float32]
 	// Edge is the colour of a line drawn inside the box, over its fill and
 	// under its child, EdgeWidth wide, or 1 px with EdgeWidth unset. It
-	// runs all round, following the corners, as CSS's
-	// box-shadow: inset 0 0 0 1px does, unless Sides picks edges: then it
-	// is a straight line along each, as CSS's border-right is.
+	// runs all round, as CSS's box-shadow: inset 0 0 0 1px does, unless
+	// Sides picks edges: then it runs along each of those, as CSS's
+	// border-right does. Either way it follows rounded corners, and its
+	// width rounds down to whole device pixels, one at least, as Chrome
+	// rounds a border's: a 1 px edge covers one row of pixels at any scale.
 	Edge      theme.Token[color.NRGBA]
 	EdgeWidth theme.Token[float32]
 	Sides     Sides
@@ -122,8 +130,11 @@ type Box struct {
 	Align Align
 
 	child gunim.Node
-	// grad is the gradient last drawn, kept while its colours and size do.
-	grad *paint.Gradient
+	// grads are two gradients the box draws in turn, so a new one never
+	// overwrites the one the frame before drew, and cur is the one drawn
+	// last. A box keeps drawing one while its colours and size stay.
+	grads [2]paint.Gradient
+	cur   int
 }
 
 // NewBox returns a box round child, which may be nil for a box that only
@@ -222,41 +233,95 @@ func (b *Box) paintLook(p *paint.Painter, th *theme.Live, box geom.Size) {
 	}
 	op := paint.RRectOp{Rect: r, Radius: radius, Fill: paint.Solid(b.Fill.Get(th))}
 	if end := b.FillEnd.Get(th); end.A > 0 {
-		start := op.Fill.Solid
-		if g := b.grad; g == nil || g.Start != start || g.End != end || g.To.Y != box.H {
-			b.grad = &paint.Gradient{To: geom.Pt(0, box.H), Start: start, End: end}
-		}
-		op.Fill = paint.Fill{Gradient: b.grad}
+		op.Fill = paint.Fill{Gradient: b.gradient(op.Fill.Solid, end, box.H)}
 	}
 	if len(b.Shadows) > 0 {
 		op.Shadow = b.Shadows[0].Get(th)
 	}
-	edge := b.Edge.Get(th)
 	width := float32(1)
 	if b.EdgeWidth.Key() != "" {
 		width = b.EdgeWidth.Get(th)
 	}
-	ring := edge.A > 0 && width > 0
-	if ring && b.Sides == 0 {
-		op.Inset[0] = paint.Shadow{Spread: width, Color: edge}
+	if edge := b.Edge.Get(th); edge.A > 0 && width > 0 {
+		op.Inset = edgeInsets(b.Sides, devicePixels(p, width), edge)
 	}
 	if op.Fill.Solid.A > 0 || op.Fill.Gradient != nil || op.Shadow.Color.A > 0 || op.Inset[0].Color.A > 0 {
 		p.DrawRRect(op)
 	}
-	if !ring || b.Sides == 0 {
-		return
+}
+
+// gradient returns a gradient down a box h tall, from start to end: the
+// one drawn last where it is the same, or else the other of the box's two.
+func (b *Box) gradient(start, end color.NRGBA, h float32) *paint.Gradient {
+	want := paint.Gradient{To: geom.Pt(0, h), Start: start, End: end}
+	if b.grads[b.cur].Equal(&want) {
+		return &b.grads[b.cur]
 	}
-	line := paint.Solid(edge)
-	if b.Sides&EdgeTop != 0 {
-		p.RRect(geom.Rc(0, 0, box.W, width), 0, line)
+	b.cur = 1 - b.cur
+	b.grads[b.cur] = want
+	return &b.grads[b.cur]
+}
+
+// devicePixels is w rounded down to whole device pixels, one at least,
+// where p snaps what it draws, as Chrome rounds a border's width: a 1 px
+// edge is one device pixel at a scale of 1.5. Where p draws at fractions,
+// as a box tilted, it is w.
+func devicePixels(p *paint.Painter, w float32) float32 {
+	sc := p.Snap().Scale
+	t := p.Transform()
+	if sc <= 0 || t.B != 0 || t.D != 0 || t.A <= 0 {
+		return w
 	}
-	if b.Sides&EdgeRight != 0 {
-		p.RRect(geom.Rc(box.W-width, 0, width, box.H), 0, line)
+	k := t.A * sc
+	return max(1, float32(math.Floor(float64(w*k)+1e-3))) / k
+}
+
+// edgeInsets are the inset shadows that draw an edge w wide in colour c
+// along sides, all round where sides is zero. An inset shadow lies where
+// the box, moved by its offset, leaves it: moved left by w, the box leaves
+// a line w wide down its right side, curved round its corners as a CSS
+// border is. Two sides that meet take one shadow moved both ways; two
+// sides apart take one each, and three take two that share the middle.
+func edgeInsets(sides Sides, w float32, c color.NRGBA) [2]paint.Shadow {
+	sides &= EdgeTop | EdgeRight | EdgeBottom | EdgeLeft
+	if sides == 0 || sides == EdgeTop|EdgeRight|EdgeBottom|EdgeLeft {
+		return [2]paint.Shadow{{Spread: w, Color: c}}
 	}
-	if b.Sides&EdgeBottom != 0 {
-		p.RRect(geom.Rc(0, box.H-width, box.W, width), 0, line)
+	away := func(s Sides) geom.Point {
+		var d geom.Point
+		if s&EdgeTop != 0 {
+			d.Y += w
+		}
+		if s&EdgeBottom != 0 {
+			d.Y -= w
+		}
+		if s&EdgeLeft != 0 {
+			d.X += w
+		}
+		if s&EdgeRight != 0 {
+			d.X -= w
+		}
+		return d
 	}
-	if b.Sides&EdgeLeft != 0 {
-		p.RRect(geom.Rc(0, 0, width, box.H), 0, line)
+	shadow := func(s Sides) paint.Shadow { return paint.Shadow{Offset: away(s), Color: c} }
+	if sides == EdgeTop|EdgeBottom || sides == EdgeLeft|EdgeRight {
+		one := sides & (EdgeTop | EdgeLeft)
+		return [2]paint.Shadow{shadow(one), shadow(sides &^ one)}
 	}
+	for _, middle := range []Sides{EdgeTop, EdgeRight, EdgeBottom, EdgeLeft} {
+		// Three sides: the middle one and its two neighbours.
+		var others Sides
+		switch middle {
+		case EdgeTop, EdgeBottom:
+			others = EdgeLeft | EdgeRight
+		default:
+			others = EdgeTop | EdgeBottom
+		}
+		if sides == middle|others {
+			one, two := others&(EdgeTop|EdgeLeft), others&(EdgeBottom|EdgeRight)
+			return [2]paint.Shadow{shadow(middle | one), shadow(middle | two)}
+		}
+	}
+	// One side, or two that meet.
+	return [2]paint.Shadow{shadow(sides)}
 }
