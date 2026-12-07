@@ -327,9 +327,10 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	}
 	at := s.pill.Value()
 	px, pw := s.span(at)
-	p.RRect(geom.Rc(px+2, 2, max(0, pw-4), max(0, h-4)), max(0, h-4)/2, paint.Solid(Accent.Get(th)))
+	accent := Accent.Get(th)
+	p.RRect(geom.Rc(px+2, 2, max(0, pw-4), max(0, h-4)), max(0, h-4)/2, paint.Solid(accent))
 
-	faint, strong := Placeholder.Get(th), ButtonStrongInk.Get(th)
+	faint, strong := Placeholder.Get(th), InkOn(accent, ButtonStrongInk.Get(th))
 	for i := range n {
 		// The option the pill is on reads on the pill; the one under the pointer lights up.
 		near := 1 - min(max(at-float32(i), float32(i)-at), 1)

@@ -41,6 +41,11 @@ type Labelled struct {
 	// soon as its own width does not fit beside it, as a code or a word
 	// that must not wrap, Room or not.
 	Whole bool
+	// Fill stretches the control across the whole width while the lead
+	// stands above it, as a field or a drop-down does, its width gliding
+	// with the rest; unset, the control keeps its own width there, as a
+	// choice of a few words does.
+	Fill bool
 
 	lead, control gunim.Node
 	// stacked is how far the lead has gone to standing above the control,
@@ -130,6 +135,10 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		lw = w
 	}
 	ls := lead.Layout(gunim.Constraints{Min: geom.Sz(lw, 0), Max: geom.Sz(lw, c.Max.H)})
+	if l.Fill && t > 0 && w > cs.W {
+		cw := lerp(cs.W, w, t)
+		cs = ctl.Layout(gunim.Constraints{Min: geom.Sz(cw, 0), Max: geom.Sz(cw, c.Max.H)})
+	}
 	l.beside, l.above = max(ls.H, cs.H), ls.H+below+cs.H
 	h := lerp(l.beside, l.above, t)
 	lead.Place(geom.Pt(0, lerp((l.beside-ls.H)/2, 0, t)))

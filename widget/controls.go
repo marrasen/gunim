@@ -206,7 +206,7 @@ func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		a := r.Min.Add(geom.Pt(4.5*k, 9.5*k))
 		b := r.Min.Add(geom.Pt(7.5*k, 12.5*k))
 		d := r.Min.Add(geom.Pt(13.5*k, 5.5*k))
-		mark := CheckMark.Get(th)
+		mark := InkOn(Accent.Get(th), CheckMark.Get(th))
 		t := min(max(on, 0), 1)
 		if short := min(t/0.35, 1); short > 0 {
 			bar(p, a, lerpPt(a, b, short), 2*k, mark)

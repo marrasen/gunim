@@ -367,7 +367,13 @@ func (w *Wrap) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 			x, y, line = 0, y+line+gap, 0
 		}
 		at, sizes = append(at, geom.Pt(x, y)), append(sizes, s)
-		x += s.W + gap
+		// A child only partly there, as a Fold shut or growing in, has
+		// only as much of its gap as shows of it.
+		g := gap
+		if p, ok := kid.Node().(Partial); ok {
+			g *= min(max(p.Shown(), 0), 1)
+		}
+		x += s.W + g
 		line = max(line, s.H)
 	}
 	endLine()

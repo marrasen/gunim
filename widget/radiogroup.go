@@ -387,7 +387,7 @@ func (g *RadioGroup) paintCard(p *paint.Painter, th *theme.Live, i int, w float3
 	if chosen > 0.01 {
 		dot := l.radio * 0.4 * max(chosen, 0)
 		c := circle.Center()
-		p.RRect(geom.Rc(c.X-dot/2, c.Y-dot/2, dot, dot), dot/2, paint.Solid(ButtonStrongInk.Get(th)))
+		p.RRect(geom.Rc(c.X-dot/2, c.Y-dot/2, dot, dot), dot/2, paint.Solid(InkOn(accent, ButtonStrongInk.Get(th))))
 	}
 
 	x := circle.Max.X + l.ctlGap

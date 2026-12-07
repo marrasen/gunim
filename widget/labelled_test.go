@@ -126,3 +126,44 @@ func TestLabelledWholeStacksBeforeTheLeadWraps(t *testing.T) {
 		t.Fatal("room enough again, and still stacked")
 	}
 }
+
+// With Fill, a control standing under its lead stretches across the
+// whole width, gliding there on every frame, and back to its own width
+// beside the lead.
+func TestLabelledFillStretchesTheControlStacked(t *testing.T) {
+	name := NewLabel("Name of the share")
+	field := newSpot(260, 28)
+	l := NewLabelled(name, NewSized(field, 260, 0))
+	l.Fill = true
+	fr := &frame{child: l, size: geom.Sz(600, 300)}
+	w, run := stage(t, fr)
+	u := stageUI(t, w, run)
+	width := func() float32 {
+		b, _ := u.Bounds(field)
+		return b.Size().W
+	}
+	if got := width(); got != 260 {
+		t.Fatalf("beside, the control is %v wide", got)
+	}
+	fr.size = geom.Sz(300, 300)
+	u.Invalidate()
+	run(1)
+	was := width()
+	for i := range 60 {
+		run(1)
+		now := width()
+		if now < was || now-was > 0.25*40 {
+			t.Fatalf("frame %d: the control went from %v to %v wide", i, was, now)
+		}
+		was = now
+	}
+	if !l.Stacked() || was != 300 {
+		t.Fatalf("stacked %v, the control %v wide, want 300", l.Stacked(), was)
+	}
+	fr.size = geom.Sz(600, 300)
+	u.Invalidate()
+	run(60)
+	if got := width(); got != 260 {
+		t.Fatalf("beside again, the control is %v wide", got)
+	}
+}

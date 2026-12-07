@@ -306,8 +306,9 @@ func (g *DragGhost) paintBadge(p *paint.Painter, th *theme.Live, card geom.Rect)
 	pill := geom.Rc(card.Max.X-w+8, card.Min.Y-h/2, w, h)
 	pop := min(max(g.in.Value(), 0), 1.3)
 	defer p.Push(paint.Scale(pop, pill.Center()))()
-	p.ShadowRRect(pill, h/2, paint.Solid(Accent.Get(th)), paint.Shadow{Offset: geom.Pt(0, 2), Blur: 6, Color: MenuShadow.Get(th)})
-	run.Paint(p, geom.Pt(pill.Min.X+(w-run.Advance)/2, pill.Min.Y+(h-run.Height())/2), ButtonStrongInk.Get(th))
+	accent := Accent.Get(th)
+	p.ShadowRRect(pill, h/2, paint.Solid(accent), paint.Shadow{Offset: geom.Pt(0, 2), Blur: 6, Color: MenuShadow.Get(th)})
+	run.Paint(p, geom.Pt(pill.Min.X+(w-run.Advance)/2, pill.Min.Y+(h-run.Height())/2), InkOn(accent, ButtonStrongInk.Get(th)))
 }
 
 // paintHint draws what a drop would do beside the pointer: a round mark
@@ -331,7 +332,7 @@ func (g *DragGhost) paintHint(p *paint.Painter, th *theme.Live, pointer geom.Poi
 	}
 	dot := geom.Rc(at.X+4, at.Y+(ph-hintSize)/2+4, hintSize-8, hintSize-8)
 	p.RRect(dot, dot.Size().W/2, paint.Solid(mark))
-	paintEffect(p, th, g.hint.Effect, dot.Center(), ButtonStrongInk.Get(th))
+	paintEffect(p, th, g.hint.Effect, dot.Center(), InkOn(mark, ButtonStrongInk.Get(th)))
 	run := g.hintRun.run
 	defer p.Layer(paint.LayerOpts{Bounds: pill, Opacity: 1, Clip: true, Radius: ph / 2})()
 	// With a bar, the words keep the line's top and the bar the room

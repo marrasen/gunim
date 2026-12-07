@@ -358,8 +358,9 @@ func (c *Control) accessName(own string) string {
 	return c.Tooltip
 }
 
-// faintOpacity is how much of a disabled control shows.
-const faintOpacity = 0.4
+// faintOpacity is how much of a disabled control shows: enough that
+// its words still read, at a glance less than those of one that works.
+const faintOpacity = 0.55
 
 // Faint draws what follows faint, as a control that does not apply now is drawn, and returns what ends it. t runs from
 // 0, drawn as it is, to 1, all the way faint: animate it with a spring of the node's own, so a node fades as the
