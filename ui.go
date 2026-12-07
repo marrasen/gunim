@@ -573,7 +573,8 @@ type WindowOptions struct {
 	Owned bool
 	// Root is the node at the top of the tree. A nil Root gets an empty
 	// [Box], and views can be mounted into it later through
-	// [Client.Mount].
+	// [Client.Mount]. A Root that is a [Composite] arrives whole, its
+	// children inserted as for any node.
 	Root Node
 	// Icons are the window's icon at several sizes, for the title bar
 	// and the taskbar. None leaves the system's own.
@@ -593,9 +594,12 @@ type WindowOptions struct {
 	// ask the user first.
 	AskToClose Intent
 	// SystemFrame keeps the system's title bar and frame. Without it a window is chromeless: it gets the title bar
-	// registered with [RegisterTitleBar], which package widget provides, and a node of the application's that is a
-	// [Caption] takes that bar's place. The system goes on moving, snapping, sizing and maximizing the window. With no
-	// title bar registered, or where a system keeps its own, as macOS does for now, the window keeps the system's.
+	// registered with [RegisterTitleBar], which package widget provides. A node of the application's that is a
+	// [MaximizeButton], as package widget's WindowControls is, takes that bar's place, and the application draws its
+	// own title bar. One with no buttons gives an empty MaximizeRect. A [Caption] alone keeps the engine's bar: a menu
+	// bar is a Caption, and under it the window keeps its buttons. The system goes on moving, snapping, sizing and
+	// maximizing the window. With no title bar registered, or where a system keeps its own, as macOS does for now, the
+	// window keeps the system's.
 	SystemFrame bool
 	// Border is the thin line round a chromeless window's edge, where the platform draws one, as Windows 11 does: a
 	// colour of the application's own, or none. Its zero value is the system's; see [UI.SetBorder].
@@ -903,6 +907,12 @@ func newWindow(dw driver.Window, root Node) *Window {
 	w.ui.noteBackNode(rootState)
 	w.ui.noteCameraNode(rootState)
 	w.ui.noteEdgeSwipeNode(rootState)
+	// A composite root arrives whole, as an inserted one does
+	if c, ok := root.(Composite); ok {
+		for _, k := range c.Children() {
+			w.ui.Insert(root, k)
+		}
+	}
 	return w
 }
 

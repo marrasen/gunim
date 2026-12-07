@@ -23,7 +23,7 @@ func RegisterTitleBar(maker func() TitleBar) { newTitleBar = maker }
 // windowFrame is the top of a chromeless window's tree when the engine gives the window a title bar: the bar across
 // the top, and the application's root below it, or under it with [WindowOptions.UnderTitleBar]. The bar steps aside
 // while a node of the application's is a [MaximizeButton], so the application draws its own title bar, and while the
-// window fills its monitor.
+// window fills its monitor. A [Caption] alone keeps the bar: a menu bar is one, and the window keeps its buttons.
 type windowFrame struct {
 	u   *UI
 	bar TitleBar
