@@ -963,6 +963,13 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	card := m.card
 	radius := MenuRadius.Get(th)
 	t := m.in.Value()
+	// Where the menu neither unfolds nor scrolls, its springs fade only
+	// colours, and what they leave in place stays on whole pixels.
+	rest := !m.in.Active() && !m.scroll.offset.Active()
+	unstill := func() {}
+	if !m.in.Active() {
+		unstill = p.Still()
+	}
 	switch {
 	case m.bare:
 		defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: min(1, max(0, t))})()
@@ -987,6 +994,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 		p.RRect(card, 0, paint.Solid(MenuFill.Get(th)))
 		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
 	}
+	unstill()
 
 	bar := float32(0)
 	if m.scroll.scrollable() {
@@ -1000,7 +1008,12 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 		c := MenuHot.Get(th)
 		c.A = uint8(float32(c.A) * hotOn)
 		inset := m.pad
+		unstill := func() {}
+		if rest && !m.hotY.Active() {
+			unstill = p.Still()
+		}
 		p.RRect(geom.Rc(card.Min.X+inset, hotY, card.Size().W-2*inset, m.row), max(0, radius-inset), paint.Solid(c))
+		unstill()
 	}
 	hotInk := inkOr(MenuHotInk, th)
 	// onHot is how far the hot row's fill covers row i, from 0 to 1, for its ink to follow the fill as it glides
@@ -1011,6 +1024,10 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	face, size := faceIn(Font, th), TextSize.Get(th)
 	from, to := m.inView()
 	at, _ := slices.BinarySearch(m.list.lines, from)
+	unstill = func() {}
+	if rest {
+		unstill = p.Still()
+	}
 	for _, i := range m.list.lines[at:] {
 		if i > to || i >= m.len() {
 			break
@@ -1018,6 +1035,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 		y := m.rowY(i) - menuBreak/2
 		p.RRect(geom.Rc(card.Min.X+pad, y, card.Size().W-2*pad, 1), 0, paint.Solid(MenuBorder.Get(th)))
 	}
+	unstill()
 	// The room for an item's text, less its hint's
 	room := card.Size().W - 2*pad - m.gut - m.iconSpace - bar
 	for i := from; i < to; i++ {

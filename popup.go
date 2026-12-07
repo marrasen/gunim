@@ -401,6 +401,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 	}
 	pp.Reset()
 	s.root.toWindow, s.root.drawn = paint.Identity, u.seq
+	u.snapRoot(pp, s.root, f, false)
 	s.root.node.Paint(pp, f, s.root.size, Children{ns: s.root.kids, f: f, s: s.root})
 	pp.PaintFloats()
 	u.setPointerRegion(s)
@@ -611,7 +612,7 @@ func (u *UI) insideWindow(s *surface, anchor geom.Rect, in geom.Insets) geom.Rec
 // openerRect returns s's anchor in the space of the window its opener is in.
 func (u *UI) openerRect(s *surface) geom.Rect {
 	o := s.root.opener
-	a := s.opts.Anchor
+	a := o.drawnRect(s.opts.Anchor)
 	return geom.Rect{Min: o.screenAt(a.Min), Max: o.screenAt(a.Max)}
 }
 

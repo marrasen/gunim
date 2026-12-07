@@ -202,6 +202,18 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
 chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
 
+**Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
+the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
+circle stays where it is asked for. Clips and layers snap the same way. So a 1 px ring covers one row, and a label's
+baseline lands where Chrome puts it. A node a spring moves or resizes is drawn at its fraction, so it glides, and lands
+snapped. While a node's own springs move, the node stays on whole pixels and everything it paints is drawn at its
+fraction, so whatever they slide, scale or place glides. A part they only fade, such as a hover fill or a focus ring that
+neither moves nor grows, goes in `p.Still()`, so it stays on whole pixels through the fade: Button, Chip, the rows of
+NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a part a spring moves or scales under
+`Still`: it would step a whole pixel at a time. Paint a box's fill and ring at the box `Paint` gets. Text needs
+nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
+screen-reader bounds and popup anchors use the drawn box.
+
 ## Motion
 
 Everything moves; nothing jumps once the user can see it.

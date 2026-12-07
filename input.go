@@ -1107,7 +1107,7 @@ func (u *UI) RevealRect(n Node, r geom.Rect) {
 
 // rectIn returns s's box, as the last frame drew it, in a's space.
 func (u *UI) rectIn(s, a *state) geom.Rect {
-	return u.partIn(s, a, geom.Rect{Max: s.size.Point()})
+	return u.partIn(s, a, geom.Rect{Max: s.drawnSize().Point()})
 }
 
 // partIn returns r, in s's space, as the last frame drew s, in a's space.
@@ -1323,7 +1323,7 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 			continue
 		}
 		local := u.local(k, p)
-		if !(geom.Rect{Max: k.size.Point()}).Contains(local) || !k.clip.Contains(p) {
+		if !(geom.Rect{Max: k.drawnSize().Point()}).Contains(local) || !k.clip.Contains(p) {
 			continue
 		}
 		if sh, ok := k.node.(Shaped); ok && !sh.Covers(local) {

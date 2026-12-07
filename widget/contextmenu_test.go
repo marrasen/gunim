@@ -290,13 +290,15 @@ func TestASubmenuOpensLeftWhereTheScreenEndsOnTheRight(t *testing.T) {
 		if flip && right != card.Min.X {
 			t.Fatalf("near the screen's right edge, the submenu's card ends at %v, not at the menu's left edge %v", right, card.Min.X)
 		}
-		if !flip && left != card.Max.X {
-			t.Fatalf("the submenu's card starts at %v, not at the menu's right edge %v", left, card.Max.X)
+		// The menu's card is drawn to the whole pixel nearest its right edge, and the submenu meets it there.
+		if !flip && left != paint.Round(card.Max.X) {
+			t.Fatalf("the submenu's card starts at %v, not at the menu's right edge %v", left, paint.Round(card.Max.X))
 		}
 		if row, first := c.menu.RowRect(1).Min.Y, top+sm.pad; row != first {
 			t.Fatalf("the submenu's first row is at %v, not level with its item at %v", first, row)
 		}
-		if got, onLeft := sm.besideCard(s.anchor); onLeft != flip || got.Min.X != left || got.Min.Y != top {
+		// The menu aims for the card from its laid-out edges, which the drawn ones are within a pixel of.
+		if got, onLeft := sm.besideCard(s.anchor); onLeft != flip || abs32(got.Min.X-left) >= 1 || abs32(got.Min.Y-top) >= 1 {
 			t.Fatalf("the menu takes the submenu's card to be at %v, left %v", got, onLeft)
 		}
 	}

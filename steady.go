@@ -141,10 +141,15 @@ func moveKept(s *state, outer, again paint.Run, p *paint.Painter, seq uint64) {
 // painted the frame before, where the frame carries it and it paints in
 // the same place, inside the same clips, under the same blend; else as
 // usual, keeping the run for the next frame.
-func (u *UI) paintKept(c Child, kp *keeping, p *paint.Painter, f Frame) {
+//
+// unsnapped is the count of nodes drawn off the pixels as they moved
+// before c's own place was settled: a run with any drawn so, c's own
+// included, is drawn again, for them to land snapped. A run is carried
+// only where it was snapped alike, from the same place laid out.
+func (u *UI) paintKept(c Child, kp *keeping, p *paint.Painter, f Frame, unsnapped int) {
 	s := c.n
 	same := kp.carry && kp.laid == u.seq && s.toWindow == kp.toWindow && s.proj == nil && s.clip.Same(kp.clip) &&
-		p.BlendInForce() == kp.blend
+		p.BlendInForce() == kp.blend && s.snapped == kp.snapped
 	if same && !steadyDebug {
 		mark, old := p.Mark(), kp.run
 		if p.Again(kp.run) {
@@ -161,7 +166,8 @@ func (u *UI) paintKept(c Child, kp *keeping, p *paint.Painter, f Frame) {
 	mark, floated, kept := p.Mark(), p.Floated(), u.keptPainted
 	c.paintNode(p, f)
 	kp.run, kp.drawn, kp.toWindow, kp.clip, kp.blend = p.RunFrom(mark), u.seq, s.toWindow, s.clip, p.BlendInForce()
-	kp.ok = s.proj == nil && p.Floated() == floated && u.keptPainted == kept
+	kp.snapped = s.snapped
+	kp.ok = s.proj == nil && p.Floated() == floated && u.keptPainted == kept && u.unsnapped == unsnapped
 	if steadyDebug && same && !p.SameAs(old, mark) {
 		log.Printf("gunim steady: a %T's key held, but its subtree drew otherwise", s.node)
 	}

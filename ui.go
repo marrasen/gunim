@@ -2546,6 +2546,9 @@ type UI struct {
 	touchedBy   []*state
 	touches     uint64
 	keptPainted int
+	// unsnapped counts the nodes drawn where layout put them, off the
+	// pixels, as they moved; see UI.snapPlace.
+	unsnapped int
 	// themeMoved is the frame in which the window's theme last moved.
 	themeMoved uint64
 	// pending holds intents the application has yet to take. See
@@ -3716,7 +3719,7 @@ func (u *UI) placeCaret() {
 	f := u.focus
 	at := geom.Rect{Min: f.screenAt(r.Min), Max: f.screenAt(r.Max)}.Normalized()
 	if bp, ok := u.w.dw.(driver.TextBoxPlacer); ok {
-		box := f.screenRect(geom.Rect{Max: f.size.Point()})
+		box := f.screenRect(geom.Rect{Max: f.drawnSize().Point()})
 		if box != u.boxAt {
 			u.boxAt = box
 			bp.SetTextBox(box)
@@ -3976,6 +3979,7 @@ func (u *UI) paintFrame(fp framePaint) {
 				defer u.painter.Layer(paint.LayerOpts{Bounds: box, Opacity: 1 - gone})()
 			}
 		}
+		u.snapRoot(&u.painter, u.root, f, fp.gone > 0)
 		u.root.node.Paint(&u.painter, f, u.root.size, Children{ns: u.root.kids, f: f, s: u.root})
 		u.painter.PaintFloats()
 	}()

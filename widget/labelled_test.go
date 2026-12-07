@@ -48,7 +48,8 @@ func TestLabelledStacksWhenNarrow(t *testing.T) {
 				t.Fatalf("%s, frame %d: the control jumped from %v to %v", what, i, was, ctl.Min.X)
 			}
 			lb, _ := u.Bounds(l)
-			if abs32(under.at.Y-(lb.Max.Y+Gap.Get(th))) > 0.01 {
+			// Within half a pixel, as one may stand still on whole pixels and the other glide.
+			if abs32(under.at.Y-(lb.Max.Y+Gap.Get(th))) > 0.5 {
 				t.Fatalf("%s, frame %d: what is under starts at %v, %v from the end %v", what, i, under.at.Y, Gap.Get(th), lb.Max.Y)
 			}
 			was = ctl.Min.X
