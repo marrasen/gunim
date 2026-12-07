@@ -67,9 +67,9 @@ type Face struct {
 	// units, all positive.
 	ascent, descent, gap float32
 	fallback             []*Face
-	// zones are where hinted edges line up, measured on first use.
-	zones    []zone
-	zonesSet bool
+	// blues are where hinted edges line up, measured on first use.
+	blues    blues
+	bluesSet bool
 	// colored says which glyphs draw in colours of their own, as they are asked about.
 	colored map[uint32]bool
 	// browser is set for a face that draws with the browser's own fonts.
