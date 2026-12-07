@@ -155,6 +155,8 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 // Paint implements [gunim.Node].
 func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	defer c.faint(p, box)()
+	// Its springs fade colours and the cross; the chip stays on whole pixels.
+	defer p.Still()()
 	th := f.Theme
 	c.size, c.crossX = box, box.W-box.H/2
 	if len(c.Keys) > 0 {

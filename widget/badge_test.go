@@ -29,7 +29,8 @@ func TestBadgeTextFades(t *testing.T) {
 	}
 	keepsBeside := func(i int) {
 		t.Helper()
-		if d := after.at.X - (box().Max.X + Gap.Get(th)); abs32(d) > 0.01 {
+		// Within half a pixel, as one may stand still on whole pixels and the other glide.
+		if d := after.at.X - (box().Max.X + Gap.Get(th)); abs32(d) > 0.5 {
 			t.Fatalf("frame %d: what stands after the badge is %v from its end, want beside it", i, d)
 		}
 	}
@@ -49,8 +50,9 @@ func TestBadgeTextFades(t *testing.T) {
 		run(1)
 		keepsBeside(i)
 		w := box().Size().W
-		// A spring may pass its mark a little as it settles, never far.
-		if w < wasW-0.5 || w-wasW > 0.3*(70-off) {
+		// A spring may pass its mark a little as it settles, never far, and
+		// landing, the badge's edges go to the whole pixels nearest.
+		if w < wasW-1 || w-wasW > 0.3*(70-off) {
 			t.Fatalf("frame %d: the badge %v wide, from %v", i, w, wasW)
 		}
 		wasW = w
@@ -70,7 +72,8 @@ func TestBadgeTextFades(t *testing.T) {
 	b2 := NewBadge("On · 2 in")
 	b2.Ink = Accent
 	stage(t, &frame{child: b2, size: geom.Sz(400, 100)})
-	if want := b2.swap.size.Value().W; abs32(wasW-want) > 0.01 || wasW <= from {
+	// Drawn at rest, each edge is within half a pixel of where it was laid out.
+	if want := b2.swap.size.Value().W; abs32(wasW-want) > 1 || wasW <= from {
 		t.Fatalf("the badge rests %v wide, want %v as the new words, wider than %v", wasW, want, from)
 	}
 	if got, want := b.swap.drawn, Accent.Get(th); got != want {

@@ -754,20 +754,82 @@ func (c Child) SizeMoved() (grew, shrank geom.Size) { return c.n.grew, c.n.shran
 // visible: inside every clipping layer around it, and only when its
 // parent painted it at all.
 func (c Child) Paint(p *paint.Painter) {
-	defer p.Push(paint.Translate(c.n.origin))()
+	u := c.f.u
+	unsnapped := u.unsnapped
+	at, snap := u.snapPlace(c.n, p.Transform(), p.Snap().Shift, c.f.Scale)
+	defer p.Push(paint.Translate(at))()
+	defer p.SetSnap(p.SetSnap(snap))
 	c.n.toWindow = p.Transform()
 	c.n.clip = p.Clip()
 	c.n.proj = p.Projection()
 	c.n.drawn = c.f.seq
 	f := scoped(c.f, c.n.node)
-	if c.f.u.chrome != nil {
-		c.f.u.noteTitleBar(c.n.node, p.Transform(), c.n.size)
+	if u.chrome != nil {
+		u.noteTitleBar(c.n.node, p.Transform(), c.n.size)
 	}
 	if kp := c.n.keep; kp != nil {
-		c.f.u.paintKept(c, kp, p, f)
+		u.paintKept(c, kp, p, f, unsnapped)
 		return
 	}
 	c.paintNode(p, f)
+}
+
+// snapPlace returns where to put node s in its parent's space, which t
+// takes to the window's, scale device pixels to a window pixel: on whole
+// device pixels at rest, as a browser snaps a box. shift is how far the
+// parent is drawn from where layout put it. It returns how s's subtree
+// snaps: how far it is drawn from where layout put it, and the scale its
+// rounded rectangles snap their edges at, from where layout put them,
+// so a box of a fractional size ends on the pixel the next box starts
+// on. s paints in the size it was laid out at, which text wraps to.
+//
+// A node whose place or size changed since the frame before, in a frame
+// that animates, is moving: it is drawn where layout put it, to the fraction
+// of a pixel, so it glides. The frame a spring lands in reports rest, so
+// the node lands snapped in that frame, moved by half a pixel at most
+// from where the spring put it. A node whose own springs moved this
+// frame stays on whole pixels, but its shapes glide: whatever its springs
+// move or scale inside it is drawn to the fraction of a pixel, and a part
+// they only fade snaps under [paint.Painter.Still]. Under a turned or
+// skewed transform nothing snaps.
+func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale float32) (at geom.Point, snap paint.Snap) {
+	at, s.snapped = s.origin, paint.Snap{}
+	k := t.A
+	if scale <= 0 || t.B != 0 || t.D != 0 || k <= 0 || t.E != k {
+		return at, paint.Snap{Shift: shift}
+	}
+	// Where layout put s in the window, without the snapping above it.
+	laid := t.Apply(at).Sub(shift)
+	moving := u.animating && s.drawn != 0 && (laid != s.laidAt || s.size != s.laidSize)
+	s.laidAt, s.laidSize = laid, s.size
+	if moving {
+		u.unsnapped++
+		return at.Sub(shift.Mul(1 / k)), paint.Snap{}
+	}
+	to := geom.Pt(paint.Round(laid.X*scale), paint.Round(laid.Y*scale))
+	if scale != 1 {
+		to = to.Mul(1 / scale)
+	}
+	snap = paint.Snap{Scale: scale, Shift: to.Sub(laid), Glide: s.moved == u.seq}
+	s.snapped = snap
+	if move := snap.Shift.Sub(shift); k == 1 {
+		at = at.Add(move)
+	} else {
+		at = at.Add(move.Mul(1 / k))
+	}
+	return at, snap
+}
+
+// snapRoot starts painting root, a window's root node, at the window's
+// corner, which lies on whole pixels. Its rounded rectangles snap their
+// edges, unless the window fades in or out, scaled.
+func (u *UI) snapRoot(p *paint.Painter, root *state, f Frame, fading bool) {
+	snap := paint.Snap{Scale: f.Scale, Glide: root.moved == u.seq}
+	if fading {
+		snap.Scale = 0
+	}
+	root.snapped = snap
+	p.SetSnap(snap)
 }
 
 // paintNode paints the child's node and its subtree, f its scoped frame.
@@ -802,6 +864,8 @@ type keeping struct {
 	clip     *paint.Clip
 	blend    paint.Blend
 	ok       bool
+	// snapped is how the run was snapped onto whole pixels.
+	snapped paint.Snap
 }
 
 // state is the engine's bookkeeping for one node. It stays inside the
@@ -854,6 +918,12 @@ type state struct {
 	// for a [Steady], what the engine keeps of its subtree.
 	moved uint64
 	keep  *keeping
+	// laidAt is where layout last put the node's origin in the window,
+	// before snapping, and laidSize its size, in the last frame that
+	// painted it, and snapped how that frame snapped what it painted.
+	laidAt   geom.Point
+	laidSize geom.Size
+	snapped  paint.Snap
 	// grew and shrank are what the SizeMovers at and below the node moved
 	// in the last Step.
 	grew, shrank geom.Size
@@ -907,6 +977,30 @@ func clamp(v, lo, hi float32) float32 {
 		return hi
 	}
 	return v
+}
+
+// drawnSize returns the size s showed at in the last frame that drew it:
+// its far edges on the device pixels where its box's far edges, as laid
+// out, snap, as the rounded rectangles it paints at its size do.
+func (s *state) drawnSize() geom.Size { return s.drawnRect(geom.Rect{Max: s.size.Point()}).Size() }
+
+// drawnRect returns r, in s's own space, as the last frame that drew s
+// drew a box over it: its edges on the device pixels where r's edges, as
+// laid out, snap.
+func (s *state) drawnRect(r geom.Rect) geom.Rect {
+	sc, t := s.snapped.Scale, s.toWindow
+	if sc <= 0 {
+		return r
+	}
+	k, o, shift := t.A, t.Apply(geom.Point{}), s.snapped.Shift
+	edge := func(v, o, shift float32) float32 { return (paint.Round((v*k+o-shift)*sc)/sc - o) / k }
+	if (r.Max.X-r.Min.X)*k*sc >= 1 {
+		r.Min.X, r.Max.X = edge(r.Min.X, o.X, shift.X), edge(r.Max.X, o.X, shift.X)
+	}
+	if (r.Max.Y-r.Min.Y)*k*sc >= 1 {
+		r.Min.Y, r.Max.Y = edge(r.Min.Y, o.Y, shift.Y), edge(r.Max.Y, o.Y, shift.Y)
+	}
+	return r
 }
 
 // screenAt returns where p, in s's own space, showed in the window in

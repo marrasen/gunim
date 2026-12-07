@@ -3,6 +3,7 @@ package widget
 import (
 	"image/color"
 	"math"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -188,9 +189,15 @@ func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 
 	func() {
 		defer p.Push(paint.Scale(1-0.1*c.squash.Value(), r.Center()))()
+		unstill := func() {}
+		if !c.squash.Active() {
+			// The ring and the border only fade, so they stay on whole pixels.
+			unstill = p.Still()
+		}
 		c.paintRing(p, r, radius, th)
 		border := anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Ink.Get(th), 0.35*c.hover.Value())
 		p.RRectStroke(r, radius, paint.Solid(FieldFill.Get(th)), paint.Stroke{Width: 1.5, Color: border})
+		unstill()
 		// The fill grows from the middle as the box turns on.
 		if on > 0.01 {
 			grow := min(on, 1)
@@ -246,9 +253,12 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	w, h := SwitchWidth.Get(th), SwitchHeight.Get(th)
 	track := geom.Rc(0, (box.H-h)/2, w, h)
 	on := s.lit.Value()
+	// The ring and the track only fade, so they stay on whole pixels.
+	unstill := p.Still()
 	s.paintRing(p, track, h/2, th)
 	off := anim.Mix(anim.ColorCodec, SwitchOff.Get(th), Ink.Get(th), 0.15*s.hover.Value())
 	p.RRect(track, h/2, paint.Solid(anim.Mix(anim.ColorCodec, off, Accent.Get(th), min(max(on, 0), 1))))
+	unstill()
 
 	// The knob, inset from the track, widens under a press toward the
 	// side it is heading for.
@@ -834,6 +844,11 @@ func (b *tabBar) titleAt(pos geom.Point) int {
 // Focusable implements [gunim.Focusable].
 func (b *tabBar) Focusable() bool { return true }
 
+// Step implements [gunim.Stepper]. The tabs step the springs the bar
+// draws by; the bar says they move, so the underline and the scrolled
+// titles glide, and land on whole pixels.
+func (b *tabBar) Step(time.Duration) bool { return b.t.line.Active() || b.t.off.Active() }
+
 // Handle implements [gunim.Handler]. It takes the clicks on the titles
 // and the keys. A click chooses the title it lets go on, the one it
 // pressed, so a finger that lands on a title to scroll the row chooses
@@ -984,7 +999,9 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	th := f.Theme
 	pad := TabPadding.Get(th)
 	in := t.inset(th)
+	unstill := p.Still()
 	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(FieldBorder.Get(th)))
+	unstill()
 	if t.wide > t.room {
 		// The titles fade where more of them lie past the edge.
 		at, fade := t.off.Value(), ScrollFade.Get(th)
@@ -1011,6 +1028,10 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	line := t.line.Value()
 	p.RRect(geom.Rect{Min: geom.Pt(line.X, t.head-2.5), Max: geom.Pt(line.Y, t.head-0.5)}, 1, paint.Solid(Accent.Get(th)))
 	if r := t.ring.Value(); r > 0.01 && t.selected < len(t.spans) {
+		if !t.off.Active() {
+			// The ring only fades, so it stays on whole pixels.
+			defer p.Still()()
+		}
 		sp := t.spans[t.selected]
 		FocusRing(p, geom.Rc(sp[0]+3, 5, sp[1]-sp[0]-6, t.head-13), FocusRadius.Get(th), r, th)
 	}

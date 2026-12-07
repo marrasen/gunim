@@ -284,7 +284,8 @@ func TestABadgeChangedAgainInItsFadePopsNothing(t *testing.T) {
 				continue
 			}
 			want := runs[c[2]].Advance + 2*widget.BadgePadding.Default()
-			if d := pill.Size().W - want; said[c[2]] < 0.99 || len(said) != 1 || d > 0.5 || d < -0.5 || !w.Still() {
+			// The pill's edges are on whole pixels, each within half a pixel of where it was laid out.
+			if d := pill.Size().W - want; said[c[2]] < 0.99 || len(said) != 1 || d > 1 || d < -1 || !w.Still() {
 				t.Fatalf("%q, after %d frames: the badge says %v, %v wide, want %v, and rests %v", c, after, said, pill.Size().W, want, w.Still())
 			}
 		}

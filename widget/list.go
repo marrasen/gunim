@@ -412,7 +412,13 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if t := l.selShown.Value(); t > 0.001 {
 		c := ListSelected.Get(f.Theme)
 		c.A = uint8(float32(c.A) * min(t, 1))
+		still := func() {}
+		if !l.sel.Active() {
+			// Fading in or out where it stands, the fill stays on whole pixels.
+			still = p.Still()
+		}
 		p.RRect(l.sel.Value(), RowRadius.Get(f.Theme), paint.Solid(c))
+		still()
 	}
 	var lifted gunim.Child
 	up := false
@@ -428,6 +434,9 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	}
 	if _, ok := l.slots[l.cursor]; ok && !l.drag.active {
 		r := l.mark.Value()
+		if !l.mark.Active() {
+			defer p.Still()()
+		}
 		FocusRing(p, geom.Rect{Min: geom.Pt(r.Min.X+3, r.Min.Y), Max: geom.Pt(r.Max.X-3, r.Max.Y)},
 			RowRadius.Get(f.Theme), l.cursorShown(), f.Theme)
 	}

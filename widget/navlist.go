@@ -538,7 +538,10 @@ func (n *NavList) paintRow(p *paint.Painter, th *theme.Live, i int, r geom.Rect)
 		lit = 0
 	}
 	if lit > 0.01 {
+		// Only its colour fades, so the hover stays on whole pixels.
+		still := p.Still()
 		p.RRect(r, radius, paint.Solid(paint.Faded(NavHover.Get(th), min(lit, 1))))
+		still()
 	}
 	t := n.shaped[i]
 	if t == nil {
