@@ -70,9 +70,9 @@ The port is the screen an app author would build today. It uses stock widgets on
 `TestScreenIsStock` walks the tree and fails on any node from outside package `widget`. Where the mockup has a part
 no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Parts out now:
 
-- the tooltip over "New link" (#558),
-- the round avatars with initials (#554),
-- the status dots before "On through" and "You changed 2 things".
+- the tooltip over "New link" (#558).
+
+The round avatars and the status dots are `widget.Box`es.
 
 The sidebar is one `NavList`: captions head its groups, a caption row drawn by a node holds the line about Anna,
 and its rows carry badges of words in their tones (#556).
