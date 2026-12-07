@@ -128,6 +128,15 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 }
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
+// selectedFace returns t's face where a theme sets it, and else [MediumFont]'s, so an app's own medium face carries
+// through to a chosen tab or option.
+func selectedFace(t theme.Token[*text.Face], th *theme.Live) *text.Face {
+	if th.Sets(t.Key()) {
+		return faceIn(t, th)
+	}
+	return faceIn(MediumFont, th)
+}
+
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	if th.Sets(t.Key()) {
 		return t.Get(th)
@@ -199,7 +208,6 @@ func Light() theme.Theme {
 		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x1c}),
 		theme.Set(SegmentedTrack, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(FieldBorder, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
-		theme.Set(TabRule, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(TabCountFill, color.NRGBA{A: 0x0f}),
 		theme.Set(TabCountInk, color.NRGBA{R: 0x5b, G: 0x63, B: 0x72, A: 0xff}),
 		theme.Set(Selection, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
@@ -476,12 +484,13 @@ var (
 	// TabGap is the room between the line under a [Tabs]' titles and its
 	// page.
 	TabGap = theme.Length("tab.gap", 14)
-	// TabRule is the 1 px line along the bottom of the titles, and TabLine how thick the accent line under the
-	// chosen title is.
+	// TabRule is the 1 px line along the bottom of the titles where a theme sets it, and else it is [FieldBorder].
+	// TabLine is how thick the accent line under the chosen title is.
 	TabRule = theme.Color("tab.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	TabLine = theme.Length("tab.line", 2)
-	// TabSelectedFont is the face of the chosen tab's title; the others are in [Font]. Each title takes the room of
-	// the wider of the two, so the titles keep their places as the choice moves.
+	// TabSelectedFont is the face of the chosen tab's title where a theme sets it, and else it is [MediumFont]; the
+	// others are in [Font]. Each title takes the room of the wider of the two, so the titles keep their places as the
+	// choice moves.
 	TabSelectedFont = theme.LazyChoice("tab.font.selected", text.InterMedium)
 	// TabCountFill fills the badge a tab's count sits in, and TabCountInk is the count's colour. The badge takes
 	// [BadgeHeight], [BadgePadding] and [BadgeSize].

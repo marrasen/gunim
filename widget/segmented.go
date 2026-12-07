@@ -39,7 +39,8 @@ var (
 	// SegmentedSelectedInk colours the option on the pill where a theme sets it, and else it is [ButtonStrongInk].
 	SegmentedInk         = theme.Foreground("segmented.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
 	SegmentedSelectedInk = theme.Foreground("segmented.ink.selected", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	// SegmentedSelectedFont is the face of the option on the pill; the others are in [Font]. Each option takes the
+	// SegmentedSelectedFont is the face of the option on the pill where a theme sets it, and else it is
+	// [MediumFont]; the others are in [Font]. Each option takes the
 	// room of the wider of the two, so the options keep their places as the pill moves.
 	SegmentedSelectedFont = theme.LazyChoice("segmented.font.selected", text.InterMedium)
 )
@@ -242,7 +243,7 @@ func (s *Segmented) content(i int, th *theme.Live) float32 {
 	if l := s.label(i); l != "" {
 		size := TextSize.Get(th)
 		w = max(s.shaped[i].shape(faceIn(Font, th), l, size).Advance,
-			s.shapedOn[i].shape(faceIn(SegmentedSelectedFont, th), l, size).Advance)
+			s.shapedOn[i].shape(selectedFace(SegmentedSelectedFont, th), l, size).Advance)
 	}
 	if s.icon(i) != nil {
 		if w > 0 {
@@ -400,12 +401,16 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		if s.label(i) == "" {
 			continue
 		}
-		// Both faces sit centred in the room of the wider.
+		// Both faces sit centred in the room of the wider; where the two are one face, it shows whole.
 		words := max(s.shaped[i].run.Advance, s.shapedOn[i].run.Advance)
+		off, on := 1-near, near
+		if s.shaped[i].face == s.shapedOn[i].face {
+			off, on = 1, 0
+		}
 		for _, r := range [2]struct {
 			run  text.Run
 			show float32
-		}{{fitRun(s.shaped[i].run, &s.ell, room), 1 - near}, {fitRun(s.shapedOn[i].run, &s.ellOn, room), near}} {
+		}{{fitRun(s.shaped[i].run, &s.ell, room), off}, {fitRun(s.shapedOn[i].run, &s.ellOn, room), on}} {
 			if c := fadedBy(ink, r.show); c.A > 0 {
 				r.run.Paint(p, geom.Pt(x+max(0, min(words, room)-r.run.Advance)/2, (h-r.run.Height())/2), c)
 			}

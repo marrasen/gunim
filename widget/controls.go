@@ -961,7 +961,7 @@ func (t *Tabs) iconRoom(i int, th *theme.Live) float32 {
 func (t *Tabs) wordRoom(i int, th *theme.Live) float32 {
 	size := TextSize.Get(th)
 	return max(t.shaped[i].shape(faceIn(Font, th), t.Titles[i], size).Advance,
-		t.shapedOn[i].shape(faceIn(TabSelectedFont, th), t.Titles[i], size).Advance)
+		t.shapedOn[i].shape(selectedFace(TabSelectedFont, th), t.Titles[i], size).Advance)
 }
 
 // followCounts takes up Counts: a badge opens for a count that comes and
@@ -1217,7 +1217,7 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	pad := TabPadding.Get(th)
 	in := t.ruleInset(th)
 	unstill := p.Still()
-	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(TabRule.Get(th)))
+	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(setOr(TabRule, th, FieldBorder.Get(th))))
 	unstill()
 	if t.wide > t.room {
 		// The titles fade where more of them lie past the edge.
@@ -1249,17 +1249,22 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		}
 		room := t.wordRoom(i, th)
 		// The title in its two faces, each where it is centred in the room of the wider: the chosen face fades in as
-		// the title lights.
+		// the title lights. Where the two are one face, it shows whole.
+		off, on := 1-lit, lit
+		if t.shaped[i].face == t.shapedOn[i].face {
+			off, on = 1, 0
+		}
 		for _, r := range [2]struct {
 			run  text.Run
 			show float32
-		}{{t.shaped[i].run, 1 - lit}, {t.shapedOn[i].run, lit}} {
+		}{{t.shaped[i].run, off}, {t.shapedOn[i].run, on}} {
 			if c := fadedBy(ink, r.show); c.A > 0 {
 				r.run.Paint(p, geom.Pt(x+(room-r.run.Advance)/2, mid-r.run.Height()/2), c)
 			}
 		}
 		x += room
-		if open := t.countRoom(i, th); open > 0 {
+		// The badge shows once its room is past the gap before it.
+		if open := t.countRoom(i, th); open > IconGap.Get(th) {
 			t.paintCount(p, i, geom.Pt(x+IconGap.Get(th), mid), open-IconGap.Get(th), flag(t.Disabled, i), th)
 		}
 	}

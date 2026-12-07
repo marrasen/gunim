@@ -360,3 +360,79 @@ func TestASliderShowsItsTicks(t *testing.T) {
 		t.Fatalf("the 15 min label is centred on %v, its tick at %v", c, mid)
 	}
 }
+
+// A theme that sets only FieldBorder, as kakel's does, colours the rule
+// under the tabs with it.
+func TestTheTabRuleFollowsFieldBorder(t *testing.T) {
+	border := color.NRGBA{R: 9, G: 8, B: 7, A: 0xff}
+	tabs := NewTabBar("One", "Two")
+	w, run := stage(t, &frame{child: NewThemed(tabs, theme.Make("app", theme.Set(FieldBorder, border))), size: geom.Sz(300, 60)})
+	run(2)
+	for _, op := range rrects(w.Offscreen().Ops()) {
+		if op.Fill.Solid == border && op.Rect.Size().H == 1 {
+			return
+		}
+	}
+	t.Fatal("no rule in the theme's FieldBorder")
+}
+
+// An app's own medium face carries through to the chosen tab and option,
+// where the theme leaves tab.font.selected and segmented.font.selected
+// unset.
+func TestAChosenTabAndOptionTakeTheAppsMediumFace(t *testing.T) {
+	tabs := NewTabBar("Access", "People")
+	seg := NewSegmented("Everything", "Read only")
+	w, run := stage(t, NewThemed(Column(tabs, seg), theme.Make("app", theme.Set(MediumFont, BoldFont.Default()))))
+	run(2)
+	ops, size := w.Offscreen().Ops(), TextSize.Default()
+	if !shownIn(ops, BoldFont, "Access", size) || !shownIn(ops, BoldFont, "Everything", size) {
+		t.Fatal("want the chosen tab and option in the app's medium face")
+	}
+}
+
+// Where the chosen face is the plain one, every frame of a move draws each
+// title once, at full strength: no fade between two runs of one face.
+func TestOneFaceDrawsOneRunAsTheChoiceMoves(t *testing.T) {
+	tabs := NewTabBar("Access", "People", "Activity")
+	seg := NewSegmented("Everything", "Pick windows")
+	same := theme.Make("plain", theme.Set(TabSelectedFont, Font.Default()), theme.Set(SegmentedSelectedFont, Font.Default()))
+	w, run := stage(t, NewThemed(Column(tabs, seg), same))
+	run(2)
+	u := stageUI(t, w, run)
+	tabs.SetSelected(2, u)
+	seg.SetSelected(1, u)
+	for frame := range 40 {
+		run(1)
+		texts := textOps(w.Offscreen().Ops())
+		if len(texts) != 5 {
+			t.Fatalf("frame %d: drew %d runs, want one per title and option, 5", frame, len(texts))
+		}
+		for _, op := range texts {
+			if op.Color.A != 0xff {
+				t.Fatalf("frame %d: a run is drawn at alpha %d, want whole", frame, op.Color.A)
+			}
+		}
+	}
+}
+
+// As a count's badge opens and closes, no frame records a layer of
+// negative width for it.
+func TestACountBadgeNeverDrawsInsideOut(t *testing.T) {
+	tabs := NewTabBar("Access", "People", "Activity")
+	w, run := stage(t, &frame{child: tabs, size: geom.Sz(500, 60)})
+	run(2)
+	check := func(when string) {
+		for frame := range 60 {
+			run(1)
+			for _, op := range w.Offscreen().Ops() {
+				if l, ok := op.(*paint.LayerOp); ok && (l.Opts.Bounds.Size().W < 0 || l.Opts.Bounds.Size().H < 0) {
+					t.Fatalf("%s, frame %d: a layer over %v", when, frame, l.Opts.Bounds)
+				}
+			}
+		}
+	}
+	tabs.Counts = []int{0, 7}
+	check("opening")
+	tabs.Counts = nil
+	check("closing")
+}
