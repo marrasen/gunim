@@ -1,8 +1,6 @@
 package widget
 
 import (
-	"image/color"
-
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
@@ -52,28 +50,24 @@ func inset(c gunim.Constraints, in geom.Insets, kids gunim.Children) geom.Size {
 	return c.Constrain(geom.Sz(s.W+dw, s.H+dh))
 }
 
-// Card is a rounded panel around its child, from the theme's
-// [CardFill], [CardRadius] and [CardPadding].
+// Card is a rounded panel around its child: a [Box] whose look comes from
+// the theme's [CardFill], [CardRadius], [CardPadding], [CardEdge] and
+// [CardEdgeWidth]. Its fields are the Box's, so a card can take its own
+// fill, edge or shadows.
 type Card struct {
-	child gunim.Node
-	Fill  theme.Token[color.NRGBA]
+	Box
 }
 
 // NewCard returns a card around child.
-func NewCard(child gunim.Node) *Card { return &Card{child: child, Fill: CardFill} }
-
-// Children implements [gunim.Composite].
-func (c *Card) Children() []gunim.Node { return []gunim.Node{c.child} }
-
-// Layout implements [gunim.Node].
-func (c *Card) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
-	return inset(cs, CardPadding.Get(f.Theme), kids)
-}
-
-// Paint implements [gunim.Node].
-func (c *Card) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	p.RRect(geom.Rect{Max: box.Point()}, CardRadius.Get(f.Theme), paint.Solid(c.Fill.Get(f.Theme)))
-	kids.At(0).Paint(p)
+func NewCard(child gunim.Node) *Card {
+	return &Card{Box: Box{
+		Padding:   CardPadding,
+		Fill:      CardFill,
+		Radius:    CardRadius,
+		Edge:      CardEdge,
+		EdgeWidth: CardEdgeWidth,
+		child:     child,
+	}}
 }
 
 // Surface is a window's root: it fills the window with the theme's

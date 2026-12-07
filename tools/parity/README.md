@@ -80,8 +80,8 @@ As widgets gain options (#554 to #560), the port takes them up and keeps every p
 gunim's defaults, Inter and DejaVu Sans Mono, are the mockup's. The menu's caption is set in Inter SemiBold, the
 mockup's weight 600.
 
-The open menu and the tooltip over "New link" (a `Tip`) are views of their own, mounted over the screen where the
-mockup draws them, as gunim has no overlay node yet (#555).
+The open menu and the tooltip over "New link" (a `Tip`) stand in an `Overlay` over the screen, where the mockup
+draws them.
 
 ## Score it blind
 
