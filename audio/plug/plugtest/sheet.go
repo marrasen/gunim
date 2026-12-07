@@ -56,11 +56,17 @@ func Sheet(t testing.TB, view func() gunim.Node, sizes []geom.Size, path string)
 		draw.Src)
 	d := font.Drawer{Dst: sheet, Src: image.White, Face: basicfont.Face7x13}
 	for i, p := range pics {
-		draw.Draw(sheet, p.Bounds().Add(image.Pt(at[i].x, at[i].y+caption)), p, p.Bounds().Min, draw.Src)
+		lay(sheet, p, image.Pt(at[i].x, at[i].y+caption))
 		d.Dot = fixed.P(at[i].x, at[i].y+13)
 		d.DrawString(fmt.Sprintf("%g × %g", sizes[i].W, sizes[i].H))
 	}
 	gunimtest.WritePNG(t, path, sheet)
+}
+
+// lay draws all of p on sheet with its top-left corner at at. A picture's bounds may start before 0, 0, where a
+// popup reaches past the window's left or top edge.
+func lay(sheet, p *image.RGBA, at image.Point) {
+	draw.Draw(sheet, image.Rectangle{Min: at, Max: at.Add(p.Bounds().Size())}, p, p.Bounds().Min, draw.Src)
 }
 
 // Shots writes what a person needs to choose and check the sizes of d's window view into dir: a sheet of the view

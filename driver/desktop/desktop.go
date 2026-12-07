@@ -25,6 +25,7 @@ import (
 
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/driver/internal/render"
+	"github.com/marrasen/gunim/driver/internal/systemtext"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/internal/gl"
@@ -579,7 +580,7 @@ func (d *Driver) openWindow(o driver.Options) (*Window, error) {
 		w.noColor = w.noColor || p.noColor
 		w.textRendering = o.Text.Or(p.textRendering)
 	} else {
-		sys, err := systemText()
+		sys, err := systemtext.Default()
 		if err != nil {
 			_ = gw.Destroy()
 			return nil, err
