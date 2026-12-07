@@ -154,8 +154,9 @@ func appTheme() theme.Theme {
 		theme.Set(widget.BadgeHeight, 20),
 		theme.Set(widget.BadgeSize, 11),
 		theme.Set(widget.BadgeTint, 0.14),
-		theme.Set(widget.TabHeight, 38),
-		theme.Set(widget.TabPadding, geom.Insets{Left: 11, Right: 11}),
+		// The mockup's tabs are 38 px over a 1 px border: 39 in all, the titles centred in the 38 above the rule.
+		theme.Set(widget.TabHeight, 39),
+		theme.Set(widget.TabPadding, geom.Insets{Left: 11, Right: 11, Bottom: 1}),
 		theme.Set(widget.TabRule, cLine),
 		theme.Set(widget.TabSelectedFont, widget.BoldFont.Default()),
 		theme.Set(widget.TabCountFill, rgba(255, 255, 255, 0.06)),
