@@ -15,7 +15,7 @@ func TestBadgeTextFades(t *testing.T) {
 	b := NewBadge("Off")
 	b.Ink = SideFaint
 	after := newSpot(20, 10)
-	w, run := stage(t, &frame{child: Row(newSpot(40, 10), b, after), size: geom.Sz(400, 100)})
+	w, run := stage(t, &frame{child: topRow(newSpot(40, 10), b, after), size: geom.Sz(400, 100)})
 	u := stageUI(t, w, run)
 	th := u.Theme()
 	box := func() geom.Rect { r, _ := u.Bounds(b); return r }

@@ -44,7 +44,7 @@ type Token[T any] struct {
 	// blend, when set, draws the value part way through a switch from
 	// its progress, in place of animating the value itself.
 	blend func(from, to T, p float32) T
-	// fixed marks a token made by [Fixed]: it gives def in every theme.
+	// fixed marks a token made by [Fixed]: def in every theme.
 	fixed bool
 }
 
@@ -102,22 +102,6 @@ func declare[T any](key string, def T, c anim.Codec[T], k Kind) Token[T] {
 	}
 	keys[key] = declared{typ: t, def: def, kind: k}
 	return Token[T]{key: key, def: def, codec: c}
-}
-
-// Fixed returns a token that gives v in every theme: a one-off value for a
-// field that takes a token, as a gap, a padding or a colour that one place
-// alone uses, with no key to declare. A theme cannot set it, and a theme
-// switch leaves it as it is. Its key is "=" and v, so two fixed tokens of
-// the same value are one token, and of different values are two. Make it
-// once, as a view is built, rather than on every frame.
-//
-//	r.Gap = theme.Fixed[float32](12)
-//	b.Fill = theme.Fixed(color.NRGBA{R: 0x1a, G: 0x1d, B: 0x24, A: 0xff})
-//
-// The zero Token gives T's zero value in every theme too, so a field
-// left unset reads as nothing.
-func Fixed[T any](v T) Token[T] {
-	return Token[T]{key: fmt.Sprintf("=%v", v), def: v, fixed: true}
 }
 
 // Color declares a colour token.
@@ -256,6 +240,26 @@ func Declared() map[string]any {
 	return out
 }
 
+// Fixed returns a token that holds v in every theme, for a one-off value a
+// design gives a single place, such as a 7 px gap or a colour seen once:
+//
+//	row.Gap = theme.Fixed[float32](7)
+//	label.Color = theme.Fixed(color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+//
+// No theme sets it and no theme switch moves it, and the user's text size
+// leaves it as it is. Declare a token for a value that should follow the
+// theme or the text size, or that several places share. A fixed token is
+// left out of [Declared] and [Tokens]. Its key starts with "=" and spells
+// out v, or its address where v is a pointer, so a cache keyed on a
+// token's key tells two fixed values apart.
+func Fixed[T any](v T) Token[T] {
+	key := fmt.Sprintf("=%T %v", v, v)
+	if p := reflect.ValueOf(&v).Elem(); p.Kind() == reflect.Pointer {
+		key = fmt.Sprintf("=%T %#x", v, p.Pointer())
+	}
+	return Token[T]{key: key, def: v, fixed: true}
+}
+
 // Key returns the token's name.
 func (t Token[T]) Key() string { return t.key }
 
@@ -272,6 +276,8 @@ func (t Token[T]) Default() T {
 //
 // In a scope, a token the scope's theme leaves out comes from the theme
 // around it, and moves with it.
+//
+// The zero Token, which names nothing, gives T's zero value.
 func (t Token[T]) Get(l *Live) T {
 	if l == nil || t.fixed || t.key == "" {
 		return t.Default()
@@ -299,6 +305,9 @@ func (t Token[T]) Get(l *Live) T {
 // target is where t is heading in th: th's value, or else the theme
 // around it, or else the default.
 func (t Token[T]) target(th Theme, parent *Live) T {
+	if t.fixed || t.key == "" {
+		return t.def
+	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {
 			return typed
@@ -314,7 +323,7 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 // it out, with no animation: where a switch to th is going.
 func (t Token[T]) In(th Theme) T {
 	if t.fixed || t.key == "" {
-		return t.Default()
+		return t.def
 	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {

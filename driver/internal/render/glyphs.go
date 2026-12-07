@@ -26,15 +26,16 @@ const (
 
 // The contrast glyph coverage is enhanced by, for greyscale glyphs and
 // for glyphs on subpixels. Both are set by measuring ink against
-// Chrome's text on Linux at scales 1 and 2 (TestTextInkMatchesChrome).
-// The greyscale contrast fades out for light text, so at 0.2 dark and
-// muted text land within 2% of Chrome's ink while light text keeps its
+// Chrome's text on Linux at scales 1, 1.5 and 2, with glyphs hinted as
+// FreeType's light hinter hints them (TestTextInkMatchesChrome). The
+// greyscale contrast fades out for light text, so at 0.15 dark and
+// muted text land within 1% of Chrome's ink while light text keeps its
 // weight; at 1.0 dark text drew 12% heavier. The subpixel contrast
-// applies to every colour, and at 0.5 lands within 1% of Chrome's
+// applies to every colour, and at 0.4 lands within 2% of Chrome's
 // subpixel text, dark or light. The cells program uses the same two.
 const (
-	greyContrast = 0.2
-	lcdContrast  = 0.5
+	greyContrast = 0.15
+	lcdContrast  = 0.4
 )
 
 // gammaRatios are Direct2D's coefficients for correcting glyph coverage

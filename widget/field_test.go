@@ -358,7 +358,7 @@ func TestAFieldsKeysComeFirst(t *testing.T) {
 		}
 		return false
 	}
-	w, run := stage(t, &frame{child: Row(f), size: geom.Sz(300, 100)})
+	w, run := stage(t, &frame{child: topRow(f), size: geom.Sz(300, 100)})
 	click(w, 10, 10)
 	run(2)
 	w.Input(input.KeyPress{Key: input.KeyEnd})

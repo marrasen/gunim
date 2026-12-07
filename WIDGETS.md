@@ -195,11 +195,11 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 - **Reuse before declaring.** `Ink`, `Accent`, `TextSize`, `Font`, `MonoFont`, `FocusRadius`, `KnobShadow`,
   `ScrollFade` and the fills of buttons, fields, menus and cards cover most needs. A new token is for a look that
   differs on purpose.
+- **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
+  that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
+  An unset token reads as the zero value.
 - **Another package's light values** go in an exported `Light []theme.Entry`, added as
   `widget.Light().With(calendar.Light...)`. `calendar` and `audioui` do this.
-
-**One-off values.** A field that takes a token takes a value used in one place through `theme.Fixed`, with no key
-to declare: `r.Gap = theme.Fixed[float32](12)`. A theme cannot change it. An unset token reads as the zero value.
 
 **Boxes.** `widget.Box` is the CSS `div`: padding, a fill or a top-to-bottom gradient, a radius, an edge drawn inside
 it, drop shadows, a fixed or least size, and the child aligned in the room left. `Card` is a `Box` with the card's
@@ -234,6 +234,11 @@ NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a par
 `Still`: it would step a whole pixel at a time. Paint a box's fill and ring at the box `Paint` gets. Text needs
 nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
 screen-reader bounds and popup anchors use the drawn box.
+
+**Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
+round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
+em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
+keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
 
 ## Motion
 
@@ -275,6 +280,11 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   longer text with `MaxLines` and an ellipsis. Give a tooltip the whole text when it is cut.
 - **Least width.** A node that wraps or shortens implements `widget.Shrinker` (`MinWidth`). `Row` and `Column` shrink
   their children in proportion to their size, and none below its `MinWidth`.
+- **Rows, columns and grids.** `Row` centres its children across it and `Column` puts them at its left, as
+  `Flex.Cross` says; `Flex.Align(n, cross)` places one child its own way, as CSS's align-self. A Flex short of room
+  shrinks its children; with `Shrink` off each keeps its size and the rest runs past its end. Content taller than
+  its window goes in a `Scroll`. `Grid` lays children out in `Px`, `Fr` and `Auto` columns and rows, each child
+  filling its cell, so cards side by side take the height of the tallest.
 - **Popups fit the screen.** Content opened with `UI.OpenPopup` implements `gunim.PopupFitter`: it is told the room
   above, below, left and right of its anchor, and keeps its width and height inside it. A popup with a shadow
   implements `gunim.PopupPadder`.

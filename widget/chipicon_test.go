@@ -13,8 +13,8 @@ func TestAChipShowsItsIconBeforeItsLabel(t *testing.T) {
 	c := NewChip("", "Images")
 	c.Icon = icon.Image
 	c.OnRemove = func(u *gunim.UI) gunim.Intent { return removed{"Images"} }
-	stage(t, Row(plain))
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(400, 40)})
+	stage(t, topRow(plain))
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(400, 40)})
 	if d := c.size.W - plain.size.W; d != IconSize.Default()+IconGap.Default() {
 		t.Fatalf("the chip with an icon is %v wider, want room for the icon and its gap", d)
 	}

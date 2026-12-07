@@ -207,6 +207,8 @@ func factRowOf(label string, v *widget.Label) gunim.Node {
 	l.Color, l.Size = Faint, SmallText
 	v.Size, v.Selectable = SmallText, true
 	row := widget.Row(widget.NewSized(l, 84, 0), v).Grow(v, 1)
+	// The label stands beside the value's first line when the value wraps.
+	row.Cross = widget.CrossStart
 	return row
 }
 

@@ -295,7 +295,7 @@ func TestAColorButtonPaintsItsColour(t *testing.T) {
 func TestAColorButtonWithHexIsAChipWithItsHexAndOpensByOpen(t *testing.T) {
 	b := NewColorButton(color.NRGBA{R: 0x12, G: 0x34, B: 0x56, A: 0xff})
 	b.Label, b.Hex = "Accent", true
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(400, 40)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(400, 40)})
 	u := stageUI(t, w, run)
 	if b.size.H != ControlHeight.Default() || b.size.W < ColorChipWidth.Default()*2 {
 		t.Fatalf("the button is %v", b.size)
@@ -316,7 +316,7 @@ func TestAColorButtonWithHexIsAChipWithItsHexAndOpensByOpen(t *testing.T) {
 func TestAMenuButtonWithAnIconAloneIsSquareAndNamedByItsTooltip(t *testing.T) {
 	b := NewMenuButton("", Labels("Import…", "Export…"))
 	b.Icon, b.Tooltip = icon.Ellipsis, "Import and export"
-	_, run := stage(t, &frame{child: Row(b), size: geom.Sz(400, 60)})
+	_, run := stage(t, &frame{child: topRow(b), size: geom.Sz(400, 60)})
 	run(1)
 	if b.size.W != b.size.H || b.size.H != ButtonHeight.Default() {
 		t.Fatalf("the button is %v, want a square as tall as a button", b.size)
@@ -329,7 +329,7 @@ func TestAMenuButtonWithAnIconAloneIsSquareAndNamedByItsTooltip(t *testing.T) {
 func TestAFieldWithAHeightIsThatTall(t *testing.T) {
 	f := NewTextField()
 	f.Height = ControlHeight
-	_, run := stage(t, &frame{child: Row(f), size: geom.Sz(400, 60)})
+	_, run := stage(t, &frame{child: topRow(f), size: geom.Sz(400, 60)})
 	run(1)
 	if f.size.H != ControlHeight.Default() {
 		t.Fatalf("the field is %v tall", f.size.H)

@@ -1,8 +1,8 @@
 package main
 
 // screen.go builds kakel's Sharing page, the screen in mockup/index.html, from gunim's stock widgets. Every colour,
-// size and font comes from theme tokens: the app's theme sets gunim's own, and the few values gunim has no token
-// for get tokens of the app's own. Nothing here paints: where the mockup has a part no stock widget draws yet, the
+// size and font comes from theme tokens: the app's theme sets gunim's own, the few values gunim has no token for get
+// tokens of the app's own, and one-off lengths are theme.Fixed. Nothing here paints: where the mockup has a part no stock widget draws yet, the
 // part is left out and a comment names the issue that adds it.
 
 import (
@@ -110,7 +110,8 @@ func appTheme() theme.Theme {
 
 // ---- small helpers ----------------------------------------------------------
 
-// row and col are a Flex across and down with gap px between children.
+// row and col are a Flex across and down with gap px between children. A row centres its children down it, as
+// the mockup's rows do with align-items: center.
 func row(gap float32, kids ...gunim.Node) *widget.Flex {
 	f := widget.Row(kids...)
 	f.Gap = length(gap)
@@ -130,8 +131,7 @@ func fill(f *widget.Flex, spacer *widget.Spacer) *widget.Flex { return f.Grow(sp
 // pad insets child by top, right, bottom and left px, as CSS padding gives them.
 func pad(child gunim.Node, top, right, bottom, left float32) *widget.Pad {
 	p := widget.NewPad(child)
-	in := geom.Insets{Top: top, Right: right, Bottom: bottom, Left: left}
-	p.Padding = theme.Insets(fmt.Sprintf("sharing.pad.%g.%g.%g.%g", top, right, bottom, left), in)
+	p.Padding = theme.Fixed(geom.Insets{Top: top, Right: right, Bottom: bottom, Left: left})
 	return p
 }
 
@@ -210,11 +210,11 @@ func strong(s string, ink theme.Token[color.NRGBA]) *widget.Label {
 
 // sized is a line of text at size px.
 func sized(l *widget.Label, size float32) *widget.Label {
-	l.Size = theme.FontSize(fmt.Sprintf("sharing.size.%g", size), size)
+	l.Size = theme.Fixed(size)
 	return l
 }
 
-func length(v float32) theme.Token[float32] { return theme.Length(fmt.Sprintf("sharing.len.%g", v), v) }
+func length(v float32) theme.Token[float32] { return theme.Fixed(v) }
 
 func glyph(i *icon.Icon, size float32, ink theme.Token[color.NRGBA]) gunim.Node {
 	n := widget.NewIcon(i, "")
@@ -263,11 +263,13 @@ func titleBar() gunim.Node {
 
 // ---- sidebar ----------------------------------------------------------------
 
-// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. The mockup spaces
-// its letters by 0.06 em; gunim has no letter spacing yet (#552).
+// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. Its letters are
+// spaced by 0.06 em, as the mockup's.
 func groupHead(s string, plus bool) gunim.Node {
 	sp := widget.NewSpacer()
-	kids := []gunim.Node{sized(strong(strings.ToUpper(s), inkQuiet), 11), sp}
+	head := sized(strong(s, inkQuiet), 11)
+	head.Upper, head.Tracking = true, 0.06
+	kids := []gunim.Node{head, sp}
 	if plus {
 		kids = append(kids, glyph(icon.Plus, 14, inkQuiet))
 	}
@@ -339,6 +341,7 @@ func sp0() gunim.Node { return widget.NewSpacer() }
 
 func header() gunim.Node {
 	title := sized(strong("Pair work", widget.Ink), 20)
+	title.Tracking, title.LineHeight = -0.01, 26
 	live := widget.NewBadge("Live")
 	live.Ink = inkGreen
 	on := widget.NewSwitch("")
@@ -373,6 +376,7 @@ func tabs() gunim.Node {
 // line under it unless it is the last.
 func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	about := sized(label(desc, inkQuiet), 13)
+	about.LineHeight = 18
 	left := widget.NewSized(col(4, sized(strong(title, widget.Ink), 15), about), 220, 0)
 	r := row(28, left, body).Grow(body, 1)
 	r.Cross = widget.CrossStart
@@ -382,11 +386,30 @@ func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	return pad(ruled(r, geom.Insets{Bottom: 20}, widget.EdgeBottom), 0, 0, 20, 0)
 }
 
+// choice is one of the two ways in, a card with its icon, title and what it means, ringed in the line's colour; the
+// chosen one has the accent's soft fill and a ring 1.5 px wide in the accent. The mockup's cards are a radio group; a
+// stock RadioGroup stacks its cards in a column (#557 adds a row), so these are plain cards side by side.
+func choice(on bool, i *icon.Icon, title, desc string) gunim.Node {
+	words := col(2, strong(title, widget.Ink), sized(label(desc, inkSoft), 12))
+	r := row(12, glyph(i, 18, inkSoft), words).Grow(words, 1)
+	r.Cross = widget.CrossStart
+	c := widget.NewCard(r)
+	c.Radius = theme.Fixed[float32](10)
+	c.Padding = theme.Fixed(geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14})
+	c.Edge = line
+	if on {
+		c.Fill = theme.Fixed(rgba(35, 45, 67, 1)) // the accent at 14% over the panel
+		c.Edge, c.EdgeWidth = widget.Accent, theme.Fixed[float32](1.5)
+	}
+	return c
+}
+
 func sectionReach() gunim.Node {
-	choices := widget.NewRadioGroup(
-		widget.RadioItem{Label: "Through a relay", Detail: "From anywhere. The relay passes bytes along and can't read them."},
-		widget.RadioItem{Label: "A port on this network", Detail: "Same network, or a VPN such as Tailscale."},
-	)
+	// Two cards in equal columns, each as tall as the taller, as the mockup's grid-template-columns: 1fr 1fr.
+	choices := widget.NewGrid([]widget.Track{widget.Fr(1), widget.Fr(1)},
+		choice(true, icon.RadioTower, "Through a relay", "From anywhere. The relay passes bytes along and can't read them."),
+		choice(false, icon.Wifi, "A port on this network", "Same network, or a VPN such as Tailscale."))
+	choices.ColumnGap = length(12)
 	relay := widget.NewDropdown([]widget.MenuItem{{Label: "relay.example.com", Icon: icon.Server, Hint: "12 ms · Stockholm"}})
 	body := col(0, choices, pad(sized(label("Relay", inkSoft), 12), 14, 0, 6, 0), relay)
 	return section("Where they reach it", "How another kakel finds this one.", body, false)
@@ -397,13 +420,19 @@ func sectionReach() gunim.Node {
 func option(title, desc string, extra, right gunim.Node, first bool) gunim.Node {
 	c := widget.NewCheckbox(title)
 	c.SetChecked(true, nil)
-	kids := []gunim.Node{c, pad(label(desc, inkQuiet), 0, 0, 0, 24)}
+	about := label(desc, inkQuiet)
+	about.LineHeight = 18
+	kids := []gunim.Node{c, pad(about, 0, 0, 0, 24)}
 	if extra != nil {
 		kids = append(kids, pad(extra, 6, 0, 0, 24))
 	}
 	var n gunim.Node = col(2, kids...)
 	if right != nil {
-		n = row(12, n, right).Grow(n, 1)
+		// The row's children stand at its top, and what goes with the option in the middle, as the mockup's
+		// .oa { align-self: center }.
+		r := row(12, n, right).Grow(n, 1).Align(right, widget.CrossCenter)
+		r.Cross = widget.CrossStart
+		n = r
 	}
 	var sides widget.Sides
 	if !first {
@@ -444,7 +473,9 @@ func sectionWho() gunim.Node {
 func sectionLinks() gunim.Node {
 	s := widget.NewSlider(0, 1)
 	s.SetValue(.34, nil)
-	value := widget.NewSized(strong("15 min", widget.Ink), 60, 0)
+	figure := strong("15 min", widget.Ink)
+	figure.Features = "tnum"
+	value := widget.NewSized(figure, 60, 0)
 	// The ticks under the slider: a stock slider has no tick labels yet (#559), so they are a row of labels.
 	a, b, c := widget.NewSpacer(), widget.NewSpacer(), widget.NewSpacer()
 	ticks := row(0, sized(label("1 min", inkQuiet), 12), a, sized(label("15 min", inkQuiet), 12), b,

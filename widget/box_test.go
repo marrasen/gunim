@@ -229,6 +229,15 @@ func TestABoxIsSteadyWhileItsChildIs(t *testing.T) {
 	if _, ok := NewBox(nil).SteadyKey(f); !ok {
 		t.Error("an empty box says it may draw differently")
 	}
+	if _, ok := NewOverlay(steady).Add(newSpot(1, 1), AtCenter, geom.Point{}).SteadyKey(f); ok {
+		t.Error("an overlay with a child that has no key says it draws the same")
+	}
+	o := NewOverlay(steady).Add(NewBox(nil), AtCenter, geom.Point{})
+	k1, ok = o.SteadyKey(f)
+	n++
+	if k2, _ := o.SteadyKey(f); !ok || k1 == k2 {
+		t.Errorf("an overlay of steady parts gives keys %v and %v as its base's changes, want them apart", k1, k2)
+	}
 }
 
 // A box laid out on a half pixel stands on whole pixels at rest, through every frame of a theme switch that glides
@@ -469,5 +478,60 @@ func TestAnOverlaysChildSpringsToANewPlace(t *testing.T) {
 	run(1)
 	if _, ok := o.items[never]; ok || len(o.nodes) != 2 {
 		t.Fatalf("a child added once the overlay showed, and never inserted, is kept: %d nodes", len(o.nodes))
+	}
+}
+
+// A Box round a still Steady child, and an Overlay of them, are carried from the frame before while something beside
+// them moves, in a Grid's cell and in a stretched Row as in a Column: neither the box's child nor the overlay's base
+// and children are laid out or painted again. The frame a key changes lays a boxed child out as often as a bare one.
+func TestBoxesAndOverlaysInAGridOrARowAreCarried(t *testing.T) {
+	cases := map[string]func(kids ...gunim.Node) gunim.Node{
+		"column":     func(kids ...gunim.Node) gunim.Node { return Column(append(kids, mover{})...) },
+		"grid of Fr": func(kids ...gunim.Node) gunim.Node { return NewGrid([]Track{Fr(1), Fr(1)}, append(kids, mover{})...) },
+		"grid of Auto": func(kids ...gunim.Node) gunim.Node {
+			return NewGrid([]Track{Auto(), Auto()}, append(kids, mover{})...)
+		},
+		"stretched row": func(kids ...gunim.Node) gunim.Node {
+			r := Row(append(kids, mover{})...)
+			r.Cross = CrossStretch
+			return &open{child: r, w: 400}
+		},
+		"row aligned": func(kids ...gunim.Node) gunim.Node {
+			r := Row(append(kids, mover{})...)
+			for _, k := range kids {
+				r.Align(k, CrossStretch)
+			}
+			return r
+		},
+	}
+	key := 1
+	keyed := func(n gunim.Node) gunim.Node { return NewSteady(n, func(gunim.Frame) (any, bool) { return key, true }) }
+	for name, build := range cases {
+		key = 1
+		boxed, base, over, bare := &counted{size: geom.Sz(50, 20)}, &counted{size: geom.Sz(60, 40)},
+			&counted{size: geom.Sz(10, 10)}, &counted{size: geom.Sz(50, 20)}
+		b := NewBox(keyed(boxed))
+		b.Fill, b.Edge, b.Padding = theme.Fixed(color.NRGBA{R: 9, A: 0xff}), theme.Fixed(color.NRGBA{G: 9, A: 0xff}),
+			theme.Fixed(geom.Uniform(4))
+		b.Align = AtCenter
+		o := NewOverlay(keyed(base)).Add(keyed(over), AtTopRight, geom.Pt(-2, 2))
+		bareKeyed := keyed(bare)
+		_, run := stage(t, &frame{child: build(b, bareKeyed, o), size: geom.Sz(400, 300)})
+		run(5)
+		all := func() [6]int {
+			return [6]int{boxed.laid, boxed.painted, base.laid, base.painted, over.laid, over.painted}
+		}
+		was := all()
+		run(30)
+		if now := all(); now != was {
+			t.Errorf("%s: in 30 frames the still parts were laid out and painted %v times, then %v; want none", name, was, now)
+		}
+		key = 2
+		laid, bareLaid := boxed.laid, bare.laid
+		run(1)
+		if boxed.laid-laid != bare.laid-bareLaid || boxed.laid == laid {
+			t.Errorf("%s: the frame its key changed laid the boxed child out %d times, and a bare one %d",
+				name, boxed.laid-laid, bare.laid-bareLaid)
+		}
 	}
 }

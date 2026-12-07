@@ -37,33 +37,50 @@ type cacheKey struct {
 	s    string
 	// shaped says the answer is a [Face.Shape] run rather than a
 	// [Face.Layout] paragraph.
-	shaped                  bool
-	size, lineHeight, width uint32
-	align                   Align
-	maxLines                int
-	gen                     uint64
+	shaped                                              bool
+	size, lineHeight, lineScale, tracking, scale, width uint32
+	features                                            string
+	align                                               Align
+	maxLines                                            int
+	gen                                                 uint64
 }
 
 // layoutKey is the key for a [Face.Layout]. Arguments the layout treats
 // alike share a key: every width but one above zero sets lines unbroken,
-// a line height of zero or less is 1, and a line limit of zero or less
+// a line scale is read only without a line height and is 1 at zero or
+// less, a scale of zero or less is 1, and a line limit of zero or less
 // is none.
 func layoutKey(f *Face, s string, st Style, width float32) cacheKey {
 	if !(width > 0) {
 		width = 0
 	}
-	if st.LineHeight <= 0 {
-		st.LineHeight = 1
+	if !(st.LineHeight > 0) {
+		st.LineHeight = 0
+		if !(st.LineScale > 0) {
+			st.LineScale = 1
+		}
+	} else {
+		st.LineScale = 0
+	}
+	if !(st.Scale > 0) {
+		st.Scale = 1
 	}
 	st.MaxLines = max(st.MaxLines, 0)
 	return cacheKey{
 		face: f, s: s, size: math.Float32bits(st.Size), lineHeight: math.Float32bits(st.LineHeight),
+		lineScale: math.Float32bits(st.LineScale), tracking: math.Float32bits(st.Tracking),
+		scale: math.Float32bits(st.Scale), features: st.Features,
 		width: math.Float32bits(width), align: st.Align, maxLines: st.MaxLines, gen: generation.Load(),
 	}
 }
 
-func shapeKey(f *Face, s string, size float32) cacheKey {
-	return cacheKey{face: f, s: s, shaped: true, size: math.Float32bits(size), gen: generation.Load()}
+// shapeKey is the key for a [Face.ShapeStyle], which reads st's Size,
+// Tracking and Features only.
+func shapeKey(f *Face, s string, st Style) cacheKey {
+	return cacheKey{
+		face: f, s: s, shaped: true, size: math.Float32bits(st.Size), tracking: math.Float32bits(st.Tracking),
+		features: st.Features, gen: generation.Load(),
+	}
 }
 
 // cacheEntry is one answer, in a list from the most recently used to the
@@ -130,6 +147,7 @@ func (c *layoutCache) put(e *cacheEntry) {
 	// The text may be a slice of a much longer string; the key keeps a
 	// copy of its own, so the cache holds no more than it counts.
 	e.key.s = strings.Clone(e.key.s)
+	e.key.features = strings.Clone(e.key.features)
 	c.entries[e.key] = e
 	c.pushFront(e)
 	c.cost += e.cost

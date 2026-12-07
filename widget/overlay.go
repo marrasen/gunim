@@ -32,6 +32,10 @@ import (
 // fast it moves. As the base changes size, the children keep to their
 // places at once. A child that arrives shows at its place at once.
 //
+// While its base and every child are [gunim.Steady], up to seven
+// children, the overlay is too: it is carried from frame to frame while
+// all their keys hold.
+//
 //	o := widget.NewOverlay(avatar)
 //	o.Add(dot, widget.AtBottomRight, geom.Pt(2, 2))
 type Overlay struct {
@@ -111,6 +115,28 @@ func (o *Overlay) Place(n gunim.Node, at Align, offset geom.Point, u *gunim.UI) 
 // the order they were added.
 func (o *Overlay) Children() []gunim.Node { return o.nodes }
 
+// overlayKey holds the keys of an overlay's base and children.
+type overlayKey [8]any
+
+// SteadyKey implements [gunim.Steady]: an overlay draws the same while its
+// base and every child do, up to seven children.
+func (o *Overlay) SteadyKey(f gunim.Frame) (any, bool) {
+	var key overlayKey
+	if len(o.nodes) > len(key) {
+		return nil, false
+	}
+	for i, n := range o.nodes {
+		s, ok := n.(gunim.Steady)
+		if !ok {
+			return nil, false
+		}
+		if key[i], ok = s.SteadyKey(f); !ok {
+			return nil, false
+		}
+	}
+	return key, true
+}
+
 // Step implements [gunim.Animator].
 func (o *Overlay) Step(dt time.Duration) bool {
 	moving := false
@@ -145,6 +171,7 @@ func (o *Overlay) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children
 			// A child inserted with UI.Insert alone covers the base.
 			it = &overlaid{shift: anim.NewPoint(geom.Point{})}
 			o.items[n] = it
+			o.nodes = append(slices.Clip(o.nodes), n)
 		}
 		it.size = kid.Layout(it.at.within(gunim.Tight(size)))
 		kid.Place(it.at.spot(size, it.size).Add(it.off).Add(it.shift.Value()))

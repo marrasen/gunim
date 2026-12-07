@@ -18,7 +18,7 @@ type picked struct{ Item int }
 func TestAClickOnAChipsCrossRemovesIt(t *testing.T) {
 	c := NewChip("level", "error")
 	c.OnRemove = func(u *gunim.UI) gunim.Intent { return removed{"error"} }
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(400, 40)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(400, 40)})
 	click(w, 5, 12)
 	run(1)
 	if got := sent(w); len(got) != 0 {
@@ -101,7 +101,7 @@ func TestAMenuButtonThatStaysOpenTicksWhatIsPicked(t *testing.T) {
 	b := NewMenuButton("Files", Labels("app.log", "app.log.1", "app.log.2"))
 	b.StayOpen = true
 	b.OnPick = func(i int, u *gunim.UI) gunim.Intent { return picked{i} }
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(400, 300)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(400, 300)})
 	click(w, 10, 10)
 	run(10)
 	if !b.IsOpen() {
@@ -163,7 +163,7 @@ func TestAMenuButtonsOnPickHearsThePick(t *testing.T) {
 		got = i
 		return nil
 	}
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(400, 300)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(400, 300)})
 	click(w, 10, 10)
 	run(10)
 	w.Input(input.KeyPress{Key: input.KeyDown})
@@ -181,7 +181,7 @@ func TestAChipTakesTheKeyboardAndDeleteRemovesIt(t *testing.T) {
 	for _, key := range []input.Key{input.KeyDelete, input.KeyBackspace} {
 		c := NewChip("level", "error")
 		c.OnRemove = func(u *gunim.UI) gunim.Intent { return removed{"error"} }
-		w, run := stage(t, &frame{child: Row(c), size: geom.Sz(400, 40)})
+		w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(400, 40)})
 		focused := focusProbe(t, w, run)
 		tab(w, run, 0)
 		if f := focused(); f != c {
@@ -213,7 +213,7 @@ func TestAChipHidesItsCrossOverFrames(t *testing.T) {
 	c := NewChip("", "Ctrl+K")
 	gone := 0
 	c.OnRemove = func(*gunim.UI) gunim.Intent { gone++; return nil }
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(300, 100)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(300, 100)})
 	run(1)
 	width := c.size.W
 	do(t, w, func(u *gunim.UI) { c.SetCross(false, u) })
@@ -248,7 +248,7 @@ func TestAChipHidesItsCrossOverFrames(t *testing.T) {
 func TestAChipOfKeysHoldsStill(t *testing.T) {
 	c := NewChip("", "Ctrl+K")
 	c.Keys = []string{"Ctrl", "K"}
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(300, 100)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(300, 100)})
 	run(1)
 	width := c.size.W
 	do(t, w, func(u *gunim.UI) { c.SetCross(false, u) })

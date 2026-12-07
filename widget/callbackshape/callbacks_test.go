@@ -99,6 +99,8 @@ var structs = []any{
 	(*widget.Echo)(nil),
 	(*widget.EmojiPicker)(nil),
 	(*widget.Flex)(nil),
+	(*widget.Grid)(nil),
+	(*widget.Track)(nil),
 	(*widget.Fold)(nil),
 	(*widget.Form)(nil),
 	(*widget.GridColumn)(nil),

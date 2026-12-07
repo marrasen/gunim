@@ -57,8 +57,8 @@ Ink is the sum over a shot's pixels of how far each pixel's luma moved from the 
 over the share the text's colour moves it. A ratio of 1.000 means the same weight. The PNGs go to `gunim-parity/ink`
 in the system's temp folder, or `-out`.
 
-On Linux with greyscale Chrome 153 (#548), gunim reads 0.997 dark, 0.999 muted and 0.954 light at zoom 1, and 0.982,
-0.982 and 0.959 at zoom 2.
+On Linux with greyscale Chrome 153 and FreeType-style hinting (#553), gunim reads 1.001 dark, 1.007 muted and 0.970
+light at zoom 1, and 1.006, 1.009 and 0.989 at zoom 2.
 
 ## Rules for the port
 
