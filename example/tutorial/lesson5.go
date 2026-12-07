@@ -94,6 +94,7 @@ func buildLesson5(Look) *lookPage {
 			theme.Set(widget.Ink, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})))
 	left := widget.Column(light, buttons)
 	row := widget.Row(left, callout).Grow(left, 1).Grow(callout, 1)
+	row.Cross = widget.CrossStart
 	return &lookPage{
 		page:  newPage(4, lesson5Intro, row, lesson5Source),
 		light: light,

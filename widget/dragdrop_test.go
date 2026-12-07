@@ -29,6 +29,7 @@ func dropStage(t *testing.T) (*gunim.Window, *Draggable, *DropTarget, func(int))
 	}
 	target.OnDrop = func(e input.Drop, u *gunim.UI) gunim.Intent { return dropped{e.Data, e.Paths} }
 	row := Row(d, target).Grow(d, 1).Grow(target, 1)
+	row.Cross = CrossStart
 	w, run := stage(t, &frame{child: row, size: geom.Sz(400, 200)})
 	return w, d, target, run
 }

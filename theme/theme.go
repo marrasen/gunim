@@ -44,6 +44,8 @@ type Token[T any] struct {
 	// blend, when set, draws the value part way through a switch from
 	// its progress, in place of animating the value itself.
 	blend func(from, to T, p float32) T
+	// fixed marks a token made by [Fixed]: def in every theme.
+	fixed bool
 }
 
 var (
@@ -238,6 +240,26 @@ func Declared() map[string]any {
 	return out
 }
 
+// Fixed returns a token that holds v in every theme, for a one-off value a
+// design gives a single place, such as a 7 px gap or a colour seen once:
+//
+//	row.Gap = theme.Fixed[float32](7)
+//	label.Color = theme.Fixed(color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+//
+// No theme sets it and no theme switch moves it, and the user's text size
+// leaves it as it is. Declare a token for a value that should follow the
+// theme or the text size, or that several places share. A fixed token is
+// left out of [Declared] and [Tokens]. Its key starts with "=" and spells
+// out v, or its address where v is a pointer, so a cache keyed on a
+// token's key tells two fixed values apart.
+func Fixed[T any](v T) Token[T] {
+	key := fmt.Sprintf("=%T %v", v, v)
+	if p := reflect.ValueOf(&v).Elem(); p.Kind() == reflect.Pointer {
+		key = fmt.Sprintf("=%T %#x", v, p.Pointer())
+	}
+	return Token[T]{key: key, def: v, fixed: true}
+}
+
 // Key returns the token's name.
 func (t Token[T]) Key() string { return t.key }
 
@@ -254,8 +276,10 @@ func (t Token[T]) Default() T {
 //
 // In a scope, a token the scope's theme leaves out comes from the theme
 // around it, and moves with it.
+//
+// The zero Token, which names nothing, gives T's zero value.
 func (t Token[T]) Get(l *Live) T {
-	if l == nil {
+	if l == nil || t.fixed || t.key == "" {
 		return t.Default()
 	}
 	s, ok := l.slots[t.key]
@@ -281,6 +305,9 @@ func (t Token[T]) Get(l *Live) T {
 // target is where t is heading in th: th's value, or else the theme
 // around it, or else the default.
 func (t Token[T]) target(th Theme, parent *Live) T {
+	if t.fixed || t.key == "" {
+		return t.def
+	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {
 			return typed
@@ -295,6 +322,9 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 // In returns the token's value in th, or its default where th leaves
 // it out, with no animation: where a switch to th is going.
 func (t Token[T]) In(th Theme) T {
+	if t.fixed || t.key == "" {
+		return t.def
+	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {
 			return typed

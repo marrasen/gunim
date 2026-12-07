@@ -626,6 +626,12 @@ type Frame struct {
 	u *UI
 }
 
+// Measuring reports whether the node is laid out only to be measured, by
+// [Child.Measure]: the Layout that follows lays it out to be shown. A node
+// whose Layout moves springs, as children gliding to new places, or keeps
+// what it was laid out at, leaves them be while measured.
+func (f Frame) Measuring() bool { return f.u != nil && f.u.measuring > 0 }
+
 // Number counts frames: it is one more than the frame before's. A node
 // can tell from it whether something was drawn in the frame just
 // before this one.
@@ -718,15 +724,68 @@ func (c Child) Node() Node { return c.n.node }
 func (c Child) Presence() Presence { return c.n.presence }
 
 // Layout lays the child out within cs and returns the size it chose.
+//
+// A container lays each child it shows out once a frame, at the
+// constraints it is placed by: a [Steady] child is carried from the frame
+// before only where it was laid out once, as now. To try a child at other
+// constraints first, as to find a row's height, use [Child.Measure].
 func (c Child) Layout(cs Constraints) geom.Size {
+	if u := c.f.u; u != nil && u.measuring > 0 {
+		// Inside a measure, what is laid out is only measured.
+		return c.Measure(cs)
+	}
 	f := scoped(c.f, c.n.node)
 	if k, ok := c.n.node.(Steady); ok && c.f.u.carries(c.n, k, cs, f) {
 		c.n.laid = c.f.seq
+		c.n.keep.note(cs, c.n.size, c.n.keep.key, c.f.seq)
 		return c.n.size
 	}
 	c.n.laid = c.f.seq
 	c.n.size = c.n.node.Layout(cs, f, Children{ns: c.n.kids, f: f, s: c.n})
+	if kp := c.n.keep; kp != nil && kp.key != nil {
+		kp.note(cs, c.n.size, kp.key, c.f.seq)
+	}
 	return c.n.size
+}
+
+// Measure returns the size the child takes within cs, as [Child.Layout]
+// would return it, for a container to size its rows and columns before it
+// lays its children out. A [Steady] child whose key and the rest say it
+// lays out as before gives the size it took then, without laying out its
+// subtree, so it is still carried by the Layout that follows. A child
+// measured at cs again in the same frame gives the same size at no cost.
+//
+// Measuring may lay the child's subtree out at cs: lay the child out with
+// [Child.Layout] after measuring it, before it is placed or painted. A
+// container measures only the children it cannot size otherwise: for a
+// child that is no [Steady], a measure costs a whole layout.
+func (c Child) Measure(cs Constraints) geom.Size {
+	u, n := c.f.u, c.n
+	if u == nil {
+		return n.node.Layout(cs, c.f, Children{ns: n.kids, f: c.f, s: n})
+	}
+	if n.measured == c.f.seq && n.measuredCS == cs {
+		return n.measuredSize
+	}
+	f := scoped(c.f, n.node)
+	k, steady := n.node.(Steady)
+	if steady {
+		if s, ok := u.remembered(n, k, cs, f); ok {
+			n.measured, n.measuredCS, n.measuredSize = c.f.seq, cs, s
+			return s
+		}
+	}
+	u.measuring++
+	s := n.node.Layout(cs, f, Children{ns: n.kids, f: f, s: n})
+	u.measuring--
+	n.measured, n.measuredCS, n.measuredSize = c.f.seq, cs, s
+	if steady {
+		// The subtree was laid out at cs: the Layout that follows lays it
+		// out again, in place of carrying it as it was.
+		u.remember(n, k, cs, s, f)
+		n.keep.stirred = c.f.seq
+	}
+	return s
 }
 
 // Place positions the child's top-left corner in this node's
@@ -855,6 +914,15 @@ type keeping struct {
 	cs    Constraints
 	laid  uint64
 	carry bool
+	// sizes are the sizes the subtree took at the constraints it was last
+	// laid out or measured at, for [Child.Measure]; stirred is the frame a
+	// measure laid the subtree out in.
+	sizes   [8]measure
+	next    int
+	stirred uint64
+	// calm is what calmFor found in frame calmAt.
+	calmAt uint64
+	calm   bool
 	// run is what it painted, in frame drawn, under toWindow, clip and
 	// blend;
 	// ok says the run may be carried: nothing in it painted aside.
@@ -927,6 +995,11 @@ type state struct {
 	// grew and shrank are what the SizeMovers at and below the node moved
 	// in the last Step.
 	grew, shrank geom.Size
+	// measured is the frame [Child.Measure] last measured the node in, at
+	// measuredCS, and measuredSize the size it took.
+	measured     uint64
+	measuredCS   Constraints
+	measuredSize geom.Size
 }
 
 // up returns s's parent, or for the root of a popup, the node that

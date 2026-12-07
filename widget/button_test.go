@@ -57,7 +57,7 @@ func TestADisabledButtonTakesNoClickKeyOrFocus(t *testing.T) {
 	a, b, c := NewButton("A"), NewButton("B"), NewButton("C")
 	b.OnClick = Sends(pressed{1})
 	b.Disabled = true
-	w, run := stage(t, &frame{child: Row(a, b, c), size: geom.Sz(400, 36)})
+	w, run := stage(t, &frame{child: topRow(a, b, c), size: geom.Sz(400, 36)})
 	focused := focusProbe(t, w, run)
 	run(1)
 	// B sits after A and the row's gap.
@@ -99,7 +99,7 @@ func TestADisabledButtonLetsARightClickPassToTheMenuRoundIt(t *testing.T) {
 	b := NewButton("Delete")
 	b.Disabled = true
 	rights := 0
-	fr := &frame{child: Row(b), size: geom.Sz(300, 40), handle: func(e input.Event, _ *gunim.UI) bool {
+	fr := &frame{child: topRow(b), size: geom.Sz(300, 40), handle: func(e input.Event, _ *gunim.UI) bool {
 		if d, ok := e.(input.PointerDown); ok && d.Button == input.ButtonSecondary {
 			rights++
 			return true
@@ -259,7 +259,7 @@ func TestAButtonThatWrapsInAColumnTakesEveryLine(t *testing.T) {
 	}
 	r := NewButton(long)
 	r.Wrap = true
-	_, run = stage(t, &frame{child: Row(r), size: geom.Sz(2000, 400)})
+	_, run = stage(t, &frame{child: topRow(r), size: geom.Sz(2000, 400)})
 	run(1)
 	if r.size.H != one.H {
 		t.Fatalf("in a row with room a button that wraps is %v high, want one line's %v", r.size.H, one.H)

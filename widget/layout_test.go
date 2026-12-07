@@ -96,7 +96,7 @@ func spotColumn(n int) (spots []*spot, nodes []gunim.Node) {
 
 // stage mounts root in an offscreen window and returns the window and a
 // function that runs n frames.
-func stage(t *testing.T, root gunim.Node) (w *gunim.Window, run func(n int)) {
+func stage(t testing.TB, root gunim.Node) (w *gunim.Window, run func(n int)) {
 	t.Helper()
 	w = gunimtest.New(t, geom.Sz(800, 600), nil)
 	w.PaintWhenLooked(false)
@@ -122,7 +122,7 @@ func at(t *testing.T, s *spot, want geom.Point) {
 
 func TestRowPlacesChildrenWithTheGap(t *testing.T) {
 	a, b, c := newSpot(50, 20), newSpot(30, 40), newSpot(10, 10)
-	stage(t, &frame{child: Row(a, b, c), size: geom.Sz(400, 100)})
+	stage(t, &frame{child: topRow(a, b, c), size: geom.Sz(400, 100)})
 	at(t, a, geom.Pt(0, 0))
 	at(t, b, geom.Pt(58, 0))
 	at(t, c, geom.Pt(96, 0))
@@ -137,7 +137,7 @@ func TestColumnStacksDown(t *testing.T) {
 
 func TestGrowSharesTheSpaceOver(t *testing.T) {
 	a, b, c := newSpot(50, 20), newSpot(0, 20), newSpot(0, 20)
-	row := Row(a, b, c).Grow(b, 1).Grow(c, 3)
+	row := topRow(a, b, c).Grow(b, 1).Grow(c, 3)
 	stage(t, &frame{child: row, size: geom.Sz(466, 100)})
 	// 466 - 50 - 2*8 leaves 400: b takes a quarter, c three quarters.
 	at(t, b, geom.Pt(58, 0))
@@ -158,12 +158,13 @@ func TestJustifyAndCross(t *testing.T) {
 	spread := Row(c, d)
 	spread.Justify = JustifyBetween
 	stage(t, &frame{child: spread, size: geom.Sz(400, 100)})
-	at(t, d, geom.Pt(350, 0))
+	// A row centres its children across by default.
+	at(t, d, geom.Pt(350, 40))
 }
 
 func TestChildrenSpringIntoAGap(t *testing.T) {
 	a, b, c := newSpot(50, 20), newSpot(50, 20), newSpot(50, 20)
-	row := Row(a, b, c)
+	row := topRow(a, b, c)
 	w, run := stage(t, &frame{child: row, size: geom.Sz(400, 100)})
 	at(t, c, geom.Pt(116, 0))
 
@@ -183,7 +184,7 @@ type removeMiddle struct{}
 
 func TestResizingMovesChildrenAtOnce(t *testing.T) {
 	a := newSpot(50, 20)
-	row := Row(a)
+	row := topRow(a)
 	row.Justify = JustifyEnd
 	fr := &frame{child: row, size: geom.Sz(400, 100)}
 	_, run := stage(t, fr)
@@ -281,4 +282,12 @@ func TestThemeFontReachesLabels(t *testing.T) {
 	if got := l.laid.face; got != text.GoMono(false, false) {
 		t.Fatalf("after switching to a theme with a mono font, the label is set in %v", got)
 	}
+}
+
+// topRow is a [Row] that puts its children against its top, for a test
+// that stands a widget at the window's top left and clicks it there.
+func topRow(kids ...gunim.Node) *Flex {
+	r := Row(kids...)
+	r.Cross = CrossStart
+	return r
 }

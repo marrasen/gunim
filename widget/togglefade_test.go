@@ -21,7 +21,7 @@ func TestACutToggleLabelFadesAndShowsWholeInATooltip(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			n, tg := make()
-			fr := &frame{child: Row(n), size: geom.Sz(160, 40)}
+			fr := &frame{child: topRow(n), size: geom.Sz(160, 40)}
 			w, run := stage(t, fr)
 			for i := range 3 {
 				run(1)

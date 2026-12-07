@@ -139,7 +139,7 @@ func TestTheEmojiPickerSoundsAsItPicks(t *testing.T) {
 // A chip sounds as it is removed.
 func TestAChipSoundsAsItIsRemoved(t *testing.T) {
 	c := NewChip("level", "error")
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(400, 40)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(400, 40)})
 	l := listens(w)
 	cueClick(w, run, geom.Pt(c.crossX, 12))
 	wantCues(t, l, "a click on the chip's cross", gunim.CuePress)

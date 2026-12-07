@@ -57,7 +57,7 @@ func wantCues(t *testing.T, l *cueLog, what string, want ...gunim.Cue) {
 
 func TestAButtonSoundsAsItActsFromItsSide(t *testing.T) {
 	a, b := NewButton("Left"), NewButton("Right")
-	w, run := stage(t, &frame{child: Row(a, NewSized(NewSpacer(), 600, 1), b), size: geom.Sz(800, 36)})
+	w, run := stage(t, &frame{child: topRow(a, NewSized(NewSpacer(), 600, 1), b), size: geom.Sz(800, 36)})
 	l := listens(w)
 	cueClick(w, run, geom.Pt(10, 18))
 	if len(l.pans) != 1 || l.pans[0] >= 0 {
