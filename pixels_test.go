@@ -193,3 +193,30 @@ func TestAPictureHoldsThePopupsOverTheWindow(t *testing.T) {
 		t.Fatalf("with the popup past the left edge closed, the picture is %v", b)
 	}
 }
+
+// At a zoom, a popup sits where a display puts it: its anchor, in the window's content points, is zoomed with the
+// window, and so is the popup.
+func TestAPictureHoldsAZoomedWindowsPopupWhereItSits(t *testing.T) {
+	w := NewOffscreen(geom.Sz(200, 100), &flag{})
+	w.ui.SetZoom(2)
+	pixelsOf(t, w)
+	w.ui.OpenPopup(w.ui.root.node, &greenCard{}, PopupOptions{Anchor: geom.Rc(50, 20, 0, 0), Over: true})
+	img := pixelsOf(t, w)
+	// The card, 60 by 40 at (50, 20), zoomed twice: 120 by 80 device pixels at (100, 40).
+	if b := img.Bounds(); b != image.Rect(0, 0, 220, 120) {
+		t.Fatalf("zoomed twice, the picture is %v", b)
+	}
+	pxGreen := color.RGBA{G: 0xff, A: 0xff}
+	for _, c := range []struct {
+		x, y int
+		want color.RGBA
+	}{
+		{101, 41, pxGreen}, {160, 80, pxGreen}, {218, 118, pxGreen},
+		{60, 30, pxBlue}, {98, 50, pxBlue}, {150, 38, pxBlue}, {80, 70, pxRed},
+		{205, 30, color.RGBA{}},
+	} {
+		if got := img.RGBAAt(c.x, c.y); !closeTo(got, c.want) {
+			t.Errorf("at %d, %d the picture holds %v, want %v", c.x, c.y, got, c.want)
+		}
+	}
+}
