@@ -33,6 +33,7 @@ var (
 	cInk3       = hex("#7b8291")
 	cAccent     = hex("#5b8cff")
 	cAccentSoft = rgba(91, 140, 255, 0.14)
+	cAccentInk  = hex("#9dbbff")
 	cGreen      = hex("#3fbf7f")
 	cAmber      = hex("#e5a54b")
 	cWhite      = hex("#ffffff")
@@ -77,6 +78,22 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuRowPadding, 10),
 		theme.Set(widget.CheckSize, 16),
 		theme.Set(widget.CheckRadius, 4),
+		theme.Set(widget.CheckFont, widget.BoldFont.Default()),
+		theme.Set(widget.CheckLineHeight, 18),
+		theme.Set(widget.CheckDetailScale, 1),
+		theme.Set(widget.CheckBelowGap, 10),
+		theme.Set(widget.RadioSide, widget.SideRight),
+		theme.Set(widget.RadioSize, 16),
+		theme.Set(widget.RadioGap, 12),
+		theme.Set(widget.RadioPadding, geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}),
+		theme.Set(widget.RadioTint, 0.14),
+		theme.Set(widget.RadioFill, cPanel),
+		theme.Set(widget.RadioEdge, cLine),
+		theme.Set(widget.RadioEdgeChosen, 1.5),
+		theme.Set(widget.RadioDetailScale, 12.0/13),
+		theme.Set(widget.RadioLineHeight, 17),
+		theme.Set(widget.RadioTileInk, cInk2),
+		theme.Set(widget.RadioTileChosen, cAccentInk),
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),
@@ -295,7 +312,9 @@ func header() gunim.Node {
 // page is the Access tab: the four sections, scrolled.
 func page() gunim.Node {
 	sections := col(0, sectionReach(), sectionWho(), sectionLinks(), sectionGet())
-	return widget.NewScroll(pad(sections, 20, 28, 32, 28))
+	// The page's controls stand 12 px from their words; the sidebar's rows keep 10.
+	gap := widget.NewThemed(sections, theme.Make("sharing.page", theme.Set(widget.ControlGap, 12)))
+	return widget.NewScroll(pad(gap, 20, 28, 32, 28))
 }
 
 func tabs() gunim.Node {
@@ -322,51 +341,38 @@ func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	return col(0, pad(r, 0, 0, 20, 0), widget.NewDivider(), tall(sp0(), 20))
 }
 
-// choice is one of the two ways in, a card with its icon, title and what it means, the chosen one in the accent's
-// soft fill. The mockup's cards are a radio group with a ring round each; a stock RadioGroup stacks its cards in a
-// column (#557 adds a row), and a Card has no ring (#555), so these are plain cards side by side.
-func choice(on bool, i *icon.Icon, title, desc string) gunim.Node {
-	words := col(2, strong(title, widget.Ink), sized(label(desc, inkSoft), 12))
-	r := row(12, glyph(i, 18, inkSoft), words).Grow(words, 1)
-	r.Cross = widget.CrossStart
-	c := widget.NewCard(r)
-	if on {
-		c.Fill = theme.Fixed(rgba(35, 45, 67, 1)) // the accent at 14% over the panel
-	}
-	return widget.NewThemed(c, theme.Make("sharing.choice",
-		theme.Set(widget.CardRadius, 10), theme.Set(widget.CardPadding, geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14})))
-}
-
 func sectionReach() gunim.Node {
-	// Two cards in equal columns, each as tall as the taller, as the mockup's grid-template-columns: 1fr 1fr.
-	choices := widget.NewGrid([]widget.Track{widget.Fr(1), widget.Fr(1)},
-		choice(true, icon.RadioTower, "Through a relay", "From anywhere. The relay passes bytes along and can't read them."),
-		choice(false, icon.Wifi, "A port on this network", "Same network, or a VPN such as Tailscale."))
-	choices.ColumnGap = length(12)
+	// Two cards side by side in equal widths, each as tall as the taller, as the mockup's grid-template-columns:
+	// 1fr 1fr. The chosen card has an accent ring and the accent's soft fill.
+	choices := widget.NewRadioGroup(
+		widget.RadioItem{Label: "Through a relay", Detail: "From anywhere. The relay passes bytes along and can't read them.",
+			Icon: icon.RadioTower},
+		widget.RadioItem{Label: "A port on this network", Detail: "Same network, or a VPN such as Tailscale.", Icon: icon.Wifi},
+	)
+	choices.Axis = widget.Horizontal
+	choices.Tooltip = "Where they reach it"
 	relay := widget.NewDropdown([]widget.MenuItem{{Label: "relay.example.com", Icon: icon.Server, Hint: "12 ms · Stockholm"}})
 	body := col(0, choices, pad(sized(label("Relay", inkSoft), 12), 14, 0, 6, 0), relay)
 	return section("Where they reach it", "How another kakel finds this one.", body, false)
 }
 
-// option is a checked way in: its checkbox, a line on what it does under it, and what goes with it.
-func option(title, desc string, extra, right gunim.Node) gunim.Node {
+// option is a checked way in: its checkbox with a line on what it does under the title, what goes with it under
+// that, and what stands at its right.
+func option(title, desc string, below, right gunim.Node, first bool) gunim.Node {
 	c := widget.NewCheckbox(title)
 	c.SetChecked(true, nil)
-	about := label(desc, inkQuiet)
-	about.LineHeight = 18
-	kids := []gunim.Node{c, pad(about, 0, 0, 0, 24)}
-	if extra != nil {
-		kids = append(kids, pad(extra, 6, 0, 0, 24))
+	c.Detail, c.Below = desc, below
+	var n gunim.Node = c
+	if right != nil {
+		// What goes with the option stands in the middle of the row, as the mockup's .oa { align-self: center }.
+		r := row(12, c, right).Grow(c, 1).Align(right, widget.CrossCenter)
+		r.Cross = widget.CrossStart
+		n = r
 	}
-	body := col(2, kids...)
-	if right == nil {
-		return pad(body, 10, 0, 10, 0)
+	if first {
+		return pad(n, 0, 0, 10, 0)
 	}
-	// The row's children stand at its top, and what goes with the option in the middle, as the mockup's
-	// .oa { align-self: center }.
-	r := row(12, body, right).Grow(body, 1).Align(right, widget.CrossCenter)
-	r.Cross = widget.CrossStart
-	return pad(r, 10, 0, 10, 0)
+	return pad(n, 10, 0, 10, 0)
 }
 
 func smallButton(i *icon.Icon, s string) gunim.Node {
@@ -384,12 +390,16 @@ func sectionWho() gunim.Node {
 	code := sized(label("QW7P-3XKD", widget.Ink), 15)
 	code.Face = widget.MonoFont
 
+	// A line runs between two options, as the mockup's .opt + .opt { border-top }.
 	body := col(0,
-		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil),
+		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil, true),
+		widget.NewDivider(),
 		option("A code", "Typed into Connect to Another kakel. Lasts until you make a new one.",
-			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil),
-		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link")),
-		option("Ask me each time", "kakel asks before anyone gets in, known people too.", nil, nil),
+			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil, false),
+		widget.NewDivider(),
+		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link"), false),
+		widget.NewDivider(),
+		option("Ask me each time", "kakel asks before anyone gets in, known people too.", nil, nil, false),
 	)
 	return section("Who may come in", "Any of these lets a person in. Turn off the ones you don't use.", body, false)
 }

@@ -29,6 +29,10 @@ var bothThemes = map[string]bool{
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
 	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
 	"nav.selected.ink": true,
+	// A radio card's fill, clear unless a theme sets it, and its edge and its icon's tile and inks, which follow
+	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
+	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
+	"radio.tile.ink.chosen": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
