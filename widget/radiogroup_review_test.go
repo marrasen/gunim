@@ -26,6 +26,7 @@ func TestARadioGroupMeasuresAgainAsTheThemeChanges(t *testing.T) {
 	live := theme.NewLive(Dark())
 	layRadio(g, live, 360, 0)
 	_, before := g.span(0)
+	titleWas := g.labels[0].p.Size.H
 
 	mono := text.GoMono(true, false)
 	live.Use(theme.Make("roomy",
@@ -35,8 +36,11 @@ func TestARadioGroupMeasuresAgainAsTheThemeChanges(t *testing.T) {
 		live.Step(time.Second / 60)
 	}
 	layRadio(g, live, 360, 0)
-	if _, after := g.span(0); after < before+56-0.5 {
-		t.Errorf("with 56 more padding the first card is %v high, was %v: its measure did not follow", after, before)
+	// The title's new face sets it to a height of its own, which the card follows too.
+	title := g.labels[0].p.Size.H - titleWas
+	if _, after := g.span(0); after < before+56+title-0.5 {
+		t.Errorf("with 56 more padding and a title %v taller the first card is %v high, was %v: its measure did not follow",
+			title, after, before)
 	}
 	if face := g.labels[0].p.Lines[0].Run.Face; face != mono {
 		t.Errorf("the label is set in %v after the bold face changed, want the new one", face)

@@ -45,7 +45,7 @@ var cacheWidths = []float32{0, -5, 1, 97.5, 333}
 // with a layout made without it.
 func TestTheCacheChangesNoLayout(t *testing.T) {
 	cache.reset(cacheBudget)
-	faces := map[string]*Face{"Go": Default(), "Go Mono": GoMono(false, false), "Inter": Inter(true)}
+	faces := map[string]*Face{"Go": Default(), "Go Mono": GoMono(false, false), "Inter": Inter(true, false)}
 	styles := []Style{
 		{Size: 15},
 		{Size: 9.5, LineHeight: 1.4, Align: AlignCenter},
@@ -128,7 +128,7 @@ func TestNewFallbacksLayOutAgain(t *testing.T) {
 	UseSystemFonts(false)
 	defer UseSystemFonts(true)
 	f := bare(t)
-	inter := Inter(false)
+	inter := Inter(false, false)
 	faceOfB := func() uint32 {
 		p := f.Layout("Ɓ", Style{Size: 16}, 0)
 		return p.Lines[0].Run.Glyphs[0].Face
@@ -233,7 +233,7 @@ func TestTheCacheIsSafeAcrossGoroutines(t *testing.T) {
 			case <-stop:
 				return
 			case <-time.After(10 * time.Millisecond):
-				other.Fallback(Inter(false))
+				other.Fallback(Inter(false, false))
 			}
 		}
 	})

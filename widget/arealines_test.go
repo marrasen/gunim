@@ -107,3 +107,20 @@ func TestALongAreaDrawsTheLinesInViewEachFrame(t *testing.T) {
 		}
 	}
 }
+
+// A paragraph that ends in a space lays out as the whole text would after the width changes. At a width its space runs
+// past, a line drops the space's width; at a wider one it keeps it.
+func TestAnAreaLaysOutAParagraphEndingInASpaceAgainAtANewWidth(t *testing.T) {
+	face, st := text.Default(), text.Style{Size: 14}
+	rs := []rune("two words \nmore")
+	full := face.Layout("two words ", st, 0).Size.W
+	bare := face.Layout("two words", st, 0).Size.W
+	var a areaText
+	tight := (full + bare) / 2
+	a.update(face, st, tight, rs, 0, 0, 0, true)
+	sameAsWhole(t, &a, rs, face, st, tight, "with the space past the width")
+	a.update(face, st, full+40, rs, 0, 0, 0, false)
+	sameAsWhole(t, &a, rs, face, st, full+40, "with room for the space")
+	a.update(face, st, tight, rs, 0, 0, 0, false)
+	sameAsWhole(t, &a, rs, face, st, tight, "with the space past the width again")
+}

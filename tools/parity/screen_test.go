@@ -12,13 +12,9 @@ import (
 // The screen lays out and steps in an offscreen window at both zooms, at the mockup's size and in rooms far too
 // small for it, with no panic.
 func TestScreenLaysOut(t *testing.T) {
-	fs, err := loadFaces()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, zoom := range []float32{1, 2} {
 		for _, size := range []geom.Size{geom.Sz(pageW, pageH), geom.Sz(480, 320), geom.Sz(1, 1)} {
-			w := gunim.NewOffscreenWith(gunim.WindowOptions{Size: geom.Sz(size.W*zoom, size.H*zoom), Theme: appTheme(fs), Zoom: zoom})
+			w := gunim.NewOffscreenWith(gunim.WindowOptions{Size: geom.Sz(size.W*zoom, size.H*zoom), Theme: appTheme(), Zoom: zoom})
 			if err := mount(w); err != nil {
 				t.Fatal(err)
 			}

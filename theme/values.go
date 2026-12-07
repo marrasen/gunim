@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -79,22 +80,23 @@ type Info struct {
 // name.
 func Lookup(key string) (Info, bool) {
 	keysMu.Lock()
-	defer keysMu.Unlock()
 	d, ok := keys[key]
+	keysMu.Unlock()
 	if !ok {
 		return Info{}, false
 	}
-	return Info{Key: key, Kind: d.kind, Default: d.def, Type: d.typ}, true
+	return Info{Key: key, Kind: d.kind, Default: d.value(), Type: d.typ}, true
 }
 
 // Tokens returns every token declared so far, sorted by key.
 func Tokens() []Info {
 	keysMu.Lock()
-	out := make([]Info, 0, len(keys))
-	for k, d := range keys {
-		out = append(out, Info{Key: k, Kind: d.kind, Default: d.def, Type: d.typ})
-	}
+	all := maps.Clone(keys)
 	keysMu.Unlock()
+	out := make([]Info, 0, len(all))
+	for k, d := range all {
+		out = append(out, Info{Key: k, Kind: d.kind, Default: d.value(), Type: d.typ})
+	}
 	slices.SortFunc(out, func(a, b Info) int { return strings.Compare(a.Key, b.Key) })
 	return out
 }

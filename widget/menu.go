@@ -6,7 +6,6 @@ import (
 	"slices"
 	"sort"
 	"time"
-	"unicode/utf8"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -204,8 +203,8 @@ type menuList struct {
 	// lines are the items a line goes above, past the first, and heads the captions, both in order.
 	lines, heads []int
 	ticks, icons bool
-	// longest are the items with the most runes, and hinted those with a hint, which together hold the widest.
-	longest, hinted []int
+	// hinted are the items with a hint or a submenu, whose width it adds to.
+	hinted []int
 	// keys lists the items by their access keys, made on the first key typed.
 	keys map[rune][]int
 }
@@ -214,11 +213,9 @@ type menuList struct {
 func newMenuList(items []MenuItem) *menuList {
 	l := &menuList{items: items}
 	// One pass: a long list is read from memory once.
-	top := newRuneTop(menuMeasured)
 	var ticks, icons bool
 	for i := range items {
 		it := &items[i]
-		top.see(i, it.Label)
 		// Most items are plain lines, with none of these.
 		if it.Hint != "" || it.Icon != nil || it.Swatch != (color.NRGBA{}) || it.Checked || it.Caption || it.Break ||
 			len(it.subItems()) > 0 {
@@ -235,7 +232,7 @@ func newMenuList(items []MenuItem) *menuList {
 			icons = icons || it.Icon != nil || it.Swatch.A > 0
 		}
 	}
-	l.ticks, l.icons, l.longest = ticks, icons, top.top
+	l.ticks, l.icons = ticks, icons
 	return l
 }
 
@@ -794,9 +791,9 @@ func (m *Menu) measure(face *text.Face, size float32) float32 {
 		}
 		w = max(w, line)
 	}
-	// Only the items that can be widest are shaped: the longest by
-	// runes, and each with a hint, whose width the hint adds to.
-	for _, i := range l.longest {
+	// Only the items that can be widest are shaped: the widest by their characters' advances, and each with a hint,
+	// whose width the hint adds to.
+	for _, i := range widest(face, len(l.items), menuMeasured, m.label) {
 		measure(i)
 	}
 	for _, i := range l.hinted {
@@ -806,57 +803,9 @@ func (m *Menu) measure(face *text.Face, size float32) float32 {
 	return w
 }
 
-// menuMeasured is how many of the longest items a menu or a drop-down shapes to find the widest: in a face of one script,
-// the widest is among the longest by runes, by far.
+// menuMeasured is how many of the widest items, by their characters' advances, a menu or a drop-down shapes to find
+// the widest.
 const menuMeasured = 64
-
-// longest returns the indices of the up to n of words with the most runes, so a long list is measured by shaping a
-// few.
-func longest(words []string, n int) []int {
-	k := newRuneTop(n)
-	for i, s := range words {
-		k.see(i, s)
-	}
-	return k.top
-}
-
-// runeTop keeps the indices of the up to n strings it sees with the most runes, the most first.
-type runeTop struct {
-	n          int
-	top, runes []int
-	// floor is the fewest runes kept, once n are kept, and -1 before.
-	floor int
-}
-
-func newRuneTop(n int) runeTop {
-	return runeTop{n: n, top: make([]int, 0, n), runes: make([]int, 0, n), floor: -1}
-}
-
-// see shows the keeper string i, s. A string of no more bytes than the shortest kept has no more runes, so it is
-// passed by unread.
-func (k *runeTop) see(i int, s string) {
-	if len(s) > k.floor {
-		k.add(i, s)
-	}
-}
-
-// add keeps string i, s, where it has more runes than the shortest kept.
-func (k *runeTop) add(i int, s string) {
-	r := utf8.RuneCountInString(s)
-	if r <= k.floor {
-		return
-	}
-	at := sort.Search(len(k.runes), func(j int) bool { return k.runes[j] < r })
-	if len(k.top) < k.n {
-		k.top, k.runes = append(k.top, 0), append(k.runes, 0)
-	}
-	copy(k.top[at+1:], k.top[at:])
-	copy(k.runes[at+1:], k.runes[at:])
-	k.top[at], k.runes[at] = i, r
-	if len(k.top) == k.n {
-		k.floor = k.runes[k.n-1]
-	}
-}
 
 // Layout implements [gunim.Node].
 func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
@@ -1422,12 +1371,12 @@ func (d *Dropdown) measure(face *text.Face, size float32) float32 {
 	key := menuWidth{list: l, face: face, size: size, labelsOnly: true}
 	if key != d.widthOf {
 		w := float32(0)
-		for _, i := range l.longest {
+		for _, i := range widest(face, len(l.items), menuMeasured, func(i int) string { return l.items[i].Label }) {
 			w = max(w, face.Shape(l.items[i].Label, size).Advance)
 		}
 		// An item of a submenu shows on the drop-down once it is chosen.
 		if leaves := subLabels(l.items, nil); len(leaves) > 0 {
-			for _, i := range longest(leaves, menuMeasured) {
+			for _, i := range widest(face, len(leaves), menuMeasured, func(i int) string { return leaves[i] }) {
 				w = max(w, face.Shape(leaves[i], size).Advance)
 			}
 		}

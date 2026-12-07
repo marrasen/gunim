@@ -23,6 +23,7 @@ package theme
 import (
 	"fmt"
 	"image/color"
+	"maps"
 	"reflect"
 	"sync"
 	"time"
@@ -35,8 +36,10 @@ import (
 // Declare tokens once, as package variables, next to the widget that
 // reads them.
 type Token[T any] struct {
-	key   string
-	def   T
+	key string
+	def T
+	// lazy, when set, makes the default the first time it is read, in place of def.
+	lazy  *lazyDefault[T]
 	codec anim.Codec[T]
 	// blend, when set, draws the value part way through a switch from
 	// its progress, in place of animating the value itself.
@@ -56,6 +59,28 @@ type declared struct {
 	kind Kind
 	// text marks a length declared with [FontSize].
 	text bool
+	// lazy, when set, makes the default in place of def.
+	lazy func() any
+}
+
+// value is the token's default.
+func (d declared) value() any {
+	if d.lazy != nil {
+		return d.lazy()
+	}
+	return d.def
+}
+
+// lazyDefault is a default made the first time it is read.
+type lazyDefault[T any] struct {
+	once sync.Once
+	make func() T
+	v    T
+}
+
+func (l *lazyDefault[T]) get() T {
+	l.once.Do(func() { l.v = l.make() })
+	return l.v
 }
 
 // New declares a token with its own codec. The key names it within a
@@ -137,7 +162,7 @@ func ScaleText(th Theme, s float32) Theme {
 	keysMu.Lock()
 	sizes := map[string]float32{}
 	for k, d := range keys {
-		if def, ok := d.def.(float32); ok && d.text {
+		if def, ok := d.def.(float32); ok && d.text && d.lazy == nil {
 			sizes[k] = def
 		}
 	}
@@ -171,23 +196,44 @@ func Spring(key string, def anim.Spring) Token[anim.Spring] {
 // font: a switch changes it whole, halfway through.
 func Choice[T any](key string, def T) Token[T] {
 	t := declare(key, def, anim.Codec[T]{}, KindChoice)
-	t.blend = func(from, to T, p float32) T {
-		if p < 0.5 {
-			return from
-		}
-		return to
-	}
+	t.blend = halfway[T]
 	return t
+}
+
+// LazyChoice declares a [Choice] token whose default def makes the first time the default is read, for a default that
+// takes a while to make, such as a font that is parsed. A program that sets the token in every theme, or never reads
+// it, never makes it.
+func LazyChoice[T any](key string, def func() T) Token[T] {
+	var zero T
+	t := declare(key, zero, anim.Codec[T]{}, KindChoice)
+	t.lazy = &lazyDefault[T]{make: def}
+	keysMu.Lock()
+	d := keys[key]
+	d.lazy = func() any { return t.lazy.get() }
+	keys[key] = d
+	keysMu.Unlock()
+	t.blend = halfway[T]
+	return t
+}
+
+// halfway is a choice's blend: a switch changes it whole, halfway through.
+func halfway[T any](from, to T, p float32) T {
+	if p < 0.5 {
+		return from
+	}
+	return to
 }
 
 // Declared returns every token declared so far, by key, with its default. A test can walk it to check that a theme
 // gives each token a value that suits it.
 func Declared() map[string]any {
 	keysMu.Lock()
-	defer keysMu.Unlock()
-	out := make(map[string]any, len(keys))
-	for k, d := range keys {
-		out[k] = d.def
+	all := maps.Clone(keys)
+	keysMu.Unlock()
+	// A lazy default is made outside the lock: making it may declare tokens.
+	out := make(map[string]any, len(all))
+	for k, d := range all {
+		out[k] = d.value()
 	}
 	return out
 }
@@ -196,7 +242,12 @@ func Declared() map[string]any {
 func (t Token[T]) Key() string { return t.key }
 
 // Default returns the value the token has in a theme that leaves it out.
-func (t Token[T]) Default() T { return t.def }
+func (t Token[T]) Default() T {
+	if t.lazy != nil {
+		return t.lazy.get()
+	}
+	return t.def
+}
 
 // Get returns the token's value in l right now, part way to its target
 // while a theme switch is running. A nil Live gives the default.
@@ -205,7 +256,7 @@ func (t Token[T]) Default() T { return t.def }
 // around it, and moves with it.
 func (t Token[T]) Get(l *Live) T {
 	if l == nil {
-		return t.def
+		return t.Default()
 	}
 	s, ok := l.slots[t.key]
 	if !ok {
@@ -238,7 +289,7 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 	if parent != nil {
 		return t.Get(parent)
 	}
-	return t.def
+	return t.Default()
 }
 
 // In returns the token's value in th, or its default where th leaves
@@ -249,7 +300,7 @@ func (t Token[T]) In(th Theme) T {
 			return typed
 		}
 	}
-	return t.def
+	return t.Default()
 }
 
 // A Theme is a named set of token values.

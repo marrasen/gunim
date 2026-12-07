@@ -225,7 +225,7 @@ type specimen struct {
 func newSpecimen(sc scheme) *specimen {
 	s := &specimen{sc: sc}
 	for _, r := range rows {
-		s.runs = append(s.runs, text.Inter(false).Shape(r.s, r.size))
+		s.runs = append(s.runs, text.Inter(false, false).Shape(r.s, r.size))
 	}
 	return s
 }

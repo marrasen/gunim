@@ -71,7 +71,7 @@ func TestTextInkMatchesChrome(t *testing.T) {
 		p.RRect(geom.Rc(0, 0, float32(w), float32(h)), 0, paint.Solid(bg))
 		y := float32(0)
 		for _, row := range inkRows {
-			text.Inter(false).Shape(row.s, row.size).Paint(&p, geom.Pt(12, y+row.top), fg)
+			text.Inter(false, false).Shape(row.s, row.size).Paint(&p, geom.Pt(12, y+row.top), fg)
 			y += row.h
 		}
 		// The first frame goes straight to the window; the second fills

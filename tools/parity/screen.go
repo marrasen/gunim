@@ -14,7 +14,6 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
-	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -48,32 +47,14 @@ var (
 	sideFill = theme.Color("sharing.side", cSide)
 )
 
-//go:embed mockup/fonts/DejaVuSansMono.ttf
-var monoTTF []byte
-
-// faces are the mockup's fonts: Inter for the UI, set here until Inter is gunim's default (#545), and DejaVu Sans
-// Mono for the code.
-type faces struct{ regular, semibold, mono *text.Face }
-
-func loadFaces() (faces, error) {
-	mono, err := text.Parse(monoTTF)
-	if err != nil {
-		return faces{}, fmt.Errorf("DejaVu Sans Mono: %w", err)
-	}
-	return faces{regular: text.Inter(false), semibold: text.Inter(true), mono: mono}, nil
-}
-
 // appTheme is the theme the app sets on its window: the mockup's colours, fonts and sizes poured into gunim's
 // tokens.
-func appTheme(fs faces) theme.Theme {
+func appTheme() theme.Theme {
 	return widget.Dark().With(
 		theme.Set(widget.Background, cWin),
 		theme.Set(widget.Ink, cInk),
 		theme.Set(widget.Accent, cAccent),
 		theme.Set(widget.TextSize, 13),
-		theme.Set(widget.Font, fs.regular),
-		theme.Set(widget.BoldFont, fs.semibold),
-		theme.Set(widget.MonoFont, fs.mono),
 		theme.Set(widget.IconStroke, 1.75),
 		theme.Set(widget.ButtonFill, cRaised),
 		theme.Set(widget.ButtonHover, cHover),
