@@ -89,7 +89,7 @@ func TestHintedHeightsMatchChrome(t *testing.T) {
 		if _, err := fmt.Sscanf(key, "%d/%d/%d", &scale, &weight, &size); err != nil {
 			t.Fatal(err)
 		}
-		f := Inter(weight == 600)
+		f := Inter(weight == 600, false)
 		px := float32(scale * size)
 		ws := strings.Fields(want)
 		edge := func(r rune) (top, bottom float64) {

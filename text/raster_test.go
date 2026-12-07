@@ -8,7 +8,7 @@ import (
 func TestHintedZonesLandOnWholePixels(t *testing.T) {
 	whole := func(v float64) bool { return math.Abs(v-math.Round(v)) < 0.02 }
 	unhinted := 0
-	for _, f := range []*Face{Default(), GoMono(false, false), Inter(false), Inter(true)} {
+	for _, f := range []*Face{Default(), GoMono(false, false), Inter(false, false), Inter(true, false)} {
 		for _, r := range []rune{'H', 'E', 'F', 'x', 'z'} {
 			id := glyphOf(t, f, r)
 			for _, size := range []float32{11, 12, 13, 14, 16, 32} {
@@ -32,7 +32,7 @@ func TestHintedZonesLandOnWholePixels(t *testing.T) {
 // scaled with the x-height's fit, as FreeType's light hinter keeps it,
 // and is not rounded to whole pixels.
 func TestHintedStrokesKeepTheirThickness(t *testing.T) {
-	f := Inter(false)
+	f := Inter(false, false)
 	id := glyphOf(t, f, 'H')
 	mu.Lock()
 	b := f.bluesLocked()
