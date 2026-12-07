@@ -423,9 +423,20 @@ var (
 	CheckSize   = theme.Length("check.size", 18)
 	CheckRadius = theme.Length("check.radius", 5)
 	// CheckMark is the colour of a checkbox's tick.
-	CheckMark    = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	SwitchWidth  = theme.Length("switch.width", 40)
-	SwitchHeight = theme.Length("switch.height", 22)
+	CheckMark = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's. They default to Inter Medium.
+	CheckFont  = theme.LazyChoice("check.font", text.InterMedium)
+	SwitchFont = theme.LazyChoice("switch.font", text.InterMedium)
+	// CheckLineHeight is the height of a line of a checkbox's label and detail, as CSS's line-height in px. Zero
+	// sets them at the font's own spacing.
+	CheckLineHeight = theme.TextRow("check.line.height", 0)
+	// CheckDetailScale is the size of a checkbox's detail against [TextSize], CheckDetailGap the room above the
+	// detail, and CheckBelowGap the room above what goes under the label.
+	CheckDetailScale = theme.Number("check.detail.scale", 0.93)
+	CheckDetailGap   = theme.Length("check.detail.gap", 2)
+	CheckBelowGap    = theme.Length("check.below.gap", 8)
+	SwitchWidth      = theme.Length("switch.width", 40)
+	SwitchHeight     = theme.Length("switch.height", 22)
 	// SwitchOff is the track of a switch that is off, and of a slider
 	// past its knob.
 	SwitchOff = theme.Color("switch.off", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
