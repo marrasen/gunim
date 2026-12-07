@@ -75,8 +75,9 @@ no stock widget draws, the port leaves the part out, and a comment names the iss
 
 Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
 
-As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font: gunim's
-defaults, Inter and DejaVu Sans Mono, are the mockup's.
+As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no family: gunim's
+defaults, Inter and DejaVu Sans Mono, are the mockup's. It sets only the weight the mockup gives buttons and badges,
+600, through `button.font` and `badge.font`.
 
 ## Score it blind
 

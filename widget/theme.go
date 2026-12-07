@@ -91,6 +91,13 @@ var (
 	ButtonSmallPadding = theme.Length("button.small.padding", 10)
 	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
 	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
+	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
+	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
+	// more under the pointer.
+	ButtonQuietFill  = theme.Color("button.quiet", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x14})
+	ButtonQuietHover = theme.Color("button.quiet.hover", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x30})
+	ButtonQuietInk   = theme.Foreground("button.quiet.ink", color.NRGBA{R: 0xef, G: 0x6b, B: 0x62, A: 0xff})
+	ButtonQuietEdge  = theme.Color("button.quiet.edge", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x59})
 )
 
 // Dialog tokens.
@@ -175,6 +182,7 @@ func Light() theme.Theme {
 		theme.Set(TextSize, 15),
 		theme.Set(ChipSize, 13.5),
 		theme.Set(StatusOn, color.NRGBA{R: 0x1f, G: 0x9a, B: 0x5e, A: 0xff}),
+		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb8, G: 0x2e, B: 0x27, A: 0xff}),
 		theme.Set(Quick, anim.Spring{Response: 0.35, Damping: 0.9}),
 		theme.Set(Bounce, anim.Spring{Response: 0.5, Damping: 0.7}),
 		theme.Set(ButtonFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
@@ -347,6 +355,11 @@ var (
 	CardFill    = theme.Color("card.fill", color.NRGBA{R: 0x22, G: 0x26, B: 0x30, A: 0xff})
 	CardRadius  = theme.Length("card.radius", 10)
 	CardPadding = theme.Insets("card.padding", geom.Insets{Top: 10, Right: 12, Bottom: 10, Left: 14})
+	// CardEdge is the line drawn inside a card's edge, as a [Box]'s Edge,
+	// CardEdgeWidth wide. It is clear, so a card has none, unless a theme
+	// sets it.
+	CardEdge      = theme.Color("card.edge", color.NRGBA{})
+	CardEdgeWidth = theme.Length("card.edge.width", 1)
 	// HeadingSize is the size of a heading's text.
 	HeadingSize = theme.FontSize("text.heading.size", 22)
 )

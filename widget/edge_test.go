@@ -228,3 +228,23 @@ func TestAChipTakesItsSizeEdgeAndPadding(t *testing.T) {
 		t.Fatalf("by default the chip's words are %v, want %v", old.labelText.size, ChipSize.Default())
 	}
 }
+
+// A quiet danger button draws red words and a red ring on a faint red, which fills in more under the pointer.
+func TestAQuietDangerButtonIsRedWordsAndARingOnAFaintRed(t *testing.T) {
+	b := NewButton("Stop all sharing")
+	b.Kind = ButtonQuietDanger
+	box := layIn(b, nil, geom.Sz(400, 100))
+	b.tone.Jump(1)
+	ops := painted(b, box)
+	rs := ringed(ops)
+	if len(rs) != 1 || rs[0].Fill.Solid != ButtonQuietFill.Default() || rs[0].Inset[0].Color != ButtonQuietEdge.Default() {
+		t.Fatalf("the quiet button drew %d ringed fills, want its faint fill ringed in its edge", len(rs))
+	}
+	if ts := textOps(ops); len(ts) != 1 || ts[0].Color != ButtonQuietInk.Default() {
+		t.Fatal("the quiet button's words are not in its ink")
+	}
+	b.hover.Jump(1)
+	if rs := ringed(painted(b, box)); rs[0].Fill.Solid != ButtonQuietHover.Default() {
+		t.Fatalf("under the pointer the quiet button is %v, want its hover fill", rs[0].Fill.Solid)
+	}
+}

@@ -443,6 +443,8 @@ func kindColours(k ButtonKind, th *theme.Live) (rest, hover, ink, edge theme.Tok
 		return ButtonPrimaryFill, ButtonPrimaryHover, ButtonStrongInk, ButtonPrimaryEdge
 	case ButtonDanger:
 		return ButtonDangerFill, ButtonDangerHover, ButtonStrongInk, ButtonDangerEdge
+	case ButtonQuietDanger:
+		return ButtonQuietFill, ButtonQuietHover, ButtonQuietInk, ButtonQuietEdge
 	case ButtonPlain:
 	}
 	if th.Sets(ButtonInk.Key()) {
@@ -462,4 +464,7 @@ const (
 	ButtonPrimary
 	// ButtonDanger is an action that destroys, such as Delete, in red.
 	ButtonDanger
+	// ButtonQuietDanger is an action that destroys but stands back, such as one at the foot of a sidebar: red words
+	// and a red ring on a faint red, which fills in more under the pointer.
+	ButtonQuietDanger
 )
