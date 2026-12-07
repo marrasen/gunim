@@ -452,9 +452,10 @@ var (
 	CheckRadius = theme.Length("check.radius", 5)
 	// CheckMark is the colour of a checkbox's tick.
 	CheckMark = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's. They default to Inter Medium.
-	CheckFont  = theme.LazyChoice("check.font", text.InterMedium)
-	SwitchFont = theme.LazyChoice("switch.font", text.InterMedium)
+	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's. Unset, they are [MediumFont], or
+	// [Font] where a theme sets Font and leaves MediumFont, as a button's label is.
+	CheckFont  = theme.Choice[*text.Face]("check.font", nil)
+	SwitchFont = theme.Choice[*text.Face]("switch.font", nil)
 	// CheckLineHeight is the height of a line of a checkbox's label and detail, as CSS's line-height in px. Zero
 	// sets them at the font's own spacing.
 	CheckLineHeight = theme.TextRow("check.line.height", 0)
