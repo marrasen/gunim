@@ -564,6 +564,14 @@ func (m *Menu) label(i int) string {
 	return shown
 }
 
+// Covers implements [gunim.Shaped]: the card takes the pointer, and the room round it for its shadow lets it through
+// to what lies under it.
+func (m *Menu) Covers(p geom.Point) bool { return m.card.Contains(p) }
+
+// CoverRects implements [gunim.RegionShaped]: a menu's window takes the pointer on its card alone, so a menu bar under
+// its margin keeps its hover and clicks.
+func (m *Menu) CoverRects() []geom.Rect { return []geom.Rect{m.card} }
+
 // PopupPadding implements [gunim.PopupPadder]: the room around the
 // menu for its shadow.
 func (m *Menu) PopupPadding() geom.Insets { return geom.Uniform(m.margin) }
@@ -1356,7 +1364,9 @@ func (d *Dropdown) chosen() *MenuItem {
 func (d *Dropdown) sync(m *Menu) {
 	m.setList(d.list)
 	m.MinWidth = d.size.W
-	if m.widthOf != d.widthOf && d.widthOf.face != nil {
+	// The drop-down's width seeds a menu yet to measure the list. One that has measured it keeps its own, which takes
+	// in what the drop-down's leaves out, as the captions.
+	if m.widthOf.list != d.list && d.widthOf.list == d.list && d.widthOf.face != nil {
 		m.widest, m.widestHead, m.widthOf = d.widest, 0, d.widthOf
 	}
 }
@@ -1632,7 +1642,19 @@ func (c *ContextMenu) Handle(e input.Event, u *gunim.UI) bool {
 			c.menu.Key(e, u)
 		}
 	case input.FocusLost:
-		c.close(u)
+		if c.by == nil {
+			c.close(u)
+			break
+		}
+		// A press on the button the menu was opened from takes the focus to it, as most buttons do, and its click
+		// closes the menu through ToggleBy. The focus moves after this event, so what took it is read as the press
+		// is done, and the menu closes there for anything else.
+		pop := c.popup
+		u.After(0, func(u *gunim.UI) {
+			if c.popup == pop && u.Focused() != gunim.Node(c.by) {
+				c.close(u)
+			}
+		})
 	default:
 		return false
 	}
@@ -1681,19 +1703,20 @@ func (c *ContextMenu) ToggleFrom(anchor geom.Rect, u *gunim.UI) {
 
 // ToggleBy closes the menu where o opened it, and otherwise opens it below o, a button inside the context menu, as
 // [ContextMenu.ToggleFrom] does with o's box. o holds its open look, as [Button.SetOpen] gives it, for as long as the
-// menu shows. A press on o is left to it, so a second press closes the menu. It does nothing where o or the context
-// menu was not drawn in the last frame.
+// menu shows. A press on o is left to it, so a second press closes the menu, whether o takes the focus as it is
+// pressed or keeps it where it is. To open, it does nothing where o or the context menu was not drawn in the last
+// frame.
 func (c *ContextMenu) ToggleBy(o Opener, u *gunim.UI) {
 	r, ok := u.Bounds(o)
 	at, in := u.Bounds(c)
 	if !ok || !in {
 		return
 	}
-	anchor := geom.Rect{Min: r.Min.Sub(at.Min), Max: r.Max.Sub(at.Min)}
-	if c.popup != nil && c.popup.Open() && c.anchor == anchor {
+	if c.popup != nil && c.popup.Open() && c.by == o {
 		c.close(u)
 		return
 	}
+	anchor := geom.Rect{Min: r.Min.Sub(at.Min), Max: r.Max.Sub(at.Min)}
 	if c.Prepare != nil && !c.Prepare(geom.Pt(anchor.Min.X, anchor.Max.Y), u) {
 		return
 	}

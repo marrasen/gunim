@@ -143,6 +143,14 @@ type PopupFitter interface {
 	FitPopup(room driver.Room)
 }
 
+// A PopupSlider is popup content told, before each paint, how far the engine slid it sideways from where its anchor
+// asked, to keep its card inside the window: dx logical pixels, positive to the right. Content that points at
+// something by its anchor, as a tooltip's arrow points at the pointer, moves its point back by as much.
+type PopupSlider interface {
+	Node
+	SlidPopup(dx float32)
+}
+
 // surface is a popup window and the tree of nodes it shows.
 type surface struct {
 	root *state
@@ -349,6 +357,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 	u.fitPopup(s, parent)
 	size := u.layoutPopup(s, f)
 	anchor := u.popupAnchor(s)
+	u.tellSlid(s, anchor)
 
 	switch {
 	case s.dw == nil && parent == nil:
@@ -383,6 +392,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			// The guess was wrong: lay out again before the first frame.
 			u.w.blends, f.Transparent = tr, tr
 			size, anchor = u.layoutPopup(s, f), u.popupAnchor(s)
+			u.tellSlid(s, anchor)
 			if !u.placePopup(s, anchor, size) {
 				return
 			}
@@ -418,6 +428,21 @@ func (u *UI) framePopup(s *surface, f Frame) {
 	if s.shown {
 		// The window took a frame after showing its first, so it was placed and shown
 		s.reused = false
+	}
+}
+
+// tellSlid tells s's content that is a [PopupSlider] how far anchor lies from where it asked to go.
+func (u *UI) tellSlid(s *surface, anchor geom.Rect) {
+	var dx float32
+	for _, k := range s.root.kids {
+		sl, ok := k.node.(PopupSlider)
+		if !ok {
+			continue
+		}
+		if dx == 0 {
+			dx = anchor.Min.X - u.askedAnchor(s).Min.X
+		}
+		sl.SlidPopup(dx)
 	}
 }
 

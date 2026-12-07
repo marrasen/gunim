@@ -56,6 +56,8 @@ type Tip struct {
 	wide float32
 	// side is the edge the arrow stands out from, as the last layout found it.
 	side TipArrow
+	// slid is how far the card stands right of where it asked to, pushed by the window's edge or the screen's.
+	slid float32
 }
 
 // TipArrow is the edge of a [Tip]'s card its arrow stands out from.
@@ -209,9 +211,7 @@ func (t *Tip) lay(th *theme.Live, run *shapedText, para *laidText, s string, wid
 // Paint implements [gunim.Node].
 func (t *Tip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
-	pad := TooltipPadding.Get(th)
-	card := geom.Rect{Min: geom.Pt(t.margin, t.margin)}
-	card.Max = card.Min.Add(geom.Pt(max(t.w.Value(), 0), max(t.h.Value(), 0)))
+	pad, card := TooltipPadding.Get(th), t.card()
 	fill := TooltipFill.Get(th)
 	if t.square {
 		p.RRect(card, 0, paint.Solid(fill))
@@ -223,11 +223,12 @@ func (t *Tip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chil
 		p.ShadowRRect(card, radius, paint.Solid(fill), paint.Shadow{
 			Offset: geom.Pt(0, 2), Blur: t.margin * 0.5, Color: MenuShadow.Get(th),
 		})
-		if border := TooltipBorder.Get(th); border.A > 0 {
+		border := TooltipBorder.Get(th)
+		if border.A > 0 {
 			// A line round the card's outside, as CSS's box-shadow of a spread draws one
 			p.RRectStroke(card.Inset(geom.Uniform(-0.5)), radius+0.5, paint.Fill{}, paint.Stroke{Width: 1, Color: border})
 		}
-		t.paintArrow(p, th, card, radius, fill)
+		t.paintArrow(p, th, card, radius, fill, border)
 	}
 	at, ink := card.Min.Add(geom.Pt(pad.Left, pad.Top)), TooltipInk.Get(th)
 	turn := min(max(t.turn.Value(), 0), 1)
@@ -247,21 +248,20 @@ func (t *Tip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chil
 
 // paintArrow draws the arrow out from the card's edge, as one ribbon that tapers from its base on the edge to its
 // point.
-func (t *Tip) paintArrow(p *paint.Painter, th *theme.Live, card geom.Rect, radius float32, fill color.NRGBA) {
+func (t *Tip) paintArrow(p *paint.Painter, th *theme.Live, card geom.Rect, radius float32, fill, border color.NRGBA) {
 	a := TooltipArrow.Get(th)
 	if a <= 0 || t.side == TipArrowNone {
 		return
 	}
-	at := t.ArrowAt
-	if t.popped {
-		at = arrowIn(th)
-	}
 	x := card.Center().X
 	switch {
-	case at > 0:
-		x = card.Min.X + at
-	case at < 0:
-		x = card.Max.X + at
+	case t.popped:
+		// The pointer stands arrowIn in from where the card asked to start, and moves back as far as the card slid.
+		x = card.Min.X + arrowIn(th) - t.slid
+	case t.ArrowAt > 0:
+		x = card.Min.X + t.ArrowAt
+	case t.ArrowAt < 0:
+		x = card.Max.X + t.ArrowAt
 	}
 	// Clear of the corners, or in the middle of a card too narrow for that
 	lo, hi := card.Min.X+radius+a, card.Max.X-radius-a
@@ -269,11 +269,44 @@ func (t *Tip) paintArrow(p *paint.Painter, th *theme.Live, card geom.Rect, radiu
 	if lo > hi {
 		x = card.Center().X
 	}
-	base, point := geom.Pt(x, card.Max.Y), geom.Pt(x, card.Max.Y+a)
+	out := float32(1)
+	edge := card.Max.Y
 	if t.side == TipArrowUp {
-		base, point = geom.Pt(x, card.Min.Y), geom.Pt(x, card.Min.Y-a)
+		out, edge = -1, card.Min.Y
 	}
-	p.Ribbon([]paint.RibbonPoint{{At: base, Width: 2 * a, Color: fill}, {At: point, Color: fill}})
+	if border.A > 0 {
+		// The card's line runs on round the arrow: a ribbon a line wider each side under it. The arrow's sides run at
+		// 45°, so a line 1 px across them stands √2 out along the edge and past the point.
+		const r2 = math.Sqrt2
+		p.Ribbon([]paint.RibbonPoint{
+			{At: geom.Pt(x, edge), Width: 2 * (a + r2), Color: border},
+			{At: geom.Pt(x, edge+out*(a+r2)), Color: border},
+		})
+	}
+	p.Ribbon([]paint.RibbonPoint{{At: geom.Pt(x, edge), Width: 2 * a, Color: fill}, {At: geom.Pt(x, edge+out*a), Color: fill}})
+}
+
+// SlidPopup implements [gunim.PopupSlider]: a card the window's edge pushed sideways keeps its arrow at the pointer.
+// Where the screen's edge will push it on, as the room round its anchor says, it takes that in too.
+func (t *Tip) SlidPopup(dx float32) {
+	t.slid = dx
+	w := max(t.w.Target(), 0) + 2*t.margin
+	if right := t.room.Right - dx; !math.IsInf(float64(right), 1) && w > right {
+		t.slid += max(right-w, -(t.room.Left + dx))
+	}
+}
+
+// Covers implements [gunim.Shaped]: the card takes the pointer, and the room round it lets it through to what lies
+// under it.
+func (t *Tip) Covers(p geom.Point) bool { return t.card().Contains(p) }
+
+// CoverRects implements [gunim.RegionShaped]: a tooltip's window takes the pointer on its card alone.
+func (t *Tip) CoverRects() []geom.Rect { return []geom.Rect{t.card()} }
+
+// card is where the card stands in the tip's box as it glides to its size.
+func (t *Tip) card() geom.Rect {
+	at := geom.Pt(t.margin, t.margin)
+	return geom.Rect{Min: at, Max: at.Add(geom.Pt(max(t.w.Value(), 0), max(t.h.Value(), 0)))}
 }
 
 // paintWords paints one set of words from pos in ink, wrapped into para or shaped into run.

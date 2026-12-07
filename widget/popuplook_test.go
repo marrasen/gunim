@@ -201,13 +201,14 @@ func TestAMenusCaptionsAndDangerItemsTakeTheirLook(t *testing.T) {
 	}
 }
 
-// arrowOf returns the base and the point of the one arrow drawn, in device pixels.
+// arrowOf returns the base and the point of the arrow drawn, in device pixels: the last ribbon, over the border's
+// where tooltip.border is set.
 func arrowOf(t *testing.T, l look) (base, point geom.Point) {
 	t.Helper()
-	if len(l.ribbons) != 1 || len(l.ribbons[0].Points) != 2 {
-		t.Fatalf("the tip draws %d ribbons, want one arrow of two points", len(l.ribbons))
+	if n := len(l.ribbons); n < 1 || n > 2 || len(l.ribbons[n-1].Points) != 2 {
+		t.Fatalf("the tip draws %d ribbons, want one arrow of two points, and the border's under it", n)
 	}
-	r := l.ribbons[0]
+	r := l.ribbons[len(l.ribbons)-1]
 	return r.Transform.Apply(r.Points[0].At), r.Transform.Apply(r.Points[1].At)
 }
 
@@ -245,8 +246,9 @@ func TestATipInTheTreeDrawsItsArrowWhereAsked(t *testing.T) {
 				t.Fatalf("zoom %v, frame %d: the arrow stands at %v, want 27 px in from the right, at %v", zoom, f,
 					base.X, want)
 			}
-			if w := l.ribbons[0].Points[0].Width; w != 10 || l.ribbons[0].Points[1].Width != 0 {
-				t.Fatalf("zoom %v: the arrow tapers from %v to %v, want 10 to 0", zoom, w, l.ribbons[0].Points[1].Width)
+			arrow := l.ribbons[len(l.ribbons)-1].Points
+			if arrow[0].Width != 10 || arrow[1].Width != 0 {
+				t.Fatalf("zoom %v: the arrow tapers from %v to %v, want 10 to 0", zoom, arrow[0].Width, arrow[1].Width)
 			}
 		}
 		l := lookOf(w.Offscreen().Ops())
