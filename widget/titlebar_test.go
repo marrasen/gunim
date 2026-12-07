@@ -151,3 +151,46 @@ func TestTheTitleIsCentredOnTheWholeBar(t *testing.T) {
 		t.Fatalf("the long title spans %v to %v, and the buttons start at %v", r.Min.X, r.Max.X, buttons.Min.X)
 	}
 }
+
+// buttonlessBar is an application's own title bar with no buttons: a Caption, and a MaximizeButton with an empty
+// MaximizeRect.
+type buttonlessBar struct{ *spot }
+
+func (b buttonlessBar) CaptionRects(size geom.Size) []geom.Rect {
+	return []geom.Rect{{Max: size.Point()}}
+}
+func (b buttonlessBar) MaximizeRect(geom.Size) geom.Rect { return geom.Rect{} }
+
+// A Caption alone, as a menu bar is, keeps the engine's title bar above it, so the window keeps its buttons. A
+// MaximizeButton takes the bar's place, even one with no maximize button to show.
+func TestACaptionAloneKeepsTheTitleBar(t *testing.T) {
+	menu := NewMenubar(BarMenu{Title: "File", Items: Labels("Open")})
+	fr, _, run, on := titleStage(t, Column(menu))
+	for frame := range 3 {
+		var r geom.Rect
+		on(func(u *gunim.UI) { r, _ = u.Bounds(menu) })
+		if r.Min.Y != 30 {
+			t.Fatalf("frame %d: the menu bar is at %v, want below the engine's title bar, at 30", frame, r.Min.Y)
+		}
+		if fr.MaximizeButton().Empty() {
+			t.Fatalf("frame %d: the system was told of no maximize button, want the engine's bar's", frame)
+		}
+		run(1)
+	}
+}
+
+func TestAButtonlessTitleBarOfTheApplicationsTakesTheBarsPlace(t *testing.T) {
+	own := buttonlessBar{newSpot(600, 40)}
+	fr, _, run, on := titleStage(t, Column(own))
+	for frame := range 3 {
+		var r geom.Rect
+		on(func(u *gunim.UI) { r, _ = u.Bounds(own) })
+		if r.Min.Y != 0 {
+			t.Fatalf("frame %d: the application's title bar is at %v, want at the top, with no bar above it", frame, r.Min.Y)
+		}
+		if !fr.MaximizeButton().Empty() || len(fr.Caption()) == 0 || fr.Caption()[0].Min.Y != 0 {
+			t.Fatalf("frame %d: the system was told the maximize button is %v and the caption %v, want none and the application's bar", frame, fr.MaximizeButton(), fr.Caption())
+		}
+		run(1)
+	}
+}

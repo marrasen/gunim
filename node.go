@@ -469,6 +469,10 @@ type PointerClaimer interface {
 // space, with nothing else on them: a press there moves the window and
 // a double click maximizes it, as on the system's own title bar. A
 // menu bar's are where no title is.
+//
+// A Caption alone keeps the engine's title bar above it; a
+// [MaximizeButton] in the application's tree takes the bar's place. See
+// [WindowOptions.SystemFrame].
 type Caption interface {
 	Node
 	CaptionRects(size geom.Size) []geom.Rect

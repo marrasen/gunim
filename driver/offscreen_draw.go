@@ -14,6 +14,7 @@ import (
 	"github.com/marrasen/gunim/internal/gl"
 	"github.com/marrasen/gunim/internal/glfw"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 )
 
 // hidden is the hidden window offscreen windows draw their pixels in: made on first use, on a thread of its own that
@@ -30,7 +31,10 @@ type drawJob struct {
 	fbW, fbH int
 	scale    float32
 	under    color.NRGBA
-	got      chan<- drawResult
+	// text is how text draws, and transparent says the frame blends with what is behind it, as SetText takes them.
+	text        text.Rendering
+	transparent bool
+	got         chan<- drawResult
 }
 
 type drawResult struct {
@@ -41,7 +45,7 @@ type drawResult struct {
 func init() { drawOps = drawHidden }
 
 // drawHidden draws ops in the hidden window, making it first.
-func drawHidden(ops []paint.Op, fbW, fbH int, scale float32, under color.NRGBA) (*image.RGBA, error) {
+func drawHidden(ops []paint.Op, fbW, fbH int, scale float32, under color.NRGBA, tr text.Rendering, transparent bool) (*image.RGBA, error) {
 	hidden.once.Do(func() {
 		if err := claimGLFWForOffscreen(); err != nil {
 			hidden.err = err
@@ -59,7 +63,9 @@ func drawHidden(ops []paint.Op, fbW, fbH int, scale float32, under color.NRGBA) 
 		return nil, hidden.err
 	}
 	got := make(chan drawResult, 1)
-	hidden.jobs <- drawJob{ops: ops, fbW: fbW, fbH: fbH, scale: scale, under: under, got: got}
+	hidden.jobs <- drawJob{
+		ops: ops, fbW: fbW, fbH: fbH, scale: scale, under: under, text: tr, transparent: transparent, got: got,
+	}
 	r := <-got
 	return r.img, r.err
 }
@@ -143,7 +149,8 @@ func openHidden() (ctx gl.Context, es bool, err error) {
 	return ctx, es, nil
 }
 
-// drawJobIn draws j with a renderer of its own, so each picture starts from nothing, and reads its canvas back.
+// drawJobIn draws j with a renderer of its own, so each picture starts from nothing, and reads its canvas back. Its
+// text draws as a window on a display draws it.
 func drawJobIn(ctx gl.Context, es bool, sh *render.Shared, j drawJob) (*image.RGBA, error) {
 	r, err := render.New(ctx, es, sh)
 	if err != nil {
@@ -151,6 +158,7 @@ func drawJobIn(ctx gl.Context, es bool, sh *render.Shared, j drawJob) (*image.RG
 	}
 	defer r.Release()
 	r.Under = j.under
+	r.SetText(j.text, j.transparent)
 	r.Draw(j.ops, paint.Everything, j.fbW, j.fbH, j.scale)
 	pix := make([]byte, j.fbW*j.fbH*4)
 	ctx.BindFramebuffer(gl.FRAMEBUFFER, r.Canvas())
