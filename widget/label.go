@@ -35,6 +35,23 @@ type Label struct {
 	// MaxLines cuts the text after that many lines with an ellipsis.
 	// Zero means no limit.
 	MaxLines int
+	// LineHeight is the distance from one line's top to the next's in
+	// logical pixels, as CSS's line-height in px: 18 for 13 px body text
+	// set at 18 px. Zero means the face's own spacing, rounded as Chrome
+	// rounds `line-height: normal`. See [text.Style].
+	LineHeight float32
+	// Tracking is extra space after each character, in ems, as CSS's
+	// letter-spacing: 0.06 for a small upper-case heading, -0.01 for a
+	// large title. See [text.Style].
+	Tracking float32
+	// Features sets OpenType features, as [text.Style] does: "tnum" keeps
+	// every digit one width, for a figure that changes.
+	Features string
+	// Upper shows the text in capitals, as CSS's text-transform:
+	// uppercase, for a small heading. Text keeps its own case, and a
+	// screen reader reads it so; a selection copies the capitals shown.
+	// See [text.Upper].
+	Upper bool
 	// Selectable lets the mouse select the text and Ctrl+C copy it: a
 	// drag selects a range, a double click a word and a triple click all.
 	Selectable bool
@@ -63,20 +80,22 @@ type Label struct {
 	// label's texts are set to while its box glides.
 	room float32
 	sel  textSelection
-	// word is the width of the longest word, for the text, face and size
+	// word is the width of the longest word, for the text, face and style
 	// in wordOf.
 	word   float32
 	wordOf wordKey
+	// capitals is Text in capitals, made from capitalsOf, while Upper is set.
+	capitals, capitalsOf string
 	// across is how far a NoWrap label is scrolled sideways, and over
 	// how far it can be: its longest line's width past the box's.
 	across, over float32
 }
 
-// wordKey is the text, face and size a label's widest word was measured for.
+// wordKey is the text, face and style a label's widest word was measured for.
 type wordKey struct {
-	face *text.Face
-	s    string
-	size float32
+	face  *text.Face
+	s     string
+	style text.Style
 }
 
 // textSelection is the selection in text that is read but not edited.
@@ -91,12 +110,31 @@ type textSelection struct {
 // NewLabel returns a label showing s.
 func NewLabel(s string) *Label { return &Label{Text: s, Size: TextSize, Color: Ink} }
 
+// shown is the text the label draws: Text, in capitals where Upper is set.
+func (l *Label) shown() string {
+	if !l.Upper {
+		return l.Text
+	}
+	if l.capitalsOf != l.Text {
+		l.capitals, l.capitalsOf = text.Upper(l.Text), l.Text
+	}
+	return l.capitals
+}
+
+// style is how the label sets its text in f.
+func (l *Label) style(f gunim.Frame) text.Style {
+	return text.Style{
+		Size: l.Size.Get(f.Theme), LineHeight: l.LineHeight, Tracking: l.Tracking, Features: l.Features,
+		Scale: f.Scale, Align: l.Align, MaxLines: l.MaxLines,
+	}
+}
+
 func (l *Label) paragraph(f gunim.Frame, width float32) text.Paragraph {
 	if l.NoWrap {
 		// A width of zero sets each line unbroken.
 		width = 0
 	}
-	return l.laid.layout(faceIn(l.Face, f.Theme), l.Text, text.Style{Size: l.Size.Get(f.Theme), Align: l.Align, MaxLines: l.MaxLines}, width)
+	return l.laid.layout(faceIn(l.Face, f.Theme), l.shown(), l.style(f), width)
 }
 
 // MinWidth implements [Shrinker]. It is the width of the label's widest word: a row that runs short
@@ -106,13 +144,13 @@ func (l *Label) MinWidth(f gunim.Frame) float32 {
 	if l.NoWrap {
 		return 0
 	}
-	face, size := faceIn(l.Face, f.Theme), l.Size.Get(f.Theme)
-	if key := (wordKey{face, l.Text, size}); key != l.wordOf {
-		words := strings.Fields(l.Text)
+	face, st := faceIn(l.Face, f.Theme), l.style(f)
+	if key := (wordKey{face, l.shown(), st}); key != l.wordOf {
+		words := strings.Fields(key.s)
 		l.word = 0
 		// The widest word is among the widest few by their characters' advances.
 		for _, i := range widest(face, len(words), 8, func(i int) string { return words[i] }) {
-			l.word = max(l.word, face.Shape(words[i], size).Advance)
+			l.word = max(l.word, face.ShapeStyle(words[i], st).Advance)
 		}
 		l.wordOf = key
 	}
@@ -124,7 +162,7 @@ func (l *Label) wasParagraph(f gunim.Frame, width float32) text.Paragraph {
 	if l.NoWrap {
 		width = 0
 	}
-	return l.wasLaid.layout(faceIn(l.Face, f.Theme), l.swap.was, text.Style{Size: l.Size.Get(f.Theme), Align: l.Align, MaxLines: l.MaxLines}, width)
+	return l.wasLaid.layout(faceIn(l.Face, f.Theme), l.swap.was, l.style(f), width)
 }
 
 // Step implements [gunim.Animator]: a label with Fades moves while its
@@ -153,7 +191,7 @@ func (l *Label) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 		if l.swap == nil {
 			l.swap = newTextSwap()
 		}
-		size = l.swap.set(l.Text, l.Color.Key(), size, f.Theme, false)
+		size = l.swap.set(l.shown(), l.Color.Key(), size, f.Theme, false)
 	} else if l.swap != nil {
 		l.swap = nil
 	}
@@ -220,14 +258,14 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 
 // Selection returns the selected runes' range, start before end.
 func (l *Label) Selection() (start, end int) {
-	n := utf8.RuneCountInString(l.Text)
+	n := utf8.RuneCountInString(l.shown())
 	return min(l.sel.caret, l.sel.anchor, n), min(max(l.sel.caret, l.sel.anchor), n)
 }
 
-// SelectedText returns the selected text.
+// SelectedText returns the selected text, as shown.
 func (l *Label) SelectedText() string {
 	start, end := l.Selection()
-	return string([]rune(l.Text)[start:end])
+	return string([]rune(l.shown())[start:end])
 }
 
 // Focusable implements [gunim.Focusable]: a selectable label takes
@@ -261,7 +299,7 @@ func (l *Label) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Clicks < 2 && e.Mods.Has(input.ModShift) {
 			l.sel.caret = i
 		} else {
-			l.sel.anchor, l.sel.caret = clickRange([]rune(l.Text), i, e.Clicks, WordStops.Get(u.Theme()))
+			l.sel.anchor, l.sel.caret = clickRange([]rune(l.shown()), i, e.Clicks, WordStops.Get(u.Theme()))
 		}
 		l.sel.held = true
 	case input.PointerMove:
@@ -285,7 +323,7 @@ func (l *Label) Handle(e input.Event, u *gunim.UI) bool {
 		case e.Key == input.KeyC && start != end:
 			u.SetClipboard(l.SelectedText())
 		case e.Key == input.KeyA:
-			l.sel.anchor, l.sel.caret = 0, utf8.RuneCountInString(l.Text)
+			l.sel.anchor, l.sel.caret = 0, utf8.RuneCountInString(l.shown())
 		default:
 			return false
 		}

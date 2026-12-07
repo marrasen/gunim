@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode"
@@ -26,6 +27,8 @@ import (
 	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/di"
 	"github.com/go-text/typesetting/font"
+	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/go-text/typesetting/harfbuzz"
 	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/shaping"
 	"golang.org/x/image/font/gofont/gobold"
@@ -465,35 +468,40 @@ func (r Run) PaintFaded(p *paint.Painter, topLeft geom.Point, c color.NRGBA, roo
 //
 // Shape keeps what it makes. A call with the same string, face and size
 // copies the kept run and shapes nothing.
-func (f *Face) Shape(s string, size float32) Run {
-	k := shapeKey(f, s, size)
+func (f *Face) Shape(s string, size float32) Run { return f.ShapeStyle(s, Style{Size: size}) }
+
+// ShapeStyle is [Face.Shape] with st's Size, Tracking and Features. It
+// measures a word as [Face.Layout] sets it in st. The rest of st is not used.
+func (f *Face) ShapeStyle(s string, st Style) Run {
+	k := shapeKey(f, s, st)
 	if e := cache.get(k); e != nil {
 		return e.run.clone()
 	}
-	run, gen := f.shapeUncached(s, size)
+	run, gen := f.shapeUncached(s, st)
 	k.gen = gen
 	kept := run.clone()
 	cache.put(&cacheEntry{key: k, run: kept, cost: entryOverhead + len(s) + runCost(&kept)})
 	return run
 }
 
-// shapeUncached is [Face.Shape] without the cache. It also returns the
+// shapeUncached is [Face.ShapeStyle] without the cache. It also returns the
 // generation the run belongs to.
-func (f *Face) shapeUncached(s string, size float32) (run Run, gen uint64) {
+func (f *Face) shapeUncached(s string, st Style) (run Run, gen uint64) {
 	runes := []rune(s)
 	for i, r := range runes {
 		if isLineBreak(r) {
 			runes[i] = ' '
 		}
 	}
+	o := optsOf(st)
 	mu.Lock()
 	defer mu.Unlock()
 	gen = generation.Load()
-	lines, _ := f.wrapLocked(runes, size, 0, shaping.WrapConfig{Direction: direction(runes)})
+	lines, _ := f.wrapLocked(runes, o, 0, shaping.WrapConfig{Direction: direction(runes)})
 	if len(lines) == 0 {
-		return f.emptyRun(size), gen
+		return f.emptyRun(st.Size), gen
 	}
-	return f.lineRun(lines[0], size), gen
+	return f.lineRun(lines[0], st.Size), gen
 }
 
 // Align places lines of different widths within a paragraph.
@@ -513,9 +521,39 @@ const (
 type Style struct {
 	// Size is the font size in logical pixels.
 	Size float32
-	// LineHeight scales the font's own line spacing. Zero means 1.
+	// LineHeight is the distance from one line's top to the next's in
+	// logical pixels, as CSS's line-height in px. Half the room it leaves
+	// beside the font's ascent and descent goes above the line and half
+	// below, the half above rounded down to a device pixel, as Chrome
+	// splits it.
+	//
+	// Zero means the font's own spacing, set as Chrome sets
+	// `line-height: normal`: its ascent, descent and gap each rounded to a
+	// whole device pixel, then added. Inter steps 14 px at 11 px and 20 px
+	// at 16 px.
 	LineHeight float32
-	Align      Align
+	// LineScale scales the font's own spacing, where LineHeight is zero.
+	// Zero means 1.
+	LineScale float32
+	// Tracking is extra space after each character, in ems, as CSS's
+	// letter-spacing: 0.06 adds 0.66 px after each character at 11 px, and
+	// -0.01 draws a large title tighter. As in Chrome, the last character
+	// of a line gets it too, so a tracked word is wider by its length in
+	// characters times the spacing, and optional ligatures (liga and clig)
+	// are off while it is set. Carets, hit tests, wrapping and the ellipsis
+	// of MaxLines all count it.
+	Tracking float32
+	// Features sets OpenType features, in HarfBuzz's syntax, separated by
+	// commas or spaces: "tnum" for digits of one width, "ss01" or "cv11"
+	// for a stylistic set or variant, "-liga" or "liga=0" to turn one off.
+	// A feature the font lacks does nothing. Malformed entries are skipped.
+	Features string
+	// Scale is device pixels per logical pixel, as a frame's Scale gives it.
+	// Line metrics round to whole device pixels at it, as Chrome rounds
+	// them: Inter at 11 px steps 14 px at a Scale of 1 and 13 px at 2.
+	// Zero means 1.
+	Scale float32
+	Align Align
 	// MaxLines cuts the text after that many lines and ends the last
 	// one with an ellipsis. Zero means no limit.
 	MaxLines int
@@ -617,14 +655,8 @@ func (f *Face) Layout(s string, st Style, width float32) Paragraph {
 // layoutUncached is [Face.Layout] without the cache. It also returns the
 // generation the paragraph belongs to.
 func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph, gen uint64) {
-	if st.LineHeight <= 0 {
-		st.LineHeight = 1
-	}
-	scale := st.Size / f.upem
-	ascent, descent := f.ascent*scale, f.descent*scale
-	step := (f.ascent + f.descent + f.gap) * scale * st.LineHeight
-	// Half the leading goes above the line and half below.
-	halfLeading := (step - ascent - descent) / 2
+	ascent, descent, step, halfLeading := f.lineBox(st)
+	o := optsOf(st)
 
 	out = Paragraph{LineHeight: step}
 	paras, seps := splitLines(s)
@@ -633,7 +665,7 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 	gen = generation.Load()
 	var ellipsis shaping.Output
 	if st.MaxLines > 0 {
-		ellipsis = f.shapeLocked([]rune("…"), st.Size, di.DirectionLTR)
+		ellipsis = f.shapeLocked([]rune("…"), o, di.DirectionLTR)
 	}
 	for i, runes := range paras {
 		if st.MaxLines > 0 && len(out.Lines) == st.MaxLines {
@@ -647,7 +679,7 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 			cfg.Truncator = ellipsis
 			cfg.TextContinues = i < len(paras)-1
 		}
-		lines, cut := f.wrapLocked(runes, st.Size, width, cfg)
+		lines, cut := f.wrapLocked(runes, o, width, cfg)
 		if cut > 0 {
 			out.Truncated = true
 		}
@@ -691,6 +723,83 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 		}
 	}
 	return out, gen
+}
+
+// lineBox returns where st sets lines in f: each line's ascent and
+// descent, the step from one line's top to the next, and how far below
+// its line's top a line's box starts. It works in device pixels, as
+// Chrome does: the font's ascent, descent and gap each round to a whole
+// pixel, and the leading's half above the line rounds down.
+func (f *Face) lineBox(st Style) (ascent, descent, step, top float32) {
+	px := st.Scale
+	if !(px > 0) {
+		px = 1
+	}
+	k := st.Size * px / f.upem
+	round := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
+	a, d, g := round(f.ascent*k), round(f.descent*k), round(f.gap*k)
+	step = a + d + g
+	switch {
+	case st.LineHeight > 0:
+		step = st.LineHeight * px
+	case st.LineScale > 0:
+		step *= st.LineScale
+	}
+	half := float32(math.Floor(float64(step-a-d) / 2))
+	return a / px, d / px, step / px, half / px
+}
+
+// shapeOpts are what shaping takes from a [Style]: the size, the tracking
+// in pixels, and the OpenType features.
+type shapeOpts struct {
+	size, track float32
+	features    []shaping.FontFeature
+}
+
+// ligaturesOff turn off the ligatures Chrome turns off in tracked text.
+var ligaturesOff = []shaping.FontFeature{{Tag: ot.MustNewTag("liga")}, {Tag: ot.MustNewTag("clig")}}
+
+// optsOf reads st's shaping options. Tracked text sets no optional
+// ligatures, as in Chrome, unless st's own Features turn them on.
+func optsOf(st Style) shapeOpts {
+	o := shapeOpts{size: st.Size, track: st.Tracking * st.Size}
+	if o.track != 0 {
+		o.features = append(o.features, ligaturesOff...)
+	}
+	o.features = parseFeatures(o.features, st.Features)
+	return o
+}
+
+// parseFeatures appends the features s names, in HarfBuzz's syntax and
+// separated by commas or spaces, to to. It skips what it cannot read.
+func parseFeatures(to []shaping.FontFeature, s string) []shaping.FontFeature {
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if ft, err := harfbuzz.ParseFeature(part); err == nil {
+			to = append(to, shaping.FontFeature{Tag: ft.Tag, Value: ft.Value})
+		}
+	}
+	return to
+}
+
+// track adds px after each cluster of out, to the advance of its last
+// glyph on screen, so a mark stays over its letter. Each cluster's space
+// rounds to a sixty-fourth of a pixel, with the error carried to the
+// next, so n clusters add n × px. It runs with mu held.
+func track(out *shaping.Output, px float32) {
+	if px == 0 || len(out.Glyphs) == 0 {
+		return
+	}
+	var n float32
+	added := fixed.Int26_6(0)
+	for i := range out.Glyphs {
+		if i == len(out.Glyphs)-1 || out.Glyphs[i+1].TextIndex() != out.Glyphs[i].TextIndex() {
+			n++
+			to := toFixed(n * px)
+			out.Glyphs[i].Advance += to - added
+			added = to
+		}
+	}
+	out.RecalculateAll()
 }
 
 // splitLines splits s at each line break into the runes of each line, and returns how many runes the break after
@@ -747,16 +856,19 @@ func direction(runes []rune) di.Direction {
 }
 
 // shapeLocked shapes runes as a single run in f. It runs with mu held.
-func (f *Face) shapeLocked(runes []rune, size float32, dir di.Direction) shaping.Output {
-	return shape(shaping.Input{
-		Text:      runes,
-		RunEnd:    len(runes),
-		Direction: dir,
-		Face:      f.face,
-		Size:      toFixed(size),
-		Script:    language.Common,
-		Language:  language.DefaultLanguage(),
-	}, size)
+func (f *Face) shapeLocked(runes []rune, o shapeOpts, dir di.Direction) shaping.Output {
+	out := shape(shaping.Input{
+		Text:         runes,
+		RunEnd:       len(runes),
+		Direction:    dir,
+		Face:         f.face,
+		Size:         toFixed(o.size),
+		Script:       language.Common,
+		Language:     language.DefaultLanguage(),
+		FontFeatures: o.features,
+	}, o.size)
+	track(&out, o.track)
+	return out
 }
 
 // shape shapes in at size, as fractional as it is. The shaper sets text
@@ -798,7 +910,7 @@ func shape(in shaping.Input, size float32) shaping.Output {
 // into lines no wider than width, or unbroken when width is zero or less.
 // It also returns how many runes a line limit in cfg cut off. It runs
 // with mu held.
-func (f *Face) wrapLocked(runes []rune, size, width float32, cfg shaping.WrapConfig) (lines []shaping.Line, cut int) {
+func (f *Face) wrapLocked(runes []rune, o shapeOpts, width float32, cfg shaping.WrapConfig) (lines []shaping.Line, cut int) {
 	if len(runes) == 0 {
 		return nil, 0
 	}
@@ -808,13 +920,15 @@ func (f *Face) wrapLocked(runes []rune, size, width float32, cfg shaping.WrapCon
 		RunEnd:    len(runes),
 		Direction: cfg.Direction,
 		Face:      f.face,
-		Size:      toFixed(size),
+		Size:      toFixed(o.size),
 		Language:  language.DefaultLanguage(),
 	}, fm), fm)
 	inputs = platformRuns(f, inputs)
 	outs := make([]shaping.Output, len(inputs))
 	for i, in := range inputs {
-		outs[i] = shape(in, size)
+		in.FontFeatures = o.features
+		outs[i] = shape(in, o.size)
+		track(&outs[i], o.track)
 		inkWidths(&outs[i], runes)
 	}
 	maxWidth := fixed.Int26_6(math.MaxInt32)

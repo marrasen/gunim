@@ -73,11 +73,10 @@ type unit struct {
 // new line. A width of zero or less sets each line unbroken.
 //
 // It sets text left to right; a right-to-left run keeps its own order
-// within a piece. st's Size and MaxLines are not used.
+// within a piece. st's LineHeight sets each line's height, else its LineScale
+// scales the tallest span's spacing; its Align places the lines, and the
+// rest of st is not used.
 func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
-	if st.LineHeight <= 0 {
-		st.LineHeight = 1
-	}
 	var all []rune
 	var owner []int
 	for i, s := range spans {
@@ -289,7 +288,13 @@ func finishLine(spans []Span, pieces []Piece, ink float32, st Style) SpanLine {
 	if len(pieces) == 0 && len(spans) > 0 {
 		measure(spans[0])
 	}
-	height := (ascent + descent + gap) * st.LineHeight
+	height := ascent + descent + gap
+	switch {
+	case st.LineHeight > 0:
+		height = st.LineHeight
+	case st.LineScale > 0:
+		height *= st.LineScale
+	}
 	halfLeading := (height - ascent - descent) / 2
 	for i := range pieces {
 		p := &pieces[i]

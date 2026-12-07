@@ -113,7 +113,7 @@ func (c *column) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, _ gunim.C
 
 	const pad = 20
 	width := 220 + (box.W-2*pad-2*pad-220)*c.width.Value()
-	para := c.face.Layout(sample, text.Style{Size: 17, LineHeight: 1.15}, width)
+	para := c.face.Layout(sample, text.Style{Size: 17, LineScale: 1.15}, width)
 	frame := geom.Rc(pad, pad, width+2*pad, para.Size.H+2*pad)
 	p.RRect(frame, 12, paint.Solid(panel))
 	para.Paint(p, geom.Pt(2*pad, 2*pad), ink)
