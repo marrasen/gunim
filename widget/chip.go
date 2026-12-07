@@ -20,9 +20,21 @@ var (
 	ChipHeight = theme.TextRow("chip.height", 24)
 	ChipFill   = theme.Color("chip.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	ChipHover  = theme.Color("chip.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
-	// ChipLead colours a chip's lead, the part before its label, such as
-	// the field a filter is on.
-	ChipLead = theme.Color("chip.lead", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// ChipField colours a chip's field, the dim word before its label, such as the field a filter is on.
+	ChipField = theme.Color("chip.field", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// ChipSize is the size of a chip's words. Its default, 0, makes them 0.9 of [TextSize], so they follow a theme's
+	// text size.
+	ChipSize = theme.FontSize("chip.size", 0)
+	// ChipGap is the room between a chip's parts: its lead, icon, field and label. While a theme leaves it unset, it
+	// follows [IconGap], whose default, 6, it shares.
+	ChipGap = theme.Length("chip.gap", 6)
+	// ChipPadding is the room at a chip's start, and at its end while the cross is hidden. While a theme leaves it
+	// unset, it is half the chip's height, which makes the ends round; its default, 12, is half the default height. A lead keeps its own room: it sits as far from the chip's start as
+	// from its top.
+	ChipPadding = theme.Length("chip.padding", 12)
+	// ChipEdge rings a chip inside its edge, ChipEdgeWidth wide. It is clear unless a theme sets it.
+	ChipEdge      = theme.Color("chip.edge", color.NRGBA{})
+	ChipEdgeWidth = theme.Length("chip.edge.width", 1)
 	// ChipCap fills a key of a chip that shows keys, and ChipCapEdge is the heavier edge along its foot.
 	ChipCap     = theme.Color("chip.cap", color.NRGBA{R: 0x3a, G: 0x40, B: 0x4f, A: 0xff})
 	ChipCapEdge = theme.Color("chip.cap.edge", color.NRGBA{R: 0x15, G: 0x18, B: 0x1f, A: 0xff})
@@ -42,10 +54,13 @@ var (
 // takes no clicks, keys or focus.
 type Chip struct {
 	Control
-	// Lead is drawn dim before the label.
-	Lead  string
+	// Lead is a node at the chip's start, such as an [Avatar] or a [StatusDot], as far from the chip's start as
+	// from its top. It is read once, as the chip is mounted.
+	Lead gunim.Node
+	// Field is drawn dim before the label, as the field a filter is on.
+	Field string
 	Label string
-	// Icon shows at the start of the chip, before the lead and the label, in the label's colour.
+	// Icon shows after the lead and before the field and the label, in the label's colour.
 	Icon *icon.Icon
 	// Keys, when set, draws the chip as a row of keys on a keyboard, one for each name, in place of the lead, the
 	// label and the fill. The room for the cross is kept whether it shows or not, so nothing moves as it fades. The
@@ -57,8 +72,10 @@ type Chip struct {
 	// result is sent to the application as the chip's intent.
 	OnRemove func(u *gunim.UI) gunim.Intent
 
-	leadText, labelText shapedText
-	leadEll, labelEll   shapedText
+	fieldText, labelText shapedText
+	fieldEll, labelEll   shapedText
+	// leadW is the room the lead and the gap after it take, from the last layout.
+	leadW float32
 	// size is the chip's box and crossX the middle of its cross, from
 	// the last layout or paint.
 	size   geom.Size
@@ -74,9 +91,9 @@ type Chip struct {
 	capsW float32
 }
 
-// NewChip returns a chip showing lead and label.
-func NewChip(lead, label string) *Chip {
-	c := &Chip{Control: newControl(), Lead: lead, Label: label, cross: anim.NewFloat(1)}
+// NewChip returns a chip showing field and label.
+func NewChip(field, label string) *Chip {
+	c := &Chip{Control: newControl(), Field: field, Label: label, cross: anim.NewFloat(1)}
 	c.Add(c.cross)
 	return c
 }
@@ -118,13 +135,40 @@ func (c *Chip) SizeMoved() geom.Size {
 	return geom.Sz(c.grew*c.size.H/2, 0)
 }
 
+// Children implements [gunim.Composite]: the lead, where there is one.
+func (c *Chip) Children() []gunim.Node {
+	if c.Lead == nil {
+		return nil
+	}
+	return []gunim.Node{c.Lead}
+}
+
+// pad is the room at the chip's start, and at its end while the cross is hidden, in a chip h high.
+func (c *Chip) pad(th *theme.Live, h float32) float32 {
+	if th.Sets(ChipPadding.Key()) {
+		return ChipPadding.Get(th)
+	}
+	return h / 2
+}
+
 // Layout implements [gunim.Node].
-func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	h := ChipHeight.Get(th)
-	size := TextSize.Get(th) * 0.9
+	size := ChipSize.Get(th)
+	if size <= 0 {
+		size = TextSize.Get(th) * 0.9
+	}
+	gap := lengthOr(ChipGap, IconGap, th)
 	c.laid = true
 	c.follow(th)
+	c.leadW = 0
+	for kid := range kids.All {
+		s := kid.Layout(gunim.Loose(geom.Sz(cs.Max.W, h)))
+		in := max((h-s.H)/2, 0)
+		kid.Place(geom.Pt(in, (h-s.H)/2))
+		c.leadW = in + s.W + gap
+	}
 	if len(c.Keys) > 0 {
 		if len(c.caps) != len(c.Keys) {
 			c.caps = make([]shapedText, len(c.Keys))
@@ -134,52 +178,66 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 		for i, k := range c.Keys {
 			c.capsW += c.caps[i].shape(faceIn(Font, th), k, size).Advance + 2*pad
 		}
-		c.size = cs.Constrain(geom.Sz(c.capsW+h, h))
+		c.size = cs.Constrain(geom.Sz(c.leadW+c.capsW+h, h))
 		c.crossX = c.size.W - h/2
 		return c.size
 	}
-	w := h / 2
-	if c.Icon != nil {
-		w += IconSize.Get(th) + IconGap.Get(th)
+	pad := c.pad(th, h)
+	w := pad
+	if c.leadW > 0 {
+		w = c.leadW
 	}
-	if c.Lead != "" {
-		w += c.leadText.shape(faceIn(BoldFont, th), c.Lead, size).Advance + 6
+	if c.Icon != nil {
+		w += IconSize.Get(th) + gap
+	}
+	if c.Field != "" {
+		w += c.fieldText.shape(faceIn(BoldFont, th), c.Field, size).Advance + gap
 	}
 	w += c.labelText.shape(faceIn(Font, th), c.Label, size).Advance
 	shown := c.crossShown()
-	c.size = cs.Constrain(geom.Sz(w+h/2+shown*h/2, h))
+	c.size = cs.Constrain(geom.Sz(w+pad+shown*(h-pad), h))
 	c.crossX = c.size.W - h/2
 	return c.size
 }
 
 // Paint implements [gunim.Node].
-func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	defer c.faint(p, box)()
 	// Its springs fade colours and the cross; the chip stays on whole pixels.
 	defer p.Still()()
 	th := f.Theme
 	c.size, c.crossX = box, box.W-box.H/2
 	if len(c.Keys) > 0 {
+		for kid := range kids.All {
+			kid.Paint(p)
+		}
 		c.paintKeys(p, th, box)
 		return
 	}
 	// The text has the room up to the cross, which takes a square at the end, and takes less of it as it fades.
 	shown := c.crossShown()
-	end := box.W - box.H/2 - shown*box.H/2
+	pad, gap := c.pad(th, box.H), lengthOr(ChipGap, IconGap, th)
+	end := box.W - pad - shown*(box.H-pad)
 	fill := anim.Mix(anim.ColorCodec, ChipFill.Get(th), ChipHover.Get(th), c.hover.Value())
-	p.RRect(geom.Rect{Max: box.Point()}, box.H/2, paint.Solid(fill))
+	edged(p, geom.Rect{Max: box.Point()}, box.H/2, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
 	c.paintGlow(p, geom.Rect{Max: box.Point()}, box.H/2, th)
-	x := box.H / 2
+	for kid := range kids.All {
+		kid.Paint(p)
+	}
+	x := pad
+	if c.leadW > 0 {
+		x = c.leadW
+	}
 	if c.Icon != nil {
 		if s := IconSize.Get(th); x+s <= end {
 			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), Ink.Get(th), 1)
-			x += s + IconGap.Get(th)
+			x += s + gap
 		}
 	}
-	if c.Lead != "" && x < end {
-		run := fitRun(c.leadText.run, &c.leadEll, end-x)
-		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ChipLead.Get(th))
-		x += run.Advance + 6
+	if c.Field != "" && x < end {
+		run := fitRun(c.fieldText.run, &c.fieldEll, end-x)
+		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ChipField.Get(th))
+		x += run.Advance + gap
 	}
 	if x < end {
 		run := fitRun(c.labelText.run, &c.labelEll, end-x)
@@ -198,7 +256,7 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 // paintKeys draws the chip as keys on a keyboard, then the cross after them on a soft round that warms under the pointer.
 func (c *Chip) paintKeys(p *paint.Painter, th *theme.Live, box geom.Size) {
 	pad, gap, radius := ChipCapPad.Get(th), ChipCapGap.Get(th), ChipCapRadius.Get(th)
-	x := float32(0)
+	x := c.leadW
 	for i := range c.caps {
 		if i >= len(c.Keys) {
 			break
@@ -287,8 +345,8 @@ func (c *Chip) remove(u *gunim.UI) { act0(u, c, gunim.CuePress, c.OnRemove) }
 // removes it.
 func (c *Chip) Access() access.Info {
 	name := c.Label
-	if c.Lead != "" {
-		name = c.Lead + " " + c.Label
+	if c.Field != "" {
+		name = c.Field + " " + c.Label
 	}
 	return c.accessHeld(access.Info{Role: access.RoleButton, Name: "Remove " + name, State: c.accessState(),
 		Actions: []string{access.ActionPress}})

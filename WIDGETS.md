@@ -235,6 +235,14 @@ NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a par
 nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
 screen-reader bounds and popup anchors use the drawn box.
 
+**Edges.** A control's outline is a ring inside its edge, in the same op as its fill (`RRectOp.Inset`, through
+`edged`), as CSS's `box-shadow: inset 0 0 0 1px` draws it. Its tokens are `<widget>.edge` and `<widget>.edge.width`,
+clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one.
+
+**Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
+field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
+MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
+
 **Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
 round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading

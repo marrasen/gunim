@@ -66,6 +66,10 @@ const (
 	RoleAlert
 	// RoleRadioButton is one choice of several in a RoleGroup, with StateChecked on the chosen one.
 	RoleRadioButton
+	// RoleNone says the node has nothing to say right now, as a status dot with no words of its own. The engine leaves
+	// it out of the tree, and the nodes inside it belong to the node above, as if it were not Accessible. A name an
+	// AccessNamer gives passes on to the next node that says something.
+	RoleNone
 )
 
 var roleNames = [...]string{
@@ -73,7 +77,7 @@ var roleNames = [...]string{
 	"label", "heading", "image", "list", "list item", "tab list", "tab",
 	"menu", "menu item", "combo box", "dialog", "tooltip", "scroll area", "link",
 	"table", "row", "cell", "column header", "menu bar", "progress bar", "scroll bar",
-	"status", "alert", "radio button",
+	"status", "alert", "radio button", "none",
 }
 
 func (r Role) String() string {

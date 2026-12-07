@@ -14,7 +14,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
-	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -36,10 +36,10 @@ var (
 	cAccentInk  = hex("#9dbbff")
 	cAccentSoft = rgba(91, 140, 255, 0.14)
 	cGreen      = hex("#3fbf7f")
-	cGreenSoft  = rgba(63, 191, 127, 0.13)
 	cAmber      = hex("#e5a54b")
 	cWhite      = hex("#ffffff")
 	cAvatar     = hex("#b4588c")
+	cRed        = hex("#ef5b52")
 )
 
 // The app's own tokens: inks for text that is quieter than [widget.Ink], and the sidebar's fill.
@@ -68,6 +68,13 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ButtonPadding, 12),
 		theme.Set(widget.ButtonHeight, 32),
 		theme.Set(widget.ButtonPrimaryFill, cAccent),
+		theme.Set(widget.ButtonEdge, cLineStrong),
+		theme.Set(widget.ButtonFont, text.Inter(text.SemiBold, false)),
+		theme.Set(widget.ButtonGap, 7),
+		theme.Set(widget.ButtonQuietFill, color.NRGBA{}),
+		theme.Set(widget.ButtonQuietHover, rgba(239, 91, 82, 0.12)),
+		theme.Set(widget.ButtonQuietInk, cRed),
+		theme.Set(widget.ButtonQuietEdge, hex("#4a2e30")),
 		theme.Set(widget.FieldFill, cField),
 		theme.Set(widget.FieldBorder, cLineStrong),
 		theme.Set(widget.FieldRadius, 8),
@@ -106,6 +113,10 @@ func appTheme() theme.Theme {
 		theme.Set(widget.KnobSize, 18),
 		theme.Set(widget.ChipFill, cRaised),
 		theme.Set(widget.ChipHeight, 28),
+		theme.Set(widget.ChipSize, 13),
+		theme.Set(widget.ChipGap, 7),
+		theme.Set(widget.ChipPadding, 10),
+		theme.Set(widget.ChipEdge, cLine),
 		theme.Set(widget.SegmentedTrack, cField),
 		theme.Set(widget.SegmentedHeight, 32),
 		theme.Set(widget.NavRowHeight, 32),
@@ -134,6 +145,13 @@ func appTheme() theme.Theme {
 		theme.Set(widget.BadgeHeight, 20),
 		theme.Set(widget.BadgeSize, 11),
 		theme.Set(widget.BadgeTint, 0.14),
+		theme.Set(widget.BadgeFont, text.Inter(text.SemiBold, false)),
+		theme.Set(widget.BadgeDot, 7),
+		theme.Set(widget.AvatarSize, 20),
+		theme.Set(widget.AvatarText, 0.5),
+		theme.Set(widget.StatusDotSize, 7),
+		theme.Set(widget.StatusHaloTint, 0.13),
+		theme.Set(widget.StatusOn, cGreen),
 		theme.Set(widget.TabHeight, 38),
 		theme.Set(widget.DividerInk, cLine),
 	)
@@ -206,23 +224,23 @@ func ruled(child gunim.Node, in geom.Insets, sides widget.Sides) *widget.Box {
 	return b
 }
 
-// dot is a round dot d px wide, with a halo ring px wide round it where halo is set.
-func dot(d float32, c color.NRGBA, halo float32, haloC color.NRGBA) *widget.Box {
-	b := widget.NewBox(nil)
-	b.Width, b.Height = d, d
-	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed(d/2)
-	if halo > 0 {
-		b.Shadows = []theme.Token[paint.Shadow]{theme.Fixed(paint.Shadow{Spread: halo, Color: haloC})}
-	}
-	return b
+// dot is a status dot in ink, with a halo where halo is set.
+func dot(ink theme.Token[color.NRGBA], halo bool) *widget.StatusDot {
+	d := widget.NewStatusDot(ink)
+	d.Halo = halo
+	return d
 }
 
-// avatar is a round badge 20 px wide with initials on it.
-func avatar(initials string, c color.NRGBA) gunim.Node {
-	b := widget.NewBox(sized(strong(initials, inkWhite), 10))
-	b.Width, b.Height, b.Align = 20, 20, widget.AtCenter
-	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed[float32](10)
-	return b
+// avatar is a person's round with their initials, in the colour the mockup gives them.
+func avatar(name string, fill color.NRGBA) *widget.Avatar {
+	a := widget.NewAvatar(name)
+	a.Fill = theme.Fixed(fill)
+	return a
+}
+
+// scoped gives child a theme of its own over the app's, for a part the mockup styles apart from the rest.
+func scoped(child gunim.Node, name string, entries ...theme.Entry) gunim.Node {
+	return widget.NewThemed(child, theme.Make(name, entries...))
 }
 
 // label is a line of text in ink, at the theme's text size.
@@ -266,7 +284,8 @@ func rgba(r, g, b uint8, a float64) color.NRGBA {
 // ---- title bar --------------------------------------------------------------
 
 // titleBar is the window's top row: a menu button, two window tabs, and the sharing state at the right. The
-// mockup's window tabs are raised boxes with a ring; stock Chips are the closest part.
+// mockup's window tabs are boxes with a 7 px radius, the open one raised with a ring; stock Chips, which are pills,
+// are the closest part.
 func titleBar() gunim.Node {
 	menu := widget.NewIconButton(icon.SquareTerminal, "Menu")
 	menu.Ink = inkSoft
@@ -282,10 +301,18 @@ func titleBar() gunim.Node {
 	remote.Icon = icon.RadioTower
 	remote.SetCross(false, nil)
 	live := widget.NewBadge("Sharing · 1 on")
-	live.Ink = inkGreen
+	live.Ink, live.Dot, live.Face = inkGreen, true, widget.Font
 
 	sp := widget.NewSpacer()
-	bar := fill(row(6, menu, term, share, add, sp, remote, live), sp)
+	bar := fill(row(6, menu,
+		scoped(term, "sharing.tab", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, color.NRGBA{})),
+		scoped(share, "sharing.tab.on", theme.Set(widget.ChipEdge, cLineStrong)),
+		add, sp,
+		scoped(remote, "sharing.pill", theme.Set(widget.ChipFill, cPanel), theme.Set(widget.ChipHeight, 24),
+			theme.Set(widget.ChipSize, 12), theme.Set(widget.ChipGap, 6)),
+		// The live pill matches the pill beside it: 24 px high, 10 px at its ends, 12 px words.
+		scoped(live, "sharing.pill.live", theme.Set(widget.BadgeHeight, 24), theme.Set(widget.BadgePadding, 10),
+			theme.Set(widget.BadgeSize, 12), theme.Set(widget.BadgeDotGap, 6))), sp)
 	bar.Cross = widget.CrossCenter
 	b := ruled(bar, geom.Insets{Right: 10, Left: 8}, widget.EdgeBottom)
 	b.Height = 40
@@ -301,7 +328,7 @@ func person() gunim.Node {
 	name.LineHeight = 16
 	since := sized(label("since 15:23 · via relay", inkQuiet), 12)
 	since.LineHeight = 14
-	r := row(10, avatar("AB", cAvatar), col(0, name, since))
+	r := row(10, avatar("Anna Berg", cAvatar), col(0, name, since))
 	r.Cross = widget.CrossCenter
 	return pad(r, 4, 8, 4, 34)
 }
@@ -340,11 +367,13 @@ func sidebar() gunim.Node {
 	nav.Label = "Shares"
 	nav.SetSelected(2, nil)
 
+	// The mockup's stop is a quiet danger button: red words and a dark red ring on no fill, 34 px high.
 	stop := widget.NewButton("Stop all sharing")
-	stop.Icon, stop.Kind = icon.Power, widget.ButtonDanger
+	stop.Icon, stop.Kind = icon.Power, widget.ButtonQuietDanger
+	stopped := scoped(stop, "sharing.stop", theme.Set(widget.ButtonHeight, 34))
 
 	sp := widget.NewSpacer()
-	body := fill(col(0, brand, pad(search, 0, 2, 14, 2), nav, sp, stop), sp)
+	body := fill(col(0, brand, pad(search, 0, 2, 14, 2), nav, sp, stopped), sp)
 	side := panel(body, geom.Insets{Top: 14, Right: 10, Bottom: 12, Left: 10}, widget.EdgeRight)
 	side.Width = 252
 	return side
@@ -356,14 +385,17 @@ func header() gunim.Node {
 	title := sized(strong("Pair work", widget.Ink), 20)
 	title.Tracking, title.LineHeight = -0.01, 26
 	live := widget.NewBadge("Live")
-	live.Ink = inkGreen
+	live.Ink, live.Dot = inkGreen, true
 	on := widget.NewSwitch("")
 	on.SetChecked(true, nil)
+	// The ··· button's menu is open: the mockup rings it in the accent.
 	more := widget.NewIconButton(icon.Ellipsis, "More")
+	more.Ghost = false
 
 	sp := widget.NewSpacer()
-	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on, more), sp)
-	status := row(8, dot(7, cGreen, 3, cGreenSoft), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
+	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on,
+		pad(scoped(more, "sharing.more", theme.Set(widget.ButtonEdge, cAccent)), 0, 0, 0, 6)), sp)
+	status := row(8, dot(theme.Token[color.NRGBA]{}, true), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
 		label("·", inkQuiet), label("1 person in", inkSoft), label("·", inkQuiet), label("opened 2 hours ago", inkSoft))
 	status.Cross = widget.CrossCenter
 	return pad(col(4, tall(titleRow, 32), status), 20, 28, 0, 28)
@@ -439,25 +471,29 @@ func option(title, desc string, below, right gunim.Node, first bool) gunim.Node 
 
 func smallButton(i *icon.Icon, s string) gunim.Node {
 	b := widget.NewButton(s)
-	b.Icon = i
+	b.Icon, b.IconInk, b.Small = i, inkSoft, true
 	return b
 }
 
 func sectionWho() gunim.Node {
-	anna := widget.NewChip("AB", "Anna Berg")
+	anna := widget.NewChip("", "Anna Berg")
+	anna.Lead = avatar("Anna Berg", cAvatar)
 	add := widget.NewChip("", "Add a person")
 	add.Icon = icon.Plus
 	add.SetCross(false, nil)
+	// The mockup's add chip is a ring on no fill.
+	adding := scoped(add, "sharing.add", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, cLineStrong),
+		theme.Set(widget.ChipPadding, 8))
 
-	text := sized(label("QW7P-3XKD", widget.Ink), 15)
-	text.Face = widget.MonoFont
-	code := widget.NewBox(text)
+	words := sized(label("QW7P-3XKD", widget.Ink), 15)
+	words.Face = widget.MonoFont
+	code := widget.NewBox(words)
 	code.Fill, code.Edge, code.Radius = widget.FieldFill, line, theme.Fixed[float32](8)
 	code.Padding = theme.Fixed(geom.Insets{Left: 10, Right: 10})
 	code.Height, code.Align = 28, widget.AtLeft
 
 	body := col(0,
-		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil, true),
+		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, adding), nil, true),
 		option("A code", "Typed into Connect to Another kakel. Lasts until you make a new one.",
 			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil, false),
 		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link"), false),
@@ -491,11 +527,11 @@ func sectionGet() gunim.Node {
 
 func footer() gunim.Node {
 	discard := widget.NewButton("Discard")
-	discard.Ghost = true
+	discard.Ghost, discard.Face, discard.Ink = true, widget.Font, inkSoft
 	save := widget.NewButton("Save changes")
 	save.Kind = widget.ButtonPrimary
 	sp := widget.NewSpacer()
-	note := row(8, dot(7, cAmber, 0, color.NRGBA{}), label("You changed 2 things", inkSoft))
+	note := row(8, dot(inkAmber, false), label("You changed 2 things", inkSoft))
 	note.Cross = widget.CrossCenter
 	r := fill(row(10, note, sp, discard, save), sp)
 	r.Cross = widget.CrossCenter

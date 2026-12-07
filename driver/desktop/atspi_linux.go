@@ -584,7 +584,7 @@ func atspiRole(n *access.Node) uint32 {
 		return 2
 	case access.RoleRadioButton:
 		return 44
-	case access.RoleGroup:
+	case access.RoleGroup, access.RoleNone:
 	}
 	return 39 // panel
 }

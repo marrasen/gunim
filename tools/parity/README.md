@@ -77,8 +77,9 @@ The round avatars and the status dots are `widget.Box`es.
 The sidebar is one `NavList`: captions head its groups, a caption row drawn by a node holds the line about Anna,
 and its rows carry badges of words in their tones (#556).
 
-As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font: gunim's
-defaults, Inter and DejaVu Sans Mono, are the mockup's.
+As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no family: gunim's
+defaults, Inter and DejaVu Sans Mono, are the mockup's. It sets only the weight the mockup gives buttons and badges,
+600, through `button.font` and `badge.font`.
 
 ## Score it blind
 

@@ -198,8 +198,20 @@ func TestACheckboxAndASwitchTakeTheirLabelFaceFromTheTheme(t *testing.T) {
 			}
 		})
 	}
-	if CheckFont.Default() != text.InterMedium() || SwitchFont.Default() != text.InterMedium() {
-		t.Fatal("a checkbox's and a switch's label default to a face other than Inter Medium")
+	// Unset, they take the medium face, or the theme's Font where it sets only that, as a button does.
+	regular := text.Inter(text.Regular, false)
+	for th, want := range map[string]*text.Face{"plain": MediumFont.Default(), "family": regular} {
+		tm := theme.Make(th)
+		if th == "family" {
+			tm = theme.Make(th, theme.Set(Font, regular))
+		}
+		live := theme.NewLive(tm)
+		if f := widgetFace(noFace, CheckFont, live); f != want {
+			t.Errorf("in %s a checkbox's label is in %v, want %v", th, f, want)
+		}
+		if f := widgetFace(noFace, SwitchFont, live); f != want {
+			t.Errorf("in %s a switch's label is in %v, want %v", th, f, want)
+		}
 	}
 }
 
