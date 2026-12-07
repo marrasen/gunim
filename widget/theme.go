@@ -325,6 +325,11 @@ var (
 	CardFill    = theme.Color("card.fill", color.NRGBA{R: 0x22, G: 0x26, B: 0x30, A: 0xff})
 	CardRadius  = theme.Length("card.radius", 10)
 	CardPadding = theme.Insets("card.padding", geom.Insets{Top: 10, Right: 12, Bottom: 10, Left: 14})
+	// CardEdge is the line drawn inside a card's edge, as a [Box]'s Edge,
+	// CardEdgeWidth wide. It is clear, so a card has none, unless a theme
+	// sets it.
+	CardEdge      = theme.Color("card.edge", color.NRGBA{})
+	CardEdgeWidth = theme.Length("card.edge.width", 1)
 	// HeadingSize is the size of a heading's text.
 	HeadingSize = theme.FontSize("text.heading.size", 22)
 )

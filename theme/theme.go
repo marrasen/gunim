@@ -44,6 +44,8 @@ type Token[T any] struct {
 	// blend, when set, draws the value part way through a switch from
 	// its progress, in place of animating the value itself.
 	blend func(from, to T, p float32) T
+	// fixed marks a token made by [Fixed]: it gives def in every theme.
+	fixed bool
 }
 
 var (
@@ -100,6 +102,22 @@ func declare[T any](key string, def T, c anim.Codec[T], k Kind) Token[T] {
 	}
 	keys[key] = declared{typ: t, def: def, kind: k}
 	return Token[T]{key: key, def: def, codec: c}
+}
+
+// Fixed returns a token that gives v in every theme: a one-off value for a
+// field that takes a token, as a gap, a padding or a colour that one place
+// alone uses, with no key to declare. A theme cannot set it, and a theme
+// switch leaves it as it is. Its key is "=" and v, so two fixed tokens of
+// the same value are one token, and of different values are two. Make it
+// once, as a view is built, rather than on every frame.
+//
+//	r.Gap = theme.Fixed[float32](12)
+//	b.Fill = theme.Fixed(color.NRGBA{R: 0x1a, G: 0x1d, B: 0x24, A: 0xff})
+//
+// The zero Token gives T's zero value in every theme too, so a field
+// left unset reads as nothing.
+func Fixed[T any](v T) Token[T] {
+	return Token[T]{key: fmt.Sprintf("=%v", v), def: v, fixed: true}
 }
 
 // Color declares a colour token.
@@ -255,7 +273,7 @@ func (t Token[T]) Default() T {
 // In a scope, a token the scope's theme leaves out comes from the theme
 // around it, and moves with it.
 func (t Token[T]) Get(l *Live) T {
-	if l == nil {
+	if l == nil || t.fixed || t.key == "" {
 		return t.Default()
 	}
 	s, ok := l.slots[t.key]
@@ -295,6 +313,9 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 // In returns the token's value in th, or its default where th leaves
 // it out, with no animation: where a switch to th is going.
 func (t Token[T]) In(th Theme) T {
+	if t.fixed || t.key == "" {
+		return t.Default()
+	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {
 			return typed

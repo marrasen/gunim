@@ -14,6 +14,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -34,8 +35,10 @@ var (
 	cAccent     = hex("#5b8cff")
 	cAccentSoft = rgba(91, 140, 255, 0.14)
 	cGreen      = hex("#3fbf7f")
+	cGreenSoft  = rgba(63, 191, 127, 0.13)
 	cAmber      = hex("#e5a54b")
 	cWhite      = hex("#ffffff")
+	cAvatar     = hex("#b4588c")
 )
 
 // The app's own tokens: inks for text that is quieter than [widget.Ink], and the sidebar's fill.
@@ -44,7 +47,9 @@ var (
 	inkQuiet = theme.Foreground("sharing.ink.quiet", cInk3)
 	inkGreen = theme.Foreground("sharing.ink.green", cGreen)
 	inkAmber = theme.Foreground("sharing.ink.amber", cAmber)
+	inkWhite = theme.Foreground("sharing.ink.white", cWhite)
 	sideFill = theme.Color("sharing.side", cSide)
+	line     = theme.Color("sharing.line", cLine)
 )
 
 // appTheme is the theme the app sets on its window: the mockup's colours, fonts and sizes poured into gunim's
@@ -133,12 +138,60 @@ func pad(child gunim.Node, top, right, bottom, left float32) *widget.Pad {
 // tall holds child to h px high, as a CSS height does.
 func tall(child gunim.Node, h float32) gunim.Node { return widget.NewSized(child, 0, h) }
 
-// panel is a square box filled with the sidebar's colour, child inset by in.
-func panel(child gunim.Node, in geom.Insets) gunim.Node {
-	c := widget.NewCard(child)
-	c.Fill = sideFill
-	return widget.NewThemed(c, theme.Make("sharing.panel",
-		theme.Set(widget.CardRadius, 0), theme.Set(widget.CardPadding, in)))
+// panel is a square box filled with the sidebar's colour, child inset by in, with a line along the sides in sides.
+// CSS draws a border inside the box's size, so the padding on a lined side takes the line's 1 px too.
+func panel(child gunim.Node, in geom.Insets, sides widget.Sides) *widget.Box {
+	b := widget.NewBox(child)
+	b.Fill, b.Edge, b.Sides = sideFill, line, sides
+	b.Padding = theme.Fixed(lined(in, sides))
+	return b
+}
+
+// lined adds a 1 px border's room to in on each of sides.
+func lined(in geom.Insets, sides widget.Sides) geom.Insets {
+	if sides&widget.EdgeTop != 0 {
+		in.Top++
+	}
+	if sides&widget.EdgeRight != 0 {
+		in.Right++
+	}
+	if sides&widget.EdgeBottom != 0 {
+		in.Bottom++
+	}
+	if sides&widget.EdgeLeft != 0 {
+		in.Left++
+	}
+	return in
+}
+
+// ruled is child with a 1 px line along sides, as CSS's border-top or border-bottom, and padding in. With no sides
+// it has no line.
+func ruled(child gunim.Node, in geom.Insets, sides widget.Sides) *widget.Box {
+	b := widget.NewBox(child)
+	if sides != 0 {
+		b.Edge, b.Sides = line, sides
+	}
+	b.Padding = theme.Fixed(lined(in, sides))
+	return b
+}
+
+// dot is a round dot d px wide, with a halo ring px wide round it where halo is set.
+func dot(d float32, c color.NRGBA, halo float32, haloC color.NRGBA) *widget.Box {
+	b := widget.NewBox(nil)
+	b.Width, b.Height = d, d
+	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed(d/2)
+	if halo > 0 {
+		b.Shadows = []theme.Token[paint.Shadow]{theme.Fixed(paint.Shadow{Spread: halo, Color: haloC})}
+	}
+	return b
+}
+
+// avatar is a round badge 20 px wide with initials on it.
+func avatar(initials string, c color.NRGBA) gunim.Node {
+	b := widget.NewBox(sized(strong(initials, inkWhite), 10))
+	b.Width, b.Height, b.Align = 20, 20, widget.AtCenter
+	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed[float32](10)
+	return b
 }
 
 // label is a line of text in ink, at the theme's text size.
@@ -202,7 +255,10 @@ func titleBar() gunim.Node {
 
 	sp := widget.NewSpacer()
 	bar := fill(row(6, menu, term, share, add, sp, remote, live), sp)
-	return tall(pad(bar, 0, 10, 0, 8), 40)
+	bar.Cross = widget.CrossCenter
+	b := ruled(bar, geom.Insets{Right: 10, Left: 8}, widget.EdgeBottom)
+	b.Height = 40
+	return b
 }
 
 // ---- sidebar ----------------------------------------------------------------
@@ -218,15 +274,20 @@ func groupHead(s string, plus bool) gunim.Node {
 	return tall(pad(fill(row(0, kids...), sp), 0, 8, 0, 8), 28)
 }
 
-// person is the row under a share for someone in it now. The mockup puts a round avatar with their initials
-// before the name, which no stock widget draws.
+// person is the row under a share for someone in it now: a round avatar with their initials, and their name.
 func person() gunim.Node {
-	return pad(col(0, label("Anna Berg", inkSoft), sized(label("since 15:23 · via relay", inkQuiet), 12)), 4, 8, 4, 64)
+	who := col(0, label("Anna Berg", inkSoft), sized(label("since 15:23 · via relay", inkQuiet), 12))
+	r := row(10, avatar("AB", cAvatar), who)
+	r.Cross = widget.CrossCenter
+	return pad(r, 4, 8, 4, 34)
 }
 
 func sidebar() gunim.Node {
+	mark := widget.NewBox(glyph(icon.Share2, 16, inkWhite))
+	mark.Width, mark.Height, mark.Align = 34, 34, widget.AtCenter
+	mark.Fill, mark.FillEnd, mark.Radius = theme.Fixed(hex("#3d6fe0")), theme.Fixed(hex("#2b55c0")), theme.Fixed[float32](9)
 	brand := pad(row(10,
-		glyph(icon.Share2, 20, widget.Accent),
+		mark,
 		col(0, sized(strong("Sharing", widget.Ink), 15), sized(label("2 ways in on · 2 people in", inkQuiet), 12)),
 	), 2, 6, 14, 6)
 
@@ -266,7 +327,9 @@ func sidebar() gunim.Node {
 		tall(sp0(), 10), groupHead("Set up", false), setUp,
 		sp, stop,
 	), sp)
-	return panel(body, geom.Insets{Top: 14, Right: 11, Bottom: 12, Left: 10})
+	side := panel(body, geom.Insets{Top: 14, Right: 10, Bottom: 12, Left: 10}, widget.EdgeRight)
+	side.Width = 252
+	return side
 }
 
 // sp0 is a spacer that does not grow, for a fixed gap held by [tall].
@@ -284,8 +347,9 @@ func header() gunim.Node {
 
 	sp := widget.NewSpacer()
 	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on, more), sp)
-	status := row(8, label("On through", inkSoft), strong("relay.example.com", widget.Ink),
+	status := row(8, dot(7, cGreen, 3, cGreenSoft), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
 		label("·", inkQuiet), label("1 person in", inkSoft), label("·", inkQuiet), label("opened 2 hours ago", inkSoft))
+	status.Cross = widget.CrossCenter
 	return pad(col(4, tall(titleRow, 32), status), 20, 28, 0, 28)
 }
 
@@ -315,7 +379,7 @@ func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	if last {
 		return pad(r, 0, 0, 20, 0)
 	}
-	return col(0, pad(r, 0, 0, 20, 0), widget.NewDivider(), tall(sp0(), 20))
+	return pad(ruled(r, geom.Insets{Bottom: 20}, widget.EdgeBottom), 0, 0, 20, 0)
 }
 
 func sectionReach() gunim.Node {
@@ -328,19 +392,24 @@ func sectionReach() gunim.Node {
 	return section("Where they reach it", "How another kakel finds this one.", body, false)
 }
 
-// option is a checked way in: its checkbox, a line on what it does under it, and what goes with it.
-func option(title, desc string, extra, right gunim.Node) gunim.Node {
+// option is a checked way in: its checkbox, a line on what it does under it, and what goes with it. Every option
+// but the first has a line over it.
+func option(title, desc string, extra, right gunim.Node, first bool) gunim.Node {
 	c := widget.NewCheckbox(title)
 	c.SetChecked(true, nil)
 	kids := []gunim.Node{c, pad(label(desc, inkQuiet), 0, 0, 0, 24)}
 	if extra != nil {
 		kids = append(kids, pad(extra, 6, 0, 0, 24))
 	}
-	body := col(2, kids...)
-	if right == nil {
-		return pad(body, 10, 0, 10, 0)
+	var n gunim.Node = col(2, kids...)
+	if right != nil {
+		n = row(12, n, right).Grow(n, 1)
 	}
-	return pad(row(12, body, right).Grow(body, 1), 10, 0, 10, 0)
+	var sides widget.Sides
+	if !first {
+		sides = widget.EdgeTop
+	}
+	return ruled(n, geom.Insets{Top: 10, Bottom: 10}, sides)
 }
 
 func smallButton(i *icon.Icon, s string) gunim.Node {
@@ -355,15 +424,19 @@ func sectionWho() gunim.Node {
 	add.Icon = icon.Plus
 	add.SetCross(false, nil)
 
-	code := sized(label("QW7P-3XKD", widget.Ink), 15)
-	code.Face = widget.MonoFont
+	text := sized(label("QW7P-3XKD", widget.Ink), 15)
+	text.Face = widget.MonoFont
+	code := widget.NewBox(text)
+	code.Fill, code.Edge, code.Radius = widget.FieldFill, line, theme.Fixed[float32](8)
+	code.Padding = theme.Fixed(geom.Insets{Left: 10, Right: 10})
+	code.Height, code.Align = 28, widget.AtLeft
 
 	body := col(0,
-		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil),
+		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil, true),
 		option("A code", "Typed into Connect to Another kakel. Lasts until you make a new one.",
-			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil),
-		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link")),
-		option("Ask me each time", "kakel asks before anyone gets in, known people too.", nil, nil),
+			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil, false),
+		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link"), false),
+		option("Ask me each time", "kakel asks before anyone gets in, known people too.", nil, nil, false),
 	)
 	return section("Who may come in", "Any of these lets a person in. Turn off the ones you don't use.", body, false)
 }
@@ -395,8 +468,13 @@ func footer() gunim.Node {
 	save := widget.NewButton("Save changes")
 	save.Kind = widget.ButtonPrimary
 	sp := widget.NewSpacer()
-	r := fill(row(10, label("You changed 2 things", inkSoft), sp, discard, save), sp)
-	return col(0, widget.NewDivider(), tall(panel(r, geom.Insets{Top: 12, Right: 28, Bottom: 12, Left: 28}), 55))
+	note := row(8, dot(7, cAmber, 0, color.NRGBA{}), label("You changed 2 things", inkSoft))
+	note.Cross = widget.CrossCenter
+	r := fill(row(10, note, sp, discard, save), sp)
+	r.Cross = widget.CrossCenter
+	b := panel(r, geom.Insets{Right: 28, Left: 28}, widget.EdgeTop)
+	b.Height = 56
+	return b
 }
 
 // moreMenu is the menu the header's ··· button opens, drawn open as the mockup shows it.
@@ -414,24 +492,15 @@ func moreMenu() *widget.Menu {
 	return m
 }
 
-// screen is the whole window but the open menu: the title bar over the sidebar and the page.
+// screen is the whole window: the title bar over the sidebar and the page, and the open menu over them where the
+// mockup has it, 28 px in from the right and 136 px down. A real app opens the menu from its button.
 func screen() gunim.Node {
 	t := tabs()
 	main := col(0, header(), pad(t, 16, 0, 0, 0), footer())
 	main.Grow(t, 1)
-	side := widget.NewSized(sidebar(), 252, 0)
-	split := widget.NewDivider()
-	split.Axis = widget.Vertical
-	body := row(0, side, split, main).Grow(main, 1)
+	body := row(0, sidebar(), main).Grow(main, 1)
 	body.Cross = widget.CrossStretch
-	page := col(0, titleBar(), widget.NewDivider(), body)
-	return page.Grow(body, 1)
-}
-
-// menuLayer holds the open menu where the mockup has it, 1016 px in and 136 px down. It is a view of its own,
-// mounted over the screen, as gunim has no overlay node yet (#555); a real app opens the menu from its button.
-func menuLayer() gunim.Node {
-	c := col(0, row(0, moreMenu()))
-	c.Cross = widget.CrossStart
-	return pad(c, 136, 0, 0, 1016)
+	page := col(0, titleBar(), body)
+	page.Grow(body, 1)
+	return widget.NewOverlay(page).Add(moreMenu(), widget.AtTopRight, geom.Pt(-28, 136))
 }
