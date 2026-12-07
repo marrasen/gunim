@@ -9,6 +9,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 )
 
 // manyItems returns n items, as a long list of fonts or of records might be.
@@ -204,5 +205,22 @@ func TestALongMenusRowsAreFoundPastItsLinesAndCaptions(t *testing.T) {
 	}
 	if m.enabled(700) || !m.enabled(701) {
 		t.Fatal("a caption counts as an item to pick, or the item below it does not")
+	}
+}
+
+// A drop-down of 5000 numbered items in Inter is as wide as its widest label. Inter's figures differ in width, so
+// "Item 4888" is as long as "Item 1111" but wider: ranking labels by their runes alone measured 65.39 px of 68.97.
+func TestADropdownOfNumberedItemsMeasuresItsWidestLabel(t *testing.T) {
+	items := make([]MenuItem, 5000)
+	for i := range items {
+		items[i].Label = fmt.Sprintf("Item %d", i)
+	}
+	face, size := text.Inter(false, false), float32(14)
+	want := float32(0)
+	for _, it := range items {
+		want = max(want, face.Shape(it.Label, size).Advance)
+	}
+	if got := NewDropdown(items).measure(face, size); got != want {
+		t.Fatalf("the drop-down measured %v wide, want %v, its widest label's width", got, want)
 	}
 }

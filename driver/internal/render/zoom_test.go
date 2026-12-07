@@ -18,9 +18,11 @@ func zoomFrame(r *Renderer, ops []paint.Op) []byte {
 	return canvas(r)
 }
 
-// TestZoomedTextIsSharp draws text at 13 px under a scale of 2.5, as a zoomed view does, and the same text at
-// 32.5 px with no scale. The two match: the zoomed glyphs rasterize at the size they show at, where stretching
-// the 13 px glyphs blurs every edge.
+// TestZoomedTextIsSharp draws text at 13 px under a scale of 2.5, as a zoomed view does, and the same glyphs at
+// 32.5 px with no scale, placed where the zoom puts them. The two match: the zoomed glyphs rasterize at the size they
+// show at, where stretching the 13 px glyphs blurs every edge. Text shaped at 32.5 px places its glyphs up to 0.06 px
+// apart from text shaped at 13 px and scaled, which can move a stem across a pixel, so the reference keeps the zoomed
+// places.
 func TestZoomedTextIsSharp(t *testing.T) {
 	r, done := hiddenGL(t)
 	defer done()
@@ -37,6 +39,15 @@ func TestZoomedTextIsSharp(t *testing.T) {
 			at = at.Mul(k)
 		}
 		run := text.Default().Shape("Zoomed in, sharp", size)
+		if !zoom {
+			small := text.Default().Shape("Zoomed in, sharp", size/k)
+			if len(small.Glyphs) != len(run.Glyphs) {
+				t.Fatalf("the text is %d glyphs at %v px and %d at %v px", len(small.Glyphs), size/k, len(run.Glyphs), size)
+			}
+			for i := range run.Glyphs {
+				run.Glyphs[i].At = small.Glyphs[i].At.Mul(k)
+			}
+		}
 		run.Paint(&p, at, black)
 		end()
 		return zoomFrame(r, p.Ops())
