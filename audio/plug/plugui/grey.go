@@ -9,8 +9,9 @@ import (
 	"github.com/marrasen/gunim/widget"
 )
 
-// greyFaint is how far a greyed control of this package fades, as a share of [widget.Faint]'s way.
-const greyFaint = 0.6
+// greyFaint is how far a greyed control of this package fades, as a share of [widget.Faint]'s way: 0.8 of
+// its 0.45, so as faint as before widget.Faint faded less.
+const greyFaint = 0.8
 
 // greying is what a control of this package keeps as it greys: how far it has faded, and where the pointer is.
 type greying struct {
