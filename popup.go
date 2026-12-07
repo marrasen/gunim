@@ -401,6 +401,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 	}
 	pp.Reset()
 	s.root.toWindow, s.root.drawn = paint.Identity, u.seq
+	u.snapRoot(pp, s.root, f, false)
 	s.root.node.Paint(pp, f, s.root.size, Children{ns: s.root.kids, f: f, s: s.root})
 	pp.PaintFloats()
 	u.setPointerRegion(s)

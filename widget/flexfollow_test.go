@@ -14,10 +14,13 @@ import (
 var flexNoGap = theme.Length("test.flex.nogap", 0)
 
 // mustFollow fails when b, where a child starts, is not at a, where what
-// it follows has it.
+// it follows has it. The two meet within half a pixel: a node at rest is
+// drawn on the whole pixel nearest where layout put it, and one moving
+// where layout put it, so a moving node and a still one beside it can
+// stand up to half a pixel apart.
 func mustFollow(t *testing.T, when string, a, b float32) {
 	t.Helper()
-	if abs32(b-a) > 0.02 {
+	if abs32(b-a) > 0.5 {
 		t.Fatalf("%s: what follows starts at %v, and what it follows ends at %v", when, b, a)
 	}
 }

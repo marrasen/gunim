@@ -231,7 +231,8 @@ func TestLabelFades(t *testing.T) {
 		if s.W < was-0.5 || s.W-was > 0.3*(to.W-from.W) {
 			t.Fatalf("frame %d: the label %v wide, from %v", i, s.W, was)
 		}
-		if d := after.at.X - (box(l).Max.X + Gap.Get(th)); abs32(d) > 0.01 {
+		// Within half a pixel, as one may stand still on whole pixels and the other glide.
+		if d := after.at.X - (box(l).Max.X + Gap.Get(th)); abs32(d) > 0.5 {
 			t.Fatalf("frame %d: what stands after the label is %v from its end", i, d)
 		}
 		was = s.W

@@ -202,6 +202,13 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
 chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
 
+**Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
+the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
+circle stays where it is asked for. So a 1 px ring covers one row, and a label's baseline lands where Chrome puts it. A node a spring moves is drawn at its
+fraction, so it glides, and lands snapped. Paint a box's fill and ring at the box `Paint` gets. A part your own
+springs move, such as a switch's knob, is drawn at its fraction while they move. Text needs nothing: the renderer
+rounds a baseline, and in a snapped box that is where Chrome rounds it.
+
 ## Motion
 
 Everything moves; nothing jumps once the user can see it.

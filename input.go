@@ -1107,7 +1107,7 @@ func (u *UI) RevealRect(n Node, r geom.Rect) {
 
 // rectIn returns s's box, as the last frame drew it, in a's space.
 func (u *UI) rectIn(s, a *state) geom.Rect {
-	return u.partIn(s, a, geom.Rect{Max: s.size.Point()})
+	return u.partIn(s, a, geom.Rect{Max: s.drawnSize().Point()})
 }
 
 // partIn returns r, in s's space, as the last frame drew s, in a's space.

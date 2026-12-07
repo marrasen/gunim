@@ -158,10 +158,12 @@ func (u *UI) paintKept(c Child, kp *keeping, p *paint.Painter, f Frame) {
 		}
 	}
 	old := kp.run
-	mark, floated, kept := p.Mark(), p.Floated(), u.keptPainted
+	mark, floated, kept, unsnapped := p.Mark(), p.Floated(), u.keptPainted, u.unsnapped
 	c.paintNode(p, f)
 	kp.run, kp.drawn, kp.toWindow, kp.clip, kp.blend = p.RunFrom(mark), u.seq, s.toWindow, s.clip, p.BlendInForce()
-	kp.ok = s.proj == nil && p.Floated() == floated && u.keptPainted == kept
+	// A run with a node drawn off the pixels as it moved is drawn again,
+	// for it to land snapped.
+	kp.ok = s.proj == nil && p.Floated() == floated && u.keptPainted == kept && u.unsnapped == unsnapped
 	if steadyDebug && same && !p.SameAs(old, mark) {
 		log.Printf("gunim steady: a %T's key held, but its subtree drew otherwise", s.node)
 	}
