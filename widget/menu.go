@@ -23,8 +23,10 @@ import (
 //
 // A highlight glides to the item under the pointer, or to the one the
 // arrow keys reach. The menu fades and unfolds from its top as it
-// opens, and fades as it closes. Where the display server cannot blend
-// windows, the menu fills its window and appears at once.
+// opens, and fades as it closes. Its card is round, with a border and a
+// shadow, in [MenuMargin] of room round it, in a popup and in the
+// window's tree alike. Where the display server cannot blend windows,
+// the menu fills its popup's window, square, and appears at once.
 //
 // A menu taller than the room it is given, or than the screen leaves
 // it, scrolls: by the wheel, a finger, its bar, and the keys, which
@@ -87,17 +89,19 @@ type Menu struct {
 	cutTip PartTip
 	// ell, smallEll and hintEll are an ellipsis for an item's text, a caption's and a hint's, for text cut short.
 	ell, smallEll, hintEll shapedText
-	// widest is the widest item's text with its hint, measured once for what widthOf names.
-	widest  float32
-	widthOf menuWidth
+	// widest is the widest item's text with its hint, measured once for what widthOf names, and widestHead the
+	// widest caption's.
+	widest, widestHead float32
+	widthOf            menuWidth
 	// gut and iconSpace are the room before the items' text for ticks and for icons, from the last layout.
 	gut, iconSpace float32
 	// card is where the menu is drawn in its box, row and pad the row
 	// height and the space around the rows, all from the last layout.
-	card        geom.Rect
-	margin      float32
-	row, pad    float32
-	transparent bool
+	card     geom.Rect
+	margin   float32
+	row, pad float32
+	// square says the menu fills its box with a square card, in a popup whose window cannot blend.
+	square bool
 	// bare draws only the highlight and the rows, fading, for a card drawn round them by something else: the menu
 	// beside a compact menubar's list.
 	bare bool
@@ -140,6 +144,16 @@ type Menu struct {
 type menuRow struct {
 	label, hint shapedText
 	cut         bool
+	// capitals is a caption's text in capitals, made from capitalsOf, where the theme shows captions so.
+	capitals, capitalsOf string
+}
+
+// upper returns s in capitals, made once for each text.
+func (r *menuRow) upper(s string) string {
+	if r.capitalsOf != s || r.capitals == "" && s != "" {
+		r.capitals, r.capitalsOf = text.Upper(s), s
+	}
+	return r.capitals
 }
 
 // MenuItem is a line of a [Menu], and of the menus of a [Dropdown], a [MenuButton], a [ContextMenu] and a
@@ -159,8 +173,10 @@ type MenuItem struct {
 	// Disabled dims the item, and the pointer and the keys pass it by.
 	Disabled bool
 	// Caption makes the item a caption over the group below it: drawn small and dim, and passed by as a disabled
-	// item is.
+	// item is. [MenuCaptionSize], [MenuCaptionFont], [MenuCaptionTracking] and [MenuCaptionUpper] set its look.
 	Caption bool
+	// Danger draws the item's text and icon in [MenuDanger], for an item that destroys something, as "Delete".
+	Danger bool
 	// Break draws a line above the item, grouping the menu. A line above the first item draws nothing.
 	Break bool
 	// Sub makes the item open a submenu of its items, beside the menu, in place of being picked. The item shows a
@@ -244,6 +260,25 @@ type menuWidth struct {
 	size       float32
 	access     bool
 	labelsOnly bool
+	// caption is how the captions are set, where there are any.
+	caption captionLook
+}
+
+// captionLook is how a menu sets its captions: the face, the style and whether in capitals.
+type captionLook struct {
+	face  *text.Face
+	style text.Style
+	upper bool
+}
+
+// captionLookIn returns how a menu whose items are set in face sets its captions in th.
+func captionLookIn(th *theme.Live, face *text.Face) captionLook {
+	c := captionLook{face: MenuCaptionFont.Get(th), upper: MenuCaptionUpper.Get(th)}
+	if c.face == nil {
+		c.face = face
+	}
+	c.style = text.Style{Size: MenuCaptionSize.Get(th), Tracking: MenuCaptionTracking.Get(th)}
+	return c
 }
 
 // NewMenu returns a menu of items, with nothing highlighted.
@@ -775,13 +810,20 @@ const menuSubRoom = 28
 
 // measure returns the width of the widest item's text with its hint, in face at size. It measures the items again
 // only when they, the face or the size change.
-func (m *Menu) measure(face *text.Face, size float32) float32 {
+func (m *Menu) measure(face *text.Face, size float32, caption captionLook) float32 {
 	l := m.list
 	key := menuWidth{list: l, face: face, size: size, access: m.AccessKeys, labelsOnly: len(l.hinted) == 0}
+	if len(l.heads) > 0 {
+		key.caption = caption
+	}
 	if key == m.widthOf {
 		return m.widest
 	}
 	w := float32(0)
+	m.widestHead = 0
+	for _, i := range l.heads {
+		m.widestHead = max(m.widestHead, caption.face.ShapeStyle(caption.text(m.label(i)), caption.style).Advance)
+	}
 	measure := func(i int) {
 		line := face.Shape(m.label(i), size).Advance
 		if len(l.items[i].subItems()) > 0 {
@@ -810,10 +852,10 @@ const menuMeasured = 64
 // Layout implements [gunim.Node].
 func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
-	m.transparent = f.Transparent
+	m.square = f.InPopup() && !f.Transparent
 	m.margin = 0
-	if f.Transparent && !m.bare {
-		m.margin = MenuMargin.Get(th)
+	if !m.square && !m.bare {
+		m.margin = wholePixels(MenuMargin.Get(th), f.Scale)
 	}
 	m.row, m.pad = MenuRowHeight.Get(th), MenuPadding.Get(th)
 	m.gut, m.iconSpace = m.gutter(), m.iconRoom(th)
@@ -821,7 +863,10 @@ func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom
 		// A submenu with ticks keeps its parent's room between tick and text
 		m.iconSpace = max(m.iconSpace, m.parent.iconSpace)
 	}
-	w := max(m.MinWidth, m.gut+m.iconSpace+m.measure(faceIn(Font, th), TextSize.Get(th))+2*MenuRowPadding.Get(th))
+	face := faceIn(Font, th)
+	words := m.measure(face, TextSize.Get(th), captionLookIn(th, face))
+	// A caption runs from the row's edge, over the room for ticks and icons.
+	w := max(m.MinWidth, max(m.gut+m.iconSpace+words, m.widestHead)+2*MenuRowPadding.Get(th))
 	y := m.content()
 	h := y + 2*m.pad
 	limit := c.Max.H
@@ -919,28 +964,34 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	if !m.in.Active() {
 		unstill = p.Still()
 	}
+	// Settled in, the menu is drawn as it is, with no layer and no scale, so it stays crisp.
+	moving := m.in.Active() || t < 1
 	switch {
 	case m.bare:
-		defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: min(1, max(0, t))})()
-		if !m.transparent {
+		if moving {
+			defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: min(1, max(0, t))})()
+		}
+		if m.square {
 			radius = 0
 		}
-	case m.transparent:
+	case m.square:
+		// A popup's window that cannot blend shows the menu at once, filling it.
+		radius = 0
+		p.RRect(card, 0, paint.Solid(MenuFill.Get(th)))
+		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
+	default:
 		// Fade in and unfold from the top edge, which is the edge that
 		// meets the anchor when the menu opens below it.
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: card.Max.Add(geom.Pt(m.margin, m.margin))}, Opacity: min(1, max(0, t))})()
-		top := geom.Pt(card.Center().X, card.Min.Y)
-		defer p.Push(paint.Scale(0.96+0.04*t, top))()
-		shadow := MenuShadow.Get(th)
+		if moving {
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: card.Max.Add(geom.Pt(m.margin, m.margin))}, Opacity: min(1, max(0, t))})()
+			top := geom.Pt(card.Center().X, card.Min.Y)
+			defer p.Push(paint.Scale(0.96+0.04*t, top))()
+		}
 		p.ShadowRRect(card, radius, paint.Solid(MenuFill.Get(th)), paint.Shadow{
 			Offset: geom.Pt(0, 3),
 			Blur:   m.margin * 0.6,
-			Color:  shadow,
+			Color:  MenuShadow.Get(th),
 		})
-		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
-	default:
-		radius = 0
-		p.RRect(card, 0, paint.Solid(MenuFill.Get(th)))
 		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
 	}
 	unstill()
@@ -971,6 +1022,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	hint := MenuHint.Get(th)
 	pad := MenuRowPadding.Get(th)
 	face, size := faceIn(Font, th), TextSize.Get(th)
+	look, danger := captionLookIn(th, face), MenuDanger.Get(th)
 	from, to := m.inView()
 	at, _ := slices.BinarySearch(m.list.lines, from)
 	unstill = func() {}
@@ -1000,16 +1052,25 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 			rowHint.A /= 3
 		}
 		if m.isCaption(i) {
-			small := size * 0.85
-			caption := r.label.shape(face, m.label(i), small)
+			words := m.label(i)
+			if look.upper {
+				words = r.upper(words)
+			}
+			caption := r.label.shapeStyle(look.face, words, look.style)
 			r.cut = false
 			if fits := room + m.gut + m.iconSpace; caption.Advance > fits {
-				caption, r.cut = cutRunWith(caption, m.smallEll.shape(face, "…", small), fits), true
+				caption, r.cut = cutRunWith(caption, m.smallEll.shapeStyle(look.face, "…", look.style), fits), true
 			}
 			caption.Paint(p, geom.Pt(card.Min.X+pad, m.rowY(i)+(m.row-caption.Height())/2), hint)
 			continue
 		}
 		it := &m.list.items[i]
+		if it.Danger {
+			col = danger
+			if !m.enabled(i) {
+				col.A /= 3
+			}
+		}
 		if it.Checked {
 			s := IconSize.Get(th)
 			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), col, 1)
@@ -1140,12 +1201,15 @@ type Dropdown struct {
 	size  geom.Size
 	shown shapedText
 	ell   shapedText
+	// hint and hintEll are the chosen item's hint, and an ellipsis for it cut short.
+	hint, hintEll shapedText
 	// list is the choices, which the drop-down's menu shares.
 	list *menuList
 	// widest is the widest item's width, measured once for what widthOf names, and icons the room for the icons.
-	widest    float32
-	widthOf   menuWidth
-	iconSpace float32
+	// paired is the widest item's text and hint together, with no gap, for the items with a hint.
+	widest, paired float32
+	widthOf        menuWidth
+	iconSpace      float32
 }
 
 // NewDropdown returns a drop-down of items with the first chosen. An item's icon or swatch shows before it in the
@@ -1293,7 +1357,7 @@ func (d *Dropdown) sync(m *Menu) {
 	m.setList(d.list)
 	m.MinWidth = d.size.W
 	if m.widthOf != d.widthOf && d.widthOf.face != nil {
-		m.widest, m.widthOf = d.widest, d.widthOf
+		m.widest, m.widestHead, m.widthOf = d.widest, 0, d.widthOf
 	}
 }
 
@@ -1348,6 +1412,10 @@ func (d *Dropdown) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	th := f.Theme
 	w := d.measure(faceIn(Font, th), TextSize.Get(th))
 	pad := FieldPadding.Get(th)
+	if d.paired > 0 {
+		// An item's hint shows beside it, a field's padding after its text.
+		w = max(w, d.paired+pad)
+	}
 	d.iconSpace = d.list.iconRoom(th)
 	w += 2*pad + chevron + pad + d.iconSpace
 	if d.MaxWidth > 0 {
@@ -1380,7 +1448,13 @@ func (d *Dropdown) measure(face *text.Face, size float32) float32 {
 				w = max(w, face.Shape(leaves[i], size).Advance)
 			}
 		}
-		d.widest, d.widthOf = w, key
+		paired := float32(0)
+		for _, i := range l.hinted {
+			if it := &l.items[i]; it.Hint != "" {
+				paired = max(paired, face.Shape(it.Label, size).Advance+face.Shape(it.Hint, size).Advance)
+			}
+		}
+		d.widest, d.paired, d.widthOf = w, paired, key
 	}
 	return d.widest
 }
@@ -1406,8 +1480,11 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	r := geom.Rect{Max: box.Point()}
 	radius := FieldRadius.Get(th)
 	d.paintRing(p, r, radius, th)
-	fill := anim.Mix(anim.ColorCodec, ButtonFill.Get(th), ButtonHover.Get(th), d.hover.Value())
-	p.RRectStroke(r, radius, paint.Solid(fill), paint.Stroke{Width: 1, Color: FieldBorder.Get(th)})
+	fill := anim.Mix(anim.ColorCodec, colorOr(DropdownFill, ButtonFill, th), colorOr(DropdownHover, ButtonHover, th),
+		d.hover.Value())
+	// The border turns to the accent while the list is open.
+	border := anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Accent.Get(th), min(max(d.turn.Value(), 0), 1))
+	p.RRectStroke(r, radius, paint.Solid(fill), paint.Stroke{Width: 1, Color: border})
 
 	pad := FieldPadding.Get(th)
 	if it := d.chosen(); it != nil {
@@ -1422,9 +1499,26 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			paintSwatch(p, th, it.Swatch, geom.Pt(x, box.H/2))
 		}
 		x += d.iconSpace
-		run := d.shown.shape(faceIn(Font, th), it.Label, TextSize.Get(th))
-		if room := box.W - x - pad - chevron - pad; run.Advance > room {
-			run = cutRunWith(run, d.ell.shape(faceIn(Font, th), "…", TextSize.Get(th)), room)
+		face, size := faceIn(Font, th), TextSize.Get(th)
+		run := d.shown.shape(face, it.Label, size)
+		room := box.W - x - pad - chevron - pad
+		if it.Hint != "" {
+			// The hint stands at the right, before the chevron, in what the text leaves of the room.
+			h := d.hint.shape(face, it.Hint, size)
+			if most := room - run.Advance - pad; h.Advance > most {
+				ell := d.hintEll.shape(face, "…", size)
+				if h = cutRunWith(h, ell, most); len(h.Glyphs)-len(ell.Glyphs) < hintLeast {
+					// So little of the hint would show that the text has the room.
+					h.Advance = 0
+				}
+			}
+			if h.Advance > 0 {
+				h.Paint(p, geom.Pt(x+room-h.Advance, (box.H-h.Height())/2), MenuHint.Get(th))
+				room -= h.Advance + pad
+			}
+		}
+		if run.Advance > room {
+			run = cutRunWith(run, d.ell.shape(face, "…", size), room)
 		}
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), Ink.Get(th))
 	}
@@ -1432,7 +1526,7 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	// The chevron turns over as the list opens.
 	c := geom.Pt(box.W-pad-chevron/2, box.H/2)
 	defer p.Push(paint.Rotate(math.Pi*d.turn.Value(), c))()
-	paintChevron(p, th, c, Ink.Get(th))
+	paintChevron(p, th, c, inkOr(DropdownChevron, th))
 }
 
 // paintChevron draws icon.ChevronDown centred on c.
@@ -1476,6 +1570,14 @@ type ContextMenu struct {
 	anchor geom.Rect
 	// size is the context menu's size, as it was laid out last.
 	size geom.Size
+	// by is the button the menu open was opened from, held in its open look, or nil.
+	by Opener
+}
+
+// Opener is a control that holds an open look while a menu it opened shows: [Button] and [IconButton].
+type Opener interface {
+	gunim.Node
+	SetOpen(on bool, u *gunim.UI)
 }
 
 // NewContextMenu returns child with a context menu of items.
@@ -1577,6 +1679,29 @@ func (c *ContextMenu) ToggleFrom(anchor geom.Rect, u *gunim.UI) {
 	c.show(anchor, u)
 }
 
+// ToggleBy closes the menu where o opened it, and otherwise opens it below o, a button inside the context menu, as
+// [ContextMenu.ToggleFrom] does with o's box. o holds its open look, as [Button.SetOpen] gives it, for as long as the
+// menu shows. A press on o is left to it, so a second press closes the menu. It does nothing where o or the context
+// menu was not drawn in the last frame.
+func (c *ContextMenu) ToggleBy(o Opener, u *gunim.UI) {
+	r, ok := u.Bounds(o)
+	at, in := u.Bounds(c)
+	if !ok || !in {
+		return
+	}
+	anchor := geom.Rect{Min: r.Min.Sub(at.Min), Max: r.Max.Sub(at.Min)}
+	if c.popup != nil && c.popup.Open() && c.anchor == anchor {
+		c.close(u)
+		return
+	}
+	if c.Prepare != nil && !c.Prepare(geom.Pt(anchor.Min.X, anchor.Max.Y), u) {
+		return
+	}
+	c.show(anchor, u)
+	c.by = o
+	o.SetOpen(true, u)
+}
+
 func (c *ContextMenu) show(anchor geom.Rect, u *gunim.UI) {
 	c.close(u)
 	m := NewMenu(nil)
@@ -1611,6 +1736,10 @@ func (c *ContextMenu) show(anchor geom.Rect, u *gunim.UI) {
 }
 
 func (c *ContextMenu) close(u *gunim.UI) {
+	if c.by != nil {
+		c.by.SetOpen(false, u)
+		c.by = nil
+	}
 	if c.popup == nil {
 		return
 	}
@@ -1640,7 +1769,10 @@ func (c *ContextMenu) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids g
 
 // Tooltip shows a line of text in a popup below the pointer once it
 // has rested on the tooltip's child for Delay, and hides it when the
-// pointer leaves. Text changed while it shows turns over in place: the
+// pointer leaves. Its card is a [Tip]: where the theme sets
+// [TooltipArrow], an arrow points at the pointer, up from the card, or
+// down from it where the screen runs out below and the tooltip opens
+// above. Text changed while it shows turns over in place: the
 // words before slide up and away as the new come up under them, and the
 // popup glides to their width.
 type Tooltip struct {
@@ -1735,7 +1867,7 @@ type tipper struct {
 	// quiet keeps the tooltip down after a press or a scroll, until the pointer leaves.
 	quiet bool
 	// card is the popup's card while it shows, whose words turn over as the text changes.
-	card *tip
+	card *Tip
 	// resting says the pointer is on the owner, in the window of u.
 	resting bool
 	u       *gunim.UI
@@ -1765,7 +1897,7 @@ func (t *tipper) retext(words string) {
 			t.popup, t.card = nil, nil
 		}
 	case t.card != nil:
-		if t.card.text != words {
+		if t.card.words != words {
 			t.card.turnTo(words)
 		}
 	case was == "" && t.popup == nil && t.stop == nil && t.resting && !t.quiet && t.u != nil &&
@@ -1818,10 +1950,13 @@ func (t *tipper) show(u *gunim.UI) {
 	}
 	// Below the pointer, clear of it, or above it where the screen runs
 	// out.
-	t.card = newTip(t.text)
-	t.popup = u.OpenPopup(t.owner, t.card, gunim.PopupOptions{
-		Anchor: geom.Rect{Min: t.at.Sub(geom.Pt(0, 4)), Max: t.at.Add(geom.Pt(0, 22))},
-	})
+	t.card = newPoppedTip(t.text)
+	anchor := geom.Rect{Min: t.at.Sub(geom.Pt(0, 4)), Max: t.at.Add(geom.Pt(0, 22))}
+	if TooltipArrow.Get(u.Theme()) > 0 {
+		// The card's arrow stands over the pointer.
+		anchor.Min.X -= arrowIn(u.Theme())
+	}
+	t.popup = u.OpenPopup(t.owner, t.card, gunim.PopupOptions{Anchor: anchor})
 }
 
 func (t *tipper) hide(*gunim.UI) {
@@ -1850,161 +1985,11 @@ func (t *Tooltip) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim
 	kids.At(0).Paint(p)
 }
 
-// tip is a tooltip's popup: a small card of text that fades in, and
-// whose words turn over as they change: was, the words before, slide up
-// and away as turn runs to 1, and text comes up under them, while the card glides to the new words' size.
-type tip struct {
-	text, was string
-	in, turn  *anim.Float
-	// w and h are the card's size, gliding to the size of the words; sized says they have been set once.
-	w, h        *anim.Float
-	sized       bool
-	run, wasRun shapedText
-	// para and wasPara are the words wrapped, for words wider than [TooltipMaxWidth]; wrapped and wasWrapped say
-	// which words are.
-	para, wasPara       laidText
-	wrapped, wasWrapped bool
-	margin              float32
-	transparent         bool
-	// wide is how wide the screen lets the tooltip's window be, from FitPopup, or 0 where nothing says.
-	wide float32
-}
-
-// tipNarrowest is the narrowest a tooltip's words wrap to, on the narrowest screen.
-const tipNarrowest = 80
-
-// FitPopup implements [gunim.PopupFitter]: the tooltip's words wrap to the screen's width, where it is narrower
-// than [TooltipMaxWidth].
-func (t *tip) FitPopup(r driver.Room) {
-	t.wide = 0
-	if wide := r.Left + r.Right; !math.IsInf(float64(wide), 1) {
-		t.wide = wide
+// text returns s as a caption shows it: in capitals where the look says so. It is for measuring, once for the items;
+// a row keeps its own capitals for painting.
+func (c captionLook) text(s string) string {
+	if c.upper {
+		return text.Upper(s)
 	}
-}
-
-func newTip(words string) *tip {
-	return &tip{text: words, in: anim.NewFloat(0), turn: anim.NewFloat(1), w: anim.NewFloat(0), h: anim.NewFloat(0)}
-}
-
-// tipGlide is how the card's size glides as its words change.
-var tipGlide = anim.Spring{Response: 0.3, Damping: 1}
-
-// turnTo turns the words over to s.
-func (t *tip) turnTo(s string) {
-	t.was, t.text = t.text, s
-	t.turn.Jump(0)
-	t.turn.Animate(1, anim.Spring{Response: 0.3, Damping: 0.85})
-}
-
-// Step implements [gunim.Animator].
-func (t *tip) Step(dt time.Duration) bool {
-	in := t.in.Step(dt)
-	turn := t.turn.Step(dt)
-	w, h := t.w.Step(dt), t.h.Step(dt)
-	return in || turn || w || h
-}
-
-// Transition implements [gunim.Transitioner].
-func (t *tip) Transition(p gunim.Presence, f gunim.Frame) bool {
-	switch p {
-	case gunim.Entering:
-		t.in.Animate(1, Quick.Get(f.Theme))
-	case gunim.Exiting:
-		t.in.Animate(0, Quick.Get(f.Theme))
-	case gunim.Present:
-	}
-	return !t.in.Active()
-}
-
-// PopupPadding implements [gunim.PopupPadder].
-func (t *tip) PopupPadding() geom.Insets { return geom.Uniform(t.margin) }
-
-// Layout implements [gunim.Node]: as big as the card, which glides to the size of its words.
-func (t *tip) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	th := f.Theme
-	t.transparent = f.Transparent
-	t.margin = 0
-	if f.Transparent {
-		t.margin = MenuMargin.Get(th)
-	}
-	pad := TooltipPadding.Get(th)
-	widest := TooltipMaxWidth.Get(th)
-	if t.wide > 0 {
-		widest = max(min(widest, t.wide-pad.Left-pad.Right-2*t.margin), tipNarrowest)
-	}
-	var words geom.Size
-	words, t.wrapped = t.lay(th, &t.run, &t.para, t.text, widest)
-	if t.turn.Value() < 1 {
-		_, t.wasWrapped = t.lay(th, &t.wasRun, &t.wasPara, t.was, widest)
-	}
-	w, h := words.W+pad.Left+pad.Right, words.H+pad.Top+pad.Bottom
-	if !t.sized {
-		t.sized = true
-		t.w.Jump(w)
-		t.h.Jump(h)
-	} else if t.w.Target() != w || t.h.Target() != h {
-		t.w.Animate(w, tipGlide)
-		t.h.Animate(h, tipGlide)
-	}
-	return c.Constrain(geom.Sz(max(t.w.Value(), 0)+2*t.margin, max(t.h.Value(), 0)+2*t.margin))
-}
-
-// lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size and whether it
-// wraps.
-func (t *tip) lay(th *theme.Live, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
-	face, size := faceIn(Font, th), TooltipSize.Get(th)
-	r := run.shape(face, s, size)
-	if r.Advance <= widest {
-		return geom.Sz(r.Advance, r.Height()), false
-	}
-	return para.wrap(face, s, size, widest, tipLines).Size, true
-}
-
-// Paint implements [gunim.Node].
-func (t *tip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
-	th := f.Theme
-	pad := TooltipPadding.Get(th)
-	card := geom.Rect{Min: geom.Pt(t.margin, t.margin)}
-	card.Max = card.Min.Add(geom.Pt(max(t.w.Value(), 0), max(t.h.Value(), 0)))
-	if t.transparent {
-		radius := TooltipRadius.Get(th)
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: min(1, max(0, t.in.Value()))})()
-		p.ShadowRRect(card, radius, paint.Solid(TooltipFill.Get(th)), paint.Shadow{
-			Offset: geom.Pt(0, 2), Blur: t.margin * 0.5, Color: MenuShadow.Get(th),
-		})
-	} else {
-		p.RRect(card, 0, paint.Solid(TooltipFill.Get(th)))
-	}
-	at, ink := card.Min.Add(geom.Pt(pad.Left, pad.Top)), TooltipInk.Get(th)
-	turn := min(max(t.turn.Value(), 0), 1)
-	if turn >= 1 && !t.w.Active() && !t.h.Active() {
-		t.paintWords(p, at, ink, t.wrapped, &t.run, &t.para)
-		return
-	}
-	// The words turning over, and the card gliding, cut to the card.
-	defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: 1, Clip: true})()
-	if turn < 1 {
-		up := t.wordsHeight(t.wasWrapped, &t.wasRun, &t.wasPara)
-		t.paintWords(p, at.Sub(geom.Pt(0, up*turn)), fadedBy(ink, 1-turn), t.wasWrapped, &t.wasRun, &t.wasPara)
-	}
-	in := t.wordsHeight(t.wrapped, &t.run, &t.para)
-	t.paintWords(p, at.Add(geom.Pt(0, in*(1-turn))), fadedBy(ink, turn), t.wrapped, &t.run, &t.para)
-}
-
-// paintWords paints one set of words from pos in ink, wrapped into para or shaped into run.
-func (t *tip) paintWords(p *paint.Painter, pos geom.Point, ink color.NRGBA, wrapped bool, run *shapedText,
-	para *laidText) {
-	if wrapped {
-		para.p.Paint(p, pos, ink)
-		return
-	}
-	run.run.Paint(p, pos, ink)
-}
-
-// wordsHeight is how tall one set of words stands, wrapped into para or shaped into run.
-func (t *tip) wordsHeight(wrapped bool, run *shapedText, para *laidText) float32 {
-	if wrapped {
-		return para.p.Size.H
-	}
-	return run.run.Height()
+	return s
 }

@@ -72,6 +72,9 @@ type Button struct {
 	walked *anim.Float
 	// lit runs from 0 to 1 as Active turns on.
 	lit *anim.Float
+	// opened says the button holds its open look, as SetOpen sets it, and open glides the look in and out.
+	opened bool
+	open   *anim.Float
 	// tone fades the colours from kind was to kind is, so a primary or
 	// danger button comes up from the plain button's colours.
 	tone    *anim.Float
@@ -95,11 +98,12 @@ func NewButton(label string) *Button {
 		Label:   label,
 		walked:  anim.NewFloat(0),
 		lit:     anim.NewFloat(0),
+		open:    anim.NewFloat(0),
 		tone:    anim.NewFloat(1),
 		// Every click counts, the fast second of a double click too, as for a + pressed again and again.
 		click: Clicker{Repeats: true},
 	}
-	b.Add(b.walked, b.lit, b.tone)
+	b.Add(b.walked, b.lit, b.open, b.tone)
 	return b
 }
 
@@ -194,6 +198,26 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 	}
 	return true
 }
+
+// SetOpen holds the button in its open look while on, for as long as a menu or a list it opened shows: lit as under
+// the pointer, with a line in [Accent] round its inside edge. [ContextMenu.ToggleBy] sets it as the menu it opens from
+// the button opens and closes. Once the button is laid out, the look glides in and out with the theme's Quick motion;
+// before, or with a nil u, it jumps.
+func (b *Button) SetOpen(on bool, u *gunim.UI) {
+	if on == b.opened {
+		return
+	}
+	b.opened = on
+	if !b.laid || u == nil {
+		b.open.Jump(anim.OnOff(on))
+		return
+	}
+	b.open.Animate(anim.OnOff(on), Quick.Get(u.Theme()))
+	u.Invalidate()
+}
+
+// Open reports whether the button holds its open look.
+func (b *Button) Open() bool { return b.opened }
 
 // fire runs OnClick, which acts in the window first, and sends its
 // intent second.
@@ -305,7 +329,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		restFill = hoverFill
 		restFill.A = 0
 	}
-	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(b.hover.Value(), min(b.walked.Value(), 1)))
+	open := min(max(b.open.Value(), 0), 1)
+	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(b.hover.Value(), min(b.walked.Value(), 1), open))
 	faint := 1 - 0.6*min(max(b.dim.Value(), 0), 1)
 	fill.A = uint8(float32(fill.A) * faint)
 	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !b.Ghost {
@@ -315,6 +340,13 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		p.RRect(geom.Rect{Min: geom.Pt(r.Min.X+off, r.Min.Y+off), Max: geom.Pt(r.Max.X+off, r.Max.Y+off)}, min(radius, box.H/2), paint.Solid(shadow))
 	}
 	p.RRect(r, min(radius, box.H/2), paint.Solid(fill))
+	if open > 0 {
+		// The open look's line, inside the edge, as CSS's inset box-shadow of a spread draws one
+		edge := Accent.Get(th)
+		edge.A = uint8(float32(edge.A) * open * faint)
+		p.RRectStroke(r.Inset(geom.Uniform(0.5)), max(min(radius, box.H/2)-0.5, 0), paint.Fill{},
+			paint.Stroke{Width: 1, Color: edge})
+	}
 	b.paintGlow(p, r, min(radius, box.H/2), th)
 	inked := mix(fromInk, ink)
 	if b.Ink.Key() != "" {

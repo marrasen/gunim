@@ -106,13 +106,17 @@ func shootOne(ctx context.Context, a *gunim.App, path string, zoom float32, sett
 	return nil
 }
 
-// mount puts the screen in w, and the open menu over it.
+// mount puts the screen in w, and the open menu and the tooltip over it.
 func mount(w *gunim.Window) error {
 	gunim.RegisterView(w, "screen", func(struct{}) gunim.Node { return screen() }, nil)
 	gunim.RegisterView(w, "menu", func(struct{}) gunim.Node { return menuLayer() }, nil)
+	gunim.RegisterView(w, "tip", func(struct{}) gunim.Node { return tipLayer() }, nil)
 	c := w.Client()
 	if err := c.Mount(gunim.Root, "screen", "screen", struct{}{}); err != nil {
 		return err
 	}
-	return c.Mount(gunim.Root, "menu", "menu", struct{}{})
+	if err := c.Mount(gunim.Root, "menu", "menu", struct{}{}); err != nil {
+		return err
+	}
+	return c.Mount(gunim.Root, "tip", "tip", struct{}{})
 }

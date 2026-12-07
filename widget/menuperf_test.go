@@ -37,7 +37,7 @@ func TestALongMenuMeasuresAsWideAsItsWidestItem(t *testing.T) {
 		}
 		want = max(want, line)
 	}
-	if got := m.measure(face, size); got != want {
+	if got := m.measure(face, size, captionLook{}); got != want {
 		t.Fatalf("the menu measured %v wide, want %v", got, want)
 	}
 	d := NewDropdown(items)

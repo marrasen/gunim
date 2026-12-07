@@ -456,6 +456,7 @@ func (u *UI) popupFailed(s *surface, err error) {
 // popupFrame is f as popup s's content sees it.
 func (u *UI) popupFrame(s *surface, f Frame) Frame {
 	f.Theme = u.themeOf(s.root.opener)
+	f.popup = true
 	// A popup's window keeps clear of the system's bars itself.
 	f.Safe = geom.Insets{}
 	f.Keyboard = 0

@@ -29,6 +29,10 @@ var bothThemes = map[string]bool{
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
 	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
 	"nav.selected.ink": true,
+	// A drop-down's fill and chevron, which follow ButtonFill, ButtonHover and Ink unless a theme sets them.
+	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
+	// None, unless a theme draws one.
+	"tooltip.border": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

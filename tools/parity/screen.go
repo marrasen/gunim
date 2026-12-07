@@ -14,6 +14,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -35,6 +36,7 @@ var (
 	cAccentSoft = rgba(91, 140, 255, 0.14)
 	cGreen      = hex("#3fbf7f")
 	cAmber      = hex("#e5a54b")
+	cRed        = hex("#ef5b52")
 	cWhite      = hex("#ffffff")
 )
 
@@ -74,7 +76,12 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuRadius, 10),
 		theme.Set(widget.MenuPadding, 5),
 		theme.Set(widget.MenuRowHeight, 32),
-		theme.Set(widget.MenuRowPadding, 10),
+		theme.Set(widget.MenuRowPadding, 15),
+		theme.Set(widget.MenuCaptionSize, 11),
+		theme.Set(widget.MenuCaptionFont, text.InterSemiBold()),
+		theme.Set(widget.MenuCaptionTracking, 0.04),
+		theme.Set(widget.MenuCaptionUpper, true),
+		theme.Set(widget.MenuDanger, cRed),
 		theme.Set(widget.CheckSize, 16),
 		theme.Set(widget.CheckRadius, 4),
 		theme.Set(widget.SwitchWidth, 36),
@@ -93,6 +100,14 @@ func appTheme() theme.Theme {
 		theme.Set(widget.NavSelected, cAccentSoft),
 		theme.Set(widget.TooltipFill, hex("#2e3440")),
 		theme.Set(widget.TooltipInk, cInk),
+		theme.Set(widget.TooltipBorder, hex("#3d4452")),
+		theme.Set(widget.TooltipSize, 12),
+		// CSS's 5 px padding round a 16 px line, of which Inter's ascent and descent take 14.5
+		theme.Set(widget.TooltipPadding, geom.Insets{Top: 5.7, Right: 8, Bottom: 5.7, Left: 8}),
+		theme.Set(widget.TooltipArrow, 5),
+		theme.Set(widget.DropdownFill, cField),
+		theme.Set(widget.DropdownHover, cField),
+		theme.Set(widget.DropdownChevron, cInk3),
 		theme.Set(widget.CardRadius, 10),
 		theme.Set(widget.CardFill, cPanel),
 		theme.Set(widget.BadgeHeight, 20),
@@ -284,6 +299,8 @@ func header() gunim.Node {
 	on := widget.NewSwitch("")
 	on.SetChecked(true, nil)
 	more := widget.NewIconButton(icon.Ellipsis, "More")
+	// Its menu shows open, so it holds its open look, as ContextMenu.ToggleBy holds it in an app.
+	more.SetOpen(true, nil)
 
 	sp := widget.NewSpacer()
 	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on, more), sp)
@@ -435,7 +452,7 @@ func moreMenu() *widget.Menu {
 		{Label: "Copy invite link", Icon: icon.Link, Hint: "Ctrl L"},
 		{Label: "Duplicate", Icon: icon.CopyPlus},
 		{Label: "Share settings…", Icon: icon.Settings},
-		{Label: "Delete share", Icon: icon.Trash2, Break: true},
+		{Label: "Delete share", Icon: icon.Trash2, Break: true, Danger: true},
 	})
 	m.MinWidth = 236
 	m.Highlight(2)
@@ -456,10 +473,24 @@ func screen() gunim.Node {
 	return page.Grow(body, 1)
 }
 
-// menuLayer holds the open menu where the mockup has it, 1016 px in and 136 px down. It is a view of its own,
-// mounted over the screen, as gunim has no overlay node yet (#555); a real app opens the menu from its button.
+// menuLayer holds the open menu where the mockup has it: its card 1016 px in and 136 px down, with the menu's margin
+// for its shadow round it. It is a view of its own, mounted over the screen, as gunim has no overlay node yet (#555);
+// a real app opens the menu from its button.
 func menuLayer() gunim.Node {
 	c := col(0, row(0, moreMenu()))
 	c.Cross = widget.CrossStart
-	return pad(c, 136, 0, 0, 1016)
+	m := widget.MenuMargin.Default()
+	return pad(c, 136-m, 0, 0, 1016-m)
+}
+
+// tipLayer holds the tooltip over "New link" where the mockup has it: its card's right edge 1252 px in and its top
+// 545 px down, its arrow pointing down at the button 27 px in from the card's right. A real app shows it as the
+// pointer rests on the button; here it stays, as the mockup draws it.
+func tipLayer() gunim.Node {
+	tip := widget.NewTip("Works once, for 15 minutes")
+	tip.Arrow, tip.ArrowAt = widget.TipArrowDown, -27
+	c := col(0, row(0, tip))
+	c.Cross = widget.CrossEnd
+	m := widget.MenuMargin.Default()
+	return pad(c, 545-m, float32(pageW)-1252-m, 0, 0)
 }

@@ -21,13 +21,13 @@ func TestAReasonsTooltipClosesAsTheControlIsEnabled(t *testing.T) {
 		w.Input(input.PointerMove{Pos: geom.Pt(6, 6), Time: time.Now()})
 		run(60)
 		card := m.c.tip.card
-		if card == nil || card.text != why {
+		if card == nil || card.words != why {
 			t.Fatalf("resting on the disabled %s, no tooltip of its reason showed", m.name)
 		}
 		disable(false)
 		run(4)
 		if m.c.tip.popup != nil || m.c.tip.card != nil {
-			t.Fatalf("enabled again with no tooltip of its own, the %s still shows %q", m.name, card.text)
+			t.Fatalf("enabled again with no tooltip of its own, the %s still shows %q", m.name, card.words)
 		}
 		if v := card.in.Value(); v <= 0.01 || v >= 0.99 {
 			t.Errorf("four frames after the %s was enabled, its tooltip is %v in, want fading out", m.name, v)
@@ -293,7 +293,7 @@ func TestATooltipsLateWordsShow(t *testing.T) {
 		run(60)
 		got := ""
 		if tip.tip.card != nil {
-			got = tip.tip.card.text
+			got = tip.tip.card.words
 		}
 		if late == "" && tip.tip.popup != nil {
 			t.Errorf("with no words at the delay's end, a tooltip shows %q", got)
@@ -313,7 +313,7 @@ func TestAReasonThatComesBackShowsAgain(t *testing.T) {
 	w, run, disable := familyStage(t, []member{m})
 	w.Input(input.PointerMove{Pos: geom.Pt(6, 6), Time: time.Now()})
 	run(60)
-	if b.tip.card == nil || b.tip.card.text != why {
+	if b.tip.card == nil || b.tip.card.words != why {
 		t.Fatal("resting on the disabled button, no tooltip of its reason showed")
 	}
 	disable(false)
@@ -327,7 +327,7 @@ func TestAReasonThatComesBackShowsAgain(t *testing.T) {
 		t.Fatal("enabled for a frame, the button's tooltip of its reason stayed open")
 	}
 	run(60)
-	if b.tip.card == nil || b.tip.card.text != why {
+	if b.tip.card == nil || b.tip.card.words != why {
 		t.Fatal("disabled again under the resting pointer, the button's reason did not show again")
 	}
 }
@@ -358,9 +358,9 @@ func TestTabMovesOnFromAControlDisabledInAGroup(t *testing.T) {
 }
 
 // cardMidTurn lays out a tooltip card of from, turns it to to, and returns it with what it paints a few frames on.
-func cardMidTurn(t *testing.T, from, to string) (*tip, []paint.Op) {
+func cardMidTurn(t *testing.T, from, to string) (*Tip, []paint.Op) {
 	t.Helper()
-	card := newTip(from)
+	card := NewTip(from)
 	_, run := stage(t, &frame{child: card, size: geom.Sz(560, 160)})
 	run(30)
 	card.turnTo(to)
@@ -375,7 +375,7 @@ func cardMidTurn(t *testing.T, from, to string) (*tip, []paint.Op) {
 func TestATooltipsWordsAreCutToItsCardWhileItGlides(t *testing.T) {
 	long := strings.Repeat("All of these words wrap ", 12)
 	card, ops := cardMidTurn(t, long, "Short")
-	want := geom.Rc(0, 0, card.w.Value(), card.h.Value())
+	want := geom.Rc(card.margin, card.margin, card.w.Value(), card.h.Value())
 	cut := false
 	for _, op := range ops {
 		if l, ok := op.(*paint.LayerOp); ok && l.Opts.Clip && l.Opts.Bounds == want {

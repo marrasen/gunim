@@ -173,6 +173,7 @@ var structs = []any{
 	(*widget.ToneCurve)(nil),
 	(*widget.Toolbar)(nil),
 	(*widget.Tooltip)(nil),
+	(*widget.Tip)(nil),
 	(*widget.Tree)(nil),
 	(*widget.TreeItem)(nil),
 	(*widget.TypeAhead)(nil),
