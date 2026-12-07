@@ -88,8 +88,9 @@ const (
 )
 
 var (
-	// browserFaces are the faces that draw with the browser's fonts, by style: bold, italic, monospaced, and in cells.
-	browserFaces [16]*Face
+	// browserFaces are the faces that draw with the browser's fonts, by style: bold, italic, monospaced, in cells, and
+	// medium.
+	browserFaces [32]*Face
 	browserOf    = map[*Face][2]*Face{}
 	browserPad   browserCanvas
 )
@@ -339,8 +340,11 @@ func browserFaceOf(f *Face, cells bool) *Face {
 	if a.Style == font.StyleItalic {
 		i, before = i|1, "italic "
 	}
-	if a.Weight >= font.WeightSemibold {
+	switch {
+	case a.Weight >= font.WeightSemibold:
 		i, before = i|2, before+"bold "
+	case a.Weight >= font.WeightMedium:
+		i, before = i|16, before+"500 "
 	}
 	family := "px sans-serif"
 	wide, wok := f.face.NominalGlyph('M')

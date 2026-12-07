@@ -5,6 +5,7 @@
 //	go run ./tools/parity/ink                      zooms 1 and 2
 //	go run ./tools/parity/ink -zoom 1,1.5          zooms 1 and 1.5
 //	go run ./tools/parity/ink -browser msedge.exe  Edge in place of Chrome
+//	go run ./tools/parity/ink -weight 500          Inter Medium in place of Regular
 //
 // Ink is the sum over a shot's pixels of how far each pixel's luma moved from the background toward the text's
 // colour, over the share the text's colour moves it: about the area the glyphs cover, in device pixels.
@@ -63,6 +64,21 @@ var rows = func() []row {
 	return rs
 }()
 
+// weight is the Inter weight the specimen is set in, in gunim and in the browser.
+type weight struct {
+	w    text.Weight
+	file string
+}
+
+var weights = map[int]weight{
+	400: {text.Regular, "Inter-Regular.ttf"},
+	500: {text.Medium, "Inter-Medium.ttf"},
+	600: {text.SemiBold, "Inter-SemiBold.ttf"},
+}
+
+// inkWeight is the weight -weight asks for.
+var inkWeight = weights[400]
+
 type scheme struct {
 	name   string
 	fg, bg color.NRGBA
@@ -84,7 +100,14 @@ func main() {
 	browser := flag.String("browser", "", "Chrome, Chromium or Edge to render with; found on the PATH when empty")
 	grey := flag.Bool("grey", false, "have the browser draw greyscale text, with --disable-lcd-text")
 	settle := flag.Duration("settle", time.Second, "how long each window draws before the shot")
+	weightNum := flag.Int("weight", 400, "Inter weight to set the lines in: 400, 500 or 600")
 	flag.Parse()
+	w, ok := weights[*weightNum]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "ink: no Inter weight %d is built in; use 400, 500 or 600\n", *weightNum)
+		os.Exit(2)
+	}
+	inkWeight = w
 
 	if err := run(*out, *zoomList, *browser, *grey, *settle); err != nil {
 		fmt.Fprintln(os.Stderr, "ink:", err)
@@ -216,7 +239,7 @@ func shootOne(ctx context.Context, a *gunim.App, dir string, zoom float32, sc sc
 	return shot{scheme: sc, scale: scale, path: path}, nil
 }
 
-// specimen paints the rows in Inter Regular, shaped once.
+// specimen paints the rows in Inter at the weight -weight asks for, shaped once.
 type specimen struct {
 	sc   scheme
 	runs []text.Run
@@ -225,7 +248,7 @@ type specimen struct {
 func newSpecimen(sc scheme) *specimen {
 	s := &specimen{sc: sc}
 	for _, r := range rows {
-		s.runs = append(s.runs, text.Inter(false, false).Shape(r.s, r.size))
+		s.runs = append(s.runs, text.Inter(inkWeight.w, false).Shape(r.s, r.size))
 	}
 	return s
 }
@@ -246,12 +269,12 @@ func specimenHTML(sc scheme, fonts string) string {
 	hexc := func(c color.NRGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 	var b strings.Builder
 	fmt.Fprintf(&b, `<!doctype html><html><head><meta charset="utf-8"><style>
-@font-face{font-family:InterInk;src:url('%s') format('truetype');font-weight:400;}
+@font-face{font-family:InterInk;src:url('%s') format('truetype');font-weight:%d;}
 html,body{margin:0;padding:0;background:%s;}
 body{width:%dpx;height:%dpx;position:relative;overflow:hidden;}
-.t{position:absolute;left:12px;white-space:pre;font-family:InterInk;font-weight:400;color:%s;line-height:normal;}
+.t{position:absolute;left:12px;white-space:pre;font-family:InterInk;font-weight:%d;color:%s;line-height:normal;}
 </style></head><body>
-`, fileURL(filepath.Join(fonts, "Inter-Regular.ttf")), hexc(sc.bg), pageW, pageH, hexc(sc.fg))
+`, fileURL(filepath.Join(fonts, inkWeight.file)), inkWeight.w.Number(), hexc(sc.bg), pageW, pageH, inkWeight.w.Number(), hexc(sc.fg))
 	for _, r := range rows {
 		fmt.Fprintf(&b, `<div class="t" style="top:%gpx;font-size:%gpx">%s</div>`+"\n", r.textAt, r.size, html.EscapeString(r.s))
 	}
