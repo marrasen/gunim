@@ -11,8 +11,8 @@ func TestTabsShowAnIconBeforeEachTitle(t *testing.T) {
 	plain := NewTabs([]string{"Files", "Search"}, NewLabel("a"), NewLabel("b"))
 	tabs := NewTabs([]string{"Files", "Search"}, NewLabel("a"), NewLabel("b"))
 	tabs.Icons = []*icon.Icon{icon.Folder, icon.Search}
-	stage(t, Row(plain))
-	w, run := stage(t, Row(tabs))
+	stage(t, topRow(plain))
+	w, run := stage(t, topRow(tabs))
 	run(2)
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 2 || strokeOf(t, ms[0]).Icon != icon.Folder || strokeOf(t, ms[1]).Icon != icon.Search {

@@ -195,6 +195,8 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 - **Reuse before declaring.** `Ink`, `Accent`, `TextSize`, `Font`, `MonoFont`, `FocusRadius`, `KnobShadow`,
   `ScrollFade` and the fills of buttons, fields, menus and cards cover most needs. A new token is for a look that
   differs on purpose.
+- **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
+  that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
 - **Another package's light values** go in an exported `Light []theme.Entry`, added as
   `widget.Light().With(calendar.Light...)`. `calendar` and `audioui` do this.
 
@@ -254,6 +256,11 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   longer text with `MaxLines` and an ellipsis. Give a tooltip the whole text when it is cut.
 - **Least width.** A node that wraps or shortens implements `widget.Shrinker` (`MinWidth`). `Row` and `Column` shrink
   their children in proportion to their size, and none below its `MinWidth`.
+- **Rows, columns and grids.** `Row` centres its children across it and `Column` puts them at its left, as
+  `Flex.Cross` says; `Flex.Align(n, cross)` places one child its own way, as CSS's align-self. A Flex short of room
+  shrinks its children; with `Shrink` off each keeps its size and the rest runs past its end. Content taller than
+  its window goes in a `Scroll`. `Grid` lays children out in `Px`, `Fr` and `Auto` columns and rows, each child
+  filling its cell, so cards side by side take the height of the tallest.
 - **Popups fit the screen.** Content opened with `UI.OpenPopup` implements `gunim.PopupFitter`: it is told the room
   above, below, left and right of its anchor, and keeps its width and height inside it. A popup with a shadow
   implements `gunim.PopupPadder`.

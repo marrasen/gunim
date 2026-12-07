@@ -82,7 +82,7 @@ func TestTheTouchThemeFollowsTheDesignLanguage(t *testing.T) {
 // A finger lights and squashes a button on the frame it lands, and a glow spreads from it; lifted, the light fades.
 func TestAFingerLightsAButtonOnTheFrameItLands(t *testing.T) {
 	b := NewButton("Water now")
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(20, 20)
 	touchDown(w, at)
 	run(1)
@@ -103,7 +103,7 @@ func TestAFingerLightsAButtonOnTheFrameItLands(t *testing.T) {
 // A mouse's press squashes a button, as before, and spreads no glow.
 func TestAMousePressSpreadsNoGlow(t *testing.T) {
 	b := NewButton("Water now")
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	w.Input(input.PointerDown{Pos: geom.Pt(20, 20), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 	run(3)
 	if b.squash.Value() <= 0 || b.touch.shine.Target() != 0 {
@@ -196,7 +196,7 @@ func TestAFingerHeldStillInAScrollLightsAfterTheWait(t *testing.T) {
 func TestTheTouchThemeShowsNoTooltip(t *testing.T) {
 	b := NewButton("Water")
 	b.Tooltip = "Waters the bed now"
-	w, _, run := touchStage(t, Row(b), geom.Sz(300, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(300, 100))
 	w.Input(input.PointerMove{Pos: geom.Pt(20, 20), Time: time.Now()})
 	run(90)
 	if b.tip.popup != nil || b.tip.stop != nil {
@@ -208,7 +208,7 @@ func TestTheTouchThemeShowsNoTooltip(t *testing.T) {
 func TestAHoldButtonActsOnceHeldLongEnough(t *testing.T) {
 	b := NewHoldButton("Revoke laptop")
 	b.OnClick = Sends(pressed{1})
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(30, 24)
 	touchDown(w, at)
 	last := float32(0)
@@ -241,7 +241,7 @@ func TestAHoldButtonActsOnceHeldLongEnough(t *testing.T) {
 func TestAHoldLetGoEarlyDrainsAndResumes(t *testing.T) {
 	b := NewHoldButton("Remove guest")
 	b.OnClick = Sends(pressed{2})
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(30, 24)
 	touchDown(w, at)
 	run(36)
@@ -278,7 +278,7 @@ func TestAHoldLetGoEarlyDrainsAndResumes(t *testing.T) {
 func TestAHoldButtonHoldsFromTheKeyboard(t *testing.T) {
 	b := NewHoldButton("Revoke laptop")
 	b.OnClick = Sends(pressed{3})
-	w, g, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, g, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	g.ui.Focus(b)
 	w.Input(input.KeyPress{Key: input.KeySpace})
 	run(30)
@@ -303,7 +303,7 @@ func TestAHoldButtonHoldsFromTheKeyboard(t *testing.T) {
 func TestAHoldButtonSpeaksToAScreenReader(t *testing.T) {
 	b := NewHoldButton("Revoke laptop")
 	b.OnClick = Sends(pressed{4})
-	w, g, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, g, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	info := b.Access()
 	if info.Role != access.RoleButton || info.Name != "Revoke laptop" || info.Description != "" {
 		t.Fatalf("access %+v, want a plain button named Revoke laptop, asking for no hold", info)
@@ -866,7 +866,7 @@ func TestTheTouchKitDrawsInsideItsBox(t *testing.T) {
 func TestAHoldButtonActsOnceForEachFullHold(t *testing.T) {
 	b := NewHoldButton("Revoke laptop")
 	b.OnClick = Sends(pressed{6})
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(30, 24)
 	touchDown(w, at)
 	run(64)
@@ -895,7 +895,7 @@ func TestAHoldButtonActsOnceForEachFullHold(t *testing.T) {
 // The button fills from its start to its end as it is held, and shows a tick once it has acted, until let go.
 func TestAHoldButtonFillsAndShowsItIsDone(t *testing.T) {
 	b := NewHoldButton("Remove guest")
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(30, 24)
 	touchDown(w, at)
 	run(30)
@@ -1277,7 +1277,7 @@ func TestAKeyboardKeepsTheFieldInSight(t *testing.T) {
 func TestAHoldButtonKeepsAFingerThatRollsWhereNothingScrolls(t *testing.T) {
 	b := NewHoldButton("Reset all beds")
 	b.OnClick = Sends(pressed{8})
-	w, _, run := touchStage(t, Row(b), geom.Sz(400, 100))
+	w, _, run := touchStage(t, topRow(b), geom.Sz(400, 100))
 	at := geom.Pt(30, 24)
 	touchDown(w, at)
 	run(6)

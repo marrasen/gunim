@@ -87,7 +87,7 @@ func TestLabelledWholeStacksBeforeTheLeadWraps(t *testing.T) {
 	th := u.Theme()
 	// The lead's own width, as a row sets it.
 	alone := NewLabel(name.Text)
-	w2, run2 := stage(t, &frame{child: Row(alone), size: geom.Sz(900, 300)})
+	w2, run2 := stage(t, &frame{child: topRow(alone), size: geom.Sz(900, 300)})
 	box, _ := stageUI(t, w2, run2).Bounds(alone)
 	own := box.Size().W
 	if l.Stacked() {

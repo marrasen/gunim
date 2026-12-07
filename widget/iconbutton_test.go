@@ -67,7 +67,7 @@ func TestAButtonShowsItsIconBeforeItsLabel(t *testing.T) {
 func TestAnIconButtonIsSquareNamedByItsTooltipAndClickable(t *testing.T) {
 	b := NewIconButton(icon.RefreshCw, "Refresh")
 	b.OnClick = Sends(refreshed{})
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(200, 100)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(200, 100)})
 	h := ButtonHeight.Default()
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 1 {
@@ -101,7 +101,7 @@ func fillAlpha(w *gunim.Window) uint8 {
 
 func TestAnIconButtonFillsUnderThePointerAndShowsItsTooltip(t *testing.T) {
 	b := NewIconButton(icon.X, "Close")
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(200, 100)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(200, 100)})
 	if a := fillAlpha(w); a != 0 {
 		t.Fatalf("at rest the icon button's fill has alpha %d, want it clear", a)
 	}
@@ -123,7 +123,7 @@ func TestAnIconButtonFillsUnderThePointerAndShowsItsTooltip(t *testing.T) {
 func TestALinkShowsItsIconBeforeItsText(t *testing.T) {
 	l := NewLink("Open folder")
 	l.Icon = icon.FolderOpen
-	w, _ := stage(t, &frame{child: Row(l), size: geom.Sz(400, 40)})
+	w, _ := stage(t, &frame{child: topRow(l), size: geom.Sz(400, 40)})
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 1 || ms[0].Color != LinkInk.Default() {
 		t.Fatalf("the link drew %d masks, want its icon in the link colour", len(ms))
@@ -159,7 +159,7 @@ func TestMenuItemsShowTheirIcons(t *testing.T) {
 func TestAnIconButtonAtASizeOfItsOwnFitsItsIcon(t *testing.T) {
 	b := NewIconButton(icon.Funnel, "Filter")
 	b.IconSize = theme.Length("test.icon.small", 12)
-	_, run := stage(t, Row(b))
+	_, run := stage(t, topRow(b))
 	run(2)
 	want := 12 + 2*IconPadding.Default()
 	if b.size.W != want || b.size.H != want {
@@ -169,7 +169,7 @@ func TestAnIconButtonAtASizeOfItsOwnFitsItsIcon(t *testing.T) {
 
 func TestAnActiveButtonFadesToTheAccent(t *testing.T) {
 	b := NewIconButton(icon.Columns3, "Show as a column")
-	_, run := stage(t, Row(b))
+	_, run := stage(t, topRow(b))
 	run(2)
 	if b.lit.Value() != 0 {
 		t.Fatal("a button that is not active is lit")
@@ -189,7 +189,7 @@ func TestAnActiveButtonFadesToTheAccent(t *testing.T) {
 // After a click, the tooltip stays down while the pointer jitters on the button.
 func TestAnIconButtonsTooltipStaysDownAfterAClick(t *testing.T) {
 	b := NewIconButton(icon.X, "Close")
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(200, 100)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(200, 100)})
 	w.Input(input.PointerMove{Pos: geom.Pt(10, 10), Time: time.Now()})
 	click(w, 10, 10)
 	w.Input(input.PointerMove{Pos: geom.Pt(11, 10), Time: time.Now()})

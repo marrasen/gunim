@@ -19,7 +19,7 @@ type selectTwo struct{}
 func TestASegmentedControlChoosesByClickAndArrows(t *testing.T) {
 	s := NewSegmented("One", "Two", "Three")
 	s.OnChange = func(i int, u *gunim.UI) gunim.Intent { return segmentChosen{i} }
-	w, run := stage(t, &frame{child: Row(s), size: geom.Sz(600, 40)})
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(600, 40)})
 	run(1)
 	click(w, s.width*2.5, 14)
 	run(1)
@@ -116,7 +116,7 @@ func TestASegmentedInANarrowRowDrawsInsideItsBox(t *testing.T) {
 	s := NewSegmented("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
 	s.SetSelected(4, nil)
 	s.OnChange = func(i int, u *gunim.UI) gunim.Intent { return segmentChosen{i} }
-	w, run := stage(t, &frame{child: Row(s), size: geom.Sz(200, 100)})
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(200, 100)})
 	run(1)
 	if s.size.W > 200 {
 		t.Fatalf("in a 200 px row the control is %v wide", s.size.W)
@@ -156,7 +156,7 @@ func (z *sized) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.C
 func TestAFittedSegmentedControlGivesEachOptionItsOwnWidth(t *testing.T) {
 	s := NewSegmented("All 280", "Changed 2", "Other 5")
 	s.Fit = true
-	w, run := stage(t, &frame{child: Row(s), size: geom.Sz(600, 40)})
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(600, 40)})
 	run(1)
 	if len(s.lefts) != 4 {
 		t.Fatalf("the options' edges are %v", s.lefts)
@@ -195,7 +195,7 @@ func TestASegmentedTrackStandsApartFromALightCard(t *testing.T) {
 
 func TestASegmentedOptionsLabelFadesInUnderThePointerAndOut(t *testing.T) {
 	s := NewSegmented("One", "Two", "Three")
-	w, run := stage(t, &frame{child: Row(s), size: geom.Sz(600, 40)})
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(600, 40)})
 	run(1)
 	w.Input(input.PointerMove{Pos: geom.Pt(s.width*1.5, 14)})
 	run(1)

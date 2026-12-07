@@ -54,7 +54,7 @@ func fingerScroll(w *gunim.Window, run func(int), x, y float32) {
 func TestAButtonActsOnEveryPrimaryClickLetGoOverIt(t *testing.T) {
 	b := NewButton("Go")
 	b.OnClick = Sends(pressed{1})
-	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(300, 40)})
+	w, run := stage(t, &frame{child: topRow(b), size: geom.Sz(300, 40)})
 	mid := geom.Pt(b.size.W/2, b.size.H/2)
 	rightClick(w, mid.X, mid.Y)
 	run(1)
@@ -120,7 +120,7 @@ func TestATabTitleChosenOnlyByAPrimaryClickOnIt(t *testing.T) {
 func TestALinkFollowsOnceForADoubleClickAndOnRelease(t *testing.T) {
 	l := NewLink("show 12 more")
 	l.OnClick = Sends(followed{})
-	w, run := stage(t, &frame{child: Row(l), size: geom.Sz(400, 40)})
+	w, run := stage(t, &frame{child: topRow(l), size: geom.Sz(400, 40)})
 	w.Input(input.PointerDown{Pos: geom.Pt(5, 5), Clicks: 1, Time: time.Now()})
 	run(1)
 	if got := sent(w); len(got) != 0 {
@@ -138,7 +138,7 @@ func TestALinkFollowsOnceForADoubleClickAndOnRelease(t *testing.T) {
 func TestAChipsCrossRemovesOnceForADoubleClick(t *testing.T) {
 	c := NewChip("level", "error")
 	c.OnRemove = func(u *gunim.UI) gunim.Intent { return removed{"error"} }
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(400, 40)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(400, 40)})
 	doubleClick(w, c.crossX, 12)
 	run(1)
 	if got := sent(w); len(got) != 1 {
@@ -225,7 +225,7 @@ func TestARightPressLeavesAToast(t *testing.T) {
 func TestASegmentedOptionChosenOnlyByAPrimaryClickOnIt(t *testing.T) {
 	s := NewSegmented("One", "Two", "Three")
 	s.OnChange = func(i int, u *gunim.UI) gunim.Intent { return segmentChosen{i} }
-	w, run := stage(t, &frame{child: Row(s), size: geom.Sz(600, 40)})
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(600, 40)})
 	rightClick(w, s.width*1.5, 14)
 	run(1)
 	w.Input(input.PointerDown{Pos: geom.Pt(s.width*1.5, 14), Clicks: 1, Time: time.Now()})
@@ -259,7 +259,7 @@ func TestARichTextLinkFollowsOnceForADoubleClick(t *testing.T) {
 
 func TestACheckboxFlipsOnEachClickOfADoubleClick(t *testing.T) {
 	c := NewCheckbox("Loop")
-	w, run := stage(t, &frame{child: Row(c), size: geom.Sz(300, 40)})
+	w, run := stage(t, &frame{child: topRow(c), size: geom.Sz(300, 40)})
 	doubleClick(w, 10, c.size.H/2)
 	run(1)
 	if c.Checked() {

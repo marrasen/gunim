@@ -171,7 +171,7 @@ func TestADropdownKeepsWithinItsMaxWidth(t *testing.T) {
 	d := NewDropdown(Labels("All sessions", "#12  2024-02-15 10:17:39+01:00  v5.4.1  3 err"))
 	d.MaxWidth = 150
 	d.SetSelected(1, nil)
-	stage(t, &frame{child: Row(d), size: geom.Sz(600, 100)})
+	stage(t, &frame{child: topRow(d), size: geom.Sz(600, 100)})
 	if d.size.W != 150 {
 		t.Fatalf("the drop-down is %v wide, want its MaxWidth of 150", d.size.W)
 	}
