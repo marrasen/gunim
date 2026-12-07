@@ -51,8 +51,8 @@ func fillOr(c gunim.Constraints, want geom.Size) geom.Size {
 //   - Tooltips are off. A finger never hovers, so nothing lights as it passes.
 func Touch() []theme.Entry {
 	return []theme.Entry{
-		theme.Set(Font, text.Inter(false, false)),
-		theme.Set(BoldFont, text.Inter(true, false)),
+		theme.Set(Font, text.Inter(text.Regular, false)),
+		theme.Set(BoldFont, text.Inter(text.SemiBold, false)),
 		theme.Set(TextSize, 17),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FigureSize, 40),

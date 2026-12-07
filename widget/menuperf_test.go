@@ -215,7 +215,7 @@ func TestADropdownOfNumberedItemsMeasuresItsWidestLabel(t *testing.T) {
 	for i := range items {
 		items[i].Label = fmt.Sprintf("Item %d", i)
 	}
-	face, size := text.Inter(false, false), float32(14)
+	face, size := text.Inter(text.Regular, false), float32(14)
 	want := float32(0)
 	for _, it := range items {
 		want = max(want, face.Shape(it.Label, size).Advance)

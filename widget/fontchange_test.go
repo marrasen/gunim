@@ -79,7 +79,7 @@ func TestKeptTextIsShapedAgainAfterTheFontsChange(t *testing.T) {
 		if !missing(shaped()) {
 			t.Fatalf("%s: the face has the mark", name)
 		}
-		face.Fallback(text.Inter(false, false))
+		face.Fallback(text.Inter(text.Regular, false))
 		if missing(shaped()) {
 			t.Errorf("%s keeps the text as it was", name)
 		}

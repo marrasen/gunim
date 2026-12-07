@@ -1022,8 +1022,10 @@ swap brightness in a dark-to-light switch, and fading through keeps
 the text from smearing into a matching grey where they cross.
 
 Text is set in Inter, built into the program: `widget.Font` is Inter
-Regular, `BoldFont` Inter SemiBold, and `ItalicFont` and
-`BoldItalicFont` their italics. Code and logs are in DejaVu Sans Mono
+Regular, `MediumFont` Inter Medium, `BoldFont` Inter SemiBold, and
+`ItalicFont` and `BoldItalicFont` their italics.
+`text.Inter(weight, italic)` gives Inter at `text.Regular` (400),
+`text.Medium` (500) or `text.SemiBold` (600). Code and logs are in DejaVu Sans Mono
 (`widget.MonoFont`). Each face is parsed the first time it draws. Until
 December 2026 the default was Go Regular, Go Bold and Go Mono. At 14 px a
 line of Inter is about 4% wider than Go Regular and 5% taller, so an app
@@ -1033,6 +1035,7 @@ laid out for Go's widths reflows. To keep Go, set the tokens to
 ```go
 th := widget.Dark().With(
     theme.Set(widget.Font, text.GoSans(false, false)),
+    theme.Set(widget.MediumFont, text.GoSans(false, false)),
     theme.Set(widget.BoldFont, text.GoSans(true, false)),
     theme.Set(widget.ItalicFont, text.GoSans(false, true)),
     theme.Set(widget.BoldItalicFont, text.GoSans(true, true)),

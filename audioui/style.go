@@ -90,7 +90,11 @@ func Shaped(s string, size float32, bold, mono bool) text.Run {
 	if ok {
 		return r
 	}
-	face := text.Inter(bold, false)
+	weight := text.Regular
+	if bold {
+		weight = text.SemiBold
+	}
+	face := text.Inter(weight, false)
 	if mono {
 		face = text.GoMono(bold, false)
 	}

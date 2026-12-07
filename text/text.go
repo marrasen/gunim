@@ -203,7 +203,7 @@ func faceOf(ff *font.Face) *Face {
 }
 
 // Default returns Inter Regular, the face gunim uses when a widget names none.
-func Default() *Face { return Inter(false, false) }
+func Default() *Face { return Inter(Regular, false) }
 
 var sansFaces = builtins{
 	name:  "Go",

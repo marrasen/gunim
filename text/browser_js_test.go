@@ -455,3 +455,32 @@ func TestBrowserColorsAreFoundWithTheFontsLocked(t *testing.T) {
 	browserPad.probed = false
 	browserPad.paintsColor()
 }
+
+// The browser draws what Inter's weights lack at their weights: Medium at 500, SemiBold bold and Regular plain, each
+// with a table of its own.
+func TestBrowserDrawsEachWeightAtItsOwn(t *testing.T) {
+	seen := map[*Face]bool{}
+	for _, c := range []struct {
+		w    Weight
+		want string
+	}{{Regular, ""}, {Medium, "500 "}, {SemiBold, "bold "}} {
+		for _, italic := range []bool{false, true} {
+			f := Inter(c.w, italic) // parsed before mu is held, since parsing takes it
+			mu.Lock()
+			b := browserFaceOf(f, false)
+			mu.Unlock()
+			want := c.want
+			if italic {
+				want = "italic " + want
+			}
+			if b.browser.before != want {
+				t.Errorf("Inter(%d, %v) draws in the browser with %q before its size, want %q", c.w.Number(), italic,
+					b.browser.before, want)
+			}
+			seen[b] = true
+		}
+	}
+	if len(seen) != 6 {
+		t.Fatalf("Inter's six styles draw with %d browser faces, want 6", len(seen))
+	}
+}

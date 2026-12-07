@@ -18,14 +18,16 @@ var (
 	Accent = theme.Color("accent", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
 	// TextSize is the body text size.
 	TextSize = theme.FontSize("text.size", 14)
-	// Font is the face text is set in, BoldFont the face for strong text, ItalicFont and BoldItalicFont the faces
-	// for emphasis, and MonoFont the face for code and logs. They default to Inter, at its regular weight and
-	// semibold, upright and italic, and to DejaVu Sans Mono, all built into the program. Each is parsed the first
-	// time it is used.
+	// Font is the face text is set in, MediumFont the face for text a design sets at weight 500, such as labels,
+	// buttons and chosen items, BoldFont the face for strong text, ItalicFont and BoldItalicFont the faces for
+	// emphasis, and MonoFont the face for code and logs. They default to Inter, at its regular, medium and semibold
+	// weights, upright and italic, and to DejaVu Sans Mono, all built into the program. Each is parsed the first time
+	// it is used.
 	Font           = theme.LazyChoice("text.font", text.Default)
-	BoldFont       = theme.LazyChoice("text.font.bold", func() *text.Face { return text.Inter(true, false) })
-	ItalicFont     = theme.LazyChoice("text.font.italic", func() *text.Face { return text.Inter(false, true) })
-	BoldItalicFont = theme.LazyChoice("text.font.bold.italic", func() *text.Face { return text.Inter(true, true) })
+	MediumFont     = theme.LazyChoice("text.font.medium", func() *text.Face { return text.Inter(text.Medium, false) })
+	BoldFont       = theme.LazyChoice("text.font.bold", func() *text.Face { return text.Inter(text.SemiBold, false) })
+	ItalicFont     = theme.LazyChoice("text.font.italic", func() *text.Face { return text.Inter(text.Regular, true) })
+	BoldItalicFont = theme.LazyChoice("text.font.bold.italic", func() *text.Face { return text.Inter(text.SemiBold, true) })
 	MonoFont       = theme.LazyChoice("text.font.mono", text.DejaVuSansMono)
 	// CodeFill is the fill behind code in text, and QuoteBar the bar beside a quote.
 	CodeFill = theme.Color("text.code.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})

@@ -42,15 +42,16 @@ It also prints the mean grey difference of the two renders, from 0 (the same) to
 
 ## Text ink
 
-`ink/` measures text weight alone. It draws twelve lines of Inter Regular at 11, 13, 14 and 16 px in three colour
-schemes: dark on white, muted grey on near black and light on near black. gunim draws them in a real window with the
-system's text settings. Headless Chrome or Edge draws the same lines at the window's scale. It prints gunim's ink
+`ink/` measures text weight alone. It draws twelve lines of Inter at 11, 13, 14 and 16 px in three colour schemes:
+dark on white, muted grey on near black and light on near black. The lines are Regular, or the weight `-weight` names.
+gunim draws them in a real window with the system's text settings. Headless Chrome or Edge draws the same lines at the window's scale. It prints gunim's ink
 over the browser's for each scheme and scale, and says whether each drew greyscale or subpixel text.
 
 ```sh
 go run ./tools/parity/ink                    # zooms 1 and 2, Chrome's own text settings
 go run ./tools/parity/ink -grey -zoom 1,1.5  # greyscale browser text, zooms 1 and 1.5
 go run ./tools/parity/ink -browser "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+go run ./tools/parity/ink -grey -weight 500  # Inter Medium against the browser's weight 500
 ```
 
 Ink is the sum over a shot's pixels of how far each pixel's luma moved from the background toward the text's colour,
@@ -59,6 +60,9 @@ in the system's temp folder, or `-out`.
 
 On Linux with greyscale Chrome 153 (#548), gunim reads 0.997 dark, 0.999 muted and 0.954 light at zoom 1, and 0.982,
 0.982 and 0.959 at zoom 2.
+
+Inter Medium (#551), greyscale Chrome, `-weight 500`: 0.993 dark, 0.994 muted and 0.957 light at zoom 1, and 0.976,
+0.976 and 0.957 at zoom 2.
 
 ## Rules for the port
 
