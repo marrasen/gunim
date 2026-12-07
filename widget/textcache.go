@@ -21,18 +21,23 @@ func faceIn(t theme.Token[*text.Face], th *theme.Live) *text.Face {
 // when the string, face or size changes, or the fonts do, so a widget can measure and
 // paint its text every frame at no cost.
 type shapedText struct {
-	face *text.Face
-	s    string
-	size float32
-	run  text.Run
-	ok   bool
-	from text.Stamp
+	face  *text.Face
+	s     string
+	style text.Style
+	run   text.Run
+	ok    bool
+	from  text.Stamp
 }
 
 // shape returns s shaped in face at size logical pixels.
 func (l *shapedText) shape(face *text.Face, s string, size float32) text.Run {
-	if l.from.Moved() || !l.ok || l.face != face || l.s != s || l.size != size {
-		l.face, l.s, l.size, l.run, l.ok = face, s, size, face.Shape(s, size), true
+	return l.shapeStyle(face, s, text.Style{Size: size})
+}
+
+// shapeStyle returns s shaped in face as st sets it: its size, tracking, features and the device's scale.
+func (l *shapedText) shapeStyle(face *text.Face, s string, st text.Style) text.Run {
+	if l.from.Moved() || !l.ok || l.face != face || l.s != s || l.style != st {
+		l.face, l.s, l.style, l.run, l.ok = face, s, st, face.ShapeStyle(s, st), true
 	}
 	return l.run
 }
