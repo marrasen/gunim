@@ -29,8 +29,8 @@ type Mask struct {
 
 // Raster says how [Face.Rasterize] renders a glyph.
 type Raster struct {
-	// Hint snaps the glyph's heights to whole pixels, as
-	// [HintingLight] describes, at device sizes up to 36 pixels.
+	// Hint snaps the glyph's heights to the pixel grid, as
+	// [HintingLight] describes.
 	Hint bool
 	// LCD renders a coverage for each third of a pixel, filtered
 	// across neighbouring thirds to limit colour fringes.
@@ -52,12 +52,12 @@ func (f *Face) Rasterize(id uint32, sizePx, dx float32, o Raster) Mask {
 	if f.browser != nil {
 		return f.browser.rasterize(id, sizePx, dx, o.LCD)
 	}
-	hint := o.Hint && sizePx <= hintMax
+	hint := o.Hint
 	mu.Lock()
 	outline, ok := f.face.GlyphDataOutline(font.GID(id))
-	var zones []zone
+	var b blues
 	if hint {
-		zones = f.zonesLocked()
+		b = f.bluesLocked()
 	}
 	mu.Unlock()
 	if !ok || len(outline.Segments) == 0 {
@@ -67,7 +67,7 @@ func (f *Face) Rasterize(id uint32, sizePx, dx float32, o Raster) Mask {
 	scale := sizePx / f.upem
 	mapY := func(y float32) float32 { return y * scale }
 	if hint {
-		h := newHinter(outline, zones, f.upem, scale)
+		h := newHinter(outline, b, f.upem, scale)
 		mapY = h.mapY
 	}
 	pt := func(p font.SegmentPoint) (float32, float32) { return p.X*scale + dx, -mapY(p.Y) }

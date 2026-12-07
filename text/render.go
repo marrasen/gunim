@@ -40,9 +40,11 @@ const (
 	HintingSystem Hinting = iota
 	// HintingNone draws glyphs as the font shapes them.
 	HintingNone
-	// HintingLight snaps the heights of glyphs to whole pixels at small
-	// sizes: the baseline, the x-height, the cap height, and the tops
-	// and bottoms of strokes. Widths and positions across stay as
+	// HintingLight snaps the heights of glyphs to the pixel grid, as
+	// FreeType's light autohinter does: the x-height lands on a whole
+	// pixel and every height scales with it, then the baseline, the
+	// cap height and the other zones round to whole pixels. Strokes
+	// keep their thickness. Widths and positions across stay as
 	// shaped.
 	HintingLight
 )
