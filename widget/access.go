@@ -92,17 +92,17 @@ func (c *CodeEditor) Access() access.Info {
 }
 
 // access is what a checkbox or a switch says.
-func (t *toggle) access(role access.Role) access.Info {
+func (t *toggle) access(role access.Role, detail string) access.Info {
 	s := access.StateCheckable | t.accessState()
 	if t.checked {
 		s |= access.StateChecked
 	}
-	return t.accessHeld(access.Info{Role: role, Name: t.accessName(t.Label), State: s,
+	return t.accessHeld(access.Info{Role: role, Name: t.accessName(t.Label), Description: detail, State: s,
 		Actions: []string{access.ActionPress}})
 }
 
-// Access implements [gunim.Accessible].
-func (c *Checkbox) Access() access.Info { return c.access(access.RoleCheckbox) }
+// Access implements [gunim.Accessible]: the label is the name, and the detail the description.
+func (c *Checkbox) Access() access.Info { return c.access(access.RoleCheckbox, c.Detail) }
 
 // AccessAct implements [gunim.AccessActor].
 func (c *Checkbox) AccessAct(r access.Request, u *gunim.UI) bool {
@@ -114,7 +114,7 @@ func (c *Checkbox) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible].
-func (s *Switch) Access() access.Info { return s.access(access.RoleSwitch) }
+func (s *Switch) Access() access.Info { return s.access(access.RoleSwitch, "") }
 
 // AccessAct implements [gunim.AccessActor].
 func (s *Switch) AccessAct(r access.Request, u *gunim.UI) bool {

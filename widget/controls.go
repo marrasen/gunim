@@ -31,9 +31,15 @@ type toggle struct {
 	lit   *anim.Float
 	click Clicker
 	size  geom.Size
-	text  shapedText
+	// words and detail hold the label and the line under it, laid out.
+	words, detail laidText
 	// full is how wide the control is with its label whole.
 	full float32
+	// row is the height of the first row, the mark beside the label's first line, wordsH the height down to the
+	// label's last line, and head the height of the rows a click flips the control in: the label and the detail.
+	// bare says the control has neither detail nor anything under its label, so it centres in its box.
+	row, wordsH, head float32
+	bare              bool
 	// checked is the state: ticked, or on.
 	checked bool
 }
@@ -94,15 +100,15 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 	}
 	switch e := e.(type) {
 	case input.PointerEnter:
-		t.hover.Animate(1, Quick.Get(th))
-		if t.held {
-			t.squash.Animate(1, Quick.Get(th))
-		}
+		t.lightAt(e.Pos, th)
+	case input.PointerMove:
+		t.lightAt(e.Pos, th)
+		return false
 	case input.PointerLeave:
-		t.hover.Animate(0, Settle.Get(th))
-		t.squash.Animate(0, Bounce.Get(th))
+		t.lightAt(geom.Pt(-1, -1), th)
 	case input.PointerDown:
-		if e.Button != input.ButtonPrimary {
+		// A press on what goes below the label is that content's, or nobody's.
+		if e.Button != input.ButtonPrimary || !t.inHead(e.Pos) {
 			return false
 		}
 		t.held = true
@@ -114,11 +120,13 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 		}
 		t.held = false
 		t.squash.Animate(0, Bounce.Get(th))
-		if t.click.Release(e, over(e.Pos, t.size)) {
+		if t.click.Release(e, over(e.Pos, geom.Sz(t.size.W, t.head))) {
 			t.flip(n, u)
 		}
 	case input.KeyPress:
-		if e.Key != input.KeySpace {
+		// Space flips the control only while it holds the keyboard itself, so a Space that what goes below lets
+		// pass on flips nothing.
+		if e.Key != input.KeySpace || u.Focused() != n {
 			return false
 		}
 		t.squash.Retarget(1, Quick.Get(th))
@@ -130,62 +138,201 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 	return true
 }
 
-// layout sizes the control: its mark, a gap, and its label.
-func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size) geom.Size {
+// inHead reports whether pos is on the rows a click flips the control in: the mark, the label and the detail.
+func (t *toggle) inHead(pos geom.Point) bool { return over(pos, geom.Sz(t.size.W, t.head)) == 0 }
+
+// lightAt lights the control while the pointer, at pos, is on its head, and lets it go out elsewhere, as over
+// what goes below the label. A held control squashes again as the pointer comes back.
+func (t *toggle) lightAt(pos geom.Point, th *theme.Live) {
+	on := t.inHead(pos)
+	if on == (t.hover.Target() == 1) {
+		return
+	}
+	if on {
+		t.hover.Animate(1, Quick.Get(th))
+		if t.held {
+			t.squash.Animate(1, Quick.Get(th))
+		}
+		return
+	}
+	t.hover.Animate(0, Settle.Get(th))
+	t.squash.Animate(0, Bounce.Get(th))
+}
+
+// layout sizes the control: its mark, a gap, and its label in face, lines lh high, or at the font's own spacing
+// for zero. A detail goes under the label in smaller text, wrapped to the room, and below under both. The mark
+// stands beside the label's first line. A bare control, with neither, is at least [ControlHeight] high and centres
+// in it, so a row of them lines up with buttons and fields.
+func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face *text.Face, lh float32, detail string,
+	below *gunim.Child) geom.Size {
 	if !t.laid {
 		t.lit.Jump(anim.OnOff(t.checked))
 	}
-	t.follow(f.Theme)
-	w, h := mark.W, mark.H
+	th := f.Theme
+	t.follow(th)
+	size := TextSize.Get(th)
+	x := mark.W + ControlGap.Get(th)
+	w, row, wordsH := mark.W, mark.H, mark.H
 	if t.Label != "" {
-		run := t.text.shape(faceIn(Font, f.Theme), t.Label, TextSize.Get(f.Theme))
-		w += ControlGap.Get(f.Theme) + run.Advance
-		h = max(h, run.Height())
+		// Each line of the label stays whole; a line break starts a line of its own.
+		p := t.words.layout(face, t.Label, text.Style{Size: size, Scale: f.Scale, LineHeight: lh}, 0)
+		w = x + p.Size.W
+		row = max(row, p.LineHeight)
+		wordsH = max(row, (row-p.LineHeight)/2+p.Size.H)
 	}
-	t.size = c.Constrain(geom.Sz(w, max(h, ControlHeight.Get(f.Theme))))
-	t.full = w
+	t.full, t.row, t.wordsH = w, row, wordsH
+	// The room the detail and what goes below have, or none for unbounded.
+	room := float32(0)
+	if c.Max.W > 0 {
+		room = max(1, c.Max.W-x)
+	}
+	h := wordsH
+	if detail != "" {
+		st := text.Style{Size: size * CheckDetailScale.Get(th), Scale: f.Scale, LineHeight: lh}
+		p := t.detail.layout(faceIn(Font, th), detail, st, room)
+		h += CheckDetailGap.Get(th) + p.Size.H
+		w = max(w, x+p.Size.W)
+	}
+	t.head = h
+	if below != nil {
+		h += CheckBelowGap.Get(th)
+		s := below.Layout(gunim.Constraints{Max: geom.Sz(room, 0)})
+		below.Place(geom.Pt(x, h))
+		h += s.H
+		w = max(w, x+s.W)
+	}
+	t.bare = detail == "" && below == nil
+	if t.bare {
+		h = max(h, ControlHeight.Get(th))
+	}
+	t.size = c.Constrain(geom.Sz(w, h))
+	if t.bare {
+		t.head = t.size.H
+	}
+	t.head = min(t.head, t.size.H)
 	return t.size
 }
 
-// paintLabel draws the label after the control's mark, which is mark
-// wide, fading out over [TextFade] where the box is too narrow for it.
-func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32) {
-	x := mark + ControlGap.Get(f.Theme)
-	if t.Label == "" || x >= box.W {
-		return
+// top returns where the first row starts in box: at the top, or in the middle of a bare control.
+func (t *toggle) top(box geom.Size) float32 {
+	if t.bare {
+		return (box.H - t.wordsH) / 2
 	}
-	run := t.text.shape(faceIn(Font, f.Theme), t.Label, TextSize.Get(f.Theme))
-	run.PaintFaded(p, geom.Pt(x, (box.H-run.Height())/2), Ink.Get(f.Theme), box.W-x, TextFade.Get(f.Theme))
+	return 0
 }
 
-// Checkbox is a box that is ticked or not, with a label.
+// markAt returns the top of a mark h high, in the middle of the first row.
+func (t *toggle) markAt(box geom.Size, h float32) float32 { return t.top(box) + (t.row-h)/2 }
+
+// paintLabel draws the label after the control's mark, which is mark wide, fading out over [TextFade] where the box
+// is too narrow for it, and the detail under it.
+func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string) {
+	th := f.Theme
+	x := mark + ControlGap.Get(th)
+	if x >= box.W {
+		return
+	}
+	top := t.top(box)
+	if lp := t.words.p; t.Label != "" {
+		y := top + (t.row-lp.LineHeight)/2
+		for _, l := range lp.Lines {
+			l.Run.PaintFaded(p, geom.Pt(x, y+l.At.Y), Ink.Get(th), box.W-x, TextFade.Get(th))
+		}
+	}
+	if detail != "" {
+		t.detail.p.Paint(p, geom.Pt(x, top+t.wordsH+CheckDetailGap.Get(th)), Placeholder.Get(th))
+	}
+}
+
+// Checkbox is a box that is ticked or not, with a label, and under it a line or two of detail and any content that
+// goes with the choice, such as chips or buttons.
 //
-// The tick draws itself in, short stroke then long, as the box fills
-// with the accent colour; hover warms the border, a press squashes the
-// box, and focus fades a ring in around it. A click anywhere on the
-// checkbox or its label flips it, and so does Space. A label cut short
-// fades out where it is cut, and shows whole in a tooltip.
-type Checkbox struct{ toggle }
+// The tick draws itself in, short stroke then long, as the box fills with the accent colour; hover warms the border,
+// a press squashes the box, and focus fades a ring in around it. A click on the box, its label or its detail flips
+// it, and so does Space while the checkbox has the keyboard. A press, a click or a key on the content below is that
+// content's. The box stands beside the label's first line. A label cut short fades out where it is cut, and shows
+// whole in a tooltip; the detail wraps.
+type Checkbox struct {
+	toggle
+	// Detail explains the choice under the label, wrapped to the room, in [Placeholder]'s ink, as [RadioItem]'s
+	// does. A screen reader reads it as the description.
+	Detail string
+	// Below is content under the label and its detail, lined up with the label, such as chips or buttons that go
+	// with the choice. It may be set or changed at any time; the checkbox puts it in the tree as it lays out. It
+	// keeps its own look and input while the checkbox is disabled: disable its controls too where they go with it.
+	Below gunim.Node
+
+	// built is the node of Below's in the tree.
+	built gunim.Node
+}
 
 // NewCheckbox returns an unticked checkbox.
-func NewCheckbox(label string) *Checkbox { return &Checkbox{newToggle(label)} }
+func NewCheckbox(label string) *Checkbox { return &Checkbox{toggle: newToggle(label)} }
+
+// Children implements [gunim.Composite]: what goes below the label.
+func (c *Checkbox) Children() []gunim.Node {
+	c.built = c.Below
+	if c.Below == nil {
+		return nil
+	}
+	return []gunim.Node{c.Below}
+}
+
+// below returns Below's child, putting it in the tree, and taking the one it replaces out, where Below changed.
+func (c *Checkbox) below(kids gunim.Children, f gunim.Frame) (gunim.Child, bool) {
+	if c.built != c.Below && f.UI() != nil {
+		if c.built != nil {
+			kids.Drop(c.built)
+		}
+		c.built = c.Below
+		if c.Below != nil {
+			return kids.Build(c.Below), true
+		}
+	}
+	if c.Below == nil {
+		return gunim.Child{}, false
+	}
+	for k := range kids.All {
+		if k.Node() == c.Below {
+			return k, true
+		}
+	}
+	return gunim.Child{}, false
+}
 
 // Handle implements [gunim.Handler].
 func (c *Checkbox) Handle(e input.Event, u *gunim.UI) bool { return c.handle(c, e, u) }
 
 // Layout implements [gunim.Node].
-func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	s := CheckSize.Get(f.Theme)
-	return c.layout(cs, f, geom.Sz(s, s))
+	var below *gunim.Child
+	if k, ok := c.below(kids, f); ok {
+		below = &k
+	}
+	return c.layout(cs, f, geom.Sz(s, s), selectedFace(CheckFont, f.Theme), CheckLineHeight.Get(f.Theme), c.Detail, below)
 }
 
-// Paint implements [gunim.Node].
-func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+// Paint implements [gunim.Node]: the box, the label and the detail, faint while disabled, and what goes below as it
+// draws itself.
+func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
+	c.paintOwn(p, f, box)
+	if c.Below != nil {
+		for k := range kids.All {
+			if k.Node() == c.Below {
+				k.Paint(p)
+			}
+		}
+	}
+}
+
+// paintOwn paints the checkbox's own parts: the box, the label and the detail.
+func (c *Checkbox) paintOwn(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer c.faint(p, box)()
 	th := f.Theme
-	c.paintGlow(p, geom.Rect{Max: box.Point()}, ButtonRadius.Get(th), th)
+	c.paintGlow(p, geom.Rc(0, 0, box.W, c.head), ButtonRadius.Get(th), th)
 	s := CheckSize.Get(th)
-	r := geom.Rc(0, (box.H-s)/2, s, s)
+	r := geom.Rc(0, c.markAt(box, s), s, s)
 	radius := CheckRadius.Get(th)
 	on := c.lit.Value()
 
@@ -224,7 +371,7 @@ func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			bar(p, b, lerpPt(b, d, long), 2*k, mark)
 		}
 	}()
-	c.paintLabel(p, f, box, s)
+	c.paintLabel(p, f, box, s, c.Detail)
 }
 
 // Switch is a knob in a track that slides between off and on, with a
@@ -244,7 +391,8 @@ func (s *Switch) Handle(e input.Event, u *gunim.UI) bool { return s.handle(s, e,
 
 // Layout implements [gunim.Node].
 func (s *Switch) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	return s.layout(cs, f, geom.Sz(SwitchWidth.Get(f.Theme), SwitchHeight.Get(f.Theme)))
+	return s.layout(cs, f, geom.Sz(SwitchWidth.Get(f.Theme), SwitchHeight.Get(f.Theme)), selectedFace(SwitchFont, f.Theme), 0,
+		"", nil)
 }
 
 // Paint implements [gunim.Node].
@@ -253,7 +401,7 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	th := f.Theme
 	s.paintGlow(p, geom.Rect{Max: box.Point()}, ButtonRadius.Get(th), th)
 	w, h := SwitchWidth.Get(th), SwitchHeight.Get(th)
-	track := geom.Rc(0, (box.H-h)/2, w, h)
+	track := geom.Rc(0, s.markAt(box, h), w, h)
 	on := s.lit.Value()
 	// The ring and the track only fade, so they stay on whole pixels.
 	unstill := p.Still()
@@ -270,7 +418,7 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	x := track.Min.X + inset + (w-2*inset-d-stretch)*on
 	knob := geom.Rc(x, track.Min.Y+inset, d+stretch, d)
 	p.ShadowRRect(knob, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: KnobShadow.Get(th)})
-	s.paintLabel(p, f, box, w)
+	s.paintLabel(p, f, box, w, "")
 }
 
 // Slider picks a number between Min and Max by dragging a knob along a

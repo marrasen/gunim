@@ -377,16 +377,20 @@ func TestTheTabRuleFollowsFieldBorder(t *testing.T) {
 }
 
 // An app's own medium face carries through to the chosen tab and option,
-// where the theme leaves tab.font.selected and segmented.font.selected
-// unset.
+// and to a checkbox's and a switch's label, where the theme leaves their
+// face tokens unset.
 func TestAChosenTabAndOptionTakeTheAppsMediumFace(t *testing.T) {
 	tabs := NewTabBar("Access", "People")
 	seg := NewSegmented("Everything", "Read only")
-	w, run := stage(t, NewThemed(Column(tabs, seg), theme.Make("app", theme.Set(MediumFont, BoldFont.Default()))))
+	check, sw := NewCheckbox("Pinned"), NewSwitch("Sync")
+	w, run := stage(t, NewThemed(Column(tabs, seg, check, sw), theme.Make("app", theme.Set(MediumFont, BoldFont.Default()))))
 	run(2)
 	ops, size := w.Offscreen().Ops(), TextSize.Default()
 	if !shownIn(ops, BoldFont, "Access", size) || !shownIn(ops, BoldFont, "Everything", size) {
 		t.Fatal("want the chosen tab and option in the app's medium face")
+	}
+	if !shownIn(ops, BoldFont, "Pinned", size) || !shownIn(ops, BoldFont, "Sync", size) {
+		t.Fatal("want the checkbox's and the switch's labels in the app's medium face")
 	}
 }
 

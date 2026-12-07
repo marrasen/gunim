@@ -129,7 +129,7 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 // selectedFace returns t's face where a theme sets it, and else [MediumFont]'s, so an app's own medium face carries
-// through to a chosen tab or option.
+// through to a chosen tab or option, and to a checkbox's or a switch's label.
 func selectedFace(t theme.Token[*text.Face], th *theme.Live) *text.Face {
 	if th.Sets(t.Key()) {
 		return faceIn(t, th)
@@ -445,9 +445,21 @@ var (
 	CheckSize   = theme.Length("check.size", 18)
 	CheckRadius = theme.Length("check.radius", 5)
 	// CheckMark is the colour of a checkbox's tick.
-	CheckMark    = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	SwitchWidth  = theme.Length("switch.width", 40)
-	SwitchHeight = theme.Length("switch.height", 22)
+	CheckMark = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's, where a theme sets them; else each is
+	// [MediumFont].
+	CheckFont  = theme.LazyChoice("check.font", text.InterMedium)
+	SwitchFont = theme.LazyChoice("switch.font", text.InterMedium)
+	// CheckLineHeight is the height of a line of a checkbox's label and detail, as CSS's line-height in px. Zero
+	// sets them at the font's own spacing.
+	CheckLineHeight = theme.TextRow("check.line.height", 0)
+	// CheckDetailScale is the size of a checkbox's detail against [TextSize], CheckDetailGap the room above the
+	// detail, and CheckBelowGap the room above what goes under the label.
+	CheckDetailScale = theme.Number("check.detail.scale", 0.93)
+	CheckDetailGap   = theme.Length("check.detail.gap", 2)
+	CheckBelowGap    = theme.Length("check.below.gap", 8)
+	SwitchWidth      = theme.Length("switch.width", 40)
+	SwitchHeight     = theme.Length("switch.height", 22)
 	// SwitchInset is the room between a switch's track and its knob, which is as tall as the track less twice it.
 	SwitchInset = theme.Length("switch.inset", 3)
 	// SwitchOff is the track of a switch that is off, and of a slider

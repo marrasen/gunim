@@ -31,6 +31,10 @@ var bothThemes = map[string]bool{
 	"nav.selected.ink": true, "nav.ink": true, "nav.icon.ink": true, "nav.selected.icon.ink": true,
 	"nav.selected.badge.ink": true,
 	"nav.caption.ink":        true,
+	// A radio card's fill, clear unless a theme sets it, and its edge and its icon's tile and inks, which follow
+	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
+	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
+	"radio.tile.ink.chosen": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
