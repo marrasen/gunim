@@ -12,7 +12,7 @@ func TestARowWrapsALongLabelSoTheButtonAfterItStaysInside(t *testing.T) {
 	l := NewLabel(strings.Repeat("word ", 14))
 	b := NewButton("Go")
 	b.OnClick = Sends(pressed{1})
-	w, run := stage(t, &frame{child: Row(l, b), size: geom.Sz(200, 300)})
+	w, run := stage(t, &frame{child: topRow(l, b), size: geom.Sz(200, 300)})
 	if b.size.W <= 0 {
 		t.Fatalf("the button is %v wide, want it shown", b.size.W)
 	}
@@ -39,7 +39,7 @@ func TestARowWrapsALongLabelSoTheButtonAfterItStaysInside(t *testing.T) {
 
 func TestARowShrinksChildrenInProportionToTheirSize(t *testing.T) {
 	a, b := newSpot(300, 20), newSpot(100, 20)
-	_, run := stage(t, &frame{child: Row(a, b), size: geom.Sz(200, 50)})
+	_, run := stage(t, &frame{child: topRow(a, b), size: geom.Sz(200, 50)})
 	run(1)
 	room := 200 - Gap.Default()
 	if want := room * 3 / 4; abs32(a.box.W-want) > 0.5 {
@@ -56,7 +56,7 @@ func TestARowShrinksChildrenInProportionToTheirSize(t *testing.T) {
 func TestARowSqueezesALabelNoNarrowerThanItsWidestWord(t *testing.T) {
 	l := NewLabel("Fruit")
 	s := newSpot(200, 20)
-	_, run := stage(t, &frame{child: Row(l, s), size: geom.Sz(220, 50)})
+	_, run := stage(t, &frame{child: topRow(l, s), size: geom.Sz(220, 50)})
 	run(1)
 	if n := len(l.laid.p.Lines); n != 1 {
 		t.Fatalf("the label broke its one word over %d lines", n)
@@ -77,7 +77,7 @@ func (s leastSpot) MinWidth(gunim.Frame) float32 { return s.least }
 func TestARowSqueezesAnAppsShrinkerNoNarrowerThanItSays(t *testing.T) {
 	a := leastSpot{newSpot(300, 20), 250}
 	b := newSpot(100, 20)
-	_, run := stage(t, &frame{child: Row(a, b), size: geom.Sz(300, 50)})
+	_, run := stage(t, &frame{child: topRow(a, b), size: geom.Sz(300, 50)})
 	run(1)
 	if a.box.W < 250-0.5 {
 		t.Fatalf("the node that goes no narrower than 250 px shrank to %v", a.box.W)

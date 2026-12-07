@@ -35,7 +35,7 @@ func strokeOf(t *testing.T, m *paint.MaskOp) icon.Stroke {
 
 func TestAnIconTakesItsSizeAndSaysItsName(t *testing.T) {
 	i := NewIcon(icon.Funnel, "Filter")
-	w, _ := stage(t, Row(i))
+	w, _ := stage(t, topRow(i))
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 1 {
 		t.Fatalf("the icon drew %d masks, want one", len(ms))
@@ -60,7 +60,7 @@ func TestAnIconTakesItsSizeAndSaysItsName(t *testing.T) {
 // A new colour tints the same shape, so the renderer keeps the mask it has.
 func TestAnIconRecolouredKeepsItsShape(t *testing.T) {
 	i := NewIcon(icon.Check, "Done")
-	w, run := stage(t, Row(i))
+	w, run := stage(t, topRow(i))
 	before := maskOps(w.Offscreen())[0]
 	shape := before.Shape
 	red := color.NRGBA{R: 0xff, A: 0xff}
@@ -77,7 +77,7 @@ func TestAnIconRecolouredKeepsItsShape(t *testing.T) {
 
 func TestAnIconDrawsItselfOn(t *testing.T) {
 	i := NewIcon(icon.CircleCheck, "Saved")
-	w, run := stage(t, Row(i))
+	w, run := stage(t, topRow(i))
 	i.DrawOn(500 * time.Millisecond)
 	run(1)
 	ms := maskOps(w.Offscreen())
@@ -101,7 +101,7 @@ func TestAnIconDrawsItselfOn(t *testing.T) {
 func TestASpinningIconTurns(t *testing.T) {
 	i := NewIcon(icon.Loader2, "Loading")
 	i.Spin = true
-	w, run := stage(t, Row(i))
+	w, run := stage(t, topRow(i))
 	run(15)
 	m := maskOps(w.Offscreen())[0]
 	if m.Transform.B == 0 {

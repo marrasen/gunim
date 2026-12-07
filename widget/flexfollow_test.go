@@ -331,7 +331,7 @@ func TestAnOverfullRowGlidesForASizeChangedAtOnceAsAFoldMoves(t *testing.T) {
 	f := NewFold(newSpot(30, 30), false)
 	f.Axis = Horizontal
 	a, b, last := newSpot(150, 30), newSpot(250, 30), newSpot(40, 30)
-	w, run := stage(t, &frame{child: Row(f, a, b, last), size: geom.Sz(300, 40)})
+	w, run := stage(t, &frame{child: topRow(f, a, b, last), size: geom.Sz(300, 40)})
 	do(t, w, func(u *gunim.UI) { f.SetOpen(true, u) })
 	run(2)
 	was, starts := last.at.X, b.at.X
@@ -358,7 +358,7 @@ func TestAFoldSqueezedInARowNeverJumps(t *testing.T) {
 		return f
 	}
 	f, g, last := mk(), mk(), newSpot(60, 20)
-	w, run := stage(t, &frame{child: Row(f, g, last), size: geom.Sz(300, 40)})
+	w, run := stage(t, &frame{child: topRow(f, g, last), size: geom.Sz(300, 40)})
 	gap := Gap.Default()
 	for _, open := range []bool{true, false} {
 		do(t, w, func(u *gunim.UI) { f.SetOpen(open, u) })

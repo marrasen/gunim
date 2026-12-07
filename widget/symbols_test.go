@@ -11,7 +11,7 @@ import (
 
 func TestACheckedMenuItemShowsACheck(t *testing.T) {
 	m := NewMenu([]MenuItem{{Label: "Hidden files", Checked: true}, {Label: "Extensions"}, {Label: "Preview", Checked: true}})
-	w, _ := stage(t, Row(m))
+	w, _ := stage(t, topRow(m))
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 2 {
 		t.Fatalf("the menu drew %d marks, want a check on each of two items", len(ms))
@@ -31,7 +31,7 @@ func TestACheckedMenuItemShowsACheck(t *testing.T) {
 
 func TestADropdownsChevronIsLucidesAndTurnsAsItOpens(t *testing.T) {
 	d := NewDropdown(Labels("One", "Two"))
-	w, run := stage(t, Row(d))
+	w, run := stage(t, topRow(d))
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 1 || strokeOf(t, ms[0]).Icon != icon.ChevronDown {
 		t.Fatalf("the drop-down drew %d marks, want a chevron", len(ms))
@@ -80,7 +80,7 @@ func TestSortedColumnsShowAChevron(t *testing.T) {
 
 func TestAChipsCrossIsLucidesX(t *testing.T) {
 	c := NewChip("", "Large")
-	w, _ := stage(t, Row(c))
+	w, _ := stage(t, topRow(c))
 	ms := maskOps(w.Offscreen())
 	if len(ms) != 1 || strokeOf(t, ms[0]).Icon != icon.X {
 		t.Fatalf("the chip drew %d marks, want an X", len(ms))

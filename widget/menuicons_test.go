@@ -34,7 +34,7 @@ func TestADropdownShowsTheChosenItemsIcon(t *testing.T) {
 func TestAMenuButtonShowsItsIconAndItsItemsIcons(t *testing.T) {
 	b := NewMenuButton("Columns", []MenuItem{{Label: "Time", Icon: icon.Clock}, {Label: "Level", Icon: icon.Signal}})
 	b.Icon = icon.Columns3
-	w, run := stage(t, Row(b))
+	w, run := stage(t, topRow(b))
 	run(2)
 	if got := iconsDrawn(t, w); !slices.Equal(got, []*icon.Icon{icon.Columns3, icon.ChevronDown}) {
 		t.Fatalf("the menu button drew %v, want its own icon and its chevron", got)

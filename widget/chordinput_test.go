@@ -13,7 +13,7 @@ import (
 func chordStage(t *testing.T) (*ChordInput, *gunim.Window, func(int)) {
 	t.Helper()
 	c := NewChordInput("Press the keys")
-	w, run := stage(t, &frame{child: Row(c, NewButton("after")), size: geom.Sz(500, 100)})
+	w, run := stage(t, &frame{child: topRow(c, NewButton("after")), size: geom.Sz(500, 100)})
 	do(t, w, func(u *gunim.UI) { u.Focus(c) })
 	run(1)
 	return c, w, run

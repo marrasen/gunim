@@ -78,7 +78,7 @@ func TestARefusedDropShakesTheGhost(t *testing.T) {
 		return g
 	}
 	r := &refuser{block{h: 200}}
-	row := Row(d, r).Grow(d, 1).Grow(r, 1)
+	row := topRow(d, r).Grow(d, 1).Grow(r, 1)
 	w, run := stage(t, &frame{child: row, size: geom.Sz(400, 200)})
 	w.Input(input.PointerDown{Pos: geom.Pt(5, 10), Clicks: 1, Time: time.Now()})
 	w.Input(input.PointerMove{Pos: geom.Pt(20, 10), Time: time.Now()})

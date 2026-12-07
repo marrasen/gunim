@@ -274,6 +274,7 @@ func (p *panel) pinScreen() gunim.Node {
 	side := widget.Column(top, caption("The PIN is 2468 in this example."))
 	side.Cross, side.Gap = widget.CrossStretch, widget.ControlGap
 	page := widget.Row(side, widget.NewSpacer(), pad).Grow(side, 1)
+	page.Cross = widget.CrossStart
 	return widget.NewPad(page)
 }
 
