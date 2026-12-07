@@ -755,6 +755,7 @@ func (c Child) SizeMoved() (grew, shrank geom.Size) { return c.n.grew, c.n.shran
 // parent painted it at all.
 func (c Child) Paint(p *paint.Painter) {
 	u := c.f.u
+	unsnapped := u.unsnapped
 	at, snap := u.snapPlace(c.n, p.Transform(), p.Snap().Shift, c.f.Scale)
 	defer p.Push(paint.Translate(at))()
 	defer p.SetSnap(p.SetSnap(snap))
@@ -767,7 +768,7 @@ func (c Child) Paint(p *paint.Painter) {
 		u.noteTitleBar(c.n.node, p.Transform(), c.n.size)
 	}
 	if kp := c.n.keep; kp != nil {
-		u.paintKept(c, kp, p, f)
+		u.paintKept(c, kp, p, f, unsnapped)
 		return
 	}
 	c.paintNode(p, f)
@@ -782,12 +783,14 @@ func (c Child) Paint(p *paint.Painter) {
 // so a box of a fractional size ends on the pixel the next box starts
 // on. s paints in the size it was laid out at, which text wraps to.
 //
-// A node whose place changed since the frame before, in a frame that
-// animates, is moving: it is drawn where layout put it, to the fraction
+// A node whose place or size changed since the frame before, in a frame
+// that animates, is moving: it is drawn where layout put it, to the fraction
 // of a pixel, so it glides. The frame a spring lands in reports rest, so
 // the node lands snapped in that frame, moved by half a pixel at most
-// from where the spring put it. Under a turned or skewed transform
-// nothing snaps.
+// from where the spring put it. Only its box counts: a node whose
+// springs change its colour stays snapped, and one whose springs move a
+// part inside it draws that part with [paint.Painter.Unsnap]. Under a
+// turned or skewed transform nothing snaps.
 func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale float32) (at geom.Point, snap paint.Snap) {
 	at, s.snapped = s.origin, paint.Snap{}
 	k := t.A
@@ -796,8 +799,8 @@ func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale floa
 	}
 	// Where layout put s in the window, without the snapping above it.
 	laid := t.Apply(at).Sub(shift)
-	moving := u.animating && s.drawn != 0 && laid != s.laidAt
-	s.laidAt = laid
+	moving := u.animating && s.drawn != 0 && (laid != s.laidAt || s.size != s.laidSize)
+	s.laidAt, s.laidSize = laid, s.size
 	if moving {
 		u.unsnapped++
 		return at.Sub(shift.Mul(1 / k)), paint.Snap{}
@@ -807,10 +810,6 @@ func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale floa
 		to = to.Mul(1 / scale)
 	}
 	snap = paint.Snap{Scale: scale, Shift: to.Sub(laid)}
-	if s.moved == u.seq {
-		// Its own springs move what it draws inside it.
-		snap.Scale = 0
-	}
 	s.snapped = snap
 	if move := snap.Shift.Sub(shift); k == 1 {
 		at = at.Add(move)
@@ -822,13 +821,13 @@ func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale floa
 
 // snapRoot starts painting root, a window's root node, at the window's
 // corner, which lies on whole pixels. Its rounded rectangles snap their
-// edges, unless its springs move what it draws or the window fades in
-// or out, scaled.
+// edges, unless the window fades in or out, scaled.
 func (u *UI) snapRoot(p *paint.Painter, root *state, f Frame, fading bool) {
 	snap := paint.Snap{Scale: f.Scale}
-	if fading || root.moved == u.seq {
+	if fading {
 		snap.Scale = 0
 	}
+	root.snapped = snap
 	p.SetSnap(snap)
 }
 
@@ -864,6 +863,8 @@ type keeping struct {
 	clip     *paint.Clip
 	blend    paint.Blend
 	ok       bool
+	// snapped is how the run was snapped onto whole pixels.
+	snapped paint.Snap
 }
 
 // state is the engine's bookkeeping for one node. It stays inside the
@@ -917,10 +918,11 @@ type state struct {
 	moved uint64
 	keep  *keeping
 	// laidAt is where layout last put the node's origin in the window,
-	// before snapping, in the last frame that painted it, and snapped how
-	// that frame snapped what it painted.
-	laidAt  geom.Point
-	snapped paint.Snap
+	// before snapping, and laidSize its size, in the last frame that
+	// painted it, and snapped how that frame snapped what it painted.
+	laidAt   geom.Point
+	laidSize geom.Size
+	snapped  paint.Snap
 	// grew and shrank are what the SizeMovers at and below the node moved
 	// in the last Step.
 	grew, shrank geom.Size

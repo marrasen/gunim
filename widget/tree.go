@@ -307,6 +307,10 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			func() {
 				defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 				top := y + t.lag.Value() - t.list.Offset()
+				if t.lag.Active() {
+					// Gliding, the pill is drawn to the fraction of a pixel; at rest, on whole ones.
+					defer p.Unsnap()()
+				}
 				pill := geom.Rc(4, top+1, box.W-8, t.rowH-2)
 				fill := TreeSelected.Get(th)
 				if !t.focused {

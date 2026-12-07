@@ -1323,7 +1323,7 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 			continue
 		}
 		local := u.local(k, p)
-		if !(geom.Rect{Max: k.size.Point()}).Contains(local) || !k.clip.Contains(p) {
+		if !(geom.Rect{Max: k.drawnSize().Point()}).Contains(local) || !k.clip.Contains(p) {
 			continue
 		}
 		if sh, ok := k.node.(Shaped); ok && !sh.Covers(local) {

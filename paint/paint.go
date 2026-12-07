@@ -72,7 +72,12 @@ type Painter struct {
 	// frame counts the frames Reset started.
 	frame uint64
 	// snap is how rounded rectangles recorded now snap; see SetSnap.
-	snap Snap
+	// unsnaps holds the scales Unsnap put aside, innermost last, and
+	// resnapFn is resnap as a func value, made once, so Unsnap allocates
+	// nothing.
+	snap     Snap
+	unsnaps  []float32
+	resnapFn func()
 	// self is a weak pointer to the painter, made once, for its runs.
 	self weak.Pointer[Painter]
 	// popFn is pop as a func value, made once, so Push allocates
@@ -192,7 +197,7 @@ func (p *Painter) Reset() {
 	p.ready = true
 	p.clip = nil
 	p.proj = nil
-	p.snap = Snap{}
+	p.snap, p.unsnaps = Snap{}, p.unsnaps[:0]
 	clear(p.floats)
 	p.floats = p.floats[:0]
 	p.carried = p.carried[:0]
@@ -702,6 +707,11 @@ type LayerOpts struct {
 //	defer p.Layer(paint.LayerOpts{Opacity: t, Backdrop: 12 * t})()
 func (p *Painter) Layer(o LayerOpts) func() {
 	o.Blend = p.blendFor(o.Blend)
+	if !o.Tilt.tilted() && !o.Ellipse {
+		// A layer's bounds snap as the box it holds does, so a clip on a
+		// node's box ends where the box is drawn to.
+		o.Bounds = p.snapRect(o.Bounds, o.Radius, 0, p.at())
+	}
 	if o.Blur > 0 || o.Backdrop > 0 {
 		p.blurs = true
 	}
@@ -1164,7 +1174,8 @@ type Snap struct {
 // and returns the Snap in force before.
 //
 // The engine sets it for each node it paints: the window's scale for a
-// node at rest, and 0 for one whose springs move it, so it glides. Only
+// node at rest, and 0 for one a spring moves, so it glides. A part a
+// node's own springs move inside it is drawn so with [Painter.Unsnap]. Only
 // shapes drawn upright, moved and scaled the same both ways, snap, and
 // only their straight sides: a pill's flat top and bottom do, a circle
 // stays where it is asked for, as a dot placed on an arc must. The
@@ -1178,6 +1189,30 @@ func (p *Painter) SetSnap(s Snap) (was Snap) {
 
 // Snap returns the Snap in force.
 func (p *Painter) Snap() Snap { return p.snap }
+
+// Unsnap records the shapes that follow where they are asked for, to
+// the fraction of a pixel, until the function it returns is called. A
+// widget calls it round a part its own springs move inside it while
+// they move, such as a pill gliding to the chosen row: the part glides,
+// and once the springs rest it is drawn snapped. Write:
+//
+//	if v.pill.Active() {
+//		defer p.Unsnap()()
+//	}
+func (p *Painter) Unsnap() func() {
+	p.unsnaps = append(p.unsnaps, p.snap.Scale)
+	p.snap.Scale = 0
+	if p.resnapFn == nil {
+		p.resnapFn = p.resnap
+	}
+	return p.resnapFn
+}
+
+// resnap ends the innermost Unsnap.
+func (p *Painter) resnap() {
+	n := len(p.unsnaps) - 1
+	p.snap.Scale, p.unsnaps = p.unsnaps[n], p.unsnaps[:n]
+}
 
 // snapRect returns r, with corners of radius drawn under t with an
 // outline stroke wide, with its straight outer edges on whole device

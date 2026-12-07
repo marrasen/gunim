@@ -204,10 +204,12 @@ chosen row sits on a pill that glides to it, with an accent mark at its left, as
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
 the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
-circle stays where it is asked for. So a 1 px ring covers one row, and a label's baseline lands where Chrome puts it. A node a spring moves is drawn at its
-fraction, so it glides, and lands snapped. Paint a box's fill and ring at the box `Paint` gets. A part your own
-springs move, such as a switch's knob, is drawn at its fraction while they move. Text needs nothing: the renderer
-rounds a baseline, and in a snapped box that is where Chrome rounds it.
+circle stays where it is asked for. Clips and layers snap the same way. So a 1 px ring covers one row, and a label's
+baseline lands where Chrome puts it. A node a spring moves or resizes is drawn at its fraction, so it glides, and lands
+snapped; a node whose springs only fade its colour stays snapped. Paint a box's fill and ring at the box `Paint` gets.
+Wrap a part your own springs move inside the node, such as a selection pill gliding to the chosen row, in
+`defer p.Unsnap()()` while they move, so it glides too. Text needs nothing: the renderer rounds a baseline, and in a
+snapped box that is where Chrome rounds it. Hit testing and screen-reader bounds use the drawn box.
 
 ## Motion
 

@@ -3719,7 +3719,7 @@ func (u *UI) placeCaret() {
 	f := u.focus
 	at := geom.Rect{Min: f.screenAt(r.Min), Max: f.screenAt(r.Max)}.Normalized()
 	if bp, ok := u.w.dw.(driver.TextBoxPlacer); ok {
-		box := f.screenRect(geom.Rect{Max: f.size.Point()})
+		box := f.screenRect(geom.Rect{Max: f.drawnSize().Point()})
 		if box != u.boxAt {
 			u.boxAt = box
 			bp.SetTextBox(box)
