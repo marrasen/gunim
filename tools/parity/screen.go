@@ -207,11 +207,13 @@ func titleBar() gunim.Node {
 
 // ---- sidebar ----------------------------------------------------------------
 
-// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. The mockup spaces
-// its letters by 0.06 em; gunim has no letter spacing yet (#552).
+// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. Its letters are
+// spaced by 0.06 em, as the mockup's.
 func groupHead(s string, plus bool) gunim.Node {
 	sp := widget.NewSpacer()
-	kids := []gunim.Node{sized(strong(strings.ToUpper(s), inkQuiet), 11), sp}
+	head := sized(strong(s, inkQuiet), 11)
+	head.Upper, head.Tracking = true, 0.06
+	kids := []gunim.Node{head, sp}
 	if plus {
 		kids = append(kids, glyph(icon.Plus, 14, inkQuiet))
 	}
@@ -276,6 +278,7 @@ func sp0() gunim.Node { return widget.NewSpacer() }
 
 func header() gunim.Node {
 	title := sized(strong("Pair work", widget.Ink), 20)
+	title.Tracking, title.LineHeight = -0.01, 26
 	live := widget.NewBadge("Live")
 	live.Ink = inkGreen
 	on := widget.NewSwitch("")
@@ -309,6 +312,7 @@ func tabs() gunim.Node {
 // line under it unless it is the last.
 func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	about := sized(label(desc, inkQuiet), 13)
+	about.LineHeight = 18
 	left := widget.NewSized(col(4, sized(strong(title, widget.Ink), 15), about), 220, 0)
 	r := row(28, left, body).Grow(body, 1)
 	r.Cross = widget.CrossStart
@@ -332,7 +336,9 @@ func sectionReach() gunim.Node {
 func option(title, desc string, extra, right gunim.Node) gunim.Node {
 	c := widget.NewCheckbox(title)
 	c.SetChecked(true, nil)
-	kids := []gunim.Node{c, pad(label(desc, inkQuiet), 0, 0, 0, 24)}
+	about := label(desc, inkQuiet)
+	about.LineHeight = 18
+	kids := []gunim.Node{c, pad(about, 0, 0, 0, 24)}
 	if extra != nil {
 		kids = append(kids, pad(extra, 6, 0, 0, 24))
 	}
@@ -371,7 +377,9 @@ func sectionWho() gunim.Node {
 func sectionLinks() gunim.Node {
 	s := widget.NewSlider(0, 1)
 	s.SetValue(.34, nil)
-	value := widget.NewSized(strong("15 min", widget.Ink), 60, 0)
+	figure := strong("15 min", widget.Ink)
+	figure.Features = "tnum"
+	value := widget.NewSized(figure, 60, 0)
 	// The ticks under the slider: a stock slider has no tick labels yet (#559), so they are a row of labels.
 	a, b, c := widget.NewSpacer(), widget.NewSpacer(), widget.NewSpacer()
 	ticks := row(0, sized(label("1 min", inkQuiet), 12), a, sized(label("15 min", inkQuiet), 12), b,

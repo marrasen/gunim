@@ -39,8 +39,13 @@ type RichSpan struct {
 type RichText struct {
 	Spans []RichSpan
 	Align text.Align
-	// LineHeight scales the lines' spacing. Zero means 1.
+	// LineHeight is each line's height in logical pixels, as in
+	// [text.Style]. Zero means the tallest span's own spacing, scaled by
+	// LineScale.
 	LineHeight float32
+	// LineScale scales the lines' own spacing where LineHeight is zero.
+	// Zero means 1.
+	LineScale float32
 
 	laid  text.SpanParagraph
 	key   []text.Span
@@ -82,7 +87,7 @@ func (r *RichText) paragraph(th *theme.Live, width float32) text.SpanParagraph {
 	}
 	if r.fonts.Moved() || !slices.Equal(spans, r.key) || width != r.width {
 		r.key, r.width = spans, width
-		r.laid = text.LayoutSpans(spans, text.Style{Align: r.Align, LineHeight: r.LineHeight}, width)
+		r.laid = text.LayoutSpans(spans, text.Style{Align: r.Align, LineHeight: r.LineHeight, LineScale: r.LineScale}, width)
 	}
 	return r.laid
 }

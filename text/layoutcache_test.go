@@ -48,15 +48,24 @@ func TestTheCacheChangesNoLayout(t *testing.T) {
 	faces := map[string]*Face{"Go": Default(), "Go Mono": GoMono(false, false), "Inter": Inter(SemiBold, false)}
 	styles := []Style{
 		{Size: 15},
-		{Size: 9.5, LineHeight: 1.4, Align: AlignCenter},
+		{Size: 9.5, LineScale: 1.4, Align: AlignCenter},
+		{Size: 13, LineHeight: 18, Tracking: 0.06, Features: "tnum", Scale: 2},
 		{Size: 22, Align: AlignEnd, MaxLines: 1},
 		{Size: 13.25, MaxLines: 2},
 		// Styles that differ from the first in one field alone, so a key
 		// that left the field out gives the first one's layout.
 		{Size: 15, Align: AlignCenter},
 		{Size: 15, Align: AlignEnd},
-		{Size: 15, LineHeight: 1.4},
-		{Size: 15, LineHeight: 1},
+		{Size: 15, LineScale: 1.4},
+		{Size: 15, LineScale: 1.5},
+		{Size: 15, LineHeight: 21},
+		{Size: 15, LineHeight: 22},
+		{Size: 15, Tracking: 0.06},
+		{Size: 15, Tracking: -0.01},
+		{Size: 15, Features: "tnum"},
+		{Size: 15, Features: "ss01"},
+		{Size: 15, Scale: 2},
+		{Size: 15, Scale: 1.25},
 		{Size: 15, MaxLines: 1},
 		{Size: 15, MaxLines: -1},
 	}
@@ -71,10 +80,10 @@ func TestTheCacheChangesNoLayout(t *testing.T) {
 						}
 					}
 				}
-				want, _ := f.shapeUncached(s, st.Size)
+				want, _ := f.shapeUncached(s, st)
 				for pass := range 2 {
-					if got := f.Shape(s, st.Size); !reflect.DeepEqual(got, want) {
-						t.Fatalf("%s, %q at %v px, pass %d: the cache's run differs from a fresh one", name, s, st.Size, pass)
+					if got := f.ShapeStyle(s, st); !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s, %q in %+v, pass %d: the cache's run differs from a fresh one", name, s, st, pass)
 					}
 				}
 			}
@@ -220,7 +229,7 @@ func TestTheCacheIsSafeAcrossGoroutines(t *testing.T) {
 	for _, s := range cacheCorpus {
 		for _, w := range cacheWidths[:4] {
 			p, _ := f.layoutUncached(s, Style{Size: 14}, w)
-			r, _ := f.shapeUncached(s, 14)
+			r, _ := f.shapeUncached(s, Style{Size: 14})
 			jobs = append(jobs, job{s, w, p, r})
 		}
 	}
