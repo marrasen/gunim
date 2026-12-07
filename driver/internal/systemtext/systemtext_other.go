@@ -1,6 +1,6 @@
-//go:build linux || darwin
+//go:build !windows
 
-package desktop
+package systemtext
 
 import (
 	"runtime"
@@ -8,10 +8,10 @@ import (
 	"github.com/marrasen/gunim/text"
 )
 
-// systemText returns how text is drawn when the application leaves it
+// Default returns how text is drawn when the application leaves it
 // to the system: greyscale, and hinted except on macOS, which draws
 // glyphs as their fonts shape them.
-func systemText() (text.Rendering, error) {
+func Default() (text.Rendering, error) {
 	tr := text.Rendering{Smoothing: text.Greyscale, Hinting: text.HintingLight, Gamma: 1.8}
 	if runtime.GOOS == "darwin" {
 		tr.Hinting = text.HintingNone

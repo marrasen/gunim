@@ -149,3 +149,47 @@ func TestPixelsKeepGLFWFromTheDesktop(t *testing.T) {
 		t.Fatal("the desktop takes GLFW from the offscreen windows")
 	}
 }
+
+// greenCard is popup content 60 by 40, filled green.
+type greenCard struct{ _ int }
+
+func (greenCard) Layout(c Constraints, _ Frame, _ Children) geom.Size {
+	return c.Constrain(geom.Sz(60, 40))
+}
+func (greenCard) Paint(p *paint.Painter, _ Frame, box geom.Size, _ Children) {
+	p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(color.NRGBA{G: 0xff, A: 0xff}))
+}
+
+// The picture holds the popups open over the window, where they sit. One past the window's edge makes it larger,
+// and the window keeps its place: a popup past the left edge reaches to the left of 0.
+func TestAPictureHoldsThePopupsOverTheWindow(t *testing.T) {
+	w := NewOffscreen(geom.Sz(200, 100), &flag{})
+	pixelsOf(t, w)
+	root := w.ui.root.node
+	// Over at (-20, 10), and below (150, 80) to (190, 90), slid left to stay inside the window: 140 to 200.
+	left := w.ui.OpenPopup(root, &greenCard{}, PopupOptions{Anchor: geom.Rc(-20, 10, 0, 0), Over: true})
+	w.ui.OpenPopup(root, &greenCard{}, PopupOptions{Anchor: geom.Rc(150, 80, 40, 10)})
+	img := pixelsOf(t, w)
+	if b := img.Bounds(); b != image.Rect(-20, 0, 200, 130) {
+		t.Fatalf("with a popup past the left edge and one past the bottom, the picture is %v", b)
+	}
+	pxGreen := color.RGBA{G: 0xff, A: 0xff}
+	for _, c := range []struct {
+		x, y int
+		want color.RGBA
+	}{
+		{40, 35, pxRed}, {10, 80, pxBlue},
+		{-15, 15, pxGreen}, {30, 45, pxGreen}, {39, 49, pxGreen}, {41, 35, pxRed},
+		{145, 95, pxGreen}, {199, 129, pxGreen}, {145, 85, pxBlue},
+		{-10, 70, color.RGBA{}}, {100, 120, color.RGBA{}},
+	} {
+		if got := img.RGBAAt(c.x, c.y); !closeTo(got, c.want) {
+			t.Errorf("at %d, %d the picture holds %v, want %v", c.x, c.y, got, c.want)
+		}
+	}
+	// A popup closing leaves the picture, as it leaves a shot.
+	left.Close()
+	if b := pixelsOf(t, w).Bounds(); b != image.Rect(0, 0, 200, 130) {
+		t.Fatalf("with the popup past the left edge closed, the picture is %v", b)
+	}
+}

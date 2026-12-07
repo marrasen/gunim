@@ -148,14 +148,25 @@ func compose(parts []shotPart) (*image.RGBA, error) {
 			return nil, fmt.Errorf("gunim: shot: popup %d of %d drew no frame", i, len(parts)-1)
 		}
 	}
-	if len(parts) == 1 {
-		return frames[0], nil
-	}
-	origin := parts[0].at
-	bounds := frames[0].Bounds()
-	placed := make([]image.Rectangle, len(parts))
+	at := make([]image.Point, len(parts))
 	for i, p := range parts {
-		placed[i] = frames[i].Bounds().Add(p.at.Sub(origin))
+		at[i] = p.at
+	}
+	return layFrames(frames, at), nil
+}
+
+// layFrames puts frames together, the first at the origin and the rest over it, each where at says its window sits
+// on the screen. A frame that reaches past the first makes the picture larger, and what lies outside every frame is
+// transparent.
+func layFrames(frames []*image.RGBA, at []image.Point) *image.RGBA {
+	if len(frames) == 1 {
+		return frames[0]
+	}
+	origin := at[0]
+	bounds := frames[0].Bounds()
+	placed := make([]image.Rectangle, len(frames))
+	for i, f := range frames {
+		placed[i] = f.Bounds().Add(at[i].Sub(origin))
 		bounds = bounds.Union(placed[i])
 	}
 	out := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
@@ -167,5 +178,5 @@ func compose(parts []shotPart) (*image.RGBA, error) {
 		}
 		draw.Draw(out, placed[i].Sub(shift), f, image.Point{}, op)
 	}
-	return out, nil
+	return out
 }
