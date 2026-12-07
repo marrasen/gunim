@@ -1,4 +1,4 @@
-package desktop
+package systemtext
 
 import (
 	"fmt"
@@ -21,10 +21,10 @@ const (
 	feFontSmoothingOrientationBGR  = 0
 )
 
-// systemText returns how Windows draws text: on the panel's subpixels
+// Default returns how Windows draws text: on the panel's subpixels
 // where ClearType is on and greyscale otherwise, hinted, with
 // ClearType's contrast as the gamma.
-func systemText() (text.Rendering, error) {
+func Default() (text.Rendering, error) {
 	tr := text.Rendering{Smoothing: text.Greyscale, Hinting: text.HintingLight, Gamma: 1.8}
 	on, err := systemParam(spiGetFontSmoothing, "SPI_GETFONTSMOOTHING")
 	if err != nil {
@@ -61,7 +61,7 @@ func systemParam(action uint32, name string) (uint32, error) {
 	var v uint32
 	ok, _, err := procSystemParametersInfo.Call(uintptr(action), 0, uintptr(unsafe.Pointer(&v)), 0)
 	if ok == 0 {
-		return 0, fmt.Errorf("desktop: reading how Windows draws text: SystemParametersInfoW(%s): %w", name, err)
+		return 0, fmt.Errorf("systemtext: reading how Windows draws text: SystemParametersInfoW(%s): %w", name, err)
 	}
 	return v, nil
 }

@@ -8,7 +8,9 @@ import (
 	"math"
 	"sync/atomic"
 
+	"github.com/marrasen/gunim/driver/internal/systemtext"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 )
 
 // ErrCannotDraw is what [OffscreenWindow.Pixels] fails with where nothing can draw: no renderer is built in, no
@@ -43,20 +45,23 @@ func claimGLFWForOffscreen() error { //nolint:unused // Only platforms with GLFW
 }
 
 // drawOps draws ops into a frame fbW by fbH device pixels, at scale device pixels to a logical one, as a window on a
-// display draws them, over under, and returns the picture. Where no renderer is built in, it fails with
-// ErrCannotDraw.
-var drawOps = func([]paint.Op, int, int, float32, color.NRGBA) (*image.RGBA, error) {
+// display draws them, over under, with text drawn as tr says and blending with what is behind it when transparent,
+// and returns the picture. Where no renderer is built in, it fails with ErrCannotDraw.
+var drawOps = func([]paint.Op, int, int, float32, color.NRGBA, text.Rendering, bool) (*image.RGBA, error) {
 	return nil, fmt.Errorf("%w: no renderer on this platform", ErrCannotDraw)
 }
 
 // Pixels draws the last frame's ops with the renderer a window on a display uses, in a hidden window of its own, and
 // returns the picture: the size and scale the frame was presented at, the right way up, over the window's
-// background. Text draws without the system's own text settings, and the window's corners and colour conversion are
-// left out. It is for a test that looks at what the window shows, and fails with ErrCannotDraw where nothing can draw.
+// background. Text draws as the system draws it in a window on a display: hinted, smoothed and gamma corrected as
+// that window would be, and a popup's as a popup's. The window's corners and colour conversion are left out. It is
+// for a test that looks at what the window shows, and fails with ErrCannotDraw where nothing can draw.
 func (w *OffscreenWindow) Pixels() (*image.RGBA, error) {
 	w.looked()
 	w.mu.Lock()
 	ops, size, scale, zoom, under := w.keptOps(), w.drawnSize, w.drawnScale, w.drawnZoom, w.under
+	// A popup blends with what is behind it, as a popup does on a display server that blends windows.
+	popup := w.attached != nil
 	w.mu.Unlock()
 	if ops == nil {
 		return nil, errors.New("driver: the window has drawn no frame")
@@ -65,5 +70,9 @@ func (w *OffscreenWindow) Pixels() (*image.RGBA, error) {
 	if fbW <= 0 || fbH <= 0 {
 		return nil, errors.New("driver: the window has no size to draw")
 	}
-	return drawOps(ops, fbW, fbH, scale*zoom, under)
+	tr, err := systemtext.Default()
+	if err != nil {
+		return nil, fmt.Errorf("driver: offscreen pixels: %w", err)
+	}
+	return drawOps(ops, fbW, fbH, scale*zoom, under, tr, popup)
 }

@@ -654,18 +654,19 @@ func (w *OffscreenWindow) Placement() (Placement, bool) {
 	}, true
 }
 
-// ToScreen implements [Screener].
+// ToScreen implements [Screener]: p, in the window's content points, scaled and zoomed into the pretend screen's
+// device pixels, as a window on a display does.
 func (w *OffscreenWindow) ToScreen(p geom.Point) geom.Point {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return p.Add(w.origin)
+	return p.Mul(w.scale * w.zoom).Add(w.origin)
 }
 
-// FromScreen implements [Screener].
+// FromScreen implements [Screener]: the inverse of ToScreen.
 func (w *OffscreenWindow) FromScreen(p geom.Point) geom.Point {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return p.Sub(w.origin)
+	return p.Sub(w.origin).Mul(1 / (w.scale * w.zoom))
 }
 
 // SetBackground implements [Backgrounder].
