@@ -108,7 +108,7 @@ func (f *Face) Cell(s string, size, w, ascent, descent float32) []paint.Glyph {
 		}
 	} else if !platformLacks(f, runes) {
 		// Not through the cache, where a terminal's would push out the text the interface is set in.
-		run, _ := f.shapeUncached(string(runes), size)
+		run, _ := f.shapeUncached(string(runes), Style{Size: size})
 		if run.drawn() {
 			glyphs, advance = f.withoutHidden(run.Glyphs), run.Advance
 			if !slices.ContainsFunc(runes[1:], func(r rune) bool { return !unicode.In(r, unicode.Mn, unicode.Me) }) {
@@ -126,7 +126,7 @@ func (f *Face) Cell(s string, size, w, ascent, descent float32) []paint.Glyph {
 		case !unicode.In(runes[0], unicode.L, unicode.N, unicode.P, unicode.S) || hidden(runes[0]) || runes[0] == '\u2800':
 			return nil
 		}
-		run, _ := f.shapeUncached(string(runes), size)
+		run, _ := f.shapeUncached(string(runes), Style{Size: size})
 		glyphs, advance = run.Glyphs, run.Advance
 	}
 	if advance > 0 && advance < w {

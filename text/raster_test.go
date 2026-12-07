@@ -1,41 +1,86 @@
 package text
 
 import (
-	"bytes"
+	"math"
 	"testing"
 )
 
-// partialRows counts the rows of a mask's middle column that are
-// neither empty nor solid.
-func partialRows(m Mask) int {
-	n := 0
-	for y := range m.H {
-		if c := m.Pix[y*m.W+m.W/2]; c > 8 && c < 247 {
-			n++
+func TestHintedZonesLandOnWholePixels(t *testing.T) {
+	whole := func(v float64) bool { return math.Abs(v-math.Round(v)) < 0.02 }
+	unhinted := 0
+	for _, f := range []*Face{Default(), GoMono(false, false), Inter(false, false), Inter(true, false)} {
+		for _, r := range []rune{'H', 'E', 'F', 'x', 'z'} {
+			id := glyphOf(t, f, r)
+			for _, size := range []float32{11, 12, 13, 14, 16, 32} {
+				top, bottom := inkEdges(f.Rasterize(id, size, 0, Raster{Hint: true}))
+				if !whole(top) || bottom != 0 {
+					t.Errorf("%q at %v px runs from %.2f to %.2f px, want from 0 to a whole pixel", r, size, bottom, top)
+				}
+				if top, _ := inkEdges(f.Rasterize(id, size, 0, Raster{})); !whole(top) {
+					unhinted++
+				}
+			}
 		}
 	}
-	return n
+	// Without hinting the same tops fall across pixels.
+	if unhinted == 0 {
+		t.Fatal("no top falls across a pixel unhinted either, so the test proves nothing")
+	}
 }
 
-func TestHintedStrokesLandOnWholePixels(t *testing.T) {
-	f := Default()
-	unhinted := 0
-	for _, r := range []rune{'H', 'E', 'F', 'e'} {
-		id := glyphOf(t, Default(), r)
-		for _, size := range []float32{11, 12, 13, 14} {
-			m := f.Rasterize(id, size, 0, Raster{Hint: true})
-			if n := partialRows(m); n > 0 && r != 'e' {
-				t.Errorf("%q at %v px: %d rows of its middle column are partly covered", r, size, n)
-			}
-			if r != 'e' && m.Offset.Y+m.H != 0 {
-				t.Errorf("%q at %v px ends %d pixels below the baseline, want 0", r, size, m.Offset.Y+m.H)
-			}
-			unhinted += partialRows(f.Rasterize(id, size, 0, Raster{}))
+// TestHintedStrokesKeepTheirThickness checks a bar keeps its thickness,
+// scaled with the x-height's fit, as FreeType's light hinter keeps it,
+// and is not rounded to whole pixels.
+func TestHintedStrokesKeepTheirThickness(t *testing.T) {
+	f := Inter(false, false)
+	id := glyphOf(t, f, 'H')
+	mu.Lock()
+	b := f.bluesLocked()
+	mu.Unlock()
+	// bar is the thickness of H's crossbar: the ink in its middle
+	// column, which crosses the bar alone.
+	bar := func(m Mask) float64 {
+		sum := 0
+		for y := range m.H {
+			sum += int(m.Pix[y*m.W+m.W/2])
+		}
+		return float64(sum) / 255
+	}
+	fractional := 0
+	for size := float32(11); size <= 28; size++ {
+		got := bar(f.Rasterize(id, size, 0, Raster{Hint: true}))
+		scale := size / f.upem
+		want := bar(f.Rasterize(id, size, 0, Raster{})) * float64(b.fitScale(scale)/scale)
+		if math.Abs(got-want) > 0.03 {
+			t.Errorf("at %v px the crossbar is %.3f px thick, want %.3f", size, got, want)
+		}
+		if math.Abs(got-math.Round(got)) > 0.1 {
+			fractional++
 		}
 	}
-	// Without hinting the same strokes fall across pixels.
-	if unhinted == 0 {
-		t.Fatal("no stroke falls across a pixel unhinted either, so the test proves nothing")
+	if fractional == 0 {
+		t.Error("the crossbar is a whole number of pixels thick at every size")
+	}
+}
+
+// TestXHeightRoundsUpFromThreeEighths checks the x-height's fit
+// against FreeType's: up from 0.375 of a pixel, in 64ths of a pixel,
+// and no fit that would move the em by two pixels or more. The fit
+// lands within a 64th of the pixel, since FreeType rounds the x-height
+// to 64ths before it divides by it.
+func TestXHeightRoundsUpFromThreeEighths(t *testing.T) {
+	b := blues{zones: []zone{{ref: 990, over: 1000, top: true, xHeight: true}}, height: 2048}
+	for _, c := range []struct{ over, want float32 }{
+		{10.375, 11}, {10.36, 10}, {10.9, 11}, {10, 10}, {10.6, 11}, {10.2, 10},
+	} {
+		scale := c.over / 1000
+		if got := 1000 * b.fitScale(scale); math.Abs(float64(got-c.want)) > 1.0/64 {
+			t.Errorf("an x-height of %v px fits to %v px, want %v", c.over, got, c.want)
+		}
+	}
+	b.height = 20000
+	if got := b.fitScale(0.0104); got != 0.0104 {
+		t.Errorf("a fit that moves the tallest height by 3.8 px changed the scale to %v", got)
 	}
 }
 
@@ -51,16 +96,6 @@ func TestHintedXHeightIsTheSameForEveryLetter(t *testing.T) {
 				t.Errorf("at %v px %q starts at row %d and x at row %d", size, r, y, top['x'])
 			}
 		}
-	}
-}
-
-func TestHintingStopsAtLargeSizes(t *testing.T) {
-	f := Default()
-	id := glyphOf(t, Default(), 'e')
-	hinted := f.Rasterize(id, 48, 0.25, Raster{Hint: true})
-	plain := f.Rasterize(id, 48, 0.25, Raster{})
-	if !bytes.Equal(hinted.Pix, plain.Pix) || hinted.Offset != plain.Offset {
-		t.Fatal("a 48 px glyph was hinted")
 	}
 }
 
