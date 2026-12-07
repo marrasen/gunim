@@ -210,8 +210,8 @@ func TestAChipTakesItsSizeEdgeAndPadding(t *testing.T) {
 	c := NewChip("", "Add a person")
 	c.SetCross(false, nil)
 	box := layIn(c, th, geom.Sz(400, 100))
-	if c.labelText.size != 13 {
-		t.Fatalf("the chip's words are %v, want chip.size", c.labelText.size)
+	if c.labelText.style.Size != 13 {
+		t.Fatalf("the chip's words are %v, want chip.size", c.labelText.style.Size)
 	}
 	if want := 8 + c.labelText.run.Advance + 8; box.W != want {
 		t.Fatalf("the chip is %v wide, want %v: the padding at each end", box.W, want)
@@ -229,8 +229,8 @@ func TestAChipTakesItsSizeEdgeAndPadding(t *testing.T) {
 		live := theme.NewLive(th)
 		old := NewChip("level", "error")
 		layIn(old, live, geom.Sz(400, 100))
-		if want := TextSize.Get(live) * 0.9; old.labelText.size != want {
-			t.Errorf("in theme %d the chip's words are %v, want %v", i, old.labelText.size, want)
+		if want := TextSize.Get(live) * 0.9; old.labelText.style.Size != want {
+			t.Errorf("in theme %d the chip's words are %v, want %v", i, old.labelText.style.Size, want)
 		}
 	}
 }

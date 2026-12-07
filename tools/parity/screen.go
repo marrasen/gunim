@@ -33,6 +33,7 @@ var (
 	cInk2       = hex("#a2a8b5")
 	cInk3       = hex("#7b8291")
 	cAccent     = hex("#5b8cff")
+	cAccentInk  = hex("#9dbbff")
 	cAccentSoft = rgba(91, 140, 255, 0.14)
 	cGreen      = hex("#3fbf7f")
 	cAmber      = hex("#e5a54b")
@@ -107,6 +108,20 @@ func appTheme() theme.Theme {
 		theme.Set(widget.NavPadding, 8),
 		theme.Set(widget.NavRadius, 7),
 		theme.Set(widget.NavSelected, cAccentSoft),
+		theme.Set(widget.NavMarkWidth, 0),
+		theme.Set(widget.NavSelectedBold, false),
+		theme.Set(widget.NavInk, cInk2),
+		theme.Set(widget.NavIconInk, cInk3),
+		theme.Set(widget.NavSelectedInk, cInk),
+		theme.Set(widget.NavSelectedIconInk, cAccentInk),
+		theme.Set(widget.NavCaptionHeight, 28),
+		theme.Set(widget.NavCaptionGap, 10),
+		theme.Set(widget.NavCaptionSize, 11),
+		theme.Set(widget.NavCaptionTracking, 0.06),
+		theme.Set(widget.NavCaptionIcon, 14),
+		theme.Set(widget.NavCaptionInk, cInk3),
+		theme.Set(widget.NavBadgeDot, 7),
+		theme.Set(widget.NavBadgeDotGap, 5),
 		theme.Set(widget.TooltipFill, hex("#2e3440")),
 		theme.Set(widget.TooltipInk, cInk),
 		theme.Set(widget.CardRadius, 10),
@@ -290,23 +305,14 @@ func titleBar() gunim.Node {
 
 // ---- sidebar ----------------------------------------------------------------
 
-// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. Its letters are
-// spaced by 0.06 em, as the mockup's.
-func groupHead(s string, plus bool) gunim.Node {
-	sp := widget.NewSpacer()
-	head := sized(strong(s, inkQuiet), 11)
-	head.Upper, head.Tracking = true, 0.06
-	kids := []gunim.Node{head, sp}
-	if plus {
-		kids = append(kids, glyph(icon.Plus, 14, inkQuiet))
-	}
-	return tall(pad(fill(row(0, kids...), sp), 0, 8, 0, 8), 28)
-}
-
-// person is the row under a share for someone in it now: a round avatar with their initials, and their name.
+// person is the row under a share for someone in it now: a round avatar with their initials, their name, and since
+// when and how.
 func person() gunim.Node {
-	who := col(0, label("Anna Berg", inkSoft), sized(label("since 15:23 · via relay", inkQuiet), 12))
-	r := row(10, avatar("Anna Berg", cAvatar), who)
+	name := label("Anna Berg", inkSoft)
+	name.LineHeight = 16
+	since := sized(label("since 15:23 · via relay", inkQuiet), 12)
+	since.LineHeight = 14
+	r := row(10, avatar("Anna Berg", cAvatar), col(0, name, since))
 	r.Cross = widget.CrossCenter
 	return pad(r, 4, 8, 4, 34)
 }
@@ -323,27 +329,27 @@ func sidebar() gunim.Node {
 	search := widget.NewTextField()
 	search.Placeholder, search.Icon = "Search shares", icon.Search
 
-	shares := widget.NewNavList(
-		widget.NavItem{Label: "Everything", Icon: icon.Monitor, CountLabel: "1 in", CountInk: inkGreen},
-		widget.NavItem{Label: "Pair work", Icon: icon.Share2, CountLabel: "Anna in", CountInk: inkAmber},
-	)
-	shares.SetSelected(1, nil)
-	more := widget.NewNavList(
-		widget.NavItem{Label: "Demo for Kim", Icon: icon.Share2, CountLabel: "Off", CountInk: inkQuiet},
+	// One list holds every group, so one row is chosen. Captions head the groups, with the room the mockup's .gap
+	// gives above them, and the row about Anna is a caption drawn by a node of its own.
+	nav := widget.NewNavList(
+		widget.NavItem{Label: "Shares", Caption: true, Trail: icon.Plus},
+		widget.NavItem{Label: "Everything", Icon: icon.Monitor, Badge: "1 in", BadgeDot: true, BadgeInk: inkGreen,
+			BadgeFace: widget.BoldFont},
+		widget.NavItem{Label: "Pair work", Icon: icon.Share2, Badge: "Anna in", BadgeInk: inkAmber,
+			BadgeFace: widget.BoldFont},
+		widget.NavItem{Label: "Anna Berg, since 15:23 via relay", Caption: true, Node: person()},
+		widget.NavItem{Label: "Demo for Kim", Icon: icon.Share2, Badge: "Off", BadgeInk: inkQuiet},
 		widget.NavItem{Label: "Window links", Icon: icon.Globe},
 		widget.NavItem{Label: "Share with an agent", Icon: icon.Bot},
-	)
-	more.SetSelected(-1, nil)
-	people := widget.NewNavList(
+		widget.NavItem{Label: "People", Caption: true, Trail: icon.Plus},
 		widget.NavItem{Label: "marcus@laptop", Icon: icon.KeyRound},
 		widget.NavItem{Label: "Anna Berg", Icon: icon.User},
-	)
-	people.SetSelected(-1, nil)
-	setUp := widget.NewNavList(
-		widget.NavItem{Label: "Relays", Icon: icon.Server, Count: 2, CountInk: inkSoft},
+		widget.NavItem{Label: "Set up", Caption: true},
+		widget.NavItem{Label: "Relays", Icon: icon.Server, Count: 2, BadgeInk: inkSoft},
 		widget.NavItem{Label: "Tunnels with ssh", Icon: icon.Network},
 	)
-	setUp.SetSelected(-1, nil)
+	nav.Label = "Shares"
+	nav.SetSelected(2, nil)
 
 	// The mockup's stop is a quiet danger button: red words and a dark red ring on no fill, 34 px high.
 	stop := widget.NewButton("Stop all sharing")
@@ -351,20 +357,11 @@ func sidebar() gunim.Node {
 	stopped := scoped(stop, "sharing.stop", theme.Set(widget.ButtonHeight, 34))
 
 	sp := widget.NewSpacer()
-	body := fill(col(0,
-		brand, pad(search, 0, 2, 14, 2),
-		groupHead("Shares", true), shares, person(), more,
-		tall(sp0(), 10), groupHead("People", true), people,
-		tall(sp0(), 10), groupHead("Set up", false), setUp,
-		sp, stopped,
-	), sp)
+	body := fill(col(0, brand, pad(search, 0, 2, 14, 2), nav, sp, stopped), sp)
 	side := panel(body, geom.Insets{Top: 14, Right: 10, Bottom: 12, Left: 10}, widget.EdgeRight)
 	side.Width = 252
 	return side
 }
-
-// sp0 is a spacer that does not grow, for a fixed gap held by [tall].
-func sp0() gunim.Node { return widget.NewSpacer() }
 
 // ---- header and tabs ----------------------------------------------------------
 

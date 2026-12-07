@@ -150,8 +150,9 @@ func Contrast(c gunim.ContrastColors) []theme.Entry {
 // contrastByKey gives a contrast theme's colours to tokens of this package that may be declared apart, by key.
 func contrastByKey(c gunim.ContrastColors) map[string]color.NRGBA {
 	return map[string]color.NRGBA{
-		"nav.hover":        tint(c.Highlight),
-		"nav.selected":     c.Highlight,
-		"nav.selected.ink": c.HighlightText,
+		"nav.hover":              tint(c.Highlight),
+		"nav.selected":           c.Highlight,
+		"nav.selected.ink":       c.HighlightText,
+		"nav.selected.badge.ink": c.HighlightText,
 	}
 }
