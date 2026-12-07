@@ -247,7 +247,9 @@ func TestASectionsBarStandsAtTheRightOfItsHead(t *testing.T) {
 		if got := b.Size().W; got != want {
 			t.Errorf("%s, %d knobs, %v wide: the bar is %v wide, want %v", c.name, len(c.knobs), width, got, want)
 		}
-		if b.Max.X != width-SectionPad || (want > 0 && b.Min.X < s.nameEnd()) || b.Min.Y < 0 || b.Max.Y > SectionHead {
+		// Drawn on whole pixels, from where it is laid out.
+		if b.Max.X != paint.Round(width-SectionPad) || (want > 0 && b.Min.X < paint.Round(s.nameEnd())) || b.Min.Y < 0 ||
+			b.Max.Y > SectionHead {
 			t.Errorf("%s, %d knobs, %v wide: the bar stands at %v, want it in the head, ending %v across, after the name's end at %v",
 				c.name, len(c.knobs), width, b, width-SectionPad, s.nameEnd())
 		}

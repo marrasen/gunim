@@ -71,6 +71,13 @@ type Painter struct {
 	ready bool
 	// frame counts the frames Reset started.
 	frame uint64
+	// snap is how rounded rectangles recorded now snap; see SetSnap.
+	// stills holds the Glide Still put aside, innermost last, and
+	// unstillFn is unstill as a func value, made once, so Still allocates
+	// nothing.
+	snap      Snap
+	stills    []bool
+	unstillFn func()
 	// self is a weak pointer to the painter, made once, for its runs.
 	self weak.Pointer[Painter]
 	// popFn is pop as a func value, made once, so Push allocates
@@ -190,6 +197,7 @@ func (p *Painter) Reset() {
 	p.ready = true
 	p.clip = nil
 	p.proj = nil
+	p.snap, p.stills = Snap{}, p.stills[:0]
 	clear(p.floats)
 	p.floats = p.floats[:0]
 	p.carried = p.carried[:0]
@@ -699,6 +707,11 @@ type LayerOpts struct {
 //	defer p.Layer(paint.LayerOpts{Opacity: t, Backdrop: 12 * t})()
 func (p *Painter) Layer(o LayerOpts) func() {
 	o.Blend = p.blendFor(o.Blend)
+	if !o.Tilt.tilted() && !o.Ellipse {
+		// A layer's bounds snap as the box it holds does, so a clip on a
+		// node's box ends where the box is drawn to.
+		o.Bounds = p.snapRect(o.Bounds, o.Radius, 0, p.at())
+	}
 	if o.Blur > 0 || o.Backdrop > 0 {
 		p.blurs = true
 	}
@@ -1094,24 +1107,30 @@ func (p *Painter) takeRRect(op RRectOp) *RRectOp {
 
 // RRect records a rounded rectangle.
 func (p *Painter) RRect(r geom.Rect, radius float32, f Fill) {
-	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Transform: p.at(), Blend: p.blendNow()}), r)
+	t := p.at()
+	r = p.snapRect(r, radius, 0, t)
+	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Transform: t, Blend: p.blendNow()}), r)
 }
 
 // RRectStroke records a rounded rectangle with an outline, which is
 // centred on the rectangle's edge.
 func (p *Painter) RRectStroke(r geom.Rect, radius float32, f Fill, s Stroke) {
+	t := p.at()
+	r = p.snapRect(r, radius, s.Width, t)
 	half := s.Width / 2
-	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Stroke: s, Transform: p.at(), Blend: p.blendNow()}),
+	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Stroke: s, Transform: t, Blend: p.blendNow()}),
 		geom.Rect{Min: geom.Pt(r.Min.X-half, r.Min.Y-half), Max: geom.Pt(r.Max.X+half, r.Max.Y+half)})
 }
 
 // ShadowRRect records a rounded rectangle with a drop shadow.
 func (p *Painter) ShadowRRect(r geom.Rect, radius float32, f Fill, sh Shadow) {
+	t := p.at()
+	r = p.snapRect(r, radius, 0, t)
 	grown := geom.Rect{
 		Min: geom.Pt(r.Min.X-sh.Blur-sh.Spread+sh.Offset.X, r.Min.Y-sh.Blur-sh.Spread+sh.Offset.Y),
 		Max: geom.Pt(r.Max.X+sh.Blur+sh.Spread+sh.Offset.X, r.Max.Y+sh.Blur+sh.Spread+sh.Offset.Y),
 	}
-	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Shadow: sh, Transform: p.at(), Blend: p.blendNow()}),
+	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Shadow: sh, Transform: t, Blend: p.blendNow()}),
 		grown.Union(r))
 }
 
@@ -1120,6 +1139,8 @@ func (p *Painter) ShadowRRect(r geom.Rect, radius float32, f Fill, sh Shadow) {
 // inset shadows. It draws with op's Blend, or with the blend in force
 // where that is [BlendInherit].
 func (p *Painter) DrawRRect(op RRectOp) {
+	op.Transform = p.at()
+	op.Rect = p.snapRect(op.Rect, op.Radius, op.Stroke.Width, op.Transform)
 	b := op.Rect
 	half := op.Stroke.Width / 2
 	b = geom.Rect{Min: geom.Pt(b.Min.X-half, b.Min.Y-half), Max: geom.Pt(b.Max.X+half, b.Max.Y+half)}
@@ -1130,9 +1151,132 @@ func (p *Painter) DrawRRect(op RRectOp) {
 			Max: geom.Pt(op.Rect.Max.X+grow+sh.Offset.X, op.Rect.Max.Y+grow+sh.Offset.Y),
 		})
 	}
-	op.Transform = p.at()
 	op.Blend = p.blendFor(op.Blend)
 	p.record(p.takeRRect(op), b)
+}
+
+// Snap is how a [Painter] puts shapes on whole device pixels, as a
+// browser snaps a box's edges.
+type Snap struct {
+	// Scale is the device pixels to a window pixel that the edges of
+	// rounded rectangles snap at, or 0 to record them where they are
+	// asked for.
+	Scale float32
+	// Shift is how far everything painted now is drawn from where layout
+	// put it, in window pixels: the engine moves a node at rest onto
+	// whole pixels by it. An edge snaps from where layout put it, so a
+	// box of a fractional size ends on the pixel the box after it
+	// starts on.
+	Shift geom.Point
+	// Glide is true while the node painting now has springs that moved
+	// this frame. Its shapes are then recorded where they are asked for,
+	// so what its springs move glides, except a part drawn under
+	// [Painter.Still]. The node itself stays on the pixels Shift put it
+	// on.
+	Glide bool
+}
+
+// SetSnap snaps the rounded rectangles recorded from now on as s says,
+// and returns the Snap in force before.
+//
+// The engine sets it for each node it paints: the window's scale for a
+// node at rest, and 0 for one a spring moves, so it glides. While a
+// node's own springs move, Glide is true, so whatever they move inside
+// it glides, and [Painter.Still] snaps a part they only fade. Only
+// shapes drawn upright, moved and scaled the same both ways, snap, and
+// only their straight sides: a pill's flat top and bottom do, a circle
+// stays where it is asked for, as a dot placed on an arc must. The
+// outside of a stroke snaps, so an outline a whole number of pixels
+// wide covers whole rows. A shape under a pixel across stays as it is,
+// so a hairline never snaps away.
+func (p *Painter) SetSnap(s Snap) (was Snap) {
+	was, p.snap = p.snap, s
+	return was
+}
+
+// Snap returns the Snap in force.
+func (p *Painter) Snap() Snap { return p.snap }
+
+// Still snaps the shapes that follow while the node's springs move,
+// until the function it returns is called. While its springs move, a
+// node's shapes are drawn to the fraction of a pixel, so whatever they
+// move glides. A widget calls Still round a part its springs only fade,
+// such as a row's hover fill, so it stays on whole pixels through the
+// fade. Call it only where no spring moves the part or scales it: a
+// part that moves under Still steps a whole pixel at a time. Write:
+//
+//	defer p.Still()()
+func (p *Painter) Still() func() {
+	p.stills = append(p.stills, p.snap.Glide)
+	p.snap.Glide = false
+	if p.unstillFn == nil {
+		p.unstillFn = p.unstill
+	}
+	return p.unstillFn
+}
+
+// unstill ends the innermost Still.
+func (p *Painter) unstill() {
+	n := len(p.stills) - 1
+	p.snap.Glide, p.stills = p.stills[n], p.stills[:n]
+}
+
+// snapRect returns r, with corners of radius drawn under t with an
+// outline stroke wide, with its straight outer edges on whole device
+// pixels where SetSnap asks for that.
+func (p *Painter) snapRect(r geom.Rect, radius, stroke float32, t Transform) geom.Rect {
+	sc := p.snap.Scale
+	if sc <= 0 || p.snap.Glide {
+		return r
+	}
+	if t.B != 0 || t.D != 0 || t.A <= 0 || t.E <= 0 {
+		return r
+	}
+	// A side snaps where the shape has a straight edge along it a pixel
+	// long or more: a pill's flat sides do, a circle's curve never.
+	w, h := r.Max.X-r.Min.X, r.Max.Y-r.Min.Y
+	round := 2 * max(min(radius, w/2, h/2), 0)
+	half := stroke / 2
+	if (h-round)*t.E*sc >= 1 {
+		r.Min.X, r.Max.X = snapSpan(r.Min.X-half, r.Max.X+half, t.A*sc, t.C*sc, p.snap.Shift.X*sc)
+		r.Min.X, r.Max.X = r.Min.X+half, r.Max.X-half
+	}
+	if (w-round)*t.A*sc >= 1 {
+		r.Min.Y, r.Max.Y = snapSpan(r.Min.Y-half, r.Max.Y+half, t.E*sc, t.F*sc, p.snap.Shift.Y*sc)
+		r.Min.Y, r.Max.Y = r.Min.Y+half, r.Max.Y-half
+	}
+	return r
+}
+
+// snapSpan puts the span from lo to hi, drawn at lo*k+o to hi*k+o in
+// device pixels and laid out shift less, on the whole device pixels
+// nearest where it was laid out, where it is a pixel across or more.
+func snapSpan(lo, hi, k, o, shift float32) (from, to float32) {
+	a, b := lo*k+o-shift, hi*k+o-shift
+	if b-a < 1 {
+		return lo, hi
+	}
+	if k == 1 {
+		return Round(a) - o, Round(b) - o
+	}
+	return (Round(a) - o) / k, (Round(b) - o) / k
+}
+
+// Round rounds a device pixel coordinate to the nearest whole pixel,
+// halves down the page and to the right, as a browser snaps a box: the
+// same way for every coordinate, so a box keeps its size wherever it
+// lands.
+func Round(v float32) float32 {
+	if !(v > -1<<23 && v < 1<<23) {
+		// Whole already, as a float32 this far out is, or not a number.
+		return v
+	}
+	x := v + 0.5
+	r := float32(int32(x))
+	if r > x {
+		r--
+	}
+	return r
 }
 
 // Text records a shaped run at size logical pixels. bounds is the

@@ -286,6 +286,10 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if s := 1 - ButtonSquash.Get(th)*b.squash.Value(); s != 1 {
 		defer p.Push(paint.Scale(s, r.Center()))()
 	}
+	if !b.squash.Active() {
+		// Only colours fade: the button stays on whole pixels.
+		defer p.Still()()
+	}
 
 	// The focus ring grows outward from the button's edge.
 	b.paintRing(p, r, radius, th)

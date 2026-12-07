@@ -366,6 +366,9 @@ func (r *treeRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	it := r.t.item(r.key)
+	// Its springs fade the hover and turn the chevron, which never snaps,
+	// so the row stays on whole pixels.
+	defer p.Still()()
 	if v := min(max(r.hot.Value(), 0), 1); v > 0.01 {
 		p.RRect(geom.Rc(4, 1, box.W-8, box.H-2), 6, paint.Solid(paint.Faded(TreeHover.Get(th), v)))
 	}

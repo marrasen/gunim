@@ -185,7 +185,7 @@ func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 	n := &access.Node{
 		Info:      info,
 		ID:        id,
-		Bounds:    s.screenRect(geom.Rect{Max: s.size.Point()}),
+		Bounds:    s.screenRect(geom.Rect{Max: s.drawnSize().Point()}),
 		Focusable: focusable && f.Focusable(),
 		Focused:   u.focus == s && info.Active == 0,
 	}

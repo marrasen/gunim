@@ -105,7 +105,8 @@ func endsOn(t *testing.T, name string, h float32, build, act func(w *Window), wa
 		steadyDebug = was
 		log.SetOutput(wasOut)
 		anim.SetScale(1)
-		if got != want {
+		// At rest the bar's far edge is drawn on the whole pixel nearest its length.
+		if want.length = paint.Round(want.length); got != want {
 			t.Errorf("%s, debug %v: well after the change the bar is drawn %v, want %v", name, debug, got, want)
 		}
 		if logged.Len() > 0 {

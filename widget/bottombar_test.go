@@ -54,7 +54,8 @@ func TestATapOnAPlaceGoesThere(t *testing.T) {
 		t.Fatal("a bar 390 wide stands as a rail")
 	}
 	strip, _ := g.ui.Bounds(b.strip)
-	if strip.Max.Y != 800 || strip.Min.Y < 700 || pages[0].box.H != strip.Min.Y {
+	// The bar is drawn on whole pixels, from where the page's laid out end snaps to.
+	if strip.Max.Y != 800 || strip.Min.Y < 700 || paint.Round(pages[0].box.H) != strip.Min.Y {
 		t.Fatalf("the bar stands at %v and the page is %v, want the bar along the bottom and the page above it",
 			strip, pages[0].box)
 	}
@@ -147,7 +148,7 @@ func TestTheBarTurnsToARailWhereThereIsRoom(t *testing.T) {
 		t.Fatal("narrowed to 390 the bar still heads for the rail")
 	}
 	strip, _ := g.ui.Bounds(b.strip)
-	if lastX != 0 || strip.Max.Y != 600 || lastH != strip.Min.Y {
+	if lastX != 0 || strip.Max.Y != 600 || paint.Round(lastH) != strip.Min.Y {
 		t.Fatalf("narrowed, the page stands at x %v, %v tall, the bar at %v", lastX, lastH, strip)
 	}
 	// Up and Down work the rail, Left and Right the bar.
@@ -281,7 +282,7 @@ func TestTheBarRunsUnderThePhonesBar(t *testing.T) {
 	w.Input(driver.Redraw{})
 	run(3)
 	strip, _ := g.ui.Bounds(b.strip)
-	if strip.Max.Y != 800-32 || pages[0].box.H != strip.Min.Y-24 {
+	if strip.Max.Y != 800-32 || paint.Round(pages[0].box.H+24) != strip.Min.Y {
 		t.Fatalf("with a bar of 32 the bar stands at %v and the page is %v tall", strip, pages[0].box.H)
 	}
 	var reach float32
