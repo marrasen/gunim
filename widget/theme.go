@@ -24,10 +24,10 @@ var (
 	// weights, upright and italic, and to DejaVu Sans Mono, all built into the program. Each is parsed the first time
 	// it is used.
 	Font           = theme.LazyChoice("text.font", text.Default)
-	MediumFont     = theme.LazyChoice("text.font.medium", func() *text.Face { return text.Inter(text.Medium, false) })
-	BoldFont       = theme.LazyChoice("text.font.bold", func() *text.Face { return text.Inter(text.SemiBold, false) })
-	ItalicFont     = theme.LazyChoice("text.font.italic", func() *text.Face { return text.Inter(text.Regular, true) })
-	BoldItalicFont = theme.LazyChoice("text.font.bold.italic", func() *text.Face { return text.Inter(text.SemiBold, true) })
+	MediumFont     = theme.LazyChoice("text.font.medium", text.InterMedium)
+	BoldFont       = theme.LazyChoice("text.font.bold", text.InterSemiBold)
+	ItalicFont     = theme.LazyChoice("text.font.italic", text.InterItalic)
+	BoldItalicFont = theme.LazyChoice("text.font.bold.italic", text.InterSemiBoldItalic)
 	MonoFont       = theme.LazyChoice("text.font.mono", text.DejaVuSansMono)
 	// CodeFill is the fill behind code in text, and QuoteBar the bar beside a quote.
 	CodeFill = theme.Color("text.code.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})

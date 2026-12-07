@@ -1025,7 +1025,8 @@ Text is set in Inter, built into the program: `widget.Font` is Inter
 Regular, `MediumFont` Inter Medium, `BoldFont` Inter SemiBold, and
 `ItalicFont` and `BoldItalicFont` their italics.
 `text.Inter(weight, italic)` gives Inter at `text.Regular` (400),
-`text.Medium` (500) or `text.SemiBold` (600). Code and logs are in DejaVu Sans Mono
+`text.Medium` (500) or `text.SemiBold` (600). It links all six files;
+`text.InterMedium()` and its five kin each link one. Code and logs are in DejaVu Sans Mono
 (`widget.MonoFont`). Each face is parsed the first time it draws. Until
 December 2026 the default was Go Regular, Go Bold and Go Mono. At 14 px a
 line of Inter is about 4% wider than Go Regular and 5% taller, so an app

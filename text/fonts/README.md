@@ -8,10 +8,12 @@ Inter-Medium.ttf, Inter-SemiBold.ttf, Inter-Italic.ttf,
 Inter-MediumItalic.ttf and Inter-SemiBoldItalic.ttf, from extras/ttf in the
 release's Inter-4.1.zip, unchanged), by The Inter Project Authors, under the
 SIL Open Font License 1.1 in LICENSE-Inter.txt
-(https://github.com/rsms/inter). text.Inter reads them, one weight at a
-time: text.Regular, text.Medium or text.SemiBold. text.Default and
-widget.Font, MediumFont, BoldFont, ItalicFont and BoldItalicFont default to
-them. A program carries the files of the weights it names.
+(https://github.com/rsms/inter). text.Inter reads them, at text.Regular,
+text.Medium or text.SemiBold, and text.InterRegular, InterItalic,
+InterMedium, InterMediumItalic, InterSemiBold and InterSemiBoldItalic read
+one each. text.Default and widget.Font, MediumFont, BoldFont, ItalicFont and
+BoldItalicFont default to them. A program carries the files of the faces it
+names.
 
 DejaVu Sans Mono 2.37 (DejaVuSansMono.ttf, the regular style, unchanged),
 from the DejaVu fonts (https://dejavu-fonts.github.io/), under the Bitstream

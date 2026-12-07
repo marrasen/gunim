@@ -21,53 +21,75 @@ var (
 	interSemiboldItalic []byte
 )
 
-// Each weight is a family of its own, upright in its first slot and italic in its third, so a program links the files
-// of the weights it names and no others.
+// Each file is a family of its own, in the slot of its slant, so a program links the files of the faces it names
+// and no others.
 var (
-	interRegularFaces = builtins{
-		name:  "Inter Regular",
-		fonts: func() [4][]byte { return [4][]byte{interRegular, nil, interItalic} },
-	}
-	interMediumFaces = builtins{
-		name:  "Inter Medium",
-		fonts: func() [4][]byte { return [4][]byte{interMedium, nil, interMediumItalic} },
-	}
-	interSemiboldFaces = builtins{
-		name:  "Inter SemiBold",
-		fonts: func() [4][]byte { return [4][]byte{interSemibold, nil, interSemiboldItalic} },
-	}
+	interRegularFaces        = builtins{name: "Inter Regular", fonts: func() [4][]byte { return [4][]byte{interRegular} }}
+	interItalicFaces         = builtins{name: "Inter Italic", fonts: func() [4][]byte { return [4][]byte{2: interItalic} }}
+	interMediumFaces         = builtins{name: "Inter Medium", fonts: func() [4][]byte { return [4][]byte{interMedium} }}
+	interMediumItalicFaces   = builtins{name: "Inter Medium Italic", fonts: func() [4][]byte { return [4][]byte{2: interMediumItalic} }}
+	interSemiboldFaces       = builtins{name: "Inter SemiBold", fonts: func() [4][]byte { return [4][]byte{interSemibold} }}
+	interSemiboldItalicFaces = builtins{name: "Inter SemiBold Italic", fonts: func() [4][]byte { return [4][]byte{2: interSemiboldItalic} }}
 )
 
-// A Weight is one of the weights of Inter built into gunim: [Regular], [Medium] or [SemiBold]. The zero Weight is
-// Regular.
-type Weight struct {
-	number int
-	faces  *builtins
-}
+// A Weight is one of the weights of Inter built into gunim. The zero Weight is Regular.
+type Weight uint8
 
 // Inter's built-in weights. Regular (400) is for body text, Medium (500) for labels, buttons and chosen items, and
-// SemiBold (600) for headings and strong text. Their numbers are those of CSS's font-weight.
-var (
-	Regular  = Weight{400, &interRegularFaces}
-	Medium   = Weight{500, &interMediumFaces}
-	SemiBold = Weight{600, &interSemiboldFaces}
+// SemiBold (600) for headings and strong text.
+const (
+	Regular Weight = iota
+	Medium
+	SemiBold
 )
 
 // Number returns w on CSS's font-weight scale: 400, 500 or 600.
 func (w Weight) Number() int {
-	if w.faces == nil {
-		return Regular.number
+	switch w {
+	case Medium:
+		return 500
+	case SemiBold:
+		return 600
+	case Regular:
 	}
-	return w.number
+	return 400
 }
 
 // Inter returns Inter, the face gunim sets text in, at weight w, upright or italic. Each style is read the first time
-// it is asked for, and a program carries only the files of the weights it names.
+// it is asked for. Inter names all six files, so a program that calls it carries all six; one that calls only the
+// functions of single faces, such as [InterMedium], carries only those.
 //
 //	label := text.Inter(text.Medium, false)
 func Inter(w Weight, italic bool) *Face {
-	if w.faces == nil {
-		w = Regular
+	switch {
+	case w == Medium && italic:
+		return InterMediumItalic()
+	case w == Medium:
+		return InterMedium()
+	case w == SemiBold && italic:
+		return InterSemiBoldItalic()
+	case w == SemiBold:
+		return InterSemiBold()
+	case italic:
+		return InterItalic()
 	}
-	return w.faces.get(false, italic)
+	return InterRegular()
 }
+
+// InterRegular returns Inter at weight 400, upright: [Inter](Regular, false), and the only file it links.
+func InterRegular() *Face { return interRegularFaces.get(false, false) }
+
+// InterItalic returns Inter at weight 400, italic: [Inter](Regular, true), and the only file it links.
+func InterItalic() *Face { return interItalicFaces.get(false, true) }
+
+// InterMedium returns Inter at weight 500, upright: [Inter](Medium, false), and the only file it links.
+func InterMedium() *Face { return interMediumFaces.get(false, false) }
+
+// InterMediumItalic returns Inter at weight 500, italic: [Inter](Medium, true), and the only file it links.
+func InterMediumItalic() *Face { return interMediumItalicFaces.get(false, true) }
+
+// InterSemiBold returns Inter at weight 600, upright: [Inter](SemiBold, false), and the only file it links.
+func InterSemiBold() *Face { return interSemiboldFaces.get(false, false) }
+
+// InterSemiBoldItalic returns Inter at weight 600, italic: [Inter](SemiBold, true), and the only file it links.
+func InterSemiBoldItalic() *Face { return interSemiboldItalicFaces.get(false, true) }
