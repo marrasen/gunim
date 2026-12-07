@@ -90,7 +90,7 @@ func Shaped(s string, size float32, bold, mono bool) text.Run {
 	if ok {
 		return r
 	}
-	face := text.GoSans(bold, false)
+	face := text.Inter(bold, false)
 	if mono {
 		face = text.GoMono(bold, false)
 	}

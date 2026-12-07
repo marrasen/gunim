@@ -19,12 +19,14 @@ var (
 	// TextSize is the body text size.
 	TextSize = theme.FontSize("text.size", 14)
 	// Font is the face text is set in, BoldFont the face for strong text, ItalicFont and BoldItalicFont the faces
-	// for emphasis, and MonoFont the face for code and logs.
-	Font           = theme.Choice("text.font", text.Default())
-	BoldFont       = theme.Choice("text.font.bold", text.GoSans(true, false))
-	ItalicFont     = theme.Choice("text.font.italic", text.GoSans(false, true))
-	BoldItalicFont = theme.Choice("text.font.bold.italic", text.GoSans(true, true))
-	MonoFont       = theme.Choice("text.font.mono", text.GoMono(false, false))
+	// for emphasis, and MonoFont the face for code and logs. They default to Inter, at its regular weight and
+	// semibold, upright and italic, and to DejaVu Sans Mono, all built into the program. Each is parsed the first
+	// time it is used.
+	Font           = theme.LazyChoice("text.font", text.Default)
+	BoldFont       = theme.LazyChoice("text.font.bold", func() *text.Face { return text.Inter(true, false) })
+	ItalicFont     = theme.LazyChoice("text.font.italic", func() *text.Face { return text.Inter(false, true) })
+	BoldItalicFont = theme.LazyChoice("text.font.bold.italic", func() *text.Face { return text.Inter(true, true) })
+	MonoFont       = theme.LazyChoice("text.font.mono", text.DejaVuSansMono)
 	// CodeFill is the fill behind code in text, and QuoteBar the bar beside a quote.
 	CodeFill = theme.Color("text.code.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
 	QuoteBar = theme.Color("text.quote.bar", color.NRGBA{R: 0x4a, G: 0x50, B: 0x60, A: 0xff})

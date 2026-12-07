@@ -264,7 +264,7 @@ func TestLabelSetsTextInItsFace(t *testing.T) {
 	if got := sans.laid.face; got != text.Default() {
 		t.Fatalf("a label with no face is set in %v, want the default face", got)
 	}
-	wide := text.GoMono(false, false).Shape("MMMM", 14).Advance
+	wide := text.DejaVuSansMono().Shape("MMMM", 14).Advance
 	if got := mono.laid.p.Size.W; got != wide {
 		t.Fatalf("iiii in the mono face is %v wide, want %v, as wide as MMMM", got, wide)
 	}

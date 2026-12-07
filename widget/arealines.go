@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"slices"
 	"sort"
+	"unicode"
 
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
@@ -53,10 +54,13 @@ func (t *areaText) update(face *text.Face, st text.Style, width float32, rs []ru
 		head, tail, was = 0, 0, 0
 	case t.width != width:
 		// A paragraph laid out on one line that fits the new width stays
-		// as it is; the rest wrap again.
+		// as it is; the rest wrap again. So does one that ends in a space:
+		// a line drops the width of the space at its end where that space
+		// runs past the width, so its width there depends on the width.
 		t.width = width
 		for i := range t.paras {
-			if p := &t.paras[i]; len(p.p.Lines) > 1 || p.p.Size.W > width {
+			if p := &t.paras[i]; len(p.p.Lines) > 1 || p.p.Size.W > width ||
+				(p.end > p.start && unicode.IsSpace(rs[p.end-1])) {
 				p.p = face.Layout(string(rs[p.start:p.end]), st, width)
 			}
 		}

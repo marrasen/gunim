@@ -36,11 +36,7 @@ func main() {
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		fail(err)
 	}
-	fs, err := loadFaces()
-	if err != nil {
-		fail(err)
-	}
-	if err := shoot(*out, zooms, fs, *settle); err != nil {
+	if err := shoot(*out, zooms, *settle); err != nil {
 		fail(err)
 	}
 }
@@ -53,7 +49,7 @@ func fail(err error) {
 // shoot opens a window on the display for each zoom, lets it settle, and writes Client.Shot of it to
 // gunim-<zoom>x.png in dir. The shot is from a real window because an offscreen window's Pixels skips the window's
 // text settings (#549).
-func shoot(dir string, zooms []float32, fs faces, settle time.Duration) error {
+func shoot(dir string, zooms []float32, settle time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(zooms))*(settle+30*time.Second))
 	defer cancel()
 	var shotErr error
@@ -61,7 +57,7 @@ func shoot(dir string, zooms []float32, fs faces, settle time.Duration) error {
 		defer cancel()
 		for _, z := range zooms {
 			path := filepath.Join(dir, fmt.Sprintf("gunim-%gx.png", z))
-			if shotErr = shootOne(ctx, a, path, z, fs, settle); shotErr != nil {
+			if shotErr = shootOne(ctx, a, path, z, settle); shotErr != nil {
 				return nil
 			}
 		}
@@ -73,11 +69,11 @@ func shoot(dir string, zooms []float32, fs faces, settle time.Duration) error {
 	return shotErr
 }
 
-func shootOne(ctx context.Context, a *gunim.App, path string, zoom float32, fs faces, settle time.Duration) error {
+func shootOne(ctx context.Context, a *gunim.App, path string, zoom float32, settle time.Duration) error {
 	w, err := a.NewWindow(gunim.WindowOptions{
 		Title:       "Sharing",
 		Size:        geom.Sz(pageW*zoom, pageH*zoom),
-		Theme:       appTheme(fs),
+		Theme:       appTheme(),
 		Zoom:        zoom,
 		SystemFrame: true,
 		Instant:     true,

@@ -1021,6 +1021,24 @@ in the old colour and back in with the new one. Text and background
 swap brightness in a dark-to-light switch, and fading through keeps
 the text from smearing into a matching grey where they cross.
 
+Text is set in Inter, built into the program: `widget.Font` is Inter
+Regular, `BoldFont` Inter SemiBold, and `ItalicFont` and
+`BoldItalicFont` their italics. Code and logs are in DejaVu Sans Mono
+(`widget.MonoFont`). Each face is parsed the first time it draws. Until
+December 2026 the default was Go Regular, Go Bold and Go Mono. At 14 px a
+line of Inter is about 4% wider than Go Regular and 5% taller, so an app
+laid out for Go's widths reflows. To keep Go, set the tokens to
+`text.GoSans` and `text.GoMono`:
+
+```go
+th := widget.Dark().With(
+    theme.Set(widget.Font, text.GoSans(false, false)),
+    theme.Set(widget.BoldFont, text.GoSans(true, false)),
+    theme.Set(widget.ItalicFont, text.GoSans(false, true)),
+    theme.Set(widget.BoldItalicFont, text.GoSans(true, true)),
+    theme.Set(widget.MonoFont, text.GoMono(false, false)))
+```
+
 A subtree can wear a theme of its own. `widget.NewThemed(child, th)`
 sets th's tokens inside it, and the rest come from the theme around it
 and move with it:
@@ -1381,4 +1399,5 @@ gunim is under the Apache License 2.0, in `LICENSE`. The code copied from
 Ebitengine keeps its own notices; see `internal/README.md`. The icons in
 `icon/lucide.go` are generated from Lucide's, under the ISC licence in
 `icon/LICENSE-lucide`. The Inter font in `text/fonts` is under the SIL Open
-Font License 1.1, in `text/fonts/LICENSE-Inter.txt`.
+Font License 1.1, in `text/fonts/LICENSE-Inter.txt`, and DejaVu Sans Mono
+under the Bitstream Vera licence, in `text/fonts/LICENSE-DejaVu.txt`.

@@ -4,8 +4,7 @@ This folder checks how close gunim's stock widgets come to an HTML mockup of the
 is measured with it, the same way each time.
 
 - `mockup/` holds the mockup: kakel's Sharing page as HTML (`index.html`, with its icons in `icons.js`). It loads
-  Inter from `text/fonts/` and DejaVu Sans Mono from `mockup/fonts/` (Bitstream Vera licence, in
-  `LICENSE-DejaVu.txt`).
+  Inter and DejaVu Sans Mono from `text/fonts/`, the same files gunim sets text in by default.
 - `main.go` and `screen.go` build the same page from gunim's stock widgets, styled through theme tokens, and save
   a shot of it from a real window.
 - `compare/` renders the mockup with headless Chrome and sets each render beside gunim's.
@@ -54,8 +53,8 @@ no stock widget draws, the port leaves the part out, and a comment names the iss
 
 Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
 
-As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets `widget.Font`
-to Inter itself until Inter is the default (#545).
+As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font: gunim's
+defaults, Inter and DejaVu Sans Mono, are the mockup's.
 
 ## Score it blind
 

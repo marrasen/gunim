@@ -202,17 +202,16 @@ func faceOf(ff *font.Face) *Face {
 	return f
 }
 
-// Default returns Go Regular, the face gunim uses when a widget names
-// none.
-func Default() *Face { return GoSans(false, false) }
+// Default returns Inter Regular, the face gunim uses when a widget names none.
+func Default() *Face { return Inter(false, false) }
 
 var sansFaces = builtins{
 	name:  "Go",
-	fonts: [4][]byte{goregular.TTF, gobold.TTF, goitalic.TTF, gobolditalic.TTF},
+	fonts: func() [4][]byte { return [4][]byte{goregular.TTF, gobold.TTF, goitalic.TTF, gobolditalic.TTF} },
 }
 
-// GoSans returns Go, the proportional face gunim sets text in, in the
-// style asked for.
+// GoSans returns Go, a proportional face, in the style asked for. gunim set text in it by default before it took
+// Inter; an app that was laid out for its widths can set it on widget.Font and its kin.
 func GoSans(bold, italic bool) *Face { return sansFaces.get(bold, italic) }
 
 // Lookup returns the face a [paint.Glyph] names. A driver calls it to
@@ -227,7 +226,7 @@ func Lookup(id uint32) (*Face, bool) {
 }
 
 // Fallback sets the faces that draw the characters f lacks, in order of
-// preference, and returns f. Go Regular covers Latin, Greek and
+// preference, and returns f. Inter covers Latin, Greek and
 // Cyrillic; Hebrew, Arabic or CJK text needs a face that has them.
 //
 //	face := text.Default().Fallback(hebrew, arabic)

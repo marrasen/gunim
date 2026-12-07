@@ -229,7 +229,8 @@ func TestABadgeChangedAgainInItsFadePopsNothing(t *testing.T) {
 		runs[s] = widget.Font.Default().Shape(s, widget.BadgeSize.Default())
 	}
 	for _, c := range [][3]string{{long, short, "Bo"}, {long, short, "Grace Hopper"}, {short, long, "Bo"}, {long, short, long}, {long, "Grace Hopper", ""}} {
-		limit := float32(9)
+		// The most a frame of the spring moves the pill's edges. A pop moves them the whole change, 50 px or more.
+		limit := float32(10)
 		if c[2] == "" {
 			// It shrinks away as its width sets out.
 			limit = 14

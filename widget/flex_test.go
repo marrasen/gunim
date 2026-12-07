@@ -19,8 +19,18 @@ func TestARowWrapsALongLabelSoTheButtonAfterItStaysInside(t *testing.T) {
 	if len(l.laid.p.Lines) < 2 {
 		t.Fatalf("the label laid out on %d lines, want it wrapped", len(l.laid.p.Lines))
 	}
-	// The button's middle is where a click reaches it.
-	click(w, 199-b.size.W/2, b.size.H/2)
+	// The button ends inside the row, and its middle is where a click reaches it.
+	type where struct{ fn func(u *gunim.UI) }
+	gunim.RegisterPatch(w, "where", func(_ gunim.Node, d where, u *gunim.UI) { d.fn(u) })
+	var box geom.Rect
+	if err := w.Client().Patch("where", where{func(u *gunim.UI) { box, _ = u.Bounds(b) }}); err != nil {
+		t.Fatal(err)
+	}
+	run(1)
+	if box.Max.X > 200 {
+		t.Fatalf("the button is at %v, past the row's 200", box)
+	}
+	click(w, (box.Min.X+box.Max.X)/2, (box.Min.Y+box.Max.Y)/2)
 	run(1)
 	if got := sent(w); len(got) != 1 {
 		t.Fatalf("a click on the button's place sent %v, want one intent", got)

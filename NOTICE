@@ -11,6 +11,11 @@ The emoji and their names in emoji/data.go are generated from Unicode's
 emoji-test.txt, Copyright Unicode, Inc., under the Unicode License v3,
 https://www.unicode.org/license.txt.
 
-The Inter font, regular and semibold, in text/fonts is Inter 4.1,
+The Inter font, regular, semibold and their italics, in text/fonts is Inter 4.1,
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter),
 under the SIL Open Font License 1.1 in text/fonts/LICENSE-Inter.txt.
+
+The DejaVu Sans Mono font in text/fonts is DejaVu Sans Mono 2.37, from the
+DejaVu fonts (https://dejavu-fonts.github.io/), Copyright 2003 Bitstream, Inc.,
+with DejaVu's changes in the public domain, under the Bitstream Vera licence
+in text/fonts/LICENSE-DejaVu.txt.
