@@ -59,6 +59,8 @@ var structs = []any{
 	(*widget.AddressLead)(nil),
 	(*widget.AddressPlace)(nil),
 	(*widget.Badge)(nil),
+	(*widget.Avatar)(nil),
+	(*widget.StatusDot)(nil),
 	(*widget.BarMenu)(nil),
 	(*widget.Button)(nil),
 	(*widget.Card)(nil),

@@ -17,6 +17,11 @@ var bothThemes = map[string]bool{
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
 	// None, unless a theme casts one.
 	"button.shadow": true,
+	// Deep fills with white initials on them, which read on either ground.
+	"avatar.fill.1": true, "avatar.fill.2": true, "avatar.fill.3": true, "avatar.fill.4": true,
+	"avatar.fill.5": true, "avatar.fill.6": true, "avatar.fill.7": true, "avatar.fill.8": true, "avatar.ink": true,
+	// No edge, unless a theme draws one.
+	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true,
 	// Tints over content, the same on dark and light.

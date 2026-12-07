@@ -54,6 +54,7 @@ func Touch() []theme.Entry {
 		theme.Set(Font, text.InterRegular()),
 		theme.Set(BoldFont, text.InterSemiBold()),
 		theme.Set(TextSize, 17),
+		theme.Set(ChipSize, 15.3),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FigureSize, 40),
 		theme.Set(CaptionSize, 14),

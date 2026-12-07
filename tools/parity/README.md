@@ -71,8 +71,6 @@ The port is the screen an app author would build today. It uses stock widgets on
 no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Parts out now:
 
 - the tooltip over "New link" (#558),
-- the round avatars with initials,
-- the status dots before "On through" and "You changed 2 things",
 - the coloured words in the sidebar's badges ("1 in", "Anna in", "Off"): a `NavItem` shows a number only.
 
 Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
