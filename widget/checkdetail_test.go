@@ -202,3 +202,125 @@ func TestACheckboxAndASwitchTakeTheirLabelFaceFromTheTheme(t *testing.T) {
 		t.Fatal("a checkbox's and a switch's label default to a face other than Inter Medium")
 	}
 }
+
+// Space flips a checkbox only while the checkbox holds the keyboard. A slider below it takes Space to nothing, and
+// the Space it lets pass flips nothing.
+func TestSpaceOnWhatGoesBelowFlipsNothing(t *testing.T) {
+	c := NewCheckbox("Links last")
+	c.Detail = "A link nobody opens stops working after this."
+	s := NewSlider(0, 1)
+	c.Below = NewSized(s, 200, 0)
+	c.OnChange = func(on bool, _ *gunim.UI) gunim.Intent { return flipped{on} }
+	w, run := stage(t, &frame{child: Column(c), size: geom.Sz(400, 300)})
+	focused := focusProbe(t, w, run)
+	tab(w, run, 0)
+	tab(w, run, 0)
+	if f := focused(); f != s {
+		t.Fatalf("two Tabs put the keyboard on %T, want the slider below", f)
+	}
+	key(w, run, input.KeySpace, 0)
+	if got := sent(w); c.Checked() || len(got) != 0 {
+		t.Fatalf("Space on the slider below sent %v and left the checkbox %v; want nothing", got, c.Checked())
+	}
+	tab(w, run, input.ModShift)
+	if f := focused(); f != c {
+		t.Fatalf("Shift+Tab put the keyboard on %T, want the checkbox", f)
+	}
+	key(w, run, input.KeySpace, 0)
+	if got := sent(w); !c.Checked() || len(got) != 1 {
+		t.Fatalf("Space on the checkbox sent %v and left it %v; want it ticked", got, c.Checked())
+	}
+}
+
+// A press on plain content below the label is nobody's: the box neither lights nor squashes, and a press there
+// dragged onto the label and let go flips nothing. The pointer over the label lights it.
+func TestAPressOnPlainContentBelowIsNotTheCheckboxs(t *testing.T) {
+	c := NewCheckbox("A code")
+	c.Detail = "Lasts until you make a new one."
+	c.Below = NewLabel("QW7P-3XKD")
+	w, run := stage(t, &frame{child: Column(c), size: geom.Sz(400, 300)})
+	run(1)
+	u := stageUI(t, w, run)
+	cb, _ := u.Bounds(c)
+	below := geom.Pt(cb.Min.X+40, cb.Min.Y+c.head+CheckBelowGap.Default()+4)
+	w.Input(input.PointerMove{Pos: below, Time: time.Now()})
+	w.Input(input.PointerDown{Pos: below, Clicks: 1, Time: time.Now()})
+	for f := range 10 {
+		run(1)
+		if c.hover.Value() != 0 || c.squash.Value() != 0 {
+			t.Fatalf("frame %d: a press below the label lit the box %v and squashed it %v", f, c.hover.Value(),
+				c.squash.Value())
+		}
+	}
+	label := geom.Pt(cb.Min.X+40, cb.Min.Y+c.row/2)
+	w.Input(input.PointerMove{Pos: label, Time: time.Now()})
+	w.Input(input.PointerUp{Pos: label, Time: time.Now()})
+	run(30)
+	if c.Checked() {
+		t.Fatal("a press below the label let go on the label ticked the box")
+	}
+	if c.hover.Value() < 0.99 {
+		t.Fatalf("the pointer on the label lights the box %v, want it lit", c.hover.Value())
+	}
+}
+
+// A disabled checkbox fades its own parts and leaves what goes below as it is, taking clicks.
+func TestADisabledCheckboxLeavesWhatGoesBelowAsItIs(t *testing.T) {
+	c := NewCheckbox("A code")
+	c.Detail = "Lasts."
+	copyB := NewButton("Copy")
+	copyB.OnClick = Sends(copiedCode{})
+	c.Below = copyB
+	c.Disabled = true
+	w, run := stage(t, &frame{child: Column(c), size: geom.Sz(400, 300)})
+	run(30)
+	faint, whole, depth := 0, 0, 0
+	for _, op := range w.Offscreen().Ops() {
+		switch o := op.(type) {
+		case *paint.LayerOp:
+			if o.Opts.Opacity < 1 {
+				depth++
+			}
+		case *paint.LayerEndOp:
+			if depth > 0 {
+				depth--
+			}
+		case *paint.TextOp:
+			if depth > 0 {
+				faint++
+			} else {
+				whole++
+			}
+		}
+	}
+	if faint != 2 || whole != 1 {
+		t.Fatalf("%d text runs drew faint and %d whole; want the label and the detail faint, the button whole", faint,
+			whole)
+	}
+	u := stageUI(t, w, run)
+	bb, _ := u.Bounds(copyB)
+	click(w, bb.Center().X, bb.Center().Y)
+	run(1)
+	if got := sent(w); len(got) != 1 || got[0] != (copiedCode{}) || c.Checked() {
+		t.Fatalf("a click on the button below a disabled checkbox sent %v; want the button's", got)
+	}
+}
+
+// A label with a line break draws every line, and the detail follows the last.
+func TestACheckboxLabelDrawsEveryLine(t *testing.T) {
+	c := NewCheckbox("First line\nSecond line")
+	c.Detail = "Detail"
+	w, run := stage(t, &frame{child: Column(c), size: geom.Sz(400, 300)})
+	run(1)
+	ops := textOps(w.Offscreen().Ops())
+	ys := make([]float32, 0, len(ops))
+	for _, op := range ops {
+		ys = append(ys, op.Transform.F)
+	}
+	if len(ys) != 3 || !(ys[0] < ys[1] && ys[1] < ys[2]) {
+		t.Fatalf("the checkbox drew text at %v; want both label lines and the detail, one under another", ys)
+	}
+	if c.wordsH < 2*c.words.p.LineHeight {
+		t.Fatalf("the label takes %v, want two lines of %v", c.wordsH, c.words.p.LineHeight)
+	}
+}

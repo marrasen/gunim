@@ -129,3 +129,59 @@ func TestARadioGroupRowOfOneIsOneCard(t *testing.T) {
 		t.Fatalf("a row of one card is %v, want the group's %v", c.Size(), g.size)
 	}
 }
+
+// threeWays are three choices with icons.
+func threeWays() []RadioItem {
+	return append(waysIn(), RadioItem{Label: "Through a tunnel with ssh", Detail: "From a machine you reach.",
+		Icon: icon.Network})
+}
+
+// A row too narrow to give each card radio.min.width stacks its cards in a column, where each card's words wrap
+// inside it.
+func TestANarrowRadioRowStacksItsCards(t *testing.T) {
+	for _, w := range []float32{300, 400} {
+		g := NewRadioGroup(threeWays()...)
+		g.Axis = Horizontal
+		_, run := stage(t, &frame{child: Column(NewSized(g, w, 0)), size: geom.Sz(700, 900)})
+		run(1)
+		if g.across {
+			t.Fatalf("%v px: three cards stand in a row, %v each, under the least %v", w, g.look.w, RadioMinWidth.Default())
+		}
+		for i := range g.items {
+			c := g.card(i)
+			if c.Min.X != 0 || c.Size().W != w {
+				t.Fatalf("%v px: card %d is %v, want the whole width in a column", w, i, c)
+			}
+			if lw := g.labels[i].p.Size.W; lw > g.look.room(true) || g.labels[i].width < 1 {
+				t.Fatalf("%v px: card %d's label is %v wide in a room of %v", w, i, lw, g.look.room(true))
+			}
+		}
+		if h := g.size.H; h > 3*120 {
+			t.Fatalf("%v px: the stacked cards are %v high, want three cards of a few lines", w, h)
+		}
+	}
+}
+
+// A row with room for each card at radio.min.width stays a row.
+func TestARadioRowWithRoomStaysARow(t *testing.T) {
+	g := NewRadioGroup(threeWays()...)
+	g.Axis = Horizontal
+	w := 3*RadioMinWidth.Default() + 2*RadioGap.Default()
+	_, run := stage(t, &frame{child: Column(NewSized(g, w, 0)), size: geom.Sz(900, 900)})
+	run(1)
+	if !g.across || g.look.w != RadioMinWidth.Default() {
+		t.Fatalf("in %v px the cards stand in a row %v, %v wide each; want a row of %v", w, g.across, g.look.w,
+			RadioMinWidth.Default())
+	}
+}
+
+// Words in a card too narrow for any room still wrap, a letter or so to a line, inside the card.
+func TestARadioCardWithNoRoomStillWraps(t *testing.T) {
+	g := NewRadioGroup(waysIn()[0])
+	_, run := stage(t, &frame{child: Column(NewSized(g, 60, 0)), size: geom.Sz(700, 2000)})
+	run(1)
+	if g.labels[0].width != 1 || len(g.labels[0].p.Lines) < 2 {
+		t.Fatalf("with no room the label wraps at %v into %d lines; want a width of 1 and wrapped lines",
+			g.labels[0].width, len(g.labels[0].p.Lines))
+	}
+}

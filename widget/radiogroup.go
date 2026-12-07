@@ -34,6 +34,9 @@ var (
 	RadioLineHeight = theme.TextRow("radio.line.height", 0)
 	// RadioWidth is the group's width where it is given no bound.
 	RadioWidth = theme.Length("radio.width", 360)
+	// RadioMinWidth is the narrowest a card in a row may be. A row too narrow to give each card that much stacks
+	// them in a column.
+	RadioMinWidth = theme.Length("radio.min.width", 200)
 	// RadioSide is the side of a card its circle stands on: [SideLeft], before the icon and the words, or
 	// [SideRight], at the card's far edge.
 	RadioSide = theme.Choice("radio.side", SideLeft)
@@ -83,7 +86,8 @@ type RadioItem struct {
 // card left fades back. A click on a card chooses it. With focus, Up and Down, or Left and Right, choose the choice
 // before or after, and Home and End the first and the last; the focus ring glides to the chosen card. Disabled, it
 // fades faint and takes no clicks or keys. Labels and explanations wrap, and the card grows to hold them. In a row,
-// the cards share the width equally, and each is as tall as the tallest.
+// the cards share the width equally, and each is as tall as the tallest; a row too narrow for [RadioMinWidth] a
+// card stacks its cards in a column.
 type RadioGroup struct {
 	Control
 	// Axis lays the cards out down a column, [Vertical], which [NewRadioGroup] sets, or across a row,
@@ -326,7 +330,8 @@ func (l radioLook) room(tile bool) float32 {
 	if tile {
 		r -= l.tile + l.ctlGap
 	}
-	return max(0, r)
+	// A width of zero would set the words unwrapped, past the card's edge, so the least is one pixel.
+	return max(1, r)
 }
 
 // lookIn gathers the values a card's measure reads, for a card w wide in f.
@@ -390,7 +395,10 @@ func (g *RadioGroup) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children
 	g.across = g.Axis == Horizontal && n > 1
 	cw := w
 	if g.across {
-		cw = max(0, (w-RadioGap.Get(th)*float32(n-1))/float32(n))
+		cw = (w - RadioGap.Get(th)*float32(n-1)) / float32(n)
+		if cw < RadioMinWidth.Get(th) {
+			g.across, cw = false, w
+		}
 	}
 	if l := lookIn(cw, f); l != g.look || g.fresh {
 		g.look = l
