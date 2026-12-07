@@ -1,10 +1,12 @@
 package widget
 
 import (
+	"image/color"
 	"testing"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -81,5 +83,46 @@ func TestAButtonsLabelSitsWhereChromePutsIt(t *testing.T) {
 	}
 	if !apart {
 		t.Fatalf("the label lies %v down its box, which rounds alike from a half pixel: the test tells nothing", in)
+	}
+}
+
+// A button's hover fades only its colours, so its box stays on the same
+// whole pixels on every frame of the fade, though the button stands on a
+// half pixel as laid out.
+func TestAButtonStaysSnappedAsItsHoverFades(t *testing.T) {
+	b := NewButton("Save changes")
+	col := Column(b)
+	col.Justify = JustifyCenter
+	w, run := stage(t, &frame{child: col, size: geom.Sz(300, 39)})
+	u := stageUI(t, w, run)
+	run(60)
+	r, _ := u.Bounds(b)
+	if top := (39 - b.size.H) / 2; top == paint.Round(top) {
+		t.Fatalf("the button is laid out on a whole pixel, at y %v: the test needs it between", top)
+	}
+	edges := func() (fill color.NRGBA, got geom.Rect) {
+		for _, op := range w.Offscreen().Ops() {
+			if o, ok := op.(*paint.RRectOp); ok && o.Rect.Min == (geom.Point{}) && o.Fill.Gradient == nil && o.Rect.Size().H > 20 {
+				fill, got = o.Fill.Solid, geom.Rect{Min: o.Transform.Apply(o.Rect.Min), Max: o.Transform.Apply(o.Rect.Max)}
+			}
+		}
+		return fill, got
+	}
+	_, want := edges()
+	if want.Empty() || want.Min.Y != paint.Round(want.Min.Y) || want.Max.Y != paint.Round(want.Max.Y) {
+		t.Fatalf("at rest the button is drawn over %v, want its top and bottom on whole pixels", want)
+	}
+	w.Input(input.PointerMove{Pos: r.Center()})
+	fills := map[color.NRGBA]bool{}
+	for i := range 30 {
+		run(1)
+		fill, got := edges()
+		fills[fill] = true
+		if got != want {
+			t.Fatalf("frame %d of the hover fade: the button is drawn over %v, want %v", i, got, want)
+		}
+	}
+	if len(fills) < 4 {
+		t.Fatalf("the hover showed %d fills, want a fade through several", len(fills))
 	}
 }

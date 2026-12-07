@@ -612,7 +612,7 @@ func (u *UI) insideWindow(s *surface, anchor geom.Rect, in geom.Insets) geom.Rec
 // openerRect returns s's anchor in the space of the window its opener is in.
 func (u *UI) openerRect(s *surface) geom.Rect {
 	o := s.root.opener
-	a := s.opts.Anchor
+	a := o.drawnRect(s.opts.Anchor)
 	return geom.Rect{Min: o.screenAt(a.Min), Max: o.screenAt(a.Max)}
 }
 

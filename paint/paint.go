@@ -72,12 +72,12 @@ type Painter struct {
 	// frame counts the frames Reset started.
 	frame uint64
 	// snap is how rounded rectangles recorded now snap; see SetSnap.
-	// unsnaps holds the scales Unsnap put aside, innermost last, and
-	// resnapFn is resnap as a func value, made once, so Unsnap allocates
+	// stills holds the Glide Still put aside, innermost last, and
+	// unstillFn is unstill as a func value, made once, so Still allocates
 	// nothing.
-	snap     Snap
-	unsnaps  []float32
-	resnapFn func()
+	snap      Snap
+	stills    []bool
+	unstillFn func()
 	// self is a weak pointer to the painter, made once, for its runs.
 	self weak.Pointer[Painter]
 	// popFn is pop as a func value, made once, so Push allocates
@@ -197,7 +197,7 @@ func (p *Painter) Reset() {
 	p.ready = true
 	p.clip = nil
 	p.proj = nil
-	p.snap, p.unsnaps = Snap{}, p.unsnaps[:0]
+	p.snap, p.stills = Snap{}, p.stills[:0]
 	clear(p.floats)
 	p.floats = p.floats[:0]
 	p.carried = p.carried[:0]
@@ -1168,14 +1168,21 @@ type Snap struct {
 	// box of a fractional size ends on the pixel the box after it
 	// starts on.
 	Shift geom.Point
+	// Glide is true while the node painting now has springs that moved
+	// this frame. Its shapes are then recorded where they are asked for,
+	// so what its springs move glides, except a part drawn under
+	// [Painter.Still]. The node itself stays on the pixels Shift put it
+	// on.
+	Glide bool
 }
 
 // SetSnap snaps the rounded rectangles recorded from now on as s says,
 // and returns the Snap in force before.
 //
 // The engine sets it for each node it paints: the window's scale for a
-// node at rest, and 0 for one a spring moves, so it glides. A part a
-// node's own springs move inside it is drawn so with [Painter.Unsnap]. Only
+// node at rest, and 0 for one a spring moves, so it glides. While a
+// node's own springs move, Glide is true, so whatever they move inside
+// it glides, and [Painter.Still] snaps a part they only fade. Only
 // shapes drawn upright, moved and scaled the same both ways, snap, and
 // only their straight sides: a pill's flat top and bottom do, a circle
 // stays where it is asked for, as a dot placed on an arc must. The
@@ -1190,28 +1197,28 @@ func (p *Painter) SetSnap(s Snap) (was Snap) {
 // Snap returns the Snap in force.
 func (p *Painter) Snap() Snap { return p.snap }
 
-// Unsnap records the shapes that follow where they are asked for, to
-// the fraction of a pixel, until the function it returns is called. A
-// widget calls it round a part its own springs move inside it while
-// they move, such as a pill gliding to the chosen row: the part glides,
-// and once the springs rest it is drawn snapped. Write:
+// Still snaps the shapes that follow while the node's springs move,
+// until the function it returns is called. While its springs move, a
+// node's shapes are drawn to the fraction of a pixel, so whatever they
+// move glides. A widget calls Still round a part its springs only fade,
+// such as a row's hover fill, so it stays on whole pixels through the
+// fade. Call it only where no spring moves the part or scales it: a
+// part that moves under Still steps a whole pixel at a time. Write:
 //
-//	if v.pill.Active() {
-//		defer p.Unsnap()()
-//	}
-func (p *Painter) Unsnap() func() {
-	p.unsnaps = append(p.unsnaps, p.snap.Scale)
-	p.snap.Scale = 0
-	if p.resnapFn == nil {
-		p.resnapFn = p.resnap
+//	defer p.Still()()
+func (p *Painter) Still() func() {
+	p.stills = append(p.stills, p.snap.Glide)
+	p.snap.Glide = false
+	if p.unstillFn == nil {
+		p.unstillFn = p.unstill
 	}
-	return p.resnapFn
+	return p.unstillFn
 }
 
-// resnap ends the innermost Unsnap.
-func (p *Painter) resnap() {
-	n := len(p.unsnaps) - 1
-	p.snap.Scale, p.unsnaps = p.unsnaps[n], p.unsnaps[:n]
+// unstill ends the innermost Still.
+func (p *Painter) unstill() {
+	n := len(p.stills) - 1
+	p.snap.Glide, p.stills = p.stills[n], p.stills[:n]
 }
 
 // snapRect returns r, with corners of radius drawn under t with an
@@ -1219,7 +1226,7 @@ func (p *Painter) resnap() {
 // pixels where SetSnap asks for that.
 func (p *Painter) snapRect(r geom.Rect, radius, stroke float32, t Transform) geom.Rect {
 	sc := p.snap.Scale
-	if sc <= 0 {
+	if sc <= 0 || p.snap.Glide {
 		return r
 	}
 	if t.B != 0 || t.D != 0 || t.A <= 0 || t.E <= 0 {

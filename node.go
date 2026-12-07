@@ -787,10 +787,11 @@ func (c Child) Paint(p *paint.Painter) {
 // that animates, is moving: it is drawn where layout put it, to the fraction
 // of a pixel, so it glides. The frame a spring lands in reports rest, so
 // the node lands snapped in that frame, moved by half a pixel at most
-// from where the spring put it. Only its box counts: a node whose
-// springs change its colour stays snapped, and one whose springs move a
-// part inside it draws that part with [paint.Painter.Unsnap]. Under a
-// turned or skewed transform nothing snaps.
+// from where the spring put it. A node whose own springs moved this
+// frame stays on whole pixels, but its shapes glide: whatever its springs
+// move or scale inside it is drawn to the fraction of a pixel, and a part
+// they only fade snaps under [paint.Painter.Still]. Under a turned or
+// skewed transform nothing snaps.
 func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale float32) (at geom.Point, snap paint.Snap) {
 	at, s.snapped = s.origin, paint.Snap{}
 	k := t.A
@@ -809,7 +810,7 @@ func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale floa
 	if scale != 1 {
 		to = to.Mul(1 / scale)
 	}
-	snap = paint.Snap{Scale: scale, Shift: to.Sub(laid)}
+	snap = paint.Snap{Scale: scale, Shift: to.Sub(laid), Glide: s.moved == u.seq}
 	s.snapped = snap
 	if move := snap.Shift.Sub(shift); k == 1 {
 		at = at.Add(move)
@@ -823,7 +824,7 @@ func (u *UI) snapPlace(s *state, t paint.Transform, shift geom.Point, scale floa
 // corner, which lies on whole pixels. Its rounded rectangles snap their
 // edges, unless the window fades in or out, scaled.
 func (u *UI) snapRoot(p *paint.Painter, root *state, f Frame, fading bool) {
-	snap := paint.Snap{Scale: f.Scale}
+	snap := paint.Snap{Scale: f.Scale, Glide: root.moved == u.seq}
 	if fading {
 		snap.Scale = 0
 	}
@@ -981,21 +982,25 @@ func clamp(v, lo, hi float32) float32 {
 // drawnSize returns the size s showed at in the last frame that drew it:
 // its far edges on the device pixels where its box's far edges, as laid
 // out, snap, as the rounded rectangles it paints at its size do.
-func (s *state) drawnSize() geom.Size {
+func (s *state) drawnSize() geom.Size { return s.drawnRect(geom.Rect{Max: s.size.Point()}).Size() }
+
+// drawnRect returns r, in s's own space, as the last frame that drew s
+// drew a box over it: its edges on the device pixels where r's edges, as
+// laid out, snap.
+func (s *state) drawnRect(r geom.Rect) geom.Rect {
 	sc, t := s.snapped.Scale, s.toWindow
 	if sc <= 0 {
-		return s.size
+		return r
 	}
-	k, o := t.A, t.Apply(geom.Point{})
-	far := t.Apply(s.size.Point()).Sub(s.snapped.Shift)
-	size := s.size
-	if size.W*k*sc >= 1 {
-		size.W = (paint.Round(far.X*sc)/sc - o.X) / k
+	k, o, shift := t.A, t.Apply(geom.Point{}), s.snapped.Shift
+	edge := func(v, o, shift float32) float32 { return (paint.Round((v*k+o-shift)*sc)/sc - o) / k }
+	if (r.Max.X-r.Min.X)*k*sc >= 1 {
+		r.Min.X, r.Max.X = edge(r.Min.X, o.X, shift.X), edge(r.Max.X, o.X, shift.X)
 	}
-	if size.H*k*sc >= 1 {
-		size.H = (paint.Round(far.Y*sc)/sc - o.Y) / k
+	if (r.Max.Y-r.Min.Y)*k*sc >= 1 {
+		r.Min.Y, r.Max.Y = edge(r.Min.Y, o.Y, shift.Y), edge(r.Max.Y, o.Y, shift.Y)
 	}
-	return size
+	return r
 }
 
 // screenAt returns where p, in s's own space, showed in the window in

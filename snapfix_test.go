@@ -123,11 +123,13 @@ func (b *fadeBox) Step(time.Duration) bool {
 }
 func (b *fadeBox) Layout(c Constraints, _ Frame, _ Children) geom.Size { return geom.Sz(100.4, 17.6) }
 func (b *fadeBox) Paint(p *paint.Painter, _ Frame, box geom.Size, _ Children) {
+	// Its springs fade only its colour.
+	defer p.Still()()
 	p.RRect(geom.Rect{Max: box.Point()}, 4, paint.Solid(fracBlue))
 }
 
-// A colour fade moves nothing: the box stays on the same whole pixels on
-// every frame of it.
+// A colour fade moves nothing: drawn under Still, the box stays on the
+// same whole pixels on every frame of it.
 func TestAColourFadeKeepsTheBoxSnapped(t *testing.T) {
 	b := &fadeBox{}
 	w, _ := slideStage(t, 2, b)
@@ -144,54 +146,72 @@ func TestAColourFadeKeepsTheBoxSnapped(t *testing.T) {
 	}
 }
 
-// A part a node's own springs move is drawn to the fraction of a pixel
-// with Unsnap, while the rest of the node stays snapped.
-type partGlider struct{ x *anim.Float }
+// springMover is a node at rest whose own spring moves what it draws: by a
+// pushed slide, by a pushed scale about its middle, or as a shape placed
+// from the spring's value.
+type springMover struct {
+	kind string
+	v    *anim.Float
+}
 
-func (g *partGlider) Step(dt time.Duration) bool { return g.x.Step(dt) }
-func (g *partGlider) Layout(c Constraints, _ Frame, _ Children) geom.Size {
+func (m *springMover) Step(dt time.Duration) bool { return m.v.Step(dt) }
+func (m *springMover) Layout(c Constraints, _ Frame, _ Children) geom.Size {
 	return geom.Sz(100.4, 17.6)
 }
-func (g *partGlider) Paint(p *paint.Painter, _ Frame, box geom.Size, _ Children) {
-	p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(fracBlue))
-	if g.x.Active() {
-		defer p.Unsnap()()
+func (m *springMover) Paint(p *paint.Painter, _ Frame, box geom.Size, _ Children) {
+	r := geom.Rect{Max: box.Point()}
+	switch m.kind {
+	case "slide":
+		defer p.Push(paint.Translate(geom.Pt(m.v.Value(), 0)))()
+	case "scale":
+		defer p.Push(paint.Scale(m.v.Value(), r.Center()))()
+	case "placed":
+		r = geom.Rc(m.v.Value(), 2, 20, 10)
 	}
-	p.RRect(geom.Rc(g.x.Value(), 2, 20, 10), 0, paint.Solid(snapRing))
+	p.RRect(r, 0, paint.Solid(fracBlue))
 }
 
-func TestAPartUnsnappedGlidesInASnappedNode(t *testing.T) {
-	g := &partGlider{x: anim.NewFloat(0)}
-	w, _ := slideStage(t, 2, g)
-	part := func() geom.Rect {
-		for _, op := range w.mustOffscreen(t).Ops() {
-			if r, ok := op.(*paint.RRectOp); ok && r.Fill == paint.Solid(snapRing) {
-				return geom.Rect{Min: r.Transform.Apply(r.Rect.Min), Max: r.Transform.Apply(r.Rect.Max)}
+// What a node's own spring moves glides: on every frame it moves, it is
+// drawn exactly where the spring puts it, between pixels, and it lands
+// with every edge on a whole pixel.
+func TestWhatANodesSpringMovesGlidesAndLandsSnapped(t *testing.T) {
+	for _, c := range []struct {
+		kind     string
+		from, to float32
+		// left is where the shape's left edge is drawn with the spring at v.
+		left func(v float32) float32
+	}{
+		{"slide", 0, 30.3, func(v float32) float32 { return 10 + v }},
+		{"scale", 1, 0.9, func(v float32) float32 { return 10 + 50.2 - 50.2*v }},
+		{"placed", 0, 40.3, func(v float32) float32 { return 10 + v }},
+	} {
+		m := &springMover{kind: c.kind, v: anim.NewFloat(c.from)}
+		w, _ := slideStage(t, 2, m)
+		m.v.Animate(c.to, anim.Spring{Response: 0.3, Damping: 1})
+		between := 0
+		for range 300 {
+			run(w, 1)
+			if !m.v.Active() {
+				break
+			}
+			got := fracOp(t, w)
+			if want := c.left(m.v.Value()); abs(got.Min.X-want) > 1e-3 {
+				t.Fatalf("%s: moving, the shape's left edge is drawn at %v, want %v, where the spring puts it", c.kind, got.Min.X, want)
+			}
+			if got.Min.X != paint.Round(got.Min.X) {
+				between++
 			}
 		}
-		t.Fatal("no part drawn")
-		return geom.Rect{}
-	}
-	g.x.Animate(40.3, anim.Spring{Response: 0.3, Damping: 1})
-	glided := false
-	for range 300 {
-		run(w, 1)
-		if fracOp(t, w) != (geom.Rect{Min: geom.Pt(10, 2), Max: geom.Pt(110, 20)}) {
-			t.Fatalf("as its part glides, the box is drawn over %v", fracOp(t, w))
+		if between < 5 {
+			t.Errorf("%s: the shape stood between pixels in %d frames of its glide", c.kind, between)
 		}
-		if !g.x.Active() {
-			break
+		got := fracOp(t, w)
+		for _, v := range []float32{got.Min.X, got.Min.Y, got.Max.X, got.Max.Y} {
+			if v != paint.Round(v) {
+				t.Errorf("%s: landed, the shape is drawn over %v, want every edge on a whole pixel", c.kind, got)
+				break
+			}
 		}
-		if got, want := part().Min.X, 10+g.x.Value(); got != want {
-			t.Fatalf("gliding, the part is drawn at x %v, want %v", got, want)
-		}
-		glided = glided || part().Min.X != paint.Round(part().Min.X)
-	}
-	if !glided {
-		t.Fatal("the part never stood between pixels")
-	}
-	if got := part().Min.X; got != 50 {
-		t.Fatalf("at rest the part is drawn at x %v, want 50", got)
 	}
 }
 
@@ -247,4 +267,20 @@ func TestAClipOnABoxEndsWhereTheBoxDoes(t *testing.T) {
 		}
 	}
 	t.Fatal("no clip drawn")
+}
+
+// A popup anchored to a node's box meets the box where it is drawn: on
+// whole pixels, though layout put its edges between them.
+func TestAPopupMeetsItsOpenerWhereItIsDrawn(t *testing.T) {
+	opener := &fracRow{}
+	w, _ := slideStage(t, 2.4, opener)
+	w.ui.OpenPopup(opener, newMenu(), PopupOptions{Anchor: geom.Rect{Max: geom.Pt(100, 17.6)}})
+	run(w, 1)
+	if len(w.ui.popups) != 1 || w.ui.popups[0].dw == nil {
+		t.Fatal("the popup's window did not open")
+	}
+	drawn := fracOp(t, w)
+	if got := popupWindow(t, w).Anchor(); got != drawn {
+		t.Fatalf("the popup is anchored to %v, want %v, where the opener is drawn", got, drawn)
+	}
 }

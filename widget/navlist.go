@@ -501,15 +501,9 @@ func (n *NavList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	}
 	if len(n.items) > 0 {
 		y := n.top(n.selected) + n.lag.Value()
-		// Gliding, the pill is drawn to the fraction of a pixel; at rest, on whole ones.
-		resnap := func() {}
-		if n.lag.Active() {
-			resnap = p.Unsnap()
-		}
 		p.RRect(geom.Rc(0, y, box.W, rowH), radius, paint.Solid(NavSelected.Get(th)))
 		mark, mw := min(NavMark.Get(th), rowH), NavMarkWidth.Get(th)
 		p.RRect(geom.Rc(0, y+(rowH-mark)/2, mw, mark), mw/2, paint.Solid(Accent.Get(th)))
-		resnap()
 	}
 	n.from, n.to = n.near(view.Min.Y), n.near(view.Max.Y)
 	for i := range n.shaped {
@@ -544,7 +538,10 @@ func (n *NavList) paintRow(p *paint.Painter, th *theme.Live, i int, r geom.Rect)
 		lit = 0
 	}
 	if lit > 0.01 {
+		// Only its colour fades, so the hover stays on whole pixels.
+		still := p.Still()
 		p.RRect(r, radius, paint.Solid(paint.Faded(NavHover.Get(th), min(lit, 1))))
+		still()
 	}
 	t := n.shaped[i]
 	if t == nil {
