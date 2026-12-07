@@ -42,10 +42,10 @@ func TestTheChosenTabTitleTakesTheSelectedFace(t *testing.T) {
 	run(2)
 	size := TextSize.Default()
 	ops := w.Offscreen().Ops()
-	if !shownIn(ops, TabSelectedFont, "Access", size) || !shownIn(ops, Font, "People", size) {
+	if !shownIn(ops, MediumFont, "Access", size) || !shownIn(ops, Font, "People", size) {
 		t.Fatal("want Access in the selected face and People in the plain one")
 	}
-	if shownIn(ops, TabSelectedFont, "People", size) {
+	if shownIn(ops, MediumFont, "People", size) {
 		t.Fatal("People, not chosen, is drawn in the selected face")
 	}
 	spans := append([][2]float32(nil), tabs.spans...)
@@ -59,7 +59,7 @@ func TestTheChosenTabTitleTakesTheSelectedFace(t *testing.T) {
 		}
 	}
 	ops = w.Offscreen().Ops()
-	if !shownIn(ops, TabSelectedFont, "People", size) || !shownIn(ops, Font, "Access", size) {
+	if !shownIn(ops, MediumFont, "People", size) || !shownIn(ops, Font, "Access", size) {
 		t.Fatal("after the move, want People in the selected face and Access in the plain one")
 	}
 }
@@ -228,7 +228,7 @@ func TestASegmentedControlCanBeAQuietDesktopSegment(t *testing.T) {
 	}
 	ops := w.Offscreen().Ops()
 	size := TextSize.Default()
-	if !shownIn(ops, SegmentedSelectedFont, "Everything", size) || !shownIn(ops, Font, "Pick windows", size) {
+	if !shownIn(ops, MediumFont, "Everything", size) || !shownIn(ops, Font, "Pick windows", size) {
 		t.Fatal("want the chosen option in the selected face and the other in the plain one")
 	}
 	for _, op := range textOps(ops) {

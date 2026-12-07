@@ -73,6 +73,32 @@ var (
 	// ButtonSquash is how far a press shrinks the button, as a fraction
 	// of its size.
 	ButtonSquash = theme.Length("button.squash", 0.035)
+	// ButtonFont is the face of a button's label. Unset, it is [MediumFont], or [Font] where a theme sets Font and
+	// leaves MediumFont, so a theme that picks another family keeps its buttons in it.
+	ButtonFont = theme.Choice[*text.Face]("button.font", nil)
+	// ButtonEdge, ButtonPrimaryEdge and ButtonDangerEdge ring a plain, a primary and a dangerous button inside its
+	// edge, ButtonEdgeWidth wide, as CSS's box-shadow: inset 0 0 0 1px does. They are clear unless a theme sets them.
+	// A ghost button's ring comes and goes with its fill.
+	ButtonEdge        = theme.Color("button.edge", color.NRGBA{})
+	ButtonPrimaryEdge = theme.Color("button.primary.edge", color.NRGBA{})
+	ButtonDangerEdge  = theme.Color("button.danger.edge", color.NRGBA{})
+	ButtonEdgeWidth   = theme.Length("button.edge.width", 1)
+	// ButtonGap is the room between a button's icon and its label. While a theme leaves it unset, it follows
+	// [IconGap], whose default, 6, it shares.
+	ButtonGap = theme.Length("button.gap", 6)
+	// ButtonSmallHeight, ButtonSmallPadding, ButtonSmallRadius and ButtonSmallIcon are the height, the room at the
+	// ends, the corners and the icon's size of a [Button] with Small set.
+	ButtonSmallHeight  = theme.TextRow("button.small.height", 28)
+	ButtonSmallPadding = theme.Length("button.small.padding", 10)
+	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
+	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
+	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
+	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
+	// more under the pointer.
+	ButtonQuietFill  = theme.Color("button.quiet", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x14})
+	ButtonQuietHover = theme.Color("button.quiet.hover", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x30})
+	ButtonQuietInk   = theme.Foreground("button.quiet.ink", color.NRGBA{R: 0xef, G: 0x6b, B: 0x62, A: 0xff})
+	ButtonQuietEdge  = theme.Color("button.quiet.edge", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x59})
 )
 
 // Dialog tokens.
@@ -128,15 +154,6 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 }
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
-// selectedFace returns t's face where a theme sets it, and else [MediumFont]'s, so an app's own medium face carries
-// through to a chosen tab or option, and to a checkbox's or a switch's label.
-func selectedFace(t theme.Token[*text.Face], th *theme.Live) *text.Face {
-	if th.Sets(t.Key()) {
-		return faceIn(t, th)
-	}
-	return faceIn(MediumFont, th)
-}
-
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	if th.Sets(t.Key()) {
 		return t.Get(th)
@@ -173,6 +190,8 @@ func Light() theme.Theme {
 		theme.Set(KeyboardFill, color.NRGBA{R: 0xd5, G: 0xd9, B: 0xe1, A: 0xff}),
 		theme.Set(KeyboardKeyFill, color.NRGBA{R: 0xb8, G: 0xbf, B: 0xcc, A: 0xff}),
 		theme.Set(TextSize, 15),
+		theme.Set(StatusOn, color.NRGBA{R: 0x1f, G: 0x9a, B: 0x5e, A: 0xff}),
+		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb8, G: 0x2e, B: 0x27, A: 0xff}),
 		theme.Set(Quick, anim.Spring{Response: 0.35, Damping: 0.9}),
 		theme.Set(Bounce, anim.Spring{Response: 0.5, Damping: 0.7}),
 		theme.Set(ButtonFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
@@ -252,7 +271,7 @@ func Light() theme.Theme {
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
-		theme.Set(ChipLead, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressChevron, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		// Text and marks that say something is wrong.
@@ -446,10 +465,10 @@ var (
 	CheckRadius = theme.Length("check.radius", 5)
 	// CheckMark is the colour of a checkbox's tick.
 	CheckMark = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's, where a theme sets them; else each is
-	// [MediumFont].
-	CheckFont  = theme.LazyChoice("check.font", text.InterMedium)
-	SwitchFont = theme.LazyChoice("switch.font", text.InterMedium)
+	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's. Unset, they are [MediumFont], or
+	// [Font] where a theme sets Font and leaves MediumFont, as a button's label is.
+	CheckFont  = theme.Choice[*text.Face]("check.font", nil)
+	SwitchFont = theme.Choice[*text.Face]("switch.font", nil)
 	// CheckLineHeight is the height of a line of a checkbox's label and detail, as CSS's line-height in px. Zero
 	// sets them at the font's own spacing.
 	CheckLineHeight = theme.TextRow("check.line.height", 0)
@@ -500,10 +519,10 @@ var (
 	// TabLine is how thick the accent line under the chosen title is.
 	TabRule = theme.Color("tab.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	TabLine = theme.Length("tab.line", 2)
-	// TabSelectedFont is the face of the chosen tab's title where a theme sets it, and else it is [MediumFont]; the
-	// others are in [Font]. Each title takes the room of the wider of the two, so the titles keep their places as the
+	// TabSelectedFont is the face of the chosen tab's title. Unset, it is [MediumFont], or [Font] where a theme sets
+	// Font and leaves MediumFont, as a button's label is. The others are in [Font]. Each title takes the room of the wider of the two, so the titles keep their places as the
 	// choice moves.
-	TabSelectedFont = theme.LazyChoice("tab.font.selected", text.InterMedium)
+	TabSelectedFont = theme.Choice[*text.Face]("tab.font.selected", nil)
 	// TabCountFill fills the badge a tab's count sits in, and TabCountInk is the count's colour. The badge takes
 	// [BadgeHeight], [BadgePadding] and [BadgeSize].
 	TabCountFill = theme.Color("tab.count.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})

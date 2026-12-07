@@ -310,7 +310,7 @@ func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if k, ok := c.below(kids, f); ok {
 		below = &k
 	}
-	return c.layout(cs, f, geom.Sz(s, s), selectedFace(CheckFont, f.Theme), CheckLineHeight.Get(f.Theme), c.Detail, below)
+	return c.layout(cs, f, geom.Sz(s, s), widgetFace(noFace, CheckFont, f.Theme), CheckLineHeight.Get(f.Theme), c.Detail, below)
 }
 
 // Paint implements [gunim.Node]: the box, the label and the detail, faint while disabled, and what goes below as it
@@ -391,7 +391,7 @@ func (s *Switch) Handle(e input.Event, u *gunim.UI) bool { return s.handle(s, e,
 
 // Layout implements [gunim.Node].
 func (s *Switch) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	return s.layout(cs, f, geom.Sz(SwitchWidth.Get(f.Theme), SwitchHeight.Get(f.Theme)), selectedFace(SwitchFont, f.Theme), 0,
+	return s.layout(cs, f, geom.Sz(SwitchWidth.Get(f.Theme), SwitchHeight.Get(f.Theme)), widgetFace(noFace, SwitchFont, f.Theme), 0,
 		"", nil)
 }
 
@@ -1109,7 +1109,7 @@ func (t *Tabs) iconRoom(i int, th *theme.Live) float32 {
 func (t *Tabs) wordRoom(i int, th *theme.Live) float32 {
 	size := TextSize.Get(th)
 	return max(t.shaped[i].shape(faceIn(Font, th), t.Titles[i], size).Advance,
-		t.shapedOn[i].shape(selectedFace(TabSelectedFont, th), t.Titles[i], size).Advance)
+		t.shapedOn[i].shape(widgetFace(noFace, TabSelectedFont, th), t.Titles[i], size).Advance)
 }
 
 // followCounts takes up Counts: a badge opens for a count that comes and

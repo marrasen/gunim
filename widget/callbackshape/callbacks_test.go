@@ -60,6 +60,8 @@ var structs = []any{
 	(*widget.AddressPlace)(nil),
 	(*widget.Align)(nil),
 	(*widget.Badge)(nil),
+	(*widget.Avatar)(nil),
+	(*widget.StatusDot)(nil),
 	(*widget.BarMenu)(nil),
 	(*widget.Box)(nil),
 	(*widget.Button)(nil),
