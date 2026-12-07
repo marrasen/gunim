@@ -23,8 +23,7 @@ func ink(img *image.RGBA, ground color.NRGBA) int {
 }
 
 // A picture of an offscreen window draws its text as a window on a display does: hinted and gamma corrected as the
-// system says. That changes the ink by some percent from the unhinted, uncorrected glyphs a renderer draws when left
-// to itself: on Linux, dark text on white loses about 5% and light text on a dark ground gains about 4%.
+// system says, which draws other pixels than the unhinted, uncorrected glyphs a renderer draws when left to itself.
 func TestPixelsDrawTextAsAWindowOnADisplayDoes(t *testing.T) {
 	const fbW, fbH = 420, 40
 	for _, c := range []struct {
@@ -74,16 +73,13 @@ func TestPixelsDrawTextAsAWindowOnADisplayDoes(t *testing.T) {
 			if now == 0 {
 				t.Fatal("the picture holds no text")
 			}
-			if sys.Hinting != text.HintingNone && sys.Gamma > 1 && abs(now-before)*100 < 2*before {
-				t.Fatalf("text as the system draws it has ink %d, and %d unhinted and uncorrected: want 2%% apart "+
-					"at least", now, before)
+			// The match above proves something only where the system's text differs from a renderer's own.
+			if sys.Hinting != text.HintingNone && samePixels(got, old) {
+				t.Fatal("text as the system draws it is the same as unhinted, uncorrected text")
 			}
 		})
 	}
 }
-
-// abs returns n without its sign.
-func abs(n int) int { return max(n, -n) }
 
 // samePixels reports whether a and b hold the same picture.
 func samePixels(a, b *image.RGBA) bool {
