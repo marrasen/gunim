@@ -141,8 +141,8 @@ func TestABoxDrawsInFewQuads(t *testing.T) {
 		{EdgeTop, [2]geom.Point{geom.Pt(0, 1)}},
 		{EdgeRight | EdgeBottom, [2]geom.Point{geom.Pt(-1, -1)}},
 		{EdgeTop | EdgeBottom, [2]geom.Point{geom.Pt(0, 1), geom.Pt(0, -1)}},
-		{EdgeTop | EdgeRight | EdgeBottom, [2]geom.Point{geom.Pt(-1, 1), geom.Pt(-1, -1)}},
-		{EdgeLeft | EdgeTop | EdgeRight, [2]geom.Point{geom.Pt(1, 1), geom.Pt(-1, 1)}},
+		{EdgeTop | EdgeRight | EdgeBottom, [2]geom.Point{geom.Pt(-1, 1), geom.Pt(0, -1)}},
+		{EdgeLeft | EdgeTop | EdgeRight, [2]geom.Point{geom.Pt(1, 1), geom.Pt(-1, 0)}},
 	} {
 		b.Sides = c.sides
 		rr = rrects(painted(b, size))
@@ -533,5 +533,65 @@ func TestBoxesAndOverlaysInAGridOrARowAreCarried(t *testing.T) {
 			t.Errorf("%s: the frame its key changed laid the boxed child out %d times, and a bare one %d",
 				name, boxed.laid-laid, bare.laid-bareLaid)
 		}
+	}
+}
+
+// A see-through edge is as strong along every side it draws, whatever the sides: no two of its inset shadows cover
+// one side twice, so no side comes out darker or lighter than another.
+func TestASeeThroughEdgeIsEvenOnEverySide(t *testing.T) {
+	fill := color.NRGBA{R: 0x20, G: 0x24, B: 0x2d, A: 0xff}
+	edge := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x80}
+	half := color.NRGBA{
+		R: uint8((int(fill.R)*0x7f + 0xff*0x80) / 0xff), G: uint8((int(fill.G)*0x7f + 0xff*0x80) / 0xff),
+		B: uint8((int(fill.B)*0x7f + 0xff*0x80) / 0xff), A: 0xff,
+	}
+	ground := NewBox(nil)
+	ground.Width, ground.Height = 400, 300
+	o := NewOverlay(ground)
+	boxes := map[Sides]*Box{}
+	for s := Sides(1); s < 16; s++ {
+		b := NewBox(nil)
+		b.Fill, b.Edge, b.Sides, b.Width, b.Height = theme.Fixed(fill), theme.Fixed(edge), s, 60, 40
+		o.Add(b, AtTopLeft, geom.Pt(float32(10+int(s-1)%5*75), float32(10+int(s-1)/5*60)))
+		boxes[s] = b
+	}
+	w, run := stage(t, &frame{child: o, size: geom.Sz(400, 300)})
+	u := stageUI(t, w, run)
+	run(2)
+	img := gunimtest.Pixels(t, w)
+	for s, b := range boxes {
+		r, _ := u.Bounds(b)
+		x0, y0, x1, y1 := int(r.Min.X), int(r.Min.Y), int(r.Max.X)-1, int(r.Max.Y)-1
+		mx, my := (x0+x1)/2, (y0+y1)/2
+		for _, side := range []struct {
+			s    Sides
+			x, y int
+		}{{EdgeTop, mx, y0}, {EdgeRight, x1, my}, {EdgeBottom, mx, y1}, {EdgeLeft, x0, my}} {
+			want, what := fill, "the fill"
+			if s&side.s != 0 {
+				want, what = half, "the edge at half strength"
+			}
+			if c := img.At(side.x, side.y); !colourNear(c, want, 6) {
+				t.Errorf("sides %04b: side %04b at %d,%d is %v, want %s, %v", s, side.s, side.x, side.y, c, what, want)
+			}
+		}
+	}
+}
+
+// A handler that mounts an overlay and inserts a child into it in the same patch shows the child on the next frame,
+// at its place.
+func TestAChildInsertedIntoAnOverlayJustMountedShows(t *testing.T) {
+	holder := Column()
+	w, run := stage(t, &frame{child: holder, size: geom.Sz(300, 200)})
+	base, badge := newSpot(100, 80), newSpot(10, 10)
+	o := NewOverlay(base)
+	do(t, w, func(u *gunim.UI) {
+		u.Insert(holder, o)
+		o.Insert(badge, AtTopRight, geom.Pt(-2, 2), u)
+	})
+	run(3)
+	at(t, badge, geom.Pt(100-10-2, 2))
+	if len(o.nodes) != 2 {
+		t.Fatalf("the overlay holds %d nodes, want its base and the badge", len(o.nodes))
 	}
 }

@@ -280,8 +280,11 @@ func devicePixels(p *paint.Painter, w float32) float32 {
 // along sides, all round where sides is zero. An inset shadow lies where
 // the box, moved by its offset, leaves it: moved left by w, the box leaves
 // a line w wide down its right side, curved round its corners as a CSS
-// border is. Two sides that meet take one shadow moved both ways; two
-// sides apart take one each, and three take two that share the middle.
+// border is. Two sides that meet take one shadow moved both ways, and two
+// sides apart take one each. Three take one moved both ways for the middle
+// side and one of its neighbours, and one for the other neighbour alone,
+// so the two meet only in a corner: a see-through edge is no darker along
+// the middle side than along the others.
 func edgeInsets(sides Sides, w float32, c color.NRGBA) [2]paint.Shadow {
 	sides &= EdgeTop | EdgeRight | EdgeBottom | EdgeLeft
 	if sides == 0 || sides == EdgeTop|EdgeRight|EdgeBottom|EdgeLeft {
@@ -319,7 +322,7 @@ func edgeInsets(sides Sides, w float32, c color.NRGBA) [2]paint.Shadow {
 		}
 		if sides == middle|others {
 			one, two := others&(EdgeTop|EdgeLeft), others&(EdgeBottom|EdgeRight)
-			return [2]paint.Shadow{shadow(middle | one), shadow(middle | two)}
+			return [2]paint.Shadow{shadow(middle | one), shadow(two)}
 		}
 	}
 	// One side, or two that meet.

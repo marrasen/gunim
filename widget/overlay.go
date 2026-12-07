@@ -77,9 +77,10 @@ func (o *Overlay) Add(n gunim.Node, at Align, offset geom.Point) *Overlay {
 
 // Insert puts n over the base at at, moved by offset, over the children
 // there now, in an overlay that may be mounted. It shows at its place at
-// once. With a nil u it is [Overlay.Add].
+// once. Where u does not hold the overlay, as with a nil u, it is
+// [Overlay.Add].
 func (o *Overlay) Insert(n gunim.Node, at Align, offset geom.Point, u *gunim.UI) {
-	if u == nil || o.pass == 0 {
+	if !u.Holds(o) {
 		o.Add(n, at, offset)
 		return
 	}
