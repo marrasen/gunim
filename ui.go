@@ -2549,10 +2549,8 @@ type UI struct {
 	// unsnapped counts the nodes drawn where layout put them, off the
 	// pixels, as they moved; see UI.snapPlace.
 	unsnapped int
-	// measuring counts the [Child.Measure] calls under way, and shortcuts
-	// the measures that gave a size kept from before, with no layout.
+	// measuring counts the [Child.Measure] calls under way.
 	measuring int
-	shortcuts uint64
 	// themeMoved is the frame in which the window's theme last moved.
 	themeMoved uint64
 	// pending holds intents the application has yet to take. See

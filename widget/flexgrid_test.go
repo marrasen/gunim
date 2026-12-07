@@ -508,3 +508,26 @@ func TestAChildCentredInAGrowingRowKeepsUpOnEveryFrame(t *testing.T) {
 		}
 	}
 }
+
+// A button in a Column that a Row stretches, or that a Grid measures
+// before it lays it out, takes a click: the Column and all in it are laid
+// out, at their places.
+func TestAButtonInAStretchedOrMeasuredColumnTakesAClick(t *testing.T) {
+	for _, grid := range []bool{false, true} {
+		b := NewButton("Go")
+		clicks := 0
+		b.OnClick = func(*gunim.UI) gunim.Intent { clicks++; return nil }
+		col := Column(b, newSpot(100, 120))
+		tall := newSpot(100, 20)
+		var root gunim.Node = Row(col, tall).Align(col, CrossStretch)
+		if grid {
+			root = NewGrid([]Track{Auto(), Auto()}, col, tall)
+		}
+		w, run := stage(t, &frame{child: &open{child: root, w: 400}, size: geom.Sz(400, 300)})
+		run(3)
+		clickAt(w, run, geom.Pt(15, 12))
+		if clicks != 1 {
+			t.Errorf("in a grid %v: a click on the button gave %d clicks", grid, clicks)
+		}
+	}
+}

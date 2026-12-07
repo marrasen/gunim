@@ -126,7 +126,7 @@ type Flex struct {
 	places, moved             []geom.Point
 	// measured are the constraints a child stretched later was measured
 	// at.
-	measured []gunim.Constraints
+	measured []gunim.Constraints // for a Steady child; zero for the rest
 }
 
 // flexSpot is a child's place, the size it was last laid out at, and the
@@ -342,13 +342,18 @@ func (f *Flex) cameOrWent(kids gunim.Children) bool {
 	return false
 }
 
-// lay lays kid out within cs, or only measures it where [Flex.stretch]
-// lays it out later, at the Flex's extent across: each child is laid out
-// once a frame, so a [gunim.Steady] one can be carried.
+// lay lays kid out within cs. A [gunim.Steady] child that [Flex.stretch]
+// lays out later, at the Flex's extent across, is only measured, so it is
+// laid out once a frame and can be carried. Any other child is laid out
+// now, and again by stretch only where the line is longer: a measure would
+// cost it a layout of its own.
 func (f *Flex) lay(i int, kid gunim.Child, cs gunim.Constraints, maxCross float32) geom.Size {
+	f.measured[i] = gunim.Constraints{}
 	if f.stretchesLater(kid.Node(), maxCross) {
-		f.measured[i] = cs
-		return kid.Measure(cs)
+		if _, steady := kid.Node().(gunim.Steady); steady {
+			f.measured[i] = cs
+			return kid.Measure(cs)
+		}
 	}
 	return kid.Layout(cs)
 }
@@ -372,9 +377,10 @@ func scratch[T any](s []T, n int) []T {
 }
 
 // stretch lays out, at the Flex's extent across, each child that
-// [CrossStretch] stretches to an extent known only now, and that was only
-// measured so far: one in a Flex with no bound across, or one stretched
-// alone by [Flex.Align].
+// [CrossStretch] stretches to an extent known only now: one in a Flex with
+// no bound across, or one stretched alone by [Flex.Align]. A Steady child
+// was only measured so far, and is laid out now; any other is laid out
+// again only where the line is longer than it.
 func (f *Flex) stretch(c gunim.Constraints, kids gunim.Children, sizes []geom.Size) {
 	line := f.line(c, sizes)
 	for i, s := range sizes {
@@ -382,11 +388,14 @@ func (f *Flex) stretch(c gunim.Constraints, kids gunim.Children, sizes []geom.Si
 		if !f.stretchesLater(kid.Node(), f.cross(c.Max)) {
 			continue
 		}
+		_, steady := kid.Node().(gunim.Steady)
 		if abs32(f.cross(s)-line) < sameSpot {
-			// As long as the line already: as measured, which may have laid
-			// it out in full.
-			sizes[i] = kid.Layout(f.measured[i])
-			continue
+			if steady {
+				// As long as the line already: laid out as measured, which
+				// carries it where it was carried before.
+				sizes[i] = kid.Layout(f.measured[i])
+			}
+			continue // laid out already
 		}
 		var cs gunim.Constraints
 		cs.Min = f.size(room(f.main(s)), room(line))
