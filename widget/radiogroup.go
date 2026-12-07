@@ -487,10 +487,15 @@ func (g *RadioGroup) paintCard(p *paint.Painter, th *theme.Live, i int) {
 		fill = anim.Mix(anim.ColorCodec, fill, ButtonHover.Get(th), min(lit, 1)*(1-chosen)*RadioHover.Get(th))
 	}
 	border := anim.Mix(anim.ColorCodec, orSet(th, RadioEdge, FieldBorder), accent, chosen)
-	edge := RadioEdgeWidth.Get(th) + (RadioEdgeChosen.Get(th)-RadioEdgeWidth.Get(th))*chosen
-	// The edge runs inside the card, as CSS's inset ring does.
-	p.RRectStroke(card.Inset(geom.Uniform(edge/2)), max(0, radius-edge/2), paint.Solid(fill),
-		paint.Stroke{Width: edge, Color: border})
+	// The edge runs inside the card, as a Box's does: whole device pixels at rest, and the chosen card's ring as wide
+	// as it is asked for, as CSS's inset ring is.
+	edge := devicePixels(p, RadioEdgeWidth.Get(th))
+	edge += (RadioEdgeChosen.Get(th) - edge) * chosen
+	op := paint.RRectOp{Rect: card, Radius: radius, Fill: paint.Solid(fill)}
+	if border.A > 0 && edge > 0 {
+		op.Inset = edgeInsets(0, edge, border)
+	}
+	p.DrawRRect(op)
 
 	l := g.look
 	in := card.Inset(l.pad)
