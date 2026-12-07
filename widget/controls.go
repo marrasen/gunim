@@ -3,6 +3,7 @@ package widget
 import (
 	"image/color"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -11,6 +12,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -262,8 +264,8 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 
 	// The knob, inset from the track, widens under a press toward the
 	// side it is heading for.
-	inset := float32(3)
-	d := h - 2*inset
+	inset := SwitchInset.Get(th)
+	d := max(0, h-2*inset)
 	stretch := d * 0.3 * s.squash.Value()
 	x := track.Min.X + inset + (w-2*inset-d-stretch)*on
 	knob := geom.Rc(x, track.Min.Y+inset, d+stretch, d)
@@ -314,6 +316,10 @@ type Slider struct {
 	Gradient []color.NRGBA
 	// Fill, where set, colours the fill in place of [Accent].
 	Fill color.NRGBA
+	// Ticks marks values along the track: a short mark under the track at each tick between its ends, and the
+	// tick's label, where it has one, under the slider's row, centred on the tick and kept inside the slider. A
+	// fader shows them to the right of its track. A tick outside the range is left out.
+	Ticks []SliderTick
 
 	value float32
 	// drag is the value a drag has carried the knob to, unclamped, and
@@ -327,6 +333,15 @@ type Slider struct {
 	size geom.Size
 	// row is the label of the row the slider is in, which names it where Label is empty.
 	row string
+	// tickRuns holds each tick's label, shaped.
+	tickRuns []shapedText
+}
+
+// SliderTick is a value marked on a [Slider]'s track: At, in the slider's units, and the Label shown at it, which may
+// be empty.
+type SliderTick struct {
+	At    float32
+	Label string
 }
 
 // NewSlider returns a slider from lo to hi, at lo.
@@ -430,19 +445,24 @@ func (s *Slider) passesStep(a, b float32) bool {
 	return at(a) != at(b) || s.Snap > 0
 }
 
+// inset returns how far in from each end the track starts: [SliderInset] where the theme sets it, and else half the
+// knob.
+func (s *Slider) inset(th *theme.Live) float32 {
+	return setOr(SliderInset, th, KnobSize.Get(th)/2)
+}
+
 // trackLength returns how far the knob travels from Min to Max.
 func (s *Slider) trackLength(th *theme.Live) float32 {
-	k := KnobSize.Get(th)
 	if s.Axis == Vertical {
-		return max(s.size.H-k, 1)
+		return max(s.size.H-2*s.inset(th), 1)
 	}
-	return max(s.size.W-k, 1)
+	return max(s.size.W-2*s.inset(th), 1)
 }
 
 // onKnob reports whether pos is on the knob, with a little room round it.
 func (s *Slider) onKnob(pos geom.Point, th *theme.Live) bool {
 	k := KnobSize.Get(th) / 2
-	at := k + s.at.Value()*s.trackLength(th)
+	at := s.inset(th) + s.at.Value()*s.trackLength(th)
 	d := pos.X - at
 	if s.Axis == Vertical {
 		d = pos.Y - (s.size.H - at)
@@ -452,14 +472,36 @@ func (s *Slider) onKnob(pos geom.Point, th *theme.Live) bool {
 
 // valueAt returns the value at a point in the slider's space.
 func (s *Slider) valueAt(pos geom.Point, th *theme.Live) float32 {
-	k := KnobSize.Get(th) / 2
+	e, length := s.inset(th), s.trackLength(th)
 	if s.Axis == Vertical {
 		// The track runs up the slider, so the top of it is Max.
-		h := max(s.size.H-2*k, 1)
-		return s.Min + (1-max(0, min((pos.Y-k)/h, 1)))*(s.Max-s.Min)
+		return s.Min + (1-max(0, min((pos.Y-e)/length, 1)))*(s.Max-s.Min)
 	}
-	w := max(s.size.W-2*k, 1)
-	return s.Min + max(0, min((pos.X-k)/w, 1))*(s.Max-s.Min)
+	return s.Min + max(0, min((pos.X-e)/length, 1))*(s.Max-s.Min)
+}
+
+// tickRoom returns the room the ticks' labels take beside the slider's row: under it, with the gap, or, on a
+// fader, to its right. It is 0 where no tick has a label.
+func (s *Slider) tickRoom(th *theme.Live) float32 {
+	if len(s.tickRuns) != len(s.Ticks) {
+		s.tickRuns = make([]shapedText, len(s.Ticks))
+	}
+	room := float32(0)
+	for i, tk := range s.Ticks {
+		if tk.Label == "" {
+			continue
+		}
+		run := s.tickRuns[i].shape(faceIn(Font, th), tk.Label, SliderTickSize.Get(th))
+		if s.Axis == Vertical {
+			room = max(room, run.Advance)
+		} else {
+			room = max(room, run.Height())
+		}
+	}
+	if room == 0 {
+		return 0
+	}
+	return SliderTickGap.Get(th) + room
 }
 
 // DragsTouch implements [gunim.TouchDragger]: a finger on the thumb
@@ -583,19 +625,20 @@ func (s *Slider) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 		}
 	}
 	s.follow(f.Theme)
+	ticks := s.tickRoom(f.Theme)
 	if s.Axis == Vertical {
 		h := c.Max.H
 		if h <= 0 {
 			h = FieldWidth.Get(f.Theme)
 		}
-		s.size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme), h))
+		s.size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme)+ticks, h))
 		return s.size
 	}
 	w := c.Max.W
 	if w <= 0 {
 		w = FieldWidth.Get(f.Theme)
 	}
-	s.size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)))
+	s.size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)+ticks))
 	return s.size
 }
 
@@ -613,16 +656,22 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 
 	var whole, filled geom.Rect
 	var centre geom.Point
+	e, ticks := s.inset(th), s.tickRoom(th)
+	// The track and the fill keep their rows, or a fader's their columns, as the knob moves: only the fill's end
+	// glides.
+	unstill := p.StillY()
 	if s.Axis == Vertical {
-		x := box.W / 2
-		y0, y1 := box.H-k/2, k/2 // the bottom of the track is Min
+		unstill()
+		unstill = p.StillX()
+		x := (box.W - ticks) / 2
+		y0, y1 := box.H-e, e // the bottom of the track is Min
 		y := y0 + (y1-y0)*at
 		whole = geom.Rect{Min: geom.Pt(x-track/2, y1), Max: geom.Pt(x+track/2, y0)}
 		filled = geom.Rect{Min: geom.Pt(x-track/2, y), Max: geom.Pt(x+track/2, y0)}
 		centre = geom.Pt(x, y)
 	} else {
-		y := box.H / 2
-		x0, x1 := k/2, box.W-k/2
+		y := (box.H - ticks) / 2
+		x0, x1 := e, box.W-e
 		x := x0 + (x1-x0)*at
 		whole = geom.Rect{Min: geom.Pt(x0, y-track/2), Max: geom.Pt(x1, y+track/2)}
 		filled = geom.Rect{Min: geom.Pt(x0, y-track/2), Max: geom.Pt(x, y+track/2)}
@@ -662,17 +711,65 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		p.RRect(whole, track/2, paint.Solid(SwitchOff.Get(th)))
 		p.RRect(filled, track/2, paint.Solid(accent))
 	}
+	unstill()
+	if len(s.Ticks) > 0 {
+		s.paintTicks(p, box, whole, ticks, th)
+	}
 
 	grow := 1 + 0.2*max(s.hover.Value(), 0)
 	d := k * grow
 	knob := geom.Rc(centre.X-d/2, centre.Y-d/2, d, d)
+	if halo := KnobHalo.Get(th); halo > 0 {
+		p.RRect(knob.Inset(geom.Uniform(-halo)), d/2+halo, paint.Solid(fadedBy(accent, KnobHaloTint.Get(th))))
+	}
 	s.paintRing(p, knob, d/2, th)
 	p.ShadowRRect(knob, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: KnobShadow.Get(th)})
 }
 
+// paintTicks draws the ticks along the track whole: a mark under the track at each tick between its ends, and the
+// labels, in the room ticks beside the slider's row. A label sits centred on its tick, moved inside the slider where
+// that would put it past an end, so the first and the last line up with the slider's ends.
+func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ticks float32, th *theme.Live) {
+	// The ticks stand still as the knob moves.
+	defer p.Still()()
+	track := SliderTrack.Get(th)
+	long, mark, ink := SliderTickLength.Get(th), SliderTickMark.Get(th), SliderTickInk.Get(th)
+	for i, tk := range s.Ticks {
+		if s.Max <= s.Min || tk.At < s.Min || tk.At > s.Max {
+			continue
+		}
+		at := s.fracOf(tk.At)
+		var run text.Run
+		if tk.Label != "" && i < len(s.tickRuns) {
+			run = s.tickRuns[i].run
+		}
+		if s.Axis == Vertical {
+			y := whole.Max.Y + (whole.Min.Y-whole.Max.Y)*at
+			if at > 0 && at < 1 {
+				p.RRect(geom.Rc(whole.Max.X+track/2, y-track/4, long, track/2), track/4, paint.Solid(mark))
+			}
+			if run.Face != nil {
+				ly := max(0, min(y-run.Height()/2, box.H-run.Height()))
+				run.Paint(p, geom.Pt(box.W-ticks+SliderTickGap.Get(th), ly), ink)
+			}
+			continue
+		}
+		x := whole.Min.X + (whole.Max.X-whole.Min.X)*at
+		if at > 0 && at < 1 {
+			p.RRect(geom.Rc(x-track/4, whole.Max.Y+track/2, track/2, long), track/4, paint.Solid(mark))
+		}
+		if run.Face != nil {
+			lx := max(0, min(x-run.Advance/2, box.W-run.Advance))
+			run.Paint(p, geom.Pt(lx, box.H-ticks+SliderTickGap.Get(th)), ink)
+		}
+	}
+}
+
 // Tabs shows one of several pages under a row of titles. The line under
-// the chosen title glides to the next one, and the new page slides in
-// from the side it lies on while the old one fades.
+// the chosen title glides to the next one, lighting each title it
+// reaches, and the new page slides in from the side it lies on while the
+// old one fades. [NewTabBar] makes the row of titles alone, for an app
+// that shows what goes with each tab itself.
 //
 // The row of titles takes focus, and then the arrow keys, Home and End
 // choose a tab. A click on a title chooses it.
@@ -684,20 +781,29 @@ type Tabs struct {
 	Titles []string
 	// Icons shows an icon before each title, in the title's colour, and may be shorter than Titles.
 	Icons []*icon.Icon
+	// Counts shows a number in a small badge after each title, such as how many people are in; zero shows none. It
+	// may be shorter than Titles. A badge that comes or goes opens or closes its room, and the titles after it glide.
+	Counts []int
 	// Disabled lists the tabs that cannot be chosen now, in order, and may
 	// be shorter than Titles. They are drawn faint.
 	Disabled []bool
 	// OnChange runs on the UI goroutine when the user chooses a tab; a
 	// non-nil result is sent to the application as the tabs' intent.
 	OnChange func(i int, u *gunim.UI) gunim.Intent
-	// Inset, when set, keeps the titles and the line under them that
-	// far in from the left and the right: the first title's words start
-	// at it, and the line ends there, so they line up with a page whose
-	// content is inset as far. The pages keep the whole width.
+	// Inset, when set, keeps the titles that far in from the left and the
+	// right: the first title's words start at it, so they line up with a
+	// page whose content is inset as far. The pages keep the whole width.
 	Inset theme.Token[float32]
+	// RuleInset, when set, keeps the rule along the bottom of the titles
+	// that far in from the left and the right. Unset, the rule runs the
+	// whole width.
+	RuleInset theme.Token[float32]
 
 	bar   *tabBar
 	pages []gunim.Node
+	// bare is set on a row of titles made with no pages: every title can
+	// be chosen, and the tabs are as tall as the titles.
+	bare bool
 	// count is how many pages there are: those given, and those inserted
 	// since, as the views mounted under the tabs' view are. laidPages
 	// holds them all, as at the last layout.
@@ -708,17 +814,23 @@ type Tabs struct {
 	// page comes from: 1 from the right, -1 from the left.
 	prev int
 	from float32
-	// line is the indicator's place, left and right edges; slide runs
-	// from 0 to 1 as the new page arrives.
-	line  *anim.Point
-	slide *anim.Float
-	ring  *anim.Float
-	laid  bool
+	// line is the indicator's place, left and right edges, and lineAt
+	// the tab it last headed for; slide runs from 0 to 1 as the new page
+	// arrives.
+	line   *anim.Point
+	lineAt int
+	slide  *anim.Float
+	ring   *anim.Float
+	laid   bool
 
-	shaped []shapedText
-	// spans holds each title's left and right edge.
-	spans [][2]float32
-	head  float32
+	// shaped and shapedOn hold each title in [Font] and in
+	// [TabSelectedFont], and badges each title's count badge.
+	shaped, shapedOn []shapedText
+	badges           []tabCount
+	// spans holds each title's left and right edge, and inner the edges
+	// of its icon, words and count, inside the padding.
+	spans, inner [][2]float32
+	head         float32
 
 	// off is how far the titles are scrolled left, and offTo where they are going. room is the row's width and
 	// wide the titles', from the last layout. shown is the tab last brought into view, or -1.
@@ -728,6 +840,15 @@ type Tabs struct {
 	shown      int
 }
 
+// tabCount is the badge after a tab's title: shown runs from 0 to 1 as
+// it opens, and n is the count it shows, kept while it closes.
+type tabCount struct {
+	shown *anim.Float
+	n     int
+	words string
+	run   shapedText
+}
+
 // NewTabs returns tabs showing pages under titles, the first chosen.
 // The two lists pair up in order.
 func NewTabs(titles []string, pages ...gunim.Node) *Tabs {
@@ -735,6 +856,16 @@ func NewTabs(titles []string, pages ...gunim.Node) *Tabs {
 		off: anim.NewFloat(0), shown: -1}
 	t.bar = &tabBar{t: t}
 	t.Add(t.line, t.slide, t.ring, t.off)
+	return t
+}
+
+// NewTabBar returns a row of titles with no pages, the first chosen, for
+// an app that shows what goes with the chosen tab itself, from OnChange
+// or Selected. It is as tall as the titles.
+func NewTabBar(titles ...string) *Tabs {
+	t := NewTabs(titles)
+	t.bare = true
+	t.count = len(titles)
 	return t
 }
 
@@ -755,6 +886,11 @@ func (t *Tabs) SetSelected(i int, u *gunim.UI) {
 	if !t.laid || u == nil {
 		t.selected, t.prev, t.laid = i, -1, false
 		t.slide.Jump(1)
+		return
+	}
+	if t.bare {
+		t.selected = i
+		u.Invalidate()
 		return
 	}
 	t.prev, t.from = t.selected, 1
@@ -820,6 +956,60 @@ func (t *Tabs) iconRoom(i int, th *theme.Live) float32 {
 	return IconSize.Get(th) + IconGap.Get(th)
 }
 
+// wordRoom is the room tab i's title takes: as wide as the wider of its
+// two faces, so it keeps its place as it is chosen and left.
+func (t *Tabs) wordRoom(i int, th *theme.Live) float32 {
+	size := TextSize.Get(th)
+	return max(t.shaped[i].shape(faceIn(Font, th), t.Titles[i], size).Advance,
+		t.shapedOn[i].shape(faceIn(TabSelectedFont, th), t.Titles[i], size).Advance)
+}
+
+// followCounts takes up Counts: a badge opens for a count that comes and
+// closes for one that goes, and jumps there before the first layout.
+func (t *Tabs) followCounts(th *theme.Live) {
+	for len(t.badges) < len(t.Titles) {
+		c := tabCount{shown: anim.NewFloat(0)}
+		t.Add(c.shown)
+		t.badges = append(t.badges, c)
+	}
+	for i := range t.Titles {
+		c := &t.badges[i]
+		n := 0
+		if i < len(t.Counts) {
+			n = t.Counts[i]
+		}
+		if n > 0 && n != c.n {
+			c.n, c.words = n, strconv.Itoa(n)
+		}
+		on := anim.OnOff(n > 0)
+		switch {
+		case !t.laid:
+			c.shown.Jump(on)
+		case c.shown.Target() != on:
+			c.shown.Animate(on, Settle.Get(th))
+		}
+	}
+}
+
+// badge returns how wide tab i's count badge is when open, with its run, or 0 where it has never had a count.
+func (t *Tabs) badge(i int, th *theme.Live) (float32, text.Run) {
+	if i >= len(t.badges) || t.badges[i].n <= 0 {
+		return 0, text.Run{}
+	}
+	c := &t.badges[i]
+	run := c.run.shape(faceIn(Font, th), c.words, BadgeSize.Get(th))
+	return max(run.Advance+2*BadgePadding.Get(th), BadgeHeight.Get(th)), run
+}
+
+// countRoom is the room tab i's count badge takes after its title, with the gap, as far as it has opened.
+func (t *Tabs) countRoom(i int, th *theme.Live) float32 {
+	w, _ := t.badge(i, th)
+	if w == 0 {
+		return 0
+	}
+	return (w + IconGap.Get(th)) * min(max(t.badges[i].shown.Value(), 0), 1)
+}
+
 // tabBar is the row of titles.
 type tabBar struct {
 	t     *Tabs
@@ -845,9 +1035,20 @@ func (b *tabBar) titleAt(pos geom.Point) int {
 func (b *tabBar) Focusable() bool { return true }
 
 // Step implements [gunim.Stepper]. The tabs step the springs the bar
-// draws by; the bar says they move, so the underline and the scrolled
-// titles glide, and land on whole pixels.
-func (b *tabBar) Step(time.Duration) bool { return b.t.line.Active() || b.t.off.Active() }
+// draws by; the bar says they move, so the underline, the scrolled
+// titles and the badges that open glide, and land on whole pixels.
+func (b *tabBar) Step(time.Duration) bool {
+	t := b.t
+	if t.line.Active() || t.off.Active() {
+		return true
+	}
+	for i := range t.badges {
+		if t.badges[i].shown.Active() {
+			return true
+		}
+	}
+	return false
+}
 
 // Handle implements [gunim.Handler]. It takes the clicks on the titles
 // and the keys. A click chooses the title it lets go on, the one it
@@ -914,13 +1115,16 @@ func (b *tabBar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	pad := TabPadding.Get(th)
 	if len(t.shaped) != len(t.Titles) {
 		t.shaped = make([]shapedText, len(t.Titles))
+		t.shapedOn = make([]shapedText, len(t.Titles))
 	}
-	t.spans = t.spans[:0]
-	x := max(0, t.inset(th)-pad)
-	for i, s := range t.Titles {
-		w := t.shaped[i].shape(faceIn(Font, th), s, TextSize.Get(th)).Advance + 2*pad + t.iconRoom(i, th)
-		t.spans = append(t.spans, [2]float32{x, x + w})
-		x += w
+	t.followCounts(th)
+	t.spans, t.inner = t.spans[:0], t.inner[:0]
+	x := max(0, t.inset(th)-pad.Left)
+	for i := range t.Titles {
+		w := t.iconRoom(i, th) + t.wordRoom(i, th) + t.countRoom(i, th)
+		t.spans = append(t.spans, [2]float32{x, x + pad.Left + w + pad.Right})
+		t.inner = append(t.inner, [2]float32{x + pad.Left, x + pad.Left + w})
+		x += pad.Left + w + pad.Right
 	}
 	// Titles cut short of the chosen tab leave the last of them chosen,
 	// its line under it at once.
@@ -928,14 +1132,19 @@ func (b *tabBar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	if n := len(t.spans); n > 0 && t.selected >= n {
 		t.selected, t.prev, t.shown, cut = n-1, -1, n-1, true
 	}
-	if t.selected < len(t.spans) {
-		sp := t.spans[t.selected]
-		to := geom.Pt(sp[0]+pad, sp[1]-pad)
-		if t.laid && !cut {
-			t.line.Animate(to, Bounce.Get(th))
-		} else {
+	if t.selected < len(t.inner) {
+		in := t.inner[t.selected]
+		to := geom.Pt(in[0], in[1])
+		switch {
+		case !t.laid || cut:
 			t.line.Jump(to)
+		case t.selected == t.lineAt && !t.line.Active():
+			// Landed, the line keeps to its title as a badge before it opens or closes.
+			t.line.Jump(to)
+		default:
+			t.line.Animate(to, Bounce.Get(th))
 		}
+		t.lineAt = t.selected
 	}
 	w := c.Max.W
 	if w <= 0 {
@@ -947,12 +1156,20 @@ func (b *tabBar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	return geom.Sz(w, t.head)
 }
 
-// inset returns how far in the titles and their line keep, or zero.
+// inset returns how far in the titles keep, or zero.
 func (t *Tabs) inset(th *theme.Live) float32 {
 	if t.Inset.Key() == "" {
 		return 0
 	}
 	return t.Inset.Get(th)
+}
+
+// ruleInset returns how far in the rule under the titles keeps, or zero.
+func (t *Tabs) ruleInset(th *theme.Live) float32 {
+	if t.RuleInset.Key() == "" {
+		return 0
+	}
+	return t.RuleInset.Get(th)
 }
 
 // tabsRoom is the room the row leaves beside a title it brings into view, so the next title's edge shows.
@@ -998,9 +1215,9 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	t := b.t
 	th := f.Theme
 	pad := TabPadding.Get(th)
-	in := t.inset(th)
+	in := t.ruleInset(th)
 	unstill := p.Still()
-	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(FieldBorder.Get(th)))
+	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(TabRule.Get(th)))
 	unstill()
 	if t.wide > t.room {
 		// The titles fade where more of them lie past the edge.
@@ -1009,24 +1226,48 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 			Fade: geom.Insets{Left: fadeFor(at, fade), Right: fadeFor(t.wide-t.room-at, fade)}})()
 	}
 	defer p.Push(paint.Translate(geom.Pt(-t.off.Value(), 0)))()
+	line := t.line.Value()
+	mid := pad.Top + (t.head-pad.Top-pad.Bottom)/2
+	dim, strong := Placeholder.Get(th), Ink.Get(th)
 	for i := range t.Titles {
-		run := t.shaped[i].run
-		ink := Placeholder.Get(th)
-		switch {
-		case flag(t.Disabled, i):
-			ink.A /= 3
-		case i == t.selected:
-			ink = Ink.Get(th)
+		if i >= len(t.inner) {
+			break
 		}
-		x := t.spans[i][0] + pad
+		in := t.inner[i]
+		// A title lights as the line comes under it, and dims as it leaves.
+		lit := covered(in[0], in[1]-in[0], line.X, line.Y-line.X)
+		ink := anim.Mix(anim.ColorCodec, dim, strong, lit)
+		if flag(t.Disabled, i) {
+			ink, lit = dim, 0
+			ink.A /= 3
+		}
+		x := in[0]
 		if ic := t.icon(i); ic != nil {
 			s := IconSize.Get(th)
-			drawIcon(p, th, ic, geom.Rc(x, (t.head-s)/2, s, s), ink, 1)
+			drawIcon(p, th, ic, geom.Rc(x, mid-s/2, s, s), ink, 1)
+			x += s + IconGap.Get(th)
 		}
-		run.Paint(p, geom.Pt(x+t.iconRoom(i, th), (t.head-run.Height())/2), ink)
+		room := t.wordRoom(i, th)
+		// The title in its two faces, each where it is centred in the room of the wider: the chosen face fades in as
+		// the title lights.
+		for _, r := range [2]struct {
+			run  text.Run
+			show float32
+		}{{t.shaped[i].run, 1 - lit}, {t.shapedOn[i].run, lit}} {
+			if c := fadedBy(ink, r.show); c.A > 0 {
+				r.run.Paint(p, geom.Pt(x+(room-r.run.Advance)/2, mid-r.run.Height()/2), c)
+			}
+		}
+		x += room
+		if open := t.countRoom(i, th); open > 0 {
+			t.paintCount(p, i, geom.Pt(x+IconGap.Get(th), mid), open-IconGap.Get(th), flag(t.Disabled, i), th)
+		}
 	}
-	line := t.line.Value()
-	p.RRect(geom.Rect{Min: geom.Pt(line.X, t.head-2.5), Max: geom.Pt(line.Y, t.head-0.5)}, 1, paint.Solid(Accent.Get(th)))
+	// The line slides along and keeps its rows: only its ends glide.
+	thick := TabLine.Get(th)
+	unstill = p.StillY()
+	p.RRect(geom.Rect{Min: geom.Pt(line.X, t.head-thick), Max: geom.Pt(line.Y, t.head)}, thick/2, paint.Solid(Accent.Get(th)))
+	unstill()
 	if r := t.ring.Value(); r > 0.01 && t.selected < len(t.spans) {
 		if !t.off.Active() {
 			// The ring only fades, so it stays on whole pixels.
@@ -1037,12 +1278,32 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	}
 }
 
+// paintCount draws tab i's count badge, its left end at the left of at and centred on its height, open px of it
+// shown as it opens or closes.
+func (t *Tabs) paintCount(p *paint.Painter, i int, at geom.Point, open float32, faint bool, th *theme.Live) {
+	full, run := t.badge(i, th)
+	h := BadgeHeight.Get(th)
+	r := geom.Rc(at.X, at.Y-h/2, open, h)
+	if open < full {
+		defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: min(max(open/full, 0), 1), Clip: true})()
+	}
+	fill, ink := TabCountFill.Get(th), TabCountInk.Get(th)
+	if faint {
+		ink.A /= 3
+	}
+	p.RRect(geom.Rc(at.X, at.Y-h/2, full, h), h/2, paint.Solid(fill))
+	run.Paint(p, geom.Pt(at.X+(full-run.Advance)/2, at.Y-run.Height()/2), ink)
+}
+
 // Layout implements [gunim.Node]. The titles sit in a row across the
 // top; the page shown, and the one sliding out, are laid out below them
 // at the size left. The other pages stay mounted, unlaid, and so keep
 // their state and their scroll.
 func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	t.count = kids.Len() - 1
+	if t.bare {
+		t.count = len(t.Titles)
+	}
 	t.laidPages = t.laidPages[:0]
 	for i := 1; i < kids.Len(); i++ {
 		t.laidPages = append(t.laidPages, kids.At(i).Node())
@@ -1050,6 +1311,9 @@ func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	bar := kids.At(0)
 	bs := bar.Layout(gunim.Constraints{Max: geom.Sz(c.Max.W, 0)})
 	bar.Place(geom.Point{})
+	if t.bare {
+		return c.Constrain(bs)
+	}
 	size := c.Max
 	if size.W <= 0 {
 		size.W = bs.W
@@ -1079,6 +1343,9 @@ func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 // Paint implements [gunim.Node].
 func (t *Tabs) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.Children) {
 	kids.At(0).Paint(p)
+	if t.bare {
+		return
+	}
 
 	// The pages, clipped below the titles: the old one fading where it
 	// was, the new one sliding in over it.

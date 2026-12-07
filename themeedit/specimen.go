@@ -37,7 +37,7 @@ const twoColumnWidth = 560
 
 func newSpecimen() *specimen {
 	s := &specimen{}
-	s.tabs = widget.NewTabs([]string{"Notes", "Files", "Shared"}, widget.NewSpacer(), widget.NewSpacer(), widget.NewSpacer())
+	s.tabs = widget.NewTabBar("Notes", "Files", "Shared")
 	s.name = widget.NewTextField()
 	s.name.SetText("Groceries for Saturday", nil)
 	s.search = widget.NewTextField()
@@ -89,7 +89,8 @@ func (s *specimen) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	}
 	// The left column: the fields, the switch and the check, the
 	// drop-down, and in two columns the buttons.
-	y := ts.H
+	// The fields start the tabs' gap below their line, where a page would.
+	y := ts.H + widget.TabGap.Get(th)
 	y += at(1, left, y, colW).H + gap
 	y += at(2, left, y, colW).H + gap
 	sw := at(3, left, y, 0)

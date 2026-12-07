@@ -25,7 +25,7 @@ func TestTabsShowAnIconBeforeEachTitle(t *testing.T) {
 		if wide-was != room {
 			t.Errorf("tab %d is %v wider with its icon, want %v", i, wide-was, room)
 		}
-		if x := ms[i].Rect.Min.X; x != tabs.spans[i][0]+TabPadding.Default() {
+		if x := ms[i].Rect.Min.X; x != tabs.spans[i][0]+TabPadding.Default().Left {
 			t.Errorf("tab %d's icon is at %v, want at its padding", i, x)
 		}
 	}
@@ -33,7 +33,7 @@ func TestTabsShowAnIconBeforeEachTitle(t *testing.T) {
 		t.Fatalf("the icons are %v and %v, want the chosen one in ink and the other dim", ms[0].Color, ms[1].Color)
 	}
 	click(w, tabs.spans[1][0]+room+10, tabs.head/2)
-	run(30)
+	run(120)
 	ms = maskOps(w.Offscreen())
 	if tabs.Selected() != 1 || ms[0].Color != Placeholder.Default() || ms[1].Color != Ink.Default() {
 		t.Fatalf("after choosing the second tab its icons are %v and %v", ms[0].Color, ms[1].Color)

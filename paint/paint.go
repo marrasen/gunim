@@ -72,11 +72,11 @@ type Painter struct {
 	// frame counts the frames Reset started.
 	frame uint64
 	// snap is how rounded rectangles recorded now snap; see SetSnap.
-	// stills holds the Glide Still put aside, innermost last, and
-	// unstillFn is unstill as a func value, made once, so Still allocates
-	// nothing.
+	// stills holds the snap Still, StillX and StillY put aside, innermost
+	// last, and unstillFn is unstill as a func value, made once, so they
+	// allocate nothing.
 	snap      Snap
-	stills    []bool
+	stills    []Snap
 	unstillFn func()
 	// self is a weak pointer to the painter, made once, for its runs.
 	self weak.Pointer[Painter]
@@ -1174,6 +1174,10 @@ type Snap struct {
 	// [Painter.Still]. The node itself stays on the pixels Shift put it
 	// on.
 	Glide bool
+	// holdX and holdY snap the left and right, or the top and bottom,
+	// edges while Glide is set: [Painter.StillX] and [Painter.StillY]
+	// set them.
+	holdX, holdY bool
 }
 
 // SetSnap snaps the rounded rectangles recorded from now on as s says,
@@ -1207,18 +1211,45 @@ func (p *Painter) Snap() Snap { return p.snap }
 //
 //	defer p.Still()()
 func (p *Painter) Still() func() {
-	p.stills = append(p.stills, p.snap.Glide)
+	p.hold()
 	p.snap.Glide = false
-	if p.unstillFn == nil {
-		p.unstillFn = p.unstill
-	}
 	return p.unstillFn
 }
 
-// unstill ends the innermost Still.
+// StillY snaps the top and bottom edges of the shapes that follow while
+// the node's springs move, until the function it returns is called, and
+// leaves their left and right edges at the fraction. A widget calls it
+// round a part its springs slide sideways only, such as the line under
+// a chosen tab: the line glides along and keeps its rows. Call it only
+// where no spring moves the part up or down or makes it taller.
+func (p *Painter) StillY() func() {
+	p.hold()
+	p.snap.holdY = true
+	return p.unstillFn
+}
+
+// StillX is [Painter.StillY] across: it snaps the left and right edges,
+// for a part a spring slides up or down only, as a fader's track while
+// its knob moves.
+func (p *Painter) StillX() func() {
+	p.hold()
+	p.snap.holdX = true
+	return p.unstillFn
+}
+
+// hold puts the snap in force aside for unstill.
+func (p *Painter) hold() {
+	p.stills = append(p.stills, p.snap)
+	if p.unstillFn == nil {
+		p.unstillFn = p.unstill
+	}
+}
+
+// unstill ends the innermost Still, StillX or StillY.
 func (p *Painter) unstill() {
 	n := len(p.stills) - 1
-	p.snap.Glide, p.stills = p.stills[n], p.stills[:n]
+	was := p.stills[n]
+	p.snap.Glide, p.snap.holdX, p.snap.holdY, p.stills = was.Glide, was.holdX, was.holdY, p.stills[:n]
 }
 
 // snapRect returns r, with corners of radius drawn under t with an
@@ -1226,7 +1257,8 @@ func (p *Painter) unstill() {
 // pixels where SetSnap asks for that.
 func (p *Painter) snapRect(r geom.Rect, radius, stroke float32, t Transform) geom.Rect {
 	sc := p.snap.Scale
-	if sc <= 0 || p.snap.Glide {
+	snapX, snapY := !p.snap.Glide || p.snap.holdX, !p.snap.Glide || p.snap.holdY
+	if sc <= 0 || !snapX && !snapY {
 		return r
 	}
 	if t.B != 0 || t.D != 0 || t.A <= 0 || t.E <= 0 {
@@ -1237,11 +1269,11 @@ func (p *Painter) snapRect(r geom.Rect, radius, stroke float32, t Transform) geo
 	w, h := r.Max.X-r.Min.X, r.Max.Y-r.Min.Y
 	round := 2 * max(min(radius, w/2, h/2), 0)
 	half := stroke / 2
-	if (h-round)*t.E*sc >= 1 {
+	if snapX && (h-round)*t.E*sc >= 1 {
 		r.Min.X, r.Max.X = snapSpan(r.Min.X-half, r.Max.X+half, t.A*sc, t.C*sc, p.snap.Shift.X*sc)
 		r.Min.X, r.Max.X = r.Min.X+half, r.Max.X-half
 	}
-	if (w-round)*t.A*sc >= 1 {
+	if snapY && (w-round)*t.A*sc >= 1 {
 		r.Min.Y, r.Max.Y = snapSpan(r.Min.Y-half, r.Max.Y+half, t.E*sc, t.F*sc, p.snap.Shift.Y*sc)
 		r.Min.Y, r.Max.Y = r.Min.Y+half, r.Max.Y-half
 	}

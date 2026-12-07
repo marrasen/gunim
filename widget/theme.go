@@ -118,6 +118,15 @@ var (
 	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
 )
 
+// setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
+// from others, such as a pill's colour that is the accent until a theme says otherwise.
+func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return v
+}
+
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	if th.Sets(t.Key()) {
@@ -190,6 +199,9 @@ func Light() theme.Theme {
 		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x1c}),
 		theme.Set(SegmentedTrack, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(FieldBorder, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
+		theme.Set(TabRule, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
+		theme.Set(TabCountFill, color.NRGBA{A: 0x0f}),
+		theme.Set(TabCountInk, color.NRGBA{R: 0x5b, G: 0x63, B: 0x72, A: 0xff}),
 		theme.Set(Selection, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
 		theme.Set(Placeholder, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		theme.Set(FieldRadius, 12),
@@ -203,6 +215,8 @@ func Light() theme.Theme {
 		theme.Set(TooltipInk, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(SwitchOff, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(SliderRestMark, color.NRGBA{R: 0x6a, G: 0x72, B: 0x80, A: 0xc0}),
+		theme.Set(SliderTickMark, color.NRGBA{R: 0xb4, G: 0xbc, B: 0xc8, A: 0xff}),
+		theme.Set(SliderTickInk, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		theme.Set(SliderRowInk, color.NRGBA{R: 0x5b, G: 0x63, B: 0x72, A: 0xff}),
 		theme.Set(SliderRowActive, color.NRGBA{R: 0x3a, G: 0x6f, B: 0xd8, A: 0x1c}),
 		theme.Set(CurveFill, color.NRGBA{R: 0xee, G: 0xf1, B: 0xf5, A: 0xff}),
@@ -421,21 +435,53 @@ var (
 	CheckMark    = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
 	SwitchWidth  = theme.Length("switch.width", 40)
 	SwitchHeight = theme.Length("switch.height", 22)
+	// SwitchInset is the room between a switch's track and its knob, which is as tall as the track less twice it.
+	SwitchInset = theme.Length("switch.inset", 3)
 	// SwitchOff is the track of a switch that is off, and of a slider
 	// past its knob.
 	SwitchOff = theme.Color("switch.off", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	// Knob is the colour of a switch's and a slider's knob, and KnobShadow of the shadow it casts.
-	Knob        = theme.Color("knob", color.NRGBA{R: 0xf4, G: 0xf6, B: 0xfa, A: 0xff})
-	KnobShadow  = theme.Color("knob.shadow", color.NRGBA{A: 0x58})
-	KnobSize    = theme.Length("knob.size", 18)
-	SliderTrack = theme.Length("slider.track", 4)
+	Knob       = theme.Color("knob", color.NRGBA{R: 0xf4, G: 0xf6, B: 0xfa, A: 0xff})
+	KnobShadow = theme.Color("knob.shadow", color.NRGBA{A: 0x58})
+	KnobSize   = theme.Length("knob.size", 18)
+	// KnobHalo is how wide a ring of the slider's fill colour lies round its knob, at KnobHaloTint of its strength,
+	// as a design marks the knob a slider is set by. Zero draws none.
+	KnobHalo     = theme.Length("knob.halo", 0)
+	KnobHaloTint = theme.Number("knob.halo.tint", 0.2)
+	SliderTrack  = theme.Length("slider.track", 4)
+	// SliderInset, where a theme sets it, is how far in from each end of a slider its track starts and ends; the
+	// knob's middle runs the track from end to end. Unset, it is half the knob, so the knob stays inside the slider. A
+	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end.
+	SliderInset = theme.Length("slider.inset", 9)
+	// SliderTickMark colours the small mark under the track at each of a slider's ticks, SliderTickLength long, and
+	// SliderTickInk and SliderTickSize colour and size the ticks' labels, which sit SliderTickGap under the slider's
+	// row.
+	SliderTickMark   = theme.Color("slider.tick.mark", color.NRGBA{R: 0x4a, G: 0x51, B: 0x60, A: 0xff})
+	SliderTickLength = theme.Length("slider.tick.length", 6)
+	SliderTickInk    = theme.Foreground("slider.tick.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	SliderTickSize   = theme.FontSize("slider.tick.size", 12)
+	SliderTickGap    = theme.Length("slider.tick.gap", 6)
 	// SliderRestMark marks a slider's resting value on its track.
 	SliderRestMark = theme.Color("slider.rest", color.NRGBA{R: 0xa4, G: 0xab, B: 0xbb, A: 0xc0})
 	TabHeight      = theme.TextRow("tab.height", 38)
-	TabPadding     = theme.Length("tab.padding", 14)
+	// TabPadding is the room round a tab's icon, title and count inside the part a click on it takes: Left and Right
+	// either side, and Top and Bottom above and below, inside [TabHeight]. Two tabs side by side are Right and Left
+	// apart, and the line under the chosen one spans its icon, title and count, without the padding.
+	TabPadding = theme.Insets("tab.padding", geom.Insets{Left: 14, Right: 14})
 	// TabGap is the room between the line under a [Tabs]' titles and its
 	// page.
 	TabGap = theme.Length("tab.gap", 14)
+	// TabRule is the 1 px line along the bottom of the titles, and TabLine how thick the accent line under the
+	// chosen title is.
+	TabRule = theme.Color("tab.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	TabLine = theme.Length("tab.line", 2)
+	// TabSelectedFont is the face of the chosen tab's title; the others are in [Font]. Each title takes the room of
+	// the wider of the two, so the titles keep their places as the choice moves.
+	TabSelectedFont = theme.LazyChoice("tab.font.selected", text.InterMedium)
+	// TabCountFill fills the badge a tab's count sits in, and TabCountInk is the count's colour. The badge takes
+	// [BadgeHeight], [BadgePadding] and [BadgeSize].
+	TabCountFill = theme.Color("tab.count.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})
+	TabCountInk  = theme.Foreground("tab.count.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
 	// FocusRadius rounds the focus ring round a control with no corners of its own, such as a link or a tab's
 	// title.
 	FocusRadius = theme.Length("focus.radius", 5)

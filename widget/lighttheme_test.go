@@ -29,6 +29,10 @@ var bothThemes = map[string]bool{
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
 	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
 	"nav.selected.ink": true,
+	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
+	// them, and its rings and shadow, which are clear unless a theme sets them.
+	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
+	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
