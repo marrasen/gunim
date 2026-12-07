@@ -27,8 +27,10 @@ var bothThemes = map[string]bool{
 	"livegraph.head": true,
 	// Rings drawn on the desktop around the window, not on the window's background.
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
-	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
-	"nav.selected.ink": true,
+	// A navigation list's inks, which follow Ink, Placeholder or the label's ink unless a theme sets them.
+	"nav.selected.ink": true, "nav.ink": true, "nav.icon.ink": true, "nav.selected.icon.ink": true,
+	"nav.selected.badge.ink": true,
+	"nav.caption.ink":        true,
 	// A radio card's fill, clear unless a theme sets it, and its edge and its icon's tile and inks, which follow
 	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
 	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
