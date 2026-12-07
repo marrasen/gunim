@@ -454,3 +454,57 @@ func TestAFixedPointerIsKeyedByItsAddress(t *testing.T) {
 		t.Fatalf("a fixed face has key %.80q", k)
 	}
 }
+
+// A child that fills whatever height it is given, as a centred column or a
+// scroll view, in a row as tall as its tallest child, takes its own
+// height: the row is measured with no bound down.
+func TestAFillingChildInAnAutoRowTakesItsOwnHeight(t *testing.T) {
+	col := Column(newSpot(50, 20))
+	col.Justify = JustifyCenter
+	b := newSpot(50, 20)
+	g := NewGrid([]Track{Fr(1)}, col, b)
+	stage(t, &frame{child: g, size: geom.Sz(400, 400)})
+	closeTo(t, "the second row's top", b.at.Y, 20+Gap.Default())
+
+	c := newSpot(50, 20)
+	g2 := NewGrid([]Track{Fr(1)}, NewScroll(Column(newSpot(50, 50))), c)
+	stage(t, &frame{child: g2, size: geom.Sz(400, 400)})
+	closeTo(t, "the row under a scroll view's top", c.at.Y, 50+Gap.Default())
+}
+
+// A Fold opening beside a Row or a centred Column in a grid's row grows the
+// row, and the child centred in it stays in its middle on every frame.
+func TestAChildCentredInAGrowingRowKeepsUpOnEveryFrame(t *testing.T) {
+	cases := map[string]func(s *spot) (gunim.Node, bool){
+		"row": func(s *spot) (gunim.Node, bool) { return Row(s), false },
+		"column with no bound down": func(s *spot) (gunim.Node, bool) {
+			c := Column(s)
+			c.Justify = JustifyCenter
+			return c, true
+		},
+	}
+	for name, build := range cases {
+		s := newSpot(40, 20)
+		middle, unbounded := build(s)
+		fold := NewFold(newSpot(50, 200), false)
+		g := NewGrid([]Track{Fr(1), Fr(1)}, middle, fold)
+		var root gunim.Node = g
+		if unbounded {
+			root = &open{child: g, w: 400}
+		}
+		w, run := stage(t, &frame{child: root, size: geom.Sz(400, 400)})
+		do(t, w, func(u *gunim.UI) { fold.SetOpen(true, u) })
+		grew := false
+		for i := range 90 {
+			run(1)
+			h := g.heights[0]
+			grew = grew || h > 30
+			if lag := s.at.Y + 10 - h/2; lag > 1 || lag < -1 {
+				t.Fatalf("%s, frame %d: the child's middle is %v from the row's, %v tall", name, i, lag, h)
+			}
+		}
+		if !grew {
+			t.Fatalf("%s: the row never grew", name)
+		}
+	}
+}

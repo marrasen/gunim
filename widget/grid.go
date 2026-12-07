@@ -174,29 +174,39 @@ func (g *Grid) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			continue // its height comes from the room
 		}
 		w := room(cols[i%nc])
-		h := kids.At(i).Measure(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, c.Max.H)}).H
+		h := kids.At(i).Measure(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, 0)}).H
 		rows[r] = max(rows[r], h)
 	}
 	share(rows, g.row, c.Max.H > 0, c.Max.H-gaps(rgap, nr))
 
-	// Each child is laid out once, filling its cell. In a row as tall as
-	// its tallest child, the height is a least one, so a child whose cell
-	// follows its content keeps the same bound.
+	// Each child is laid out once, filling its cell.
 	for i := range n {
-		cell := geom.Sz(room(cols[i%nc]), room(rows[i/nc]))
-		cs := gunim.Tight(cell)
-		if g.autoRow(i/nc, c.Max.H) {
-			cs.Max.H = c.Max.H
-		}
-		sizes[i] = kids.At(i).Layout(cs)
+		sizes[i] = kids.At(i).Layout(gunim.Tight(geom.Sz(room(cols[i%nc]), room(rows[i/nc]))))
 	}
 
 	own := c.Constrain(geom.Sz(sum32(cols)+gaps(cgap, nc), sum32(rows)+gaps(rgap, nr)))
 	if !fr.Measuring() {
-		g.place(fr, kids, cgap, rgap, c.Max != g.last.Max || !g.laid)
+		// A new room moves the cells at once, as a window being resized or
+		// a Fold beside the Grid opening gives it, unless a child arrived or
+		// left: the others glide to their new cells.
+		g.place(fr, kids, cgap, rgap, !g.laid || c != g.last && !g.cameOrWent(kids))
 		g.last, g.laid = c, true
 	}
 	return own
+}
+
+// cameOrWent reports whether a child arrived or left since the last
+// layout.
+func (g *Grid) cameOrWent(kids gunim.Children) bool {
+	if len(g.at) != kids.Len() {
+		return true
+	}
+	for kid := range kids.All {
+		if _, ok := g.at[kid.Node()]; !ok {
+			return true
+		}
+	}
+	return false
 }
 
 // autoRow reports whether row r is as tall as its tallest child, in a

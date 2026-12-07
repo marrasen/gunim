@@ -39,7 +39,13 @@ func (u *UI) carries(s *state, k Steady, cs Constraints, f Frame) bool {
 // calmFor reports whether nothing this frame stirred Steady node s, k its
 // node, but what its key tells: whether its subtree lays out and paints as
 // before where its key is the same.
+//
+// It walks s's subtree once a frame, and keeps what it found for the rest
+// of the frame.
 func (u *UI) calmFor(s *state, k Steady) bool {
+	if kp := s.keep; kp != nil && kp.calmAt == u.seq {
+		return kp.calm
+	}
 	calm := u.calm
 	if !calm && u.apart && s.touched != u.touches {
 		// Only what the frame reached elsewhere stirred it, and the key
@@ -50,7 +56,11 @@ func (u *UI) calmFor(s *state, k Steady) bool {
 			calm = m.SteadyThroughMoves()
 		}
 	}
-	return calm && still(s, u.seq) && !themeMoving(s, u.seq)
+	calm = calm && still(s, u.seq) && !themeMoving(s, u.seq)
+	if kp := s.keep; kp != nil {
+		kp.calmAt, kp.calm = u.seq, calm
+	}
+	return calm
 }
 
 // measure is a size a Steady node's subtree took at cs with key, in frame

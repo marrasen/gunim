@@ -734,6 +734,12 @@ func (c Child) Layout(cs Constraints) geom.Size {
 		// Inside a measure, what is laid out is only measured.
 		return c.Measure(cs)
 	}
+	if c.n.whole == c.f.seq && c.n.measuredCS == cs {
+		// Measured in full at cs just now: that layout stands.
+		c.n.laid, c.n.size = c.f.seq, c.n.measuredSize
+		return c.n.size
+	}
+	c.n.whole = 0
 	f := scoped(c.f, c.n.node)
 	if k, ok := c.n.node.(Steady); ok && c.f.u.carries(c.n, k, cs, f) {
 		c.n.laid = c.f.seq
@@ -756,27 +762,37 @@ func (c Child) Layout(cs Constraints) geom.Size {
 // measured at cs again in the same frame gives the same size at no cost.
 //
 // Measuring may lay the child's subtree out at cs: lay the child out with
-// [Child.Layout] after measuring it, before it is placed or painted.
+// [Child.Layout] after measuring it, before it is placed or painted. Where
+// the measure laid the whole subtree out at cs, a Layout at cs that follows
+// costs nothing.
 func (c Child) Measure(cs Constraints) geom.Size {
 	u, n := c.f.u, c.n
 	if u == nil {
 		return n.node.Layout(cs, c.f, Children{ns: n.kids, f: c.f, s: n})
 	}
 	if n.measured == c.f.seq && n.measuredCS == cs {
+		u.shortcuts++
 		return n.measuredSize
 	}
 	f := scoped(c.f, n.node)
 	k, steady := n.node.(Steady)
 	if steady {
 		if s, ok := u.remembered(n, k, cs, f); ok {
-			n.measured, n.measuredCS, n.measuredSize = c.f.seq, cs, s
+			u.shortcuts++
+			n.measured, n.measuredCS, n.measuredSize, n.whole = c.f.seq, cs, s, 0
 			return s
 		}
 	}
+	top, cuts := u.measuring == 0, u.shortcuts
 	u.measuring++
 	s := n.node.Layout(cs, f, Children{ns: n.kids, f: f, s: n})
 	u.measuring--
-	n.measured, n.measuredCS, n.measuredSize = c.f.seq, cs, s
+	n.measured, n.measuredCS, n.measuredSize, n.whole = c.f.seq, cs, s, 0
+	if top && !steady && u.shortcuts == cuts {
+		// Nothing in the subtree was measured short: it is laid out at cs
+		// as a Layout would lay it out.
+		n.whole = c.f.seq
+	}
 	if steady {
 		// The subtree was laid out at cs: the Layout that follows lays it
 		// out again, in place of carrying it as it was.
@@ -918,6 +934,9 @@ type keeping struct {
 	sizes   [8]measure
 	next    int
 	stirred uint64
+	// calm is what calmFor found in frame calmAt.
+	calmAt uint64
+	calm   bool
 	// run is what it painted, in frame drawn, under toWindow, clip and
 	// blend;
 	// ok says the run may be carried: nothing in it painted aside.
@@ -995,6 +1014,9 @@ type state struct {
 	measured     uint64
 	measuredCS   Constraints
 	measuredSize geom.Size
+	// whole is the frame a measure laid the whole subtree out in, at
+	// measuredCS, as Layout would have.
+	whole uint64
 }
 
 // up returns s's parent, or for the root of a popup, the node that

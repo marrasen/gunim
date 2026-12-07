@@ -124,6 +124,9 @@ type Flex struct {
 	least                     []float32
 	frozen                    []bool
 	places, moved             []geom.Point
+	// measured are the constraints a child stretched later was measured
+	// at.
+	measured []gunim.Constraints
 }
 
 // flexSpot is a child's place, the size it was last laid out at, and the
@@ -249,6 +252,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 	// weight of those that grow.
 	f.sizes = scratch(f.sizes, n)
 	sizes := f.sizes
+	f.measured = scratch(f.measured, n)
 	var used, natural, weight float32
 	for i := range n {
 		kid := kids.At(i)
@@ -256,7 +260,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			weight += w
 			continue
 		}
-		sizes[i] = f.lay(kid, f.childConstraints(kid.Node(), 0, maxCross), maxCross)
+		sizes[i] = f.lay(i, kid, f.childConstraints(kid.Node(), 0, maxCross), maxCross)
 		natural += f.main(sizes[i])
 	}
 	f.gaps0 = f.gaps(f.gaps0, kids, gap, false)
@@ -281,7 +285,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			if f.grow[kid.Node()] > 0 {
 				continue
 			}
-			sizes[i] = f.lay(kid, f.within(kid.Node(), max(squeezed, rooms[i]), maxCross), maxCross)
+			sizes[i] = f.lay(i, kid, f.within(kid.Node(), max(squeezed, rooms[i]), maxCross), maxCross)
 			used += f.main(sizes[i])
 		}
 	}
@@ -292,7 +296,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 		kid := kids.At(i)
 		if w := f.grow[kid.Node()]; w > 0 && maxMain > 0 {
 			share := max(squeezed, free*w/weight)
-			sizes[i] = f.lay(kid, f.childConstraints(kid.Node(), share, maxCross), maxCross)
+			sizes[i] = f.lay(i, kid, f.childConstraints(kid.Node(), share, maxCross), maxCross)
 			used += f.main(sizes[i])
 		}
 	}
@@ -300,10 +304,10 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 	f.stretch(c, kids, sizes)
 	f.places = f.spread(f.places, c, kids, sizes, gs, weight)
 	own, at := f.ownSize(c, sizes, gs, weight), f.places
-	// Only a new bound moves children at once, as a window being resized
-	// gives: a least size that follows the content, as a cell stretched
-	// to its row, has them glide.
-	resized := !f.laid || c.Max != f.last.Max
+	// A new room moves children at once, as a window being resized or a
+	// Fold beside the Flex opening gives it, unless a child arrived or
+	// left: the others glide to their new places.
+	resized := !f.laid || c != f.last && !f.cameOrWent(kids)
 	var moved []geom.Point
 	if !resized {
 		f.gaps1 = f.gaps(f.gaps1, kids, gap, true)
@@ -324,11 +328,26 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 	return own
 }
 
+// cameOrWent reports whether a child arrived or left since the last
+// layout.
+func (f *Flex) cameOrWent(kids gunim.Children) bool {
+	if len(f.at) != kids.Len() {
+		return true
+	}
+	for kid := range kids.All {
+		if _, ok := f.at[kid.Node()]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 // lay lays kid out within cs, or only measures it where [Flex.stretch]
 // lays it out later, at the Flex's extent across: each child is laid out
 // once a frame, so a [gunim.Steady] one can be carried.
-func (f *Flex) lay(kid gunim.Child, cs gunim.Constraints, maxCross float32) geom.Size {
+func (f *Flex) lay(i int, kid gunim.Child, cs gunim.Constraints, maxCross float32) geom.Size {
 	if f.stretchesLater(kid.Node(), maxCross) {
+		f.measured[i] = cs
 		return kid.Measure(cs)
 	}
 	return kid.Layout(cs)
@@ -363,10 +382,15 @@ func (f *Flex) stretch(c gunim.Constraints, kids gunim.Children, sizes []geom.Si
 		if !f.stretchesLater(kid.Node(), f.cross(c.Max)) {
 			continue
 		}
-		// At least the line across, within the Flex's bound.
+		if abs32(f.cross(s)-line) < sameSpot {
+			// As long as the line already: as measured, which may have laid
+			// it out in full.
+			sizes[i] = kid.Layout(f.measured[i])
+			continue
+		}
 		var cs gunim.Constraints
 		cs.Min = f.size(room(f.main(s)), room(line))
-		cs.Max = f.size(room(f.main(s)), f.cross(c.Max))
+		cs.Max = cs.Min
 		sizes[i] = kid.Layout(cs)
 	}
 }
