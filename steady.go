@@ -4,6 +4,8 @@ import (
 	"log"
 	"os"
 
+	"github.com/marrasen/gunim/geom"
+
 	"github.com/marrasen/gunim/paint"
 )
 
@@ -25,6 +27,19 @@ func (u *UI) carries(s *state, k Steady, cs Constraints, f Frame) bool {
 	if !ok {
 		key = nil
 	}
+	carry := ok && kp.ok && kp.laid+1 == u.seq && kp.drawn+1 == u.seq && kp.cs == cs && kp.stirred != u.seq &&
+		sameKey(kp.key, key) && u.calmFor(s, k)
+	kp.key, kp.cs, kp.laid, kp.carry = key, cs, u.seq, carry
+	if carry {
+		stampLaid(s, u.seq)
+	}
+	return carry
+}
+
+// calmFor reports whether nothing this frame stirred Steady node s, k its
+// node, but what its key tells: whether its subtree lays out and paints as
+// before where its key is the same.
+func (u *UI) calmFor(s *state, k Steady) bool {
 	calm := u.calm
 	if !calm && u.apart && s.touched != u.touches {
 		// Only what the frame reached elsewhere stirred it, and the key
@@ -35,13 +50,61 @@ func (u *UI) carries(s *state, k Steady, cs Constraints, f Frame) bool {
 			calm = m.SteadyThroughMoves()
 		}
 	}
-	carry := ok && calm && kp.ok && kp.laid+1 == u.seq && kp.drawn+1 == u.seq && kp.cs == cs &&
-		sameKey(kp.key, key) && still(s, u.seq) && !themeMoving(s, u.seq)
-	kp.key, kp.cs, kp.laid, kp.carry = key, cs, u.seq, carry
-	if carry {
-		stampLaid(s, u.seq)
+	return calm && still(s, u.seq) && !themeMoving(s, u.seq)
+}
+
+// measure is a size a Steady node's subtree took at cs with key, in frame
+// seq.
+type measure struct {
+	cs   Constraints
+	size geom.Size
+	key  any
+	seq  uint64
+}
+
+// note keeps size as what the subtree takes at cs with key, as of frame
+// seq, in place of the oldest it kept.
+func (kp *keeping) note(cs Constraints, size geom.Size, key any, seq uint64) {
+	for i := range kp.sizes {
+		if m := &kp.sizes[i]; m.cs == cs && m.seq != 0 {
+			m.size, m.key, m.seq = size, key, seq
+			return
+		}
 	}
-	return carry
+	kp.sizes[kp.next] = measure{cs: cs, size: size, key: key, seq: seq}
+	kp.next = (kp.next + 1) % len(kp.sizes)
+}
+
+// remembered returns the size Steady node s, k its node, took at cs in
+// this frame or the one before, where its key in f and the rest say it
+// lays out as it did then.
+func (u *UI) remembered(s *state, k Steady, cs Constraints, f Frame) (geom.Size, bool) {
+	kp := s.keep
+	if kp == nil {
+		return geom.Size{}, false
+	}
+	key, ok := k.SteadyKey(f)
+	if !ok || !u.calmFor(s, k) {
+		return geom.Size{}, false
+	}
+	for i := range kp.sizes {
+		if m := &kp.sizes[i]; m.seq != 0 && m.seq+1 >= u.seq && m.cs == cs && sameKey(m.key, key) {
+			m.seq = u.seq
+			return m.size, true
+		}
+	}
+	return geom.Size{}, false
+}
+
+// remember keeps size as what Steady node s, k its node, takes at cs with
+// its key in f.
+func (u *UI) remember(s *state, k Steady, cs Constraints, size geom.Size, f Frame) {
+	if s.keep == nil {
+		s.keep = &keeping{}
+	}
+	if key, ok := k.SteadyKey(f); ok {
+		s.keep.note(cs, size, key, u.seq)
+	}
 }
 
 // sameKey reports whether keys a and b are equal: never where either is

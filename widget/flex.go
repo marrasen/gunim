@@ -69,10 +69,15 @@ const (
 //
 // With [Flex.Shrink] off, as CSS's flex-shrink: 0, every child keeps its
 // natural size, and those that do not fit run past the Flex's far edge,
-// drawn there and cut by whatever clips round the Flex. Content taller
-// than its window usually belongs in a [Scroll] instead: a Column in a
-// Scroll is never short of room, so it keeps every child whole and lets
-// the user reach the ones below.
+// drawn there and cut by whatever clips round the Flex. What runs past the
+// edge takes no clicks, and the user cannot reach it. Content taller than
+// its window belongs in a [Scroll] instead: a Column in a Scroll is never
+// short of room, so it keeps every child whole and lets the user scroll
+// to the ones below.
+//
+// A child is laid out once a frame, so a [gunim.Steady] child can be
+// carried from the frame before, except in a Flex short of room, which
+// lays the children it shrinks out a second time.
 //
 // When a child arrives or leaves, or changes size at once, the others
 // spring to their new places with the theme's [Reflow] motion. A child
@@ -93,7 +98,8 @@ type Flex struct {
 	// Shrink squeezes children that want more room than a bounded Flex
 	// has, as the doc of [Flex] tells. It is on in a Flex from [Row] or
 	// [Column]. Off, each child keeps its natural size and those that do
-	// not fit run past the far edge.
+	// not fit run past the far edge, where they take no clicks: put the
+	// Flex in a [Scroll] for the user to reach them.
 	Shrink bool
 	// PartGaps gives a child only partly there, a [Partial] as a [Fold] or
 	// a [Badge] growing in or shrinking out, only as much of a gap beside
@@ -250,7 +256,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			weight += w
 			continue
 		}
-		sizes[i] = kid.Layout(f.childConstraints(kid.Node(), 0, maxCross))
+		sizes[i] = f.lay(kid, f.childConstraints(kid.Node(), 0, maxCross), maxCross)
 		natural += f.main(sizes[i])
 	}
 	f.gaps0 = f.gaps(f.gaps0, kids, gap, false)
@@ -275,7 +281,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			if f.grow[kid.Node()] > 0 {
 				continue
 			}
-			sizes[i] = kid.Layout(f.within(kid.Node(), max(squeezed, rooms[i]), maxCross))
+			sizes[i] = f.lay(kid, f.within(kid.Node(), max(squeezed, rooms[i]), maxCross), maxCross)
 			used += f.main(sizes[i])
 		}
 	}
@@ -286,7 +292,7 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 		kid := kids.At(i)
 		if w := f.grow[kid.Node()]; w > 0 && maxMain > 0 {
 			share := max(squeezed, free*w/weight)
-			sizes[i] = kid.Layout(f.childConstraints(kid.Node(), share, maxCross))
+			sizes[i] = f.lay(kid, f.childConstraints(kid.Node(), share, maxCross), maxCross)
 			used += f.main(sizes[i])
 		}
 	}
@@ -294,7 +300,10 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 	f.stretch(c, kids, sizes)
 	f.places = f.spread(f.places, c, kids, sizes, gs, weight)
 	own, at := f.ownSize(c, sizes, gs, weight), f.places
-	resized := !f.laid || c != f.last
+	// Only a new bound moves children at once, as a window being resized
+	// gives: a least size that follows the content, as a cell stretched
+	// to its row, has them glide.
+	resized := !f.laid || c.Max != f.last.Max
 	var moved []geom.Point
 	if !resized {
 		f.gaps1 = f.gaps(f.gaps1, kids, gap, true)
@@ -308,9 +317,28 @@ func (f *Flex) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			}
 		}
 	}
-	f.place(fr, kids, sizes, wants, at, moved, resized)
-	f.last, f.laid = c, true
+	if !fr.Measuring() {
+		f.place(fr, kids, sizes, wants, at, moved, resized)
+		f.last, f.laid = c, true
+	}
 	return own
+}
+
+// lay lays kid out within cs, or only measures it where [Flex.stretch]
+// lays it out later, at the Flex's extent across: each child is laid out
+// once a frame, so a [gunim.Steady] one can be carried.
+func (f *Flex) lay(kid gunim.Child, cs gunim.Constraints, maxCross float32) geom.Size {
+	if f.stretchesLater(kid.Node(), maxCross) {
+		return kid.Measure(cs)
+	}
+	return kid.Layout(cs)
+}
+
+// stretchesLater reports whether n stretches across a Flex whose cross
+// axis is maxCross long, or unbounded at 0, to an extent known only once
+// every child is measured.
+func (f *Flex) stretchesLater(n gunim.Node, maxCross float32) bool {
+	return f.crossOf(n) == CrossStretch && (f.Cross != CrossStretch || maxCross <= 0)
 }
 
 // scratch returns s at length n and cleared, growing it only when it is
@@ -324,22 +352,21 @@ func scratch[T any](s []T, n int) []T {
 	return s
 }
 
-// stretch lays out again, at the Flex's extent across, each child that
-// [CrossStretch] stretches and that came out another size across: one in
-// a Flex with no bound across, or one stretched alone by [Flex.Align].
+// stretch lays out, at the Flex's extent across, each child that
+// [CrossStretch] stretches to an extent known only now, and that was only
+// measured so far: one in a Flex with no bound across, or one stretched
+// alone by [Flex.Align].
 func (f *Flex) stretch(c gunim.Constraints, kids gunim.Children, sizes []geom.Size) {
 	line := f.line(c, sizes)
-	// Where the Flex stretches within a bound across, its stretching
-	// children were laid out to fill it already.
-	bound := f.Cross == CrossStretch && f.cross(c.Max) > 0
 	for i, s := range sizes {
 		kid := kids.At(i)
-		if f.crossOf(kid.Node()) != CrossStretch || bound || abs32(f.cross(s)-line) < sameSpot {
+		if !f.stretchesLater(kid.Node(), f.cross(c.Max)) {
 			continue
 		}
+		// At least the line across, within the Flex's bound.
 		var cs gunim.Constraints
-		cs.Min = f.size(f.main(s), line)
-		cs.Max = cs.Min
+		cs.Min = f.size(room(f.main(s)), room(line))
+		cs.Max = f.size(room(f.main(s)), f.cross(c.Max))
 		sizes[i] = kid.Layout(cs)
 	}
 }

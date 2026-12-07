@@ -14,17 +14,34 @@ import (
 // ([Px]), a share of the room left ([Fr]), or as large as its largest
 // child ([Auto]).
 type Track struct {
-	px, fr float32
+	kind trackKind
+	v    float32
 }
 
-// Px is a track px logical pixels long, as CSS's 220px.
-func Px(px float32) Track { return Track{px: px} }
+// trackKind says how a [Track] is sized.
+type trackKind uint8
+
+const (
+	trackAuto trackKind = iota
+	trackPx
+	trackFr
+)
+
+// Px is a track px logical pixels long, as CSS's 220px. Px(0) is a track
+// of no length.
+func Px(px float32) Track { return Track{kind: trackPx, v: max(0, px)} }
 
 // Fr is a track that takes a share of the room the other tracks leave, in
 // proportion to weight, as CSS's 1fr. Where the Grid has no bound that
 // way, every Fr track is as long as its largest child needs at its weight,
 // so 1fr 1fr columns come out equal.
-func Fr(weight float32) Track { return Track{fr: weight} }
+// A weight of 0 or less counts as 1.
+func Fr(weight float32) Track {
+	if weight <= 0 {
+		weight = 1
+	}
+	return Track{kind: trackFr, v: weight}
+}
 
 // Auto is a track as long as its largest child, as CSS's auto.
 func Auto() Track { return Track{} }
@@ -36,6 +53,10 @@ func Auto() Track { return Track{} }
 // large as its largest child. Rows past those [Grid.Rows] names are Auto,
 // so a row is as tall as its tallest child. Each child fills its cell, so
 // two cards side by side get the height of the taller.
+//
+// A Grid lays out and paints every child on every layout, so it suits a
+// form or a few cards. A long collection belongs in a [VirtualList], which
+// builds only the rows in view.
 //
 // When a child arrives or leaves, the others spring to their new places
 // with the theme's [Reflow] motion. A child whose size moves by itself, as
@@ -124,66 +145,83 @@ func (g *Grid) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 	g.sizes = scratch(g.sizes, n)
 	cols, rows, sizes := g.widths, g.heights, g.sizes
 
-	// Columns: fixed ones at their length, the rest as wide as their
-	// widest child, and then Fr ones share the room left.
+	// Columns: fixed ones at their length, Auto ones as wide as their
+	// widest child, and then Fr ones share the room left. Unbounded, an Fr
+	// column is measured as an Auto one.
 	for j := range cols {
-		cols[j] = g.column(j).px
+		if t := g.column(j); t.kind == trackPx {
+			cols[j] = t.v
+		}
 	}
 	for i := range n {
 		j := i % nc
-		// A bounded Fr column's width comes from the room, not its children.
-		if t := g.column(j); t.px == 0 && (t.fr == 0 || c.Max.W <= 0) {
-			cols[j] = max(cols[j], kids.At(i).Layout(gunim.Constraints{Max: geom.Sz(0, c.Max.H)}).W)
+		if t := g.column(j); t.kind == trackAuto || t.kind == trackFr && c.Max.W <= 0 {
+			cols[j] = max(cols[j], kids.At(i).Measure(gunim.Constraints{Max: geom.Sz(0, c.Max.H)}).W)
 		}
 	}
-	share(cols, g.column, c.Max.W-gaps(cgap, nc))
+	share(cols, g.column, c.Max.W > 0, c.Max.W-gaps(cgap, nc))
 
-	// Rows: each child at its column's width, the row as tall as the
-	// tallest child where it is not fixed, then Fr rows share the room.
+	// Rows: each child measured at its column's width, the row as tall as
+	// the tallest child where it is not fixed, then Fr rows share the room.
 	for i := range rows {
-		rows[i] = g.row(i).px
+		if t := g.row(i); t.kind == trackPx {
+			rows[i] = t.v
+		}
 	}
 	for i := range n {
 		r := i / nc
-		cs := gunim.Constraints{Min: geom.Sz(cols[i%nc], 0), Max: geom.Sz(cols[i%nc], 0)}
-		if t := g.row(r); t.px > 0 {
-			cs.Min.H, cs.Max.H = t.px, t.px
+		if !g.autoRow(r, c.Max.H) {
+			continue // its height comes from the room
+		}
+		w := room(cols[i%nc])
+		h := kids.At(i).Measure(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, c.Max.H)}).H
+		rows[r] = max(rows[r], h)
+	}
+	share(rows, g.row, c.Max.H > 0, c.Max.H-gaps(rgap, nr))
+
+	// Each child is laid out once, filling its cell. In a row as tall as
+	// its tallest child, the height is a least one, so a child whose cell
+	// follows its content keeps the same bound.
+	for i := range n {
+		cell := geom.Sz(room(cols[i%nc]), room(rows[i/nc]))
+		cs := gunim.Tight(cell)
+		if g.autoRow(i/nc, c.Max.H) {
+			cs.Max.H = c.Max.H
 		}
 		sizes[i] = kids.At(i).Layout(cs)
-		if g.row(r).px == 0 {
-			rows[r] = max(rows[r], sizes[i].H)
-		}
-	}
-	share(rows, g.row, c.Max.H-gaps(rgap, nr))
-
-	// Each child fills its cell: one shorter than its row is laid out
-	// again at the row's height.
-	for i := range n {
-		cell := geom.Sz(cols[i%nc], rows[i/nc])
-		if abs32(sizes[i].W-cell.W) > sameSpot || abs32(sizes[i].H-cell.H) > sameSpot {
-			sizes[i] = kids.At(i).Layout(gunim.Tight(cell))
-		}
 	}
 
 	own := c.Constrain(geom.Sz(sum32(cols)+gaps(cgap, nc), sum32(rows)+gaps(rgap, nr)))
-	g.place(fr, kids, cgap, rgap, c != g.last || !g.laid)
-	g.last, g.laid = c, true
+	if !fr.Measuring() {
+		g.place(fr, kids, cgap, rgap, c.Max != g.last.Max || !g.laid)
+		g.last, g.laid = c, true
+	}
 	return own
 }
+
+// autoRow reports whether row r is as tall as its tallest child, in a
+// Grid maxH tall, or unbounded at 0.
+func (g *Grid) autoRow(r int, maxH float32) bool {
+	t := g.row(r)
+	return t.kind == trackAuto || t.kind == trackFr && maxH <= 0
+}
+
+// room is a cell's length as a child is given it: at least [squeezed], as
+// a length of 0 in constraints means unbounded.
+func room(length float32) float32 { return max(squeezed, length) }
 
 // gaps is the room n tracks take between them.
 func gaps(gap float32, n int) float32 { return gap * float32(max(0, n-1)) }
 
 // share gives each Fr track among sizes its share of room, beyond the
-// tracks that are not Fr, where room is bounded (above 0). Unbounded, Fr
-// tracks are as long as the largest of them needs per weight, times their
-// weight.
-func share(sizes []float32, track func(int) Track, room float32) {
+// tracks that are not Fr, where bounded. Unbounded, Fr tracks are as long
+// as the largest of them needs per weight, times their weight.
+func share(sizes []float32, track func(int) Track, bounded bool, room float32) {
 	var weight, fixed, unit float32
 	for i, s := range sizes {
-		if t := track(i); t.fr > 0 {
-			weight += t.fr
-			unit = max(unit, s/t.fr)
+		if t := track(i); t.kind == trackFr {
+			weight += t.v
+			unit = max(unit, s/t.v)
 		} else {
 			fixed += s
 		}
@@ -191,12 +229,12 @@ func share(sizes []float32, track func(int) Track, room float32) {
 	if weight == 0 {
 		return
 	}
-	if room > 0 {
+	if bounded {
 		unit = max(0, room-fixed) / weight
 	}
 	for i := range sizes {
-		if t := track(i); t.fr > 0 {
-			sizes[i] = unit * t.fr
+		if t := track(i); t.kind == trackFr {
+			sizes[i] = unit * t.v
 		}
 	}
 }

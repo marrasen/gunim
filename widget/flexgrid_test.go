@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
@@ -332,5 +334,123 @@ func TestAFixedTokenHoldsItsValue(t *testing.T) {
 	}
 	if eight := theme.Fixed[float32](8); eight.Key() == seven.Key() || seven.Key() == "" {
 		t.Fatalf("fixed 7 and 8 have keys %q and %q, want two apart and set", seven.Key(), eight.Key())
+	}
+}
+
+// counted is a node that counts its layouts and paints.
+type counted struct {
+	size          geom.Size
+	laid, painted int
+}
+
+func (l *counted) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) geom.Size {
+	l.laid++
+	return c.Constrain(l.size)
+}
+
+func (l *counted) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) { l.painted++ }
+
+// mover asks for a frame every frame, as a meter beside a still view does.
+type mover struct{}
+
+func (mover) Step(time.Duration) bool { return true }
+
+func (mover) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) geom.Size {
+	return c.Constrain(geom.Sz(10, 10))
+}
+
+func (mover) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) {}
+
+// A still Steady child of a Flex or a Grid is carried from the frame
+// before while something beside it moves: neither laid out nor painted
+// again. That holds in a Grid, whose rows and columns measure their
+// children first, and for children stretched to the tallest.
+func TestSteadyChildrenOfAFlexOrAGridAreCarried(t *testing.T) {
+	cases := map[string]func(a, b gunim.Node) gunim.Node{
+		"column":       func(a, b gunim.Node) gunim.Node { return Column(a, b, mover{}) },
+		"grid of Fr":   func(a, b gunim.Node) gunim.Node { return NewGrid([]Track{Fr(1), Fr(1), Fr(1)}, a, b, mover{}) },
+		"grid of Auto": func(a, b gunim.Node) gunim.Node { return NewGrid([]Track{Auto(), Auto(), Auto()}, a, b, mover{}) },
+		"open grid": func(a, b gunim.Node) gunim.Node {
+			return &open{child: NewGrid([]Track{Fr(1), Auto()}, a, b, mover{}), w: 400}
+		},
+		"open stretched row": func(a, b gunim.Node) gunim.Node {
+			r := Row(a, b, mover{})
+			r.Cross = CrossStretch
+			return &open{child: r, w: 400}
+		},
+		"row aligned": func(a, b gunim.Node) gunim.Node { return Row(a, b, mover{}).Align(a, CrossStretch) },
+		"grid in a grid": func(a, b gunim.Node) gunim.Node {
+			inner := NewGrid([]Track{Auto(), Fr(1)}, a, b)
+			return NewGrid([]Track{Auto(), Fr(1)}, inner, mover{})
+		},
+	}
+	key := func(gunim.Frame) (any, bool) { return 1, true }
+	for name, build := range cases {
+		short, tall := &counted{size: geom.Sz(50, 20)}, &counted{size: geom.Sz(50, 60)}
+		_, run := stage(t, &frame{child: build(NewSteady(short, key), NewSteady(tall, key)), size: geom.Sz(400, 300)})
+		run(5)
+		was := [4]int{short.laid, short.painted, tall.laid, tall.painted}
+		run(30)
+		now := [4]int{short.laid, short.painted, tall.laid, tall.painted}
+		if now != was {
+			t.Errorf("%s: in 30 frames the still cells were laid out and painted %v times, want none",
+				name, [4]int{now[0] - was[0], now[1] - was[1], now[2] - was[2], now[3] - was[3]})
+		}
+	}
+}
+
+// A Column in a Grid's cell glides its children when one leaves, as it
+// does alone: being measured first moves none of them.
+func TestAColumnInAGridCellGlides(t *testing.T) {
+	spots, nodes := spotColumn(3)
+	g := NewGrid([]Track{Auto(), Fr(1)}, Column(nodes...), newSpot(10, 10))
+	w, run := stage(t, &frame{child: g, size: geom.Sz(400, 400)})
+	last := spots[2]
+	closeTo(t, "the last spot's top", last.at.Y, 2*(50+Gap.Default()))
+	do(t, w, func(u *gunim.UI) { u.Remove(spots[0]) })
+	run(3)
+	if y := last.at.Y; y >= 2*(50+Gap.Default())-0.1 || y <= 50+Gap.Default()+0.1 {
+		t.Fatalf("three frames after a spot left, the last is at y %v, want on its way", y)
+	}
+	run(120)
+	closeTo(t, "the last spot's top", last.at.Y, 50+Gap.Default())
+}
+
+// A shared column the fixed ones leave no room for is a sliver at the end
+// of them, and Px(0) is a column of no width.
+func TestAGridsSqueezedColumnsStayThin(t *testing.T) {
+	a, b := newSpot(80, 20), newSpot(120, 20)
+	g := NewGrid([]Track{Px(300), Fr(1)}, a, b)
+	g.ColumnGap = theme.Fixed[float32](8)
+	stage(t, &frame{child: g, size: geom.Sz(250, 300)})
+	closeTo(t, "the shared cell's left", b.at.X, 308)
+	if b.box.W > 1 {
+		t.Fatalf("the shared cell is %v wide, want a sliver", b.box.W)
+	}
+
+	c, d := newSpot(80, 20), newSpot(120, 20)
+	g2 := NewGrid([]Track{Px(0), Auto()}, c, d)
+	g2.ColumnGap = theme.Fixed[float32](8)
+	stage(t, &frame{child: g2, size: geom.Sz(400, 300)})
+	closeTo(t, "the second cell's left", d.at.X, 8)
+}
+
+// The zero token names nothing: it reads as T's zero value, in any theme,
+// and two of different types live side by side.
+func TestTheZeroTokenReadsAsZero(t *testing.T) {
+	live := theme.NewLive(theme.Make("any"))
+	var n theme.Token[float32]
+	var s theme.Token[string]
+	if n.Get(live) != 0 || s.Get(live) != "" || n.In(live.Active()) != 0 {
+		t.Fatal("a zero token read as something")
+	}
+}
+
+// A fixed pointer is keyed by its address, so a face that fills itself in
+// later keeps its key.
+func TestAFixedPointerIsKeyedByItsAddress(t *testing.T) {
+	face := Font.Default()
+	if k := theme.Fixed(face).Key(); k != fmt.Sprintf("=%T %p", face, face) {
+		t.Fatalf("a fixed face has key %.80q", k)
 	}
 }
