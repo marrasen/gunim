@@ -126,7 +126,7 @@ type toastLook struct {
 
 // toastLookIn returns the look of a toast's card in th: its own tokens where th sets them, and else the dialog's
 // and the menu's, as before it had its own. kept holds the shadows made from [DialogShadow], so a frame makes none.
-func toastLookIn(th *theme.Live, kept *toastShadowsKept) toastLook {
+func toastLookIn(th *theme.Live, kept *shadowsKept) toastLook {
 	l := toastLook{
 		fill:   colorOr(ToastFill, DialogFill, th),
 		hover:  colorOr(ToastHover, MenuFill, th),
@@ -136,26 +136,29 @@ func toastLookIn(th *theme.Live, kept *toastShadowsKept) toastLook {
 	if th.Sets(ToastShadows.Key()) {
 		l.shadows = ToastShadows.Get(th)
 	} else {
-		l.shadows = kept.of(DialogShadow.Get(th))
+		l.shadows = kept.of(DialogShadow.Get(th), toastShadows)
 	}
 	return l
 }
 
-// toastShadowsKept keeps the default shadows made from one shadow colour.
-type toastShadowsKept struct {
+// shadowsKept keeps the default shadows made from one shadow colour, so a frame makes them only as the colour
+// changes.
+type shadowsKept struct {
 	color   color.NRGBA
 	shadows []paint.Shadow
 }
 
-func (k *toastShadowsKept) of(c color.NRGBA) []paint.Shadow {
+// of returns the shadows made of c, made by made where c differs from the colour they were last made of.
+func (k *shadowsKept) of(c color.NRGBA, made func(color.NRGBA) []paint.Shadow) []paint.Shadow {
 	if k.shadows == nil || k.color != c {
-		k.color, k.shadows = c, toastShadows(c)
+		k.color, k.shadows = c, made(c)
 	}
 	return k.shadows
 }
 
-// paintToastCard draws a toast's card in r: its shadows, fill and edge, with fill in place of the look's.
-func paintToastCard(p *paint.Painter, r geom.Rect, radius float32, fill, edge color.NRGBA, shadows []paint.Shadow) {
+// paintRaised draws a raised card in r: its shadows, the first on top, then its fill and its edge, w wide inside it,
+// with the first shadow and the edge in the fill's op.
+func paintRaised(p *paint.Painter, r geom.Rect, radius float32, fill, edge color.NRGBA, w float32, shadows []paint.Shadow) {
 	for i := len(shadows) - 1; i >= 1; i-- {
 		if shadows[i].Color.A > 0 {
 			p.ShadowRRect(r, radius, paint.Fill{}, shadows[i])
@@ -165,8 +168,8 @@ func paintToastCard(p *paint.Painter, r geom.Rect, radius float32, fill, edge co
 	if len(shadows) > 0 {
 		op.Shadow = shadows[0]
 	}
-	if edge.A > 0 {
-		op.Inset[0] = paint.Shadow{Spread: devicePixels(p, 1), Color: edge}
+	if edge.A > 0 && w > 0 {
+		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
 	}
 	p.DrawRRect(op)
 }
@@ -358,7 +361,7 @@ type Toasts struct {
 	more *toastMore
 	skip int
 	// shadows keeps the cards' shadows where the theme leaves [ToastShadows].
-	shadows toastShadowsKept
+	shadows shadowsKept
 }
 
 // NewToasts returns an empty stack of toasts, each staying five seconds.
@@ -660,7 +663,7 @@ func (m *toastMore) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	defer p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-24)), Opacity: t})()
 	look := toastLookIn(th, &m.owner.shadows)
 	fill := anim.Mix(anim.ColorCodec, look.fill, look.hover, min(max(m.hover.Value(), 0), 1))
-	paintToastCard(p, r, box.H/2, fill, look.edge, look.shadows)
+	paintRaised(p, r, box.H/2, fill, look.edge, devicePixels(p, 1), look.shadows)
 	run := m.text.shape(faceIn(Font, th), m.label(), TextSize.Get(th))
 	run.Paint(p, geom.Pt((box.W-run.Advance)/2, (box.H-run.Height())/2), m.ink.in(th, look.fill).Get(th))
 }
@@ -843,14 +846,14 @@ func (c *toastCard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if warn, stripe := min(max(c.warn.Value(), 0), 1), ToastWarningEdge.Get(th); warn > 0.001 && stripe > 0 {
 		// A stripe down the left in the warning's colour, and the line round the card tinted toward it
 		amber := ToastWarningInk.Get(th)
-		paintToastCard(p, r, radius, fill, color.NRGBA{}, look.shadows)
+		paintRaised(p, r, radius, fill, color.NRGBA{}, 0, look.shadows)
 		edge := p.Layer(paint.LayerOpts{Bounds: r, Clip: true, Radius: radius, Opacity: warn})
 		p.RRect(geom.Rect{Max: geom.Pt(stripe, r.Max.Y)}, 0, paint.Solid(amber))
 		edge()
 		line := anim.Mix(anim.ColorCodec, look.edge, amber, 0.45*warn)
 		p.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: devicePixels(p, 1), Color: line})
 	} else {
-		paintToastCard(p, r, radius, fill, look.edge, look.shadows)
+		paintRaised(p, r, radius, fill, look.edge, devicePixels(p, 1), look.shadows)
 	}
 	// The words and icon come in behind the card, never ahead of it: a dark card on a dark window shows less at
 	// a low opacity than light words on it do, so they wait till it stands. While the card changes height, or one

@@ -66,7 +66,7 @@ func TestTheTouchThemeFollowsTheDesignLanguage(t *testing.T) {
 		t.Fatal("the touch theme sets text in another face than Inter")
 	}
 	for _, tok := range []theme.Token[float32]{ButtonHeight, FieldHeight, ControlHeight, MenuRowHeight, TabHeight,
-		SegmentedHeight, ChipHeight, NavRowHeight, PinKeyLeast, KeyboardKey} {
+		SegmentedHeight, ChipHeight, NavRowHeight, PinKeyLeast, KeyboardKey, ToolbarButtonSize} {
 		if v := tok.Get(th); v < 48 {
 			t.Errorf("%s is %v under the touch theme, want 48 or more", tok.Key(), v)
 		}
