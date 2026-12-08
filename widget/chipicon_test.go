@@ -28,8 +28,8 @@ func TestAChipShowsItsIconBeforeItsLabel(t *testing.T) {
 		if m.Rect != geom.Rc(h/2, (h-IconSize.Default())/2, IconSize.Default(), IconSize.Default()) {
 			t.Errorf("the icon is at %v, want at the chip's start", m.Rect)
 		}
-		if m.Color != Ink.Default() {
-			t.Errorf("the icon is %v, want the label's colour", m.Color)
+		if want := fadedBy(Ink.Default(), iconQuiet); m.Color != want {
+			t.Errorf("the icon is %v, want the label's colour, quieter: %v", m.Color, want)
 		}
 	}
 	if !found {
