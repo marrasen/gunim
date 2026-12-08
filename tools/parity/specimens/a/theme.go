@@ -62,6 +62,8 @@ func appTheme() theme.Theme {
 		theme.Set(widget.FieldBorder, cLineStrong),
 		theme.Set(widget.FieldRadius, 8),
 		theme.Set(widget.FieldHeight, 34),
+		theme.Set(widget.FieldLine, 18),
+		theme.Set(widget.NumberStepLine, cLine),
 		theme.Set(widget.Placeholder, cInk3),
 		theme.Set(widget.Selection, rgba(91, 140, 255, 0.35)),
 		theme.Set(widget.LinkInk, cAccentInk),

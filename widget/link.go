@@ -94,8 +94,6 @@ type Link struct {
 	// over it from one outside.
 	box   geom.Size
 	click Clicker
-	// letGo stops the timer that lets go of a press by a key.
-	letGo func()
 }
 
 // NewLink returns a link showing s.
@@ -230,16 +228,7 @@ func (l *Link) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		}
 		// A key presses the link as the pointer does, for as long as a quick tap shows, and lets it go.
-		l.squash.Animate(1, Quick.Get(u.Theme()))
-		if l.letGo != nil {
-			l.letGo()
-		}
-		l.letGo = u.After(flash, func(u *gunim.UI) {
-			l.letGo = nil
-			if !l.held {
-				l.squash.Animate(0, Settle.Get(u.Theme()))
-			}
-		})
+		l.keyPress(u, Settle)
 		l.fire(u)
 		return true
 	}

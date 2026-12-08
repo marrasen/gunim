@@ -26,6 +26,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/theme"
+	"github.com/marrasen/gunim/tools/parity/internal/desk"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -65,7 +66,9 @@ func main() {
 	html := flag.Bool("html", false, "render the HTML specimens with headless Chrome too, and set each beside gunim's")
 	chrome := flag.String("chrome", "", "Chrome or Chromium for -html; found on the PATH when empty")
 	gun := flag.Bool("gunim", true, "draw the gunim specimens; -gunim=false with -html renders only the HTML")
-	settle := flag.Duration("settle", 700*time.Millisecond, "how long each shot waits for the widgets to settle")
+	settle := flag.Duration("settle", 700*time.Millisecond, "how long each shot waits before it watches for still frames")
+	still := flag.Duration("still", 400*time.Millisecond, "how long the frames must stay the same before a shot; 0 shoots after -settle")
+	comp := flag.Bool("compositor", true, "start xfwm4's compositor on a private X display, so popups show as a desktop shows them")
 	flag.Parse()
 
 	zooms := []float32{1, 2}
@@ -85,7 +88,11 @@ func main() {
 		fail(err)
 	}
 	if *gun {
-		if err := shoot(*out, specs, zooms, *settle); err != nil {
+		stopDesk = desk.Compositor(*comp)
+		err := shoot(*out, specs, zooms, *settle, *still)
+		desk.Report()
+		stopDesk()
+		if err != nil {
 			fail(err)
 		}
 	}
@@ -105,13 +112,17 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// stopDesk stops the compositor the run started.
+var stopDesk = func() {}
+
 func fail(err error) {
+	stopDesk()
 	fmt.Fprintln(os.Stderr, "specimens:", err)
 	os.Exit(1)
 }
 
 // shoot draws every specimen at every zoom into dir as gunim-<name>-<zoom>x.png.
-func shoot(dir string, specs []specimen, zooms []float32, settle time.Duration) error {
+func shoot(dir string, specs []specimen, zooms []float32, settle, still time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	var shotErr error
@@ -120,7 +131,7 @@ func shoot(dir string, specs []specimen, zooms []float32, settle time.Duration) 
 		for _, s := range specs {
 			for _, z := range zooms {
 				path := filepath.Join(dir, fmt.Sprintf("gunim-%s-%gx.png", s.name, z))
-				if shotErr = shootOne(ctx, a, s, path, z, settle); shotErr != nil {
+				if shotErr = shootOne(ctx, a, s, path, z, settle, still); shotErr != nil {
 					shotErr = fmt.Errorf("%s at %gx: %w", s.name, z, shotErr)
 					return nil
 				}
@@ -139,6 +150,19 @@ type driver struct {
 	ctx    context.Context
 	c      gunim.Client
 	settle time.Duration
+	// still is how long the frames must stay the same for the window to count as settled.
+	still time.Duration
+}
+
+// idle waits for the window to settle: settle, and then until its frames stop changing.
+func (d *driver) idle() error {
+	_, err := d.shot()
+	return err
+}
+
+// shot waits for the window to settle and returns its frame.
+func (d *driver) shot() (*image.RGBA, error) {
+	return desk.Still(d.ctx, desk.Shot(d.c), d.settle, d.still)
 }
 
 func (d *driver) send(ev input.Event) error {
@@ -191,7 +215,7 @@ func (d *driver) typ(s string) error {
 	return nil
 }
 
-func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle time.Duration) error {
+func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle, still time.Duration) error {
 	th := appTheme()
 	if s.theme != nil {
 		th = s.theme()
@@ -210,8 +234,9 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 	c := w.Client()
 	defer c.Close()
 	// Page -1 holds every cell drawn as built; page i holds cell i alone.
-	gunim.RegisterView(w, "page", func(only int) gunim.Node { return page(s, only) }, nil)
-	d := &driver{ctx: ctx, c: c, settle: settle}
+	gunim.RegisterView(w, "page", func(only int) gunim.Node { return page(s, only) },
+		func(_ gunim.Node, _ int, u *gunim.UI) { desk.Note(u) })
+	d := &driver{ctx: ctx, c: c, settle: settle, still: still}
 	pic := image.NewRGBA(image.Rect(0, 0, int(s.w*zoom+0.5), int(s.h*zoom+0.5)))
 	shots := []int{-1}
 	for i, cl := range s.cells {
@@ -224,17 +249,22 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 		if err := c.Mount(gunim.Root, id, "page", only); err != nil {
 			return err
 		}
-		time.Sleep(settle)
+		img, err := d.shot()
+		if err != nil {
+			return err
+		}
+		// Note whether popups blend, now that the window has shown.
+		if err := c.Update(id, only); err != nil {
+			return err
+		}
 		if only >= 0 {
 			cl := s.cells[only]
 			if err := cl.act(d, cl.origin()); err != nil {
 				return err
 			}
-			time.Sleep(settle)
-		}
-		img, err := c.Shot(ctx)
-		if err != nil {
-			return err
+			if img, err = d.shot(); err != nil {
+				return err
+			}
 		}
 		for i, cl := range s.cells {
 			if (only < 0) == (cl.act == nil) && (only < 0 || only == i) {
