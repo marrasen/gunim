@@ -77,6 +77,13 @@ type scrolling struct {
 	// jumped says the view was put somewhere at once, since the last
 	// layout: bringing it back inside new content then jumps too.
 	jumped bool
+	// reach is where a reveal asked the view to go, past the end of the
+	// content as it was then, and reaching says it still goes there: as
+	// the content grows, as a fold opening at its end, the view follows
+	// it down until it gets there, the content stops growing, or the
+	// user scrolls.
+	reach    float32
+	reaching bool
 
 	// over is set while the pointer is over the widget, and onBar
 	// while it is over the bar's strip. gripped is set while the
@@ -107,7 +114,7 @@ func (s *scrolling) JumpTo(y float32) { s.jumpToY(y) }
 // than moved: a folder opened in a table, whose rows would otherwise
 // glide in from wherever the last folder was scrolled to.
 func (s *scrolling) jumpToY(y float32) {
-	s.flinging = false
+	s.flinging, s.reaching = false, false
 	s.target = max(0, y)
 	s.offset.Jump(s.target)
 	s.jumped = true
@@ -116,7 +123,7 @@ func (s *scrolling) jumpToY(y float32) {
 // ScrollTo sets the target offset, clamped to the content, and carries
 // the content there with motion.
 func (s *scrolling) ScrollTo(y float32, motion anim.Motion) {
-	s.flinging = false
+	s.flinging, s.reaching = false, false
 	s.target = s.clamp(y)
 	s.offset.Retarget(s.target, motion)
 	s.showBar()
@@ -306,7 +313,7 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 		case e.Pos.Y >= thumb.Max.Y:
 			s.ScrollTo(s.base()+s.viewport*0.9, Quick.Get(u.Theme()))
 		default:
-			s.gripped = true
+			s.gripped, s.reaching = true, false
 			s.grabY, s.grabAt = e.Pos.Y, s.clamp(s.offset.Value())
 			s.target = s.grabAt
 			s.offset.Jump(s.grabAt)
@@ -416,7 +423,7 @@ func (s *scrolling) edgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom
 		return geom.Point{}
 	}
 	s.flinging = false
-	s.target = to
+	s.target, s.reaching = to, false
 	s.offset.Jump(to)
 	s.showBar()
 	u.Invalidate()
@@ -487,6 +494,7 @@ func (s *scrolling) release(th *theme.Live, t time.Time) {
 // leaves what is on screen where it is.
 func (s *scrolling) shift(d float32) {
 	s.target += d
+	s.reach += d
 	s.grabAt += d
 	anim.Shift(s.offset, d)
 }
@@ -511,7 +519,12 @@ func (s *scrolling) revealContent(r geom.Rect, u *gunim.UI) {
 	case r.Min.Y < s.target:
 		s.ScrollTo(r.Min.Y-room, Quick.Get(u.Theme()))
 	case r.Max.Y > s.target+s.viewport:
-		s.ScrollTo(r.Max.Y-s.viewport+room, Quick.Get(u.Theme()))
+		y := r.Max.Y - s.viewport + room
+		s.ScrollTo(y, Quick.Get(u.Theme()))
+		if y > s.target {
+			// Past the end as it is now: followed as the content grows.
+			s.reach, s.reaching = y, true
+		}
 	}
 }
 
@@ -520,9 +533,21 @@ func (s *scrolling) revealContent(r geom.Rect, u *gunim.UI) {
 // it.
 func (s *scrolling) fit(content float32, view geom.Size, f gunim.Frame) {
 	s.th, s.u = f.Theme, f.UI()
+	grew := content > s.content
 	s.content, s.viewport, s.width = content, view.H, view.W
 	if s.held || s.flinging {
+		s.reaching = false
 		return
+	}
+	if s.reaching {
+		// Following a reveal down as the content grows to it.
+		if t := s.clamp(s.reach); t > s.target {
+			s.target = t
+			s.offset.Retarget(t, Quick.Get(s.th))
+		}
+		if s.target >= s.reach || (!grew && !s.offset.Active()) {
+			s.reaching = false
+		}
 	}
 	if t := s.clamp(s.target); t != s.target {
 		s.target = t
