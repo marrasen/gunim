@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/marrasen/gunim/driver"
@@ -105,6 +107,29 @@ func (p *Popup) Offscreen() *driver.OffscreenWindow {
 	return d
 }
 
+// Tick has the popup's window report its last frame shown, as [driver.OffscreenWindow.Tick] does, and returns once the
+// report waits for the engine, so the next [Window.Frame] takes it: the window then takes that frame. A report made
+// with Offscreen().Tick alone goes to the engine on a goroutine of its own, and may reach it a frame late. Tick does
+// nothing before the popup's window opens or for a window on a display, and must be called from the goroutine
+// calling Frame.
+func (p *Popup) Tick() {
+	pw, stop := p.Offscreen(), p.s.stop
+	if pw == nil {
+		return
+	}
+	n := p.s.reports.Load()
+	pw.Tick()
+	for p.s.reports.Load() == n {
+		select {
+		case <-stop:
+			// The window's events go to the engine no more.
+			return
+		default:
+			runtime.Gosched()
+		}
+	}
+}
+
 // Input hands the popup a platform event, as its window would, for a window driven with [Window.Frame]. It must be
 // called from the goroutine calling Frame, and positions are in the popup's window's space.
 func (p *Popup) Input(ev any) {
@@ -174,6 +199,8 @@ type surface struct {
 	// for input, goes to scratch, and the window is never given it.
 	painter, scratch paint.Painter
 	inFlight         bool
+	// reports counts the shown reports forward has passed to the engine, for Popup.Tick.
+	reports atomic.Uint64
 	// stale is set when a frame was recorded while one was in flight,
 	// and so never shown.
 	stale   bool
@@ -1061,6 +1088,7 @@ func (w *Window) forward(s *surface, dw driver.Window, stop <-chan struct{}) {
 			if !ok || !send(popupEvent{s: s, shown: true, from: dw}) {
 				return
 			}
+			s.reports.Add(1)
 		}
 	}
 }

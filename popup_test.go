@@ -80,7 +80,26 @@ func TestPopupFollowsItsAnchor(t *testing.T) {
 	w, _, _, pop := openMenu(t, nil)
 	pop.Move(geom.Rc(0, 50, 100, 0))
 	pw := popupWindow(t, w)
-	pw.Tick()
+	pop.Tick()
+	run(w, 1)
+	if got, want := pw.Anchor(), geom.Rc(10, 60, 100, 0); got != want {
+		t.Errorf("popup anchor = %v, want %v", got, want)
+	}
+}
+
+// A popup moved while its window holds a frame stays where it is until the window reports that frame shown, then
+// goes to its new place with the next frame, the report a frame late or not.
+func TestAPopupMovedWhileItsFrameIsInFlightMovesOnceItIsShown(t *testing.T) {
+	w, _, _, pop := openMenu(t, nil)
+	pw := popupWindow(t, w)
+	pop.Move(geom.Rc(0, 50, 100, 0))
+	for f := range 3 {
+		run(w, 1)
+		if got, want := pw.Anchor(), geom.Rc(10, 10, 100, 50); got != want {
+			t.Fatalf("frame %d, the last frame not shown: popup anchor = %v, want %v", f, got, want)
+		}
+	}
+	shown(w, pw)
 	run(w, 1)
 	if got, want := pw.Anchor(), geom.Rc(10, 60, 100, 0); got != want {
 		t.Errorf("popup anchor = %v, want %v", got, want)
@@ -908,17 +927,17 @@ func TestAPopupsWindowTakesANewSizeWithTheFrameDrawnForIt(t *testing.T) {
 	for f := range 12 {
 		w.ui.Invalidate()
 		run(w, 1)
-		var shown geom.Rect
+		var drawn geom.Rect
 		for _, op := range pw.Ops() {
 			if r, ok := op.(*paint.RRectOp); ok {
-				shown = r.Rect
+				drawn = r.Rect
 			}
 		}
-		if shown.Size() != pw.Size() {
-			t.Fatalf("frame %d: the window is %v and shows a frame drawn %v", f, pw.Size(), shown.Size())
+		if drawn.Size() != pw.Size() {
+			t.Fatalf("frame %d: the window is %v and shows a frame drawn %v", f, pw.Size(), drawn.Size())
 		}
 		if f >= 1 {
-			pw.Tick()
+			shown(w, pw)
 		}
 	}
 	if got := pw.Size(); got != geom.Sz(120, 40) {

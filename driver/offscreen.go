@@ -327,6 +327,11 @@ func (w *OffscreenWindow) Input() <-chan any { return w.input }
 // A real driver reports each frame as its swap returns. This one waits
 // for the test, so a test decides exactly when the display is ready for
 // the next frame.
+//
+// The engine takes a popup window's reports on a goroutine of its own,
+// so one may reach it after the next frame.
+// [github.com/marrasen/gunim.Popup.Tick] waits until the report is
+// ready for that frame.
 func (w *OffscreenWindow) Tick() { w.TickWith(Frame{Shown: time.Now()}) }
 
 // TickWith is [OffscreenWindow.Tick] with the report f: for a test that
