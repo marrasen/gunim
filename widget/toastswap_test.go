@@ -138,7 +138,7 @@ func TestAToastsButtonSitsBesideItsWords(t *testing.T) {
 	_, on, frames := toastFrame(t, ts)
 	on(func(u *gunim.UI) {
 		ts.Show(Toast{Title: "Exported song.wav", Body: "Loudness −19.3 LUFS · range 0.5 LU · true peak −5.7 dBTP",
-			Buttons: []ToastButton{{Label: "Show"}}}, u)
+			Buttons: []ToastButton{{Label: "Show"}}, Beside: true}, u)
 	})
 	frames(60, func() {})
 	card := ts.cards[0]
@@ -151,7 +151,9 @@ func TestAToastsButtonSitsBesideItsWords(t *testing.T) {
 	if button.Min.X < title.Max.X || button.Min.X < body.Max.X {
 		t.Errorf("the button at %v overlaps the words at %v and %v", button, title, body)
 	}
-	if d := button.Max.X - closeAt.Max.X; d < -1 || d > 1 || button.Min.Y < closeAt.Max.Y {
+	// The close button's box stands out past the padding round its cross; the button keeps to the cross.
+	cross := closeAt.Max.X - (closeAt.Size().W-ToastCloseSize.Default())/2
+	if d := button.Max.X - cross; d < -1 || d > 1 || button.Min.Y < closeAt.Max.Y {
 		t.Errorf("the button at %v is not under the close button at %v, in its column", button, closeAt)
 	}
 	pad := CardPadding.Default()
@@ -164,7 +166,7 @@ func TestAToastsButtonSitsBesideItsWords(t *testing.T) {
 	// The button is as wide as its word wants, as it is under the words.
 	on(func(u *gunim.UI) {
 		ts.Show(Toast{Title: "Exported song.wav", Body: "Loudness −19.3 LUFS · range 0.5 LU · true peak −5.7 dBTP",
-			Buttons: []ToastButton{{Label: "Show"}, {Label: "Use MOTU M Series Number One"}}}, u)
+			Buttons: []ToastButton{{Label: "Show"}, {Label: "Use MOTU M Series Number One"}}, Beside: true}, u)
 	})
 	frames(60, func() {})
 	under := boundsOf(on, ts.cards[1].face.buttons.Children()[0])[0]
@@ -185,7 +187,7 @@ func TestAToastsButtonBesideATitleAloneSharesItsMiddle(t *testing.T) {
 	ts := &Toasts{}
 	_, on, frames := toastFrame(t, ts)
 	on(func(u *gunim.UI) {
-		ts.Show(Toast{Title: "Saved", Kind: ToastInfo, Buttons: []ToastButton{{Label: "Show"}}}, u)
+		ts.Show(Toast{Title: "Saved", Kind: ToastInfo, Buttons: []ToastButton{{Label: "Show"}}, Beside: true}, u)
 	})
 	frames(60, func() {})
 	fc := ts.cards[0].face
@@ -250,7 +252,7 @@ func TestAToastGrowsUnderThePointerWithItsButtonStillBeside(t *testing.T) {
 	w, on, frames := toastFrame(t, ts)
 	body := "Loudness −19.3 LUFS · range 0.5 LU · true peak −5.7 dBTP"
 	on(func(u *gunim.UI) {
-		ts.Show(Toast{Title: "Exported", Body: body, Buttons: []ToastButton{{Label: "Show"}}}, u)
+		ts.Show(Toast{Title: "Exported", Body: body, Buttons: []ToastButton{{Label: "Show"}}, Beside: true}, u)
 	})
 	frames(60, func() {})
 	card := ts.cards[0]
@@ -461,7 +463,7 @@ func TestAToastsButtonBesideItsWordsAnswersAsTheCardShrinks(t *testing.T) {
 	card := ts.cards[0]
 	on(func(u *gunim.UI) {
 		ts.Show(Toast{Title: "Saved", Key: "k",
-			Buttons: []ToastButton{{Label: "Show", OnClick: func(bool, *gunim.UI) gunim.Intent { clicked++; return nil }}}}, u)
+			Buttons: []ToastButton{{Label: "Show", OnClick: func(bool, *gunim.UI) gunim.Intent { clicked++; return nil }}}, Beside: true}, u)
 	})
 	frames(1, func() {})
 	if card.face.where != toastLeft || card.size.H <= card.face.size.H+10 {

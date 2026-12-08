@@ -11,6 +11,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -26,9 +27,25 @@ var (
 	// switch's track.
 	StatusSwitchTrackWidth  = theme.Length("statusswitch.track.width", 24)
 	StatusSwitchTrackHeight = theme.Length("statusswitch.track.height", 14)
+	// StatusSwitchSize is the size of its words, and StatusSwitchFont
+	// their face. Unset, the face is [MediumFont], or [Font] where a theme
+	// sets Font and leaves MediumFont.
+	StatusSwitchSize = theme.FontSize("statusswitch.size", 12)
+	StatusSwitchFont = theme.Choice[*text.Face]("statusswitch.font", nil)
 	// StatusSwitchTint is how much of the state's colour fills the chip,
-	// from 0 to 1.
-	StatusSwitchTint = theme.Length("statusswitch.tint", 0.11)
+	// from 0 to 1. StatusSwitchTintHover is how much fills it under the
+	// pointer and StatusSwitchTintPress while pressed, so the chip deepens
+	// in its own colour.
+	StatusSwitchTint      = theme.Length("statusswitch.tint", 0.11)
+	StatusSwitchTintHover = theme.Length("statusswitch.tint.hover", 0.18)
+	StatusSwitchTintPress = theme.Length("statusswitch.tint.press", 0.24)
+	// StatusSwitchKnobInset is the room between the knob and its track's
+	// edge.
+	StatusSwitchKnobInset = theme.Length("statusswitch.knob.inset", 2)
+	// StatusSwitchTrackEdge is how wide a line in the state's colour edges
+	// the track while the switch is off. It fades out as the switch turns
+	// on. Zero, the default, draws none.
+	StatusSwitchTrackEdge = theme.Length("statusswitch.track.edge", 0)
 	// StatusSwitchBreath is how faint the knob gets as it breathes while
 	// busy, from 0 to 1, and StatusSwitchBreathTime one breath.
 	StatusSwitchBreath     = theme.Length("statusswitch.breath", 0.45)
@@ -55,6 +72,8 @@ type StatusSwitch struct {
 	// Ink is the state's colour: of the words, the chip's fill and the
 	// switch. Unset, it is the theme's [Ink].
 	Ink theme.Token[color.NRGBA]
+	// Face, when set, is its words' face in place of [StatusSwitchFont].
+	Face theme.Token[*text.Face]
 	// Bare leaves the words out, and the chip's fill shows only under
 	// the pointer: the switch alone, its colour saying the state, for
 	// where room is short.
@@ -128,6 +147,16 @@ func (s *StatusSwitch) target(th *theme.Live) color.NRGBA {
 	return Ink.Get(th)
 }
 
+// face is the face of its words.
+func (s *StatusSwitch) face(th *theme.Live) *text.Face {
+	return widgetFace(s.Face, StatusSwitchFont, th)
+}
+
+// words is its words, shaped.
+func (s *StatusSwitch) words(th *theme.Live) text.Run {
+	return s.text.shape(s.face(th), s.Label, StatusSwitchSize.Get(th))
+}
+
 // colour is the chip's colour now, fading from the state before's.
 func (s *StatusSwitch) colour() color.NRGBA {
 	return anim.Mix(anim.ColorCodec, s.was, s.now, min(max(s.tone.Value(), 0), 1))
@@ -168,7 +197,7 @@ func (s *StatusSwitch) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 		}
 	}
 	if !s.Bare {
-		w += s.text.shape(faceIn(Font, th), s.Label, BadgeSize.Get(th)).Advance + gap
+		w += s.words(th).Advance + gap
 	}
 	s.size = c.Constrain(geom.Sz(w, StatusSwitchHeight.Get(th)))
 	if s.Extra != nil {
@@ -184,13 +213,7 @@ func (s *StatusSwitch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kid
 	ink := s.colour()
 	r := geom.Rect{Max: box.Point()}
 	radius := box.H / 2
-	fill := ink
-	fill.A = uint8(float32(fill.A) * min(max(StatusSwitchTint.Get(th), 0), 1))
-	if s.Bare {
-		fill.A = 0
-	}
-	fill = anim.Mix(anim.ColorCodec, fill, ChipHover.Get(th), min(max(s.hover.Value(), 0), 1))
-	p.RRect(r, radius, paint.Solid(fill))
+	p.RRect(r, radius, paint.Solid(s.fill(ink, th)))
 	s.paintGlow(p, r, radius, th)
 	s.paintRing(p, r, radius, th)
 	pad, gap := StatusSwitchPadding.Get(th), StatusSwitchGap.Get(th)
@@ -200,7 +223,7 @@ func (s *StatusSwitch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kid
 		x = (box.W - tw) / 2
 	}
 	if !s.Bare {
-		run := s.text.shape(faceIn(Font, th), s.Label, BadgeSize.Get(th))
+		run := s.words(th)
 		run.PaintFaded(p, geom.Pt(pad, box.H/2-run.Height()/2), ink, max(x-pad-gap, 0), TextFade.Get(th))
 	}
 	if s.Extra != nil {
@@ -209,17 +232,32 @@ func (s *StatusSwitch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kid
 	s.paintSwitch(p, f, geom.Rc(x, box.H/2-tht/2, tw, tht), ink)
 }
 
+// fill is the chip's fill in ink: the state's colour at the chip's tint,
+// deepening toward the hover tint under the pointer and the press tint
+// as it is pressed. A bare chip is clear at rest.
+func (s *StatusSwitch) fill(ink color.NRGBA, th *theme.Live) color.NRGBA {
+	tint := StatusSwitchTint.Get(th)
+	if s.Bare {
+		tint = 0
+	}
+	tint += (StatusSwitchTintHover.Get(th) - tint) * min(max(s.hover.Value(), 0), 1)
+	tint += (StatusSwitchTintPress.Get(th) - tint) * min(max(s.squash.Value(), 0), 1)
+	ink.A = uint8(float32(ink.A)*min(max(tint, 0), 1) + 0.5)
+	return ink
+}
+
 // paintSwitch draws the switch in track, as a [Switch] draws its own:
-// the track the state's colour while on and the switch's off colour,
-// edged in it, while off; the knob squashed by a press, and breathing
-// while busy.
+// the track the state's colour while on and the switch's off colour
+// while off, edged in the state's colour by [StatusSwitchTrackEdge]; the
+// knob squashed by a press, and breathing while busy.
 func (s *StatusSwitch) paintSwitch(p *paint.Painter, f gunim.Frame, track geom.Rect, ink color.NRGBA) {
 	th := f.Theme
 	on := min(max(s.knob.Value(), 0), 1)
 	h := track.Size().H
-	p.RRect(track, h/2, paint.Solid(anim.Mix(anim.ColorCodec, SwitchOff.Get(th), ink, on)))
-	p.RRectStroke(track.Inset(geom.Uniform(0.5)), h/2, paint.Fill{}, paint.Stroke{Width: 1, Color: ink})
-	inset := float32(2)
+	edge := ink
+	edge.A = uint8(float32(edge.A)*(1-on) + 0.5)
+	edged(p, track, h/2, anim.Mix(anim.ColorCodec, SwitchOff.Get(th), ink, on), edge, StatusSwitchTrackEdge.Get(th))
+	inset := StatusSwitchKnobInset.Get(th)
 	d := h - 2*inset
 	stretch := d * 0.3 * s.squash.Value()
 	kx := track.Min.X + inset + (track.Size().W-2*inset-d-stretch)*on
