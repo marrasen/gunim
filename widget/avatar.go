@@ -35,7 +35,7 @@ var (
 		theme.Color("avatar.fill.5", color.NRGBA{R: 0x7a, G: 0x5a, B: 0xc4, A: 0xff}),
 		theme.Color("avatar.fill.6", color.NRGBA{R: 0xb8, G: 0x4a, B: 0x4a, A: 0xff}),
 		theme.Color("avatar.fill.7", color.NRGBA{R: 0x2b, G: 0x84, B: 0xa8, A: 0xff}),
-		theme.Color("avatar.fill.8", color.NRGBA{R: 0x6b, G: 0x76, B: 0x3a, A: 0xff}),
+		theme.Color("avatar.fill.8", color.NRGBA{R: 0x38, G: 0x82, B: 0x3c, A: 0xff}),
 	}
 )
 
