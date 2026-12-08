@@ -95,6 +95,12 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuDanger, cRed),
 		theme.Set(widget.MenuCheckInk, cAccentInk),
 		theme.Set(widget.ButtonChevron, cInk3),
+		// An icon alone on a toolbar or a menu button rests in --ink-2 and brightens to --ink, and an active button
+		// is --accent-soft, edged in the accent at 55%, with --accent-ink words.
+		theme.Set(widget.ButtonIconInk, cInk2),
+		theme.Set(widget.ButtonActiveFill, cAccentSoft),
+		theme.Set(widget.ButtonActiveEdge, rgba(91, 140, 255, 0.55)),
+		theme.Set(widget.ButtonActiveInk, cAccentInk),
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),
@@ -107,8 +113,6 @@ func appTheme() theme.Theme {
 		theme.Set(widget.CardFill, cPanel),
 		theme.Set(widget.DividerInk, cLine),
 		theme.Set(widget.CheckFont, widget.Font.Default()),
-		theme.Set(widget.KnobHalo, 4),
-		theme.Set(widget.KnobHaloTint, 0.2),
 		theme.Set(widget.SliderInset, 0),
 		theme.Set(widget.ControlHeight, 32),
 		theme.Set(widget.ChipHover, cHover),
@@ -188,6 +192,8 @@ func appTheme() theme.Theme {
 		theme.Set(widget.SliderRowSize, 13),
 		theme.Set(widget.SliderRowLabel, 100),
 		theme.Set(widget.SliderRowValue, 52),
+		theme.Set(widget.SliderRowResetHover, rgba(255, 255, 255, 0.07)),
+		theme.Set(widget.SliderRowResetRadius, 6),
 	)
 }
 

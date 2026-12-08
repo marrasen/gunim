@@ -108,6 +108,25 @@ var (
 	// sets it. Unset, the chevron takes the label's ink 40% of the way to the button's fill: quieter than the words,
 	// so they lead, and readable on any theme's colours.
 	ButtonChevron = theme.Foreground("button.chevron", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// ButtonChevronGap is the room between a button's label and its chevron's slot.
+	ButtonChevronGap = theme.Length("button.chevron.gap", 10)
+	// ButtonIconInk colours the icon of a plain button that shows an icon alone and no fill at rest, as an
+	// [IconButton], a toolbar's button and a [MenuButton] with an icon alone do, while it rests. Unset, it is the
+	// button's ink at 70% of its strength, so the icon brightens as the pointer comes over it.
+	ButtonIconInk = theme.Foreground("button.icon.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb3})
+	// ButtonIconHover colours a plain button's icon under the pointer, held, or while its menu shows. Unset, it is
+	// the label's ink.
+	ButtonIconHover = theme.Foreground("button.icon.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// ButtonActiveInk colours the label, the icon and the chevron of a button with Active set. Unset, it is [Accent]
+	// taken toward [Ink] as little as reads at 4.5:1 on the active fill and its hover, over the window's, a card's, a
+	// toolbar's, a panel's and a dialog's fill. The default is what the dark theme draws so.
+	ButtonActiveInk = theme.Foreground("button.active.ink", color.NRGBA{R: 0x88, G: 0xb6, B: 0xfe, A: 0xff})
+	// ButtonActiveFill and ButtonActiveHover fill a plain button with Active set, at rest and under the pointer, and
+	// ButtonActiveEdge rings it inside its edge. Unset, they are [Accent] at 14%, 22% and 55%. A toolbar's button
+	// lights by its fill alone, on as at rest.
+	ButtonActiveFill  = theme.Color("button.active", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
+	ButtonActiveHover = theme.Color("button.active.hover", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x38})
+	ButtonActiveEdge  = theme.Color("button.active.edge", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x8c})
 	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
 	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
 	// more under the pointer.
