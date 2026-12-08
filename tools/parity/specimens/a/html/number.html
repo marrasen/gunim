@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Number</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1080px; height: 100px; }
+.num { width: 120px; height: 34px; display: flex; align-items: center; border-radius: 8px; background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-strong); font-variant-numeric: tabular-nums; }
+.num .v { flex: 1; text-align: right; padding: 0 8px 0 10px; white-space: nowrap; }
+.num .u { color: var(--ink-3); }
+.num .step { width: 22px; height: 100%; display: flex; flex-direction: column; border-left: 1px solid var(--line); color: var(--ink-3); }
+.num .step span { flex: 1; display: grid; place-items: center; }
+.num .step span + span { border-top: 1px solid var(--line); }
+.num .step svg { width: 12px; height: 12px; stroke-width: 2; }
+.num.hover { box-shadow: inset 0 0 0 1px var(--line-hover); }
+.num.hover .step { color: var(--ink-2); }
+.num.press { box-shadow: inset 0 0 0 1px var(--accent); background: #141a26; cursor: ns-resize; }
+.num.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.num.off { background: var(--panel); color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); }
+.num.off .step { opacity: .5; }
+.num.err { width: 148px; box-shadow: inset 0 0 0 1px var(--red); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:180px;height:100px"><div class="cap">Rest</div>
+  <div class="w"><div class="num"><span class="v">48 <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div></div></div>
+<div class="cell" style="left:180px;top:0;width:180px;height:100px"><div class="cap">Hover</div>
+  <div class="w"><div class="num hover"><span class="v">48 <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div></div></div>
+<div class="cell" style="left:360px;top:0;width:180px;height:100px"><div class="cap">Pressed to drag</div>
+  <div class="w"><div class="num press"><span class="v">48 <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div></div></div>
+<div class="cell" style="left:540px;top:0;width:180px;height:100px"><div class="cap">Focused</div>
+  <div class="w"><div class="num focus"><span class="v">48<span class="caret"></span> <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div></div></div>
+<div class="cell" style="left:720px;top:0;width:180px;height:100px"><div class="cap">Disabled</div>
+  <div class="w"><div class="num off"><span class="v">48 <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div></div></div>
+<div class="cell" style="left:900px;top:0;width:180px;height:100px"><div class="cap">Error</div>
+  <div class="w"><div class="num err"><span class="v">250 <span class="u">ms</span></span><span class="step"><span><svg class="i" data-i="chevron-up"></svg></span><span><svg class="i" data-i="chevron-down"></svg></span></span></div>
+  <div class="msg err">0 to 100 ms.</div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

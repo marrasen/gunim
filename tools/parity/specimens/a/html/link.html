@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Link</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1080px; height: 90px; }
+.a { color: var(--accent-ink); display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; white-space: nowrap;
+  text-decoration: none; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.a.hover { color: #bccfff; text-decoration: underline; text-decoration-color: rgba(188, 207, 255, .6); }
+.a.press { color: #7fa2f5; text-decoration: underline; text-decoration-color: rgba(127, 162, 245, .6); }
+.a.focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.a.off { color: var(--ink-3); }
+.a svg { width: 13px; height: 13px; stroke-width: 2; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:180px;height:90px"><div class="cap">Rest</div><div class="w"><span class="a">Show 12 more</span></div></div>
+<div class="cell" style="left:180px;top:0;width:180px;height:90px"><div class="cap">Hover</div><div class="w"><span class="a hover">Show 12 more</span></div></div>
+<div class="cell" style="left:360px;top:0;width:180px;height:90px"><div class="cap">Pressed</div><div class="w"><span class="a press">Show 12 more</span></div></div>
+<div class="cell" style="left:540px;top:0;width:180px;height:90px"><div class="cap">Focused</div><div class="w"><span class="a focus">Show 12 more</span></div></div>
+<div class="cell" style="left:720px;top:0;width:180px;height:90px"><div class="cap">Disabled</div><div class="w"><span class="a off">Show 12 more</span></div></div>
+<div class="cell" style="left:900px;top:0;width:180px;height:90px"><div class="cap">With an icon</div><div class="w"><span class="a">Open in browser<svg class="i" data-i="external-link"></svg></span></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

@@ -40,6 +40,12 @@ DISPLAY=:88 go run ./tools/parity
 
 It also prints the mean grey difference of the two renders, from 0 (the same) to 255.
 
+## Widget specimens
+
+`specimens/a/` holds part A of the widget audit (#561): Field and Area, Number, Complete, TypeAhead, Link, Label,
+RichText, Form, PinPad, Keyboard, ColorPicker, EmojiPicker and Palette, each as an HTML page (`html/`) and as stock
+widgets in each state, driven by test input, with `DISPLAY=:88 go run ./tools/parity/specimens/a -html`.
+
 ## Text ink
 
 `ink/` measures text weight alone. It draws twelve lines of Inter at 11, 13, 14 and 16 px in three colour schemes:
