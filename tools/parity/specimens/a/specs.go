@@ -298,7 +298,7 @@ func linkSpecimen() specimen {
 		}},
 		{caption: "With an icon", build: func() gunim.Node {
 			l := link("Open in browser")
-			l.Icon = icon.ExternalLink
+			l.Icon, l.IconAfter = icon.ExternalLink, true
 			return l
 		}},
 	}, 6, 180, 90, 0)
@@ -366,13 +366,13 @@ func labelSpecimen() specimen {
 func rich() gunim.Node {
 	r := widget.NewRichText(
 		widget.RichSpan{Text: "Run "},
-		widget.RichSpan{Text: "kakel share --relay", Face: widget.MonoFont, Size: theme.Fixed[float32](12), Mark: widget.FieldFill},
+		widget.RichSpan{Text: "kakel share --relay", Size: theme.Fixed[float32](12), Code: true},
 		widget.RichSpan{Text: " to open a share. People you "},
 		widget.RichSpan{Text: "know", Face: widget.BoldFont},
 		widget.RichSpan{Text: " get in at once; "},
 		widget.RichSpan{Text: "everyone else asks first", OnClick: func(*gunim.UI) gunim.Intent { return nil }},
 		widget.RichSpan{Text: ". Read "},
-		widget.RichSpan{Text: "how relays work", Icon: icon.ExternalLink, OnClick: func(*gunim.UI) gunim.Intent { return nil }},
+		widget.RichSpan{Text: "how relays work", Icon: icon.ExternalLink, IconAfter: true, OnClick: func(*gunim.UI) gunim.Intent { return nil }},
 		widget.RichSpan{Text: " for more."},
 	)
 	r.LineHeight = 20

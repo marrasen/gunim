@@ -28,6 +28,8 @@ var bothThemes = map[string]bool{
 	"button.ink": true, "menu.hot.ink": true, "menu.mark.ink": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
+	// A link's inks, which follow LinkInk unless a theme sets them.
+	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.

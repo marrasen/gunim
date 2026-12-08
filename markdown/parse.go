@@ -83,6 +83,8 @@ const (
 	italic
 	mono
 	strike
+	// fenced marks a code block's text, set apart from inline code.
+	fenced
 )
 
 // markdown parses with the extensions a chat wants: strikethrough, task lists, bare addresses as links, and tables.

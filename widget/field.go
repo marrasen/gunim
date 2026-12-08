@@ -593,7 +593,7 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if a, b := t.selA.Value(), t.selB.Value(); b-a > 0.5 && focus > 0 {
 		sel := Selection.Get(th)
 		sel.A = uint8(float32(sel.A) * min(focus, 1))
-		p.RRect(geom.Rc(x+a, y, b-a, run.Height()), 3, paint.Solid(sel))
+		p.RRect(geom.Rc(x+a, y, b-a, run.Height()), SelectionRadius.Get(th), paint.Solid(sel))
 	}
 	run.Paint(p, geom.Pt(x, y), Ink.Get(th), inner.Min.X-x, inner.Max.X-x)
 	if t.Ghost != "" && focus > 0.01 && t.atEnd() && !t.Secret {

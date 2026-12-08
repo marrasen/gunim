@@ -262,7 +262,14 @@ func (t *areaText) spans(start, end, from, to int, fn func(geom.Rect)) {
 		if x0 > x1 {
 			x0, x1 = x1, x0
 		}
-		if end > re {
+		// Past a newline the selection covers a little more, standing for the line break; past a line that wraps it
+		// ends with the line's letters.
+		wraps := false
+		if n+1 < t.count() {
+			next, nb, _ := t.line(n + 1)
+			wraps = next.Start+nb == re
+		}
+		if end > re && !wraps {
 			x1 += lineBreak
 		}
 		fn(geom.Rc(at.X+x0, at.Y, x1-x0, run.Height()))
