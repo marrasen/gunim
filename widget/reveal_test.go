@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/paint"
@@ -130,9 +131,6 @@ func TestARowRevealedAsItIsAddedScrollsIntoView(t *testing.T) {
 	}
 }
 
-// openFold asks the view to open its fold and reveal what it holds.
-type openFold struct{}
-
 // A fold opened at the end of the content and revealed as it opens takes
 // the view down with it from the fold's first frames, following it as it
 // grows, never back up, until all it holds is in view.
@@ -147,12 +145,16 @@ func TestAFoldRevealedAsItOpensIsFollowedDown(t *testing.T) {
 	col.Cross = CrossStretch
 	s := NewScroll(col)
 	w := gunimtest.New(t, geom.Sz(300, 200), nil)
-	gunim.RegisterView(w, "p", func(struct{}) gunim.Node { return s }, func(gunim.Node, struct{}, *gunim.UI) {})
-	gunim.RegisterPatch(w, "p", func(_ gunim.Node, _ openFold, u *gunim.UI) {
-		fold.SetOpen(true, u)
-		u.Reveal(body)
+	// Opened as a state is published, as a program's view does, which
+	// a frame takes after it has stepped its springs: the fold is drawn
+	// shut once more as it starts to open.
+	gunim.RegisterView(w, "p", func(bool) gunim.Node { return s }, func(_ gunim.Node, open bool, u *gunim.UI) {
+		if open && !fold.Open() {
+			fold.SetOpen(true, u)
+			u.Reveal(body)
+		}
 	})
-	if err := w.Client().Mount(gunim.Root, "p", "p", struct{}{}); err != nil {
+	if err := w.Client().Mount(gunim.Root, "p", "p", false); err != nil {
 		t.Fatal(err)
 	}
 	run := func(n int) {
@@ -161,7 +163,7 @@ func TestAFoldRevealedAsItOpensIsFollowedDown(t *testing.T) {
 		}
 	}
 	run(10)
-	if err := w.Client().Patch("p", openFold{}); err != nil {
+	if err := w.Client().Publish("p", true); err != nil {
 		t.Fatal(err)
 	}
 	last := s.Offset()
@@ -184,5 +186,63 @@ func TestAFoldRevealedAsItOpensIsFollowedDown(t *testing.T) {
 	run(30)
 	if s.Offset() != at {
 		t.Fatalf("at rest the view moved from %.2f to %.2f", at, s.Offset())
+	}
+}
+
+// grower is a node whose height glides to a new one, as words growing
+// in a label.
+type grower struct {
+	anim.Group
+	h *anim.Float
+}
+
+func newGrower(h float32) *grower {
+	g := &grower{h: anim.NewFloat(h)}
+	g.Add(g.h)
+	return g
+}
+
+func (g *grower) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) geom.Size {
+	return c.Constrain(geom.Sz(c.Max.W, g.h.Value()))
+}
+
+func (*grower) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) {}
+
+// A node revealed that goes on growing, as a label taking new words,
+// is followed: the view ends at its end once it has grown, not where
+// its end was as it was revealed.
+func TestARevealedNodeIsFollowedAsItGrows(t *testing.T) {
+	kids := make([]gunim.Node, 0, 6)
+	for range 4 {
+		kids = append(kids, newSpot(100, 40))
+	}
+	g := newGrower(40)
+	kids = append(kids, g, newSpot(100, 400))
+	col := Column(kids...)
+	col.Cross = CrossStretch
+	s := NewScroll(col)
+	w := gunimtest.New(t, geom.Sz(300, 200), nil)
+	gunim.RegisterView(w, "p", func(bool) gunim.Node { return s }, func(_ gunim.Node, grow bool, u *gunim.UI) {
+		if grow && g.h.Target() < 100 {
+			u.Reveal(g)
+			g.h.Animate(160, Quick.Get(u.Theme()))
+			u.Invalidate()
+		}
+	})
+	if err := w.Client().Mount(gunim.Root, "p", "p", false); err != nil {
+		t.Fatal(err)
+	}
+	run := func(n int) {
+		for range n {
+			w.Frame(time.Second / 60)
+		}
+	}
+	run(10)
+	if err := w.Client().Publish("p", true); err != nil {
+		t.Fatal(err)
+	}
+	run(90)
+	if !inView(t, w, run, s, g) {
+		t.Fatalf("grown, the node revealed is out of view, the offset %.2f", s.Offset())
 	}
 }

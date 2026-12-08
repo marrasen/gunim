@@ -2513,6 +2513,9 @@ type UI struct {
 	// revealing are the nodes Reveal named, to bring into view once a
 	// frame has laid them out and drawn them.
 	revealing []*state
+	// following are nodes revealed in the last few frames, kept in view
+	// while they grow; see followGrowing.
+	following []follow
 	painter   paint.Painter
 	animating bool
 	invalid   bool
