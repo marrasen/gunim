@@ -281,7 +281,8 @@ since their states only fade colours.
 under the pointer sits on `row.hover`, and one picked on `list.selected` or `tiles.selected`, which follow
 `row.select`; a run of rows picked next to each other is one band. A tile selected also gets a ring of `tiles.ring`
 over it, round the picture `TileGrid.Picture` names, and with `Checks` a check mark. A node that implements
-`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A row lifted in
+`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A
+`VirtualList` tells its rows the same, from the pointer and its `Picked` and `Cursor`. A row lifted in
 a drag sits on a body of its own (`reorder.lift`, `reorder.lift.edge`, `reorder.shadow`), and `reorder.slot` outlines
 where it lands. `SetEmpty` gives either one a node to show while it holds nothing.
 
@@ -372,6 +373,8 @@ and on open. 100 000 items must cost the same per frame as 100.
 - Build and paint only rows in view; keep row tops in a structure with prefix sums (`VirtualList` uses a Fenwick
   tree).
 - Hit-test by search, never by walking every item.
+- Take new keys in time in the part that changed: `VirtualList.SetKeys` and `Tree.SetKeys` walk the rest once, with
+  no map, so a branch opened in a tree of 100 000 rows costs what the branch does.
 - Measure widths once when the items change, never per frame.
 - Key caches on an edit version, never on a string rebuilt and compared every frame.
 - Add a benchmark at 100 000 items for any widget that holds a collection.
@@ -385,6 +388,9 @@ its description (`Control.accessHeld` does both). A view of rows publishes the r
 A widget that draws no name of its own takes a `Label` for screen readers, as `NavList` does, and passes it to
 `accessName`. A name such as "Pages" then doesn't also pop up as a tooltip. `Tooltip` stays the name where `Label` is
 empty.
+
+A view whose children join the tree in another order than they stand on screen, as `VirtualList` builds its rows as
+they come into view, implements `gunim.AccessOrderer`, so a screen reader walks them in screen order.
 
 A view that stands labels beside its children, as `Form` does, implements `gunim.AccessNamer`, and each label is the name
 of the child beside it where that has none. A name that is only a hint, as a field's placeholder, sets

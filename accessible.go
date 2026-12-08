@@ -1,6 +1,7 @@
 package gunim
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -36,6 +37,17 @@ type Accessible interface {
 type AccessNamer interface {
 	Node
 	AccessName(child Node) string
+}
+
+// An AccessOrderer is a node whose children reach a screen reader in an
+// order of its own, the order they stand on screen, rather than the order
+// they joined the tree in: a list that builds its rows as they scroll into
+// view, or open above rows built before. AccessOrder is child's place:
+// lower comes first, and children with the same place keep the order they
+// joined in.
+type AccessOrderer interface {
+	Node
+	AccessOrder(child Node) int
 }
 
 // An AccessFocusHolder is a node that holds the keyboard for another, as a menu does for the button it was opened
@@ -178,7 +190,19 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 // the first node beneath s that says anything, taken by that one.
 func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *string) {
 	namer, names := s.node.(AccessNamer)
-	for _, k := range s.kids {
+	kids := s.kids
+	if o, ok := s.node.(AccessOrderer); ok && len(kids) > 1 {
+		// A copy, sorted, on a stack the gathering of the children's own children stacks onto and gives back.
+		start := len(u.accessKids)
+		u.accessKids = append(u.accessKids, kids...)
+		kids = u.accessKids[start:]
+		slices.SortStableFunc(kids, func(a, b *state) int { return cmp.Compare(o.AccessOrder(a.node), o.AccessOrder(b.node)) })
+		defer func() {
+			clear(u.accessKids[start:])
+			u.accessKids = u.accessKids[:start]
+		}()
+	}
+	for _, k := range kids {
 		if k.presence == Exiting || k.drawn != u.seq {
 			continue
 		}

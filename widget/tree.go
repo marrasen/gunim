@@ -87,9 +87,9 @@ type Tree struct {
 	focus, ring rowFade
 	laid        bool
 
-	list   *VirtualList
+	list *VirtualList
+	// keys is the tree's own copy of the keys, so the next SetKeys finds what changed.
 	keys   []Key
-	index  map[Key]int
 	cursor Key
 	// at is the cursor's place, kept when its row goes so the keys carry on from there.
 	at      int
@@ -100,9 +100,11 @@ type Tree struct {
 	tip        PartTip
 	rowH       float32
 	// places is where each row stands among its branch's rows, by its place in keys, for a screen reader, counted
-	// when placed is false and one asks.
+	// when placed is false and one asks. depths holds each row's depth, by its place in keys, -1 for one still to
+	// read.
 	places []treePlace
 	placed bool
+	depths []int32
 	// asked is whether a screen reader asked each branch to be open, since the last SetKeys, which brings the
 	// application's answer: a second ask for the same asks nothing more.
 	asked map[Key]bool
@@ -114,7 +116,7 @@ type treePlace struct{ pos, set int32 }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree {
-	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0), focus: newRowFade(),
+	t := &Tree{at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0), focus: newRowFade(),
 		ring: newRowFade()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
 	// Each row reads as an item of the tree.
@@ -125,17 +127,62 @@ func NewTree() *Tree {
 }
 
 // SetKeys makes keys the tree's rows, in order: the rows of the open branches, each branch's rows after it.
+//
+// It costs time in the length of the part of keys that changed, and only a walk of the rest, so a branch opens and
+// shuts quickly in a tree of a hundred thousand rows. For a screen reader the tree reads a row's Depth from Item
+// as the row arrives or its key changes place. A row that goes to another branch takes a new place in keys, or a
+// new key.
 func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
-	t.keys = keys
+	lo, tail := keySpan(t.keys, keys)
+	hi, khi := len(t.keys)-tail, len(keys)-tail
+	d := khi - hi
+	// Rows before lo and from hi keep their depths, and move by d.
+	if len(t.depths) == len(t.keys) {
+		t.depths = reroom(t.depths, lo, hi, khi-lo)
+		for i := lo; i < khi; i++ {
+			t.depths[i] = -1
+		}
+	} else {
+		t.depths = slices.Grow(t.depths[:0], len(keys))[:len(keys)]
+		for i := range t.depths {
+			t.depths[i] = -1
+		}
+	}
+	// The cursor and the rows built follow their keys.
+	var mid map[Key]int
+	follow := func(k Key, i int, on bool) int {
+		switch {
+		case on && i < lo:
+			return i
+		case on && i >= hi:
+			return i + d
+		}
+		if mid == nil {
+			mid = make(map[Key]int, khi-lo)
+			for j := lo; j < khi; j++ {
+				if _, ok := mid[keys[j]]; !ok {
+					mid[keys[j]] = j
+				}
+			}
+		}
+		if j, ok := mid[k]; ok {
+			return j
+		}
+		return -1
+	}
+	if i, on := t.on(); on || t.cursor != "" {
+		if j := follow(t.cursor, i, on); j >= 0 {
+			t.at = j
+		}
+	}
+	for _, r := range t.list.live {
+		if tr, ok := r.child.(*treeRow); ok {
+			tr.at = follow(tr.key, tr.at, tr.at >= 0 && tr.at < len(t.keys) && t.keys[tr.at] == tr.key)
+		}
+	}
+	t.keys = append(t.keys[:0], keys...)
 	t.placed = false
 	clear(t.asked)
-	clear(t.index)
-	for i, k := range keys {
-		t.index[k] = i
-	}
-	if i, ok := t.index[t.cursor]; ok {
-		t.at = i
-	}
 	t.list.SetKeys(keys, u)
 	if e := note(&t.blank, t.Empty); e != nil {
 		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
@@ -144,8 +191,44 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 
 // Cursor returns the cursor's row, and false when it is on none.
 func (t *Tree) Cursor() (Key, bool) {
-	_, ok := t.index[t.cursor]
+	_, ok := t.on()
 	return t.cursor, ok
+}
+
+// on returns the cursor's place in keys, and whether it is on a row there.
+func (t *Tree) on() (int, bool) {
+	return t.at, t.at >= 0 && t.at < len(t.keys) && t.keys[t.at] == t.cursor
+}
+
+// keySpan returns how many keys a and b share at their start, head, and how many more at their end, tail. It
+// compares each key once at most.
+func keySpan(a, b []Key) (head, tail int) {
+	n := min(len(a), len(b))
+	for head < n && a[head] == b[head] {
+		head++
+	}
+	for tail < n-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	return head, tail
+}
+
+// seek returns the index of k in keys, looking out from hint, where it was last, or -1.
+func seek(keys []Key, k Key, hint int) int {
+	n := len(keys)
+	if n == 0 {
+		return -1
+	}
+	hint = min(max(hint, 0), n-1)
+	for d := 0; hint-d >= 0 || hint+d < n; d++ {
+		if i := hint + d; i < n && keys[i] == k {
+			return i
+		}
+		if i := hint - d; d > 0 && i >= 0 && keys[i] == k {
+			return i
+		}
+	}
+	return -1
 }
 
 // SetCursor puts the cursor on key's row and scrolls it into view, as for the file a tree's application shows, and
@@ -154,7 +237,8 @@ func (t *Tree) SetCursor(key Key, u *gunim.UI) {
 	if key == t.cursor {
 		return
 	}
-	i, ok := t.index[key]
+	i := seek(t.keys, key, t.at)
+	ok := i >= 0
 	if u == nil {
 		t.cursor = key
 		if ok {
@@ -240,7 +324,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.FocusGained:
 		t.focused = true
-		if _, ok := t.index[t.cursor]; !ok && e.Keyed && len(t.keys) > 0 {
+		if _, ok := t.on(); !ok && e.Keyed && len(t.keys) > 0 {
 			t.move(max(t.at, 0), u)
 		}
 		u.Invalidate()
@@ -263,7 +347,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 }
 
 func (t *Tree) key(k input.Key, u *gunim.UI) bool {
-	i, on := t.index[t.cursor]
+	i, on := t.on()
 	if !on {
 		i = min(t.at, len(t.keys)-1)
 	}
@@ -342,7 +426,7 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		kids.At(1).Place(geom.Point{})
 	}
 	t.laid = true
-	_, on := t.index[t.cursor]
+	_, on := t.on()
 	t.focus.aim(t.focused, f.Theme)
 	t.ring.aim(t.focused && t.cue.on && on, f.Theme)
 	_, built := t.rowY(t.cursor)
@@ -384,7 +468,7 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		k.Paint(p)
 	}
 	// The group's ring, only while no row has the cursor to show the keyboard is here.
-	if _, on := t.index[t.cursor]; t.cue.whole && !on {
+	if _, on := t.on(); t.cue.whole && !on {
 		GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 	}
 }
@@ -407,10 +491,12 @@ type treeRow struct {
 	// steady is the last SteadyKey, and keyed it boxed, handed out again while it holds so a frame allocates none.
 	steady treeRowKey
 	keyed  any
+	// at is the row's place in the tree's keys, where it was last found.
+	at int
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: newRowFade(), turn: anim.NewFloat(0)}
+	r := &treeRow{t: t, key: k, hot: newRowFade(), turn: anim.NewFloat(0), at: -1}
 	r.hot.aimed = true
 	r.Add(r.hot.Float, r.turn)
 	return r
@@ -547,7 +633,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	case input.PointerUp:
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
-		i, held := t.index[r.key]
+		i, held := r.place()
 		if r.click.Release(e, over(e.Pos, r.box)) && held {
 			t.move(i, u)
 			t.activate(r.key, u)
@@ -570,8 +656,8 @@ func (r *treeRow) tipText() string {
 func (r *treeRow) Access() access.Info {
 	it := r.t.item(r.key)
 	info := access.Info{Role: access.RoleTreeItem, Name: it.Text, Level: it.Depth + 1, Actions: treeRowActions}
-	if pos, size := r.t.place(r.key); pos > 0 {
-		info.PosInSet, info.SetSize = pos, size
+	if i, ok := r.place(); ok {
+		info.PosInSet, info.SetSize = r.t.placeOf(i)
 	}
 	if it.Branch {
 		info.State |= access.StateExpandable
@@ -602,7 +688,7 @@ var (
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 	switch req.Action {
 	case access.ActionPress, access.ActionSelect:
-		if i, ok := r.t.index[r.key]; ok {
+		if i, ok := r.place(); ok {
 			r.t.move(i, u)
 		}
 		if req.Action == access.ActionPress {
@@ -631,37 +717,55 @@ func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 	return false
 }
 
-// place returns where key's row stands among the rows of its branch, from 1, and how many rows the branch has, or
-// 0, 0 for a row the tree no longer holds. The first ask after SetKeys counts every row's place, once, reading each
-// row's Depth; a row deeper than one below the row before it counts as one level below.
-func (t *Tree) place(key Key) (pos, size int) {
-	i, ok := t.index[key]
-	if !ok {
-		return 0, 0
+// place returns the row's place in the tree's keys, and false when the tree holds it no more. It looks first where
+// the row was last, then where its list has it.
+func (r *treeRow) place() (int, bool) {
+	keys := r.t.keys
+	if r.at >= 0 && r.at < len(keys) && keys[r.at] == r.key {
+		return r.at, true
 	}
+	hint := r.at
+	if lr, ok := r.t.list.live[r.key]; ok {
+		hint = lr.at
+	}
+	r.at = seek(keys, r.key, hint)
+	return r.at, r.at >= 0
+}
+
+// placeOf returns where row i of keys stands among the rows of its branch, from 1, and how many rows the branch
+// has. The first ask after SetKeys counts every row's place, once, reading the Depth of each row whose key arrived
+// or moved; a row deeper than one below the row before it counts as one level below.
+func (t *Tree) placeOf(i int) (pos, size int) {
 	if !t.placed {
-		t.places, t.placed = treePlaces(t.places, t.keys, t.item), true
+		for j, d := range t.depths {
+			if d < 0 {
+				t.depths[j] = int32(max(t.item(t.keys[j]).Depth, 0))
+			}
+		}
+		t.places, t.placed = treePlaces(t.places, t.depths), true
 	}
 	p := t.places[i]
 	return int(p.pos), int(t.places[len(t.keys)+int(p.set)].pos)
 }
 
-// treePlaces counts where each of keys stands among its branch's rows, into out: a place for each key, by its
-// place in keys, and after those, one for each branch's set of rows, whose pos is the set's size.
-func treePlaces(out []treePlace, keys []Key, item func(Key) TreeItem) []treePlace {
-	out = slices.Grow(out[:0], len(keys))[:len(keys)]
+// treePlaces counts where each row stands among its branch's rows, from each row's depth, into out: a place for
+// each row, by its place in the tree, and after those, one for each branch's set of rows, whose pos is the set's
+// size.
+func treePlaces(out []treePlace, depths []int32) []treePlace {
+	n := len(depths)
+	out = slices.Grow(out[:0], n)[:n]
 	// open holds, for each level from the top down to the row before, the set of rows being counted there.
 	var open []int32
-	for i, k := range keys {
-		d := min(max(item(k).Depth, 0), len(open))
+	for i, depth := range depths {
+		d := min(int(depth), len(open))
 		open = open[:min(d+1, len(open))]
 		if d == len(open) {
-			open = append(open, int32(len(out)-len(keys)))
+			open = append(open, int32(len(out)-n))
 			out = append(out, treePlace{})
 		}
 		set := open[d]
-		out[len(keys)+int(set)].pos++
-		out[i] = treePlace{pos: out[len(keys)+int(set)].pos, set: set}
+		out[n+int(set)].pos++
+		out[i] = treePlace{pos: out[n+int(set)].pos, set: set}
 	}
 	return out
 }
