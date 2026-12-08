@@ -50,6 +50,10 @@ widget, at 1x and 2x.
   driven by test input, with `DISPLAY=:88 go run ./tools/parity/specimens/a -html`.
 - `specimens/b/` has part B: lists, tables, trees, tiles, drop zones, progress, scroll bars and splits; see its
   README.
+- `specimens/c/` has part C: Dialog, BottomSheet, Drawer, Toasts, TitleBar with its window buttons, Menubar with a
+  submenu, Toolbar, BottomBar, Fold on a Surface, StatusSwitch, HoldButton, SliderRow and MenuButton, each as an HTML
+  page (`html/`) and the same states from stock widgets, with `DISPLAY=:88 go run ./tools/parity/specimens/c -html`.
+  Its theme turns motion off (`theme.Scale` 0), so every shot shows where its springs land.
 
 ## Text ink
 

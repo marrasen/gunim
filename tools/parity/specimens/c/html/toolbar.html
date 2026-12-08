@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Toolbar</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1080px; height: 130px; }
+.tbar { display: inline-flex; gap: 2px; padding: 4px; border-radius: 10px; background: var(--menu);
+  box-shadow: inset 0 0 0 1px var(--menu-line), 0 6px 16px rgba(0, 0, 0, 0.4); position: relative; }
+.tbar .b { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--ink-2); }
+.tbar .b.hot { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.tbar .b.down { background: rgba(255, 255, 255, 0.12); color: var(--ink); transform: scale(0.94); }
+.tbar .b.focus { outline-offset: 0; }
+.tbar .b.off { opacity: 0.35; }
+.tip { position: absolute; top: 44px; transform: translateX(-50%); white-space: nowrap; font-size: 12px; line-height: 16px;
+  padding: 4px 8px; border-radius: 6px; background: #2e3440; box-shadow: inset 0 0 0 1px #3d4452, 0 4px 12px rgba(0, 0, 0, 0.35); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:216px;height:130px"><div class="cap">Rest</div><div class="w">
+  <div class="tbar"><span class="b"><svg class="i" data-i="smile"></svg></span><span class="b"><svg class="i" data-i="reply"></svg></span><span class="b"><svg class="i" data-i="pencil"></svg></span><span class="b"><svg class="i" data-i="trash-2"></svg></span><span class="b"><svg class="i" data-i="ellipsis"></svg></span></div>
+</div></div>
+<div class="cell" style="left:216px;top:0;width:216px;height:130px"><div class="cap">Hover</div><div class="w">
+  <div class="tbar"><span class="b"><svg class="i" data-i="smile"></svg></span><span class="b hot"><svg class="i" data-i="reply"></svg></span><span class="b"><svg class="i" data-i="pencil"></svg></span><span class="b"><svg class="i" data-i="trash-2"></svg></span><span class="b"><svg class="i" data-i="ellipsis"></svg></span>
+  <span class="tip" style="left:51px">Reply</span></div>
+</div></div>
+<div class="cell" style="left:432px;top:0;width:216px;height:130px"><div class="cap">Pressed</div><div class="w">
+  <div class="tbar"><span class="b"><svg class="i" data-i="smile"></svg></span><span class="b"><svg class="i" data-i="reply"></svg></span><span class="b down"><svg class="i" data-i="pencil"></svg></span><span class="b"><svg class="i" data-i="trash-2"></svg></span><span class="b"><svg class="i" data-i="ellipsis"></svg></span></div>
+</div></div>
+<div class="cell" style="left:648px;top:0;width:216px;height:130px"><div class="cap">Focused</div><div class="w">
+  <div class="tbar"><span class="b focus"><svg class="i" data-i="smile"></svg></span><span class="b"><svg class="i" data-i="reply"></svg></span><span class="b"><svg class="i" data-i="pencil"></svg></span><span class="b"><svg class="i" data-i="trash-2"></svg></span><span class="b"><svg class="i" data-i="ellipsis"></svg></span></div>
+</div></div>
+<div class="cell" style="left:864px;top:0;width:216px;height:130px"><div class="cap">With a disabled item</div><div class="w">
+  <div class="tbar"><span class="b"><svg class="i" data-i="smile"></svg></span><span class="b"><svg class="i" data-i="reply"></svg></span><span class="b"><svg class="i" data-i="pencil"></svg></span><span class="b off"><svg class="i" data-i="trash-2"></svg></span><span class="b"><svg class="i" data-i="ellipsis"></svg></span></div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>
