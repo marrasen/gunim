@@ -69,7 +69,8 @@ func TestATreeRowGivesItsLevelAndPlaceToATSPI(t *testing.T) {
 }
 
 // A screen reader on the accessibility bus reads a tree's row as a tree item with its level, hears a node turn busy
-// and end once each, as the state's change, and hears the window's announcements.
+// and end once each, as the state's change, hears a branch open and shut as both expanded and collapsed changing,
+// and hears the window's announcements.
 func TestATSPITellsOfTreeRowsBusyNodesAndAnnouncements(t *testing.T) {
 	if display == nil {
 		t.Skip("no display")
@@ -151,6 +152,10 @@ func TestATSPITellsOfTreeRowsBusyNodesAndAnnouncements(t *testing.T) {
 		{"turning busy", access.StateBusy, []string{"StateChanged busy 1 0"}},
 		{"staying busy", access.StateBusy, nil},
 		{"ending", 0, []string{"StateChanged busy 0 0"}},
+		{"turning a shut branch", access.StateExpandable, []string{"StateChanged collapsed 1 0"}},
+		{"opening", access.StateExpandable | access.StateExpanded,
+			[]string{"StateChanged expanded 1 0", "StateChanged collapsed 0 0"}},
+		{"shutting", access.StateExpandable, []string{"StateChanged expanded 0 0", "StateChanged collapsed 1 0"}},
 	} {
 		publish(c.state)
 		if got := heard(); !slices.Equal(got, c.want) {

@@ -405,10 +405,11 @@ A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` 
 do on it.
 
 A widget that shows a spinner reads `StateBusy` while it turns: `StatusSwitch` while busy, `PullRefresh` while it
-refreshes, a `ProgressBar` while `Indeterminate` and a named `Icon` that spins. The engine has a screen reader hear the
-change once as it starts and once as it ends, as "Connecting, busy" and "Connected, done" (`gunim.AccessBusy` and
-`gunim.AccessDone`). A widget that says its own words at the change through `UI.Announce`, as `PullRefresh` does, is
-heard in those words alone.
+refreshes and a named `Icon` that spins. The engine has a screen reader hear the change once as it starts and once as
+it ends, as "Connecting, busy" and "Connected, done" (`gunim.AccessBusy` and `gunim.AccessDone`). A widget that says
+its own words at the change through `UI.Announce`, as `PullRefresh` does, sets `access.Info.TellsBusy`, and the engine
+says nothing of that node's change. A `ProgressBar` whose amount is unknown reads no value, as ARIA's does, and is not
+busy: the work goes on once it knows its size.
 
 ## Tests
 

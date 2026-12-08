@@ -575,17 +575,8 @@ func TestAPullToRefreshIsHeardOnceAsItStartsAndEnds(t *testing.T) {
 	}
 }
 
-// An indeterminate progress bar and a named icon that spins read busy; a bar that knows how far it has got, and an
-// icon at rest, do not.
-func TestSpinnersReadBusy(t *testing.T) {
-	bar := NewProgressBar()
-	if bar.Access().State.Has(access.StateBusy) {
-		t.Fatal("a bar that knows how far it has got reads busy")
-	}
-	bar.Indeterminate = true
-	if !bar.Access().State.Has(access.StateBusy) {
-		t.Fatal("an indeterminate bar reads not busy")
-	}
+// A named icon that spins reads busy, and one at rest does not.
+func TestASpinningIconReadsBusy(t *testing.T) {
 	ic := &Icon{Name: "Loading"}
 	if ic.Access().State.Has(access.StateBusy) {
 		t.Fatal("an icon at rest reads busy")
@@ -593,5 +584,82 @@ func TestSpinnersReadBusy(t *testing.T) {
 	ic.Spin = true
 	if !ic.Access().State.Has(access.StateBusy) {
 		t.Fatal("a spinning icon reads not busy")
+	}
+}
+
+// A progress bar whose amount of work is unknown reads no value and is never busy, so a job that learns its size
+// part way, as a copy that has counted its files, is heard saying nothing on any frame, never "done".
+func TestAProgressBarThatLearnsItsSizeSaysNothing(t *testing.T) {
+	bar := NewProgressBar()
+	bar.Indeterminate = true
+	w, _ := stage(t, &frame{child: bar, size: geom.Sz(300, 20)})
+	w.Offscreen().ListenForAccess()
+	reads := func(step string, ranged bool) func(int) {
+		return func(frame int) {
+			t.Helper()
+			n := findAll(w.Offscreen().AccessTree().Root, access.RoleProgressBar)
+			if len(n) != 1 || n[0].State.Has(access.StateBusy) || (n[0].Range != nil) != ranged {
+				t.Fatalf("%s, frame %d: the bar reads %+v", step, frame, n)
+			}
+		}
+	}
+	heardEach(t, w, "unknown", 10, reads("unknown", false))
+	do(t, w, func(u *gunim.UI) {
+		bar.Indeterminate = false
+		bar.SetValue(0.3, u)
+	})
+	heardEach(t, w, "sized", 30, reads("sized", true))
+}
+
+// A refresh that fails with no reason given is heard as failed, once, on every frame, and never as done; one that fails
+// with a reason is heard saying it.
+func TestAPullThatFailsIsHeardAsFailed(t *testing.T) {
+	r, _, w, g, _ := pullStage(t)
+	r.Label = "Feed"
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 60)
+	for n, why := range []string{"", "No network"} {
+		drag(w, 100, 400, 300*time.Millisecond)
+		heardEach(t, w, "refreshing", 10, func(int) {})
+		before := len(w.Offscreen().Announced())
+		r.Fail(n+1, why, g.ui)
+		heardEach(t, w, "failed", 120, func(int) {})
+		want := why
+		if why == "" {
+			want = "Refresh failed"
+		}
+		if got := w.Offscreen().Announced()[before:]; strings.Join(got, "|") != want {
+			t.Fatalf("a refresh that failed with %q was heard as %q, want %q alone", why, got, want)
+		}
+	}
+}
+
+// Two opens a screen reader asks of a shut branch before the application answers open it once, and two closes then
+// shut it once: on every frame after, the branch reads as asked.
+func TestATreeBranchOpensOnceForTwoQuickOpens(t *testing.T) {
+	w, _, run, apply := newTreeStage(t)
+	w.Offscreen().ListenForAccess()
+	run(1)
+	for _, step := range []struct {
+		action string
+		open   bool
+	}{{access.ActionOpen, true}, {access.ActionClose, false}} {
+		a := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a")
+		w.Input(access.Request{ID: a.ID, Action: step.action})
+		w.Input(access.Request{ID: a.ID, Action: step.action})
+		run(1)
+		if got := apply(); len(got) != 1 || got[0] != "a" {
+			t.Fatalf("two %ss activated %v, want a once", step.action, got)
+		}
+		for i := range 30 {
+			run(1)
+			a := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a")
+			if a == nil || a.State.Has(access.StateExpanded) != step.open {
+				t.Fatalf("after two %ss, frame %d: a reads %+v, want open %v", step.action, i, a, step.open)
+			}
+		}
+		if got := apply(); len(got) != 0 {
+			t.Fatalf("after two %ss more was activated: %v", step.action, got)
+		}
 	}
 }

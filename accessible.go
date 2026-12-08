@@ -334,12 +334,10 @@ func (u *UI) publishAccess(dw driver.Window, root *state, title string) {
 
 // busyNews returns what a screen reader hears of the nodes of t that turned busy, or ended being so, since root's
 // tree was last published, as "Connecting, busy", and keeps which nodes are busy now. A node new to the tree, as a
-// busy row scrolled into view, says nothing: only a node that changes does. A widget that said its own words at the
-// change through [UI.Announce], as a pull to refresh does, has them read in place of these, so the change is heard
-// once. before is root's nodes by ID as last gathered.
+// busy row scrolled into view, says nothing: only a node that changes does. A node that tells of its own changes
+// ([access.Info.TellsBusy]), as a pull to refresh does, says nothing here either, so its change is heard once.
+// before is root's nodes by ID as last gathered.
 func (u *UI) busyNews(t *access.Tree, root *state, before map[uint64]*state) string {
-	said := u.announced
-	u.announced = false
 	was := u.busy[root]
 	now := busyIn(t.Root, u.busyNow[:0])
 	u.busyNow = now
@@ -357,12 +355,15 @@ func (u *UI) busyNews(t *access.Tree, root *state, before map[uint64]*state) str
 		}
 		u.busy[root] = append(was[:0], now...)
 	}()
-	if said || before == nil {
+	if before == nil {
 		return ""
 	}
 	th := u.Theme()
 	var b strings.Builder
 	tell := func(n *access.Node, word string) {
+		if n.TellsBusy {
+			return
+		}
 		if b.Len() > 0 {
 			b.WriteString(". ")
 		}
@@ -408,7 +409,6 @@ func (u *UI) Announce(text string) bool {
 	if u == nil || u.w == nil {
 		return false
 	}
-	u.announced = true
 	if a, ok := u.w.dw.(driver.Announcer); ok {
 		return a.Announce(text)
 	}

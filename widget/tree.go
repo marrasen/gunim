@@ -103,6 +103,9 @@ type Tree struct {
 	// when placed is false and one asks.
 	places []treePlace
 	placed bool
+	// asked is whether a screen reader asked each branch to be open, since the last SetKeys, which brings the
+	// application's answer: a second ask for the same asks nothing more.
+	asked map[Key]bool
 }
 
 // treePlace is where a row stands among the rows of its branch: its number there, from 1, and the branch's set of
@@ -125,6 +128,7 @@ func NewTree() *Tree {
 func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	t.keys = keys
 	t.placed = false
+	clear(t.asked)
 	clear(t.index)
 	for i, k := range keys {
 		t.index[k] = i
@@ -593,7 +597,8 @@ var (
 
 // AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it. An open
 // on a shut branch, or a close on an open one, activates it, as Right and Left do with the cursor on it, and leaves the
-// cursor where it is.
+// cursor where it is. Each sets the branch open or shut, so a second open asked before the application has opened it
+// does nothing, as an open on an open branch does.
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 	switch req.Action {
 	case access.ActionPress, access.ActionSelect:
@@ -606,9 +611,20 @@ func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 		return true
 	case access.ActionOpen, access.ActionClose:
 		it := r.t.item(r.key)
-		if !it.Branch || it.Open != (req.Action == access.ActionClose) {
+		if !it.Branch {
 			return false
 		}
+		open, want := it.Open, req.Action == access.ActionOpen
+		if asked, ok := r.t.asked[r.key]; ok {
+			open = asked
+		}
+		if open == want {
+			return false
+		}
+		if r.t.asked == nil {
+			r.t.asked = map[Key]bool{}
+		}
+		r.t.asked[r.key] = want
 		r.t.activate(r.key, u)
 		return true
 	}

@@ -2646,11 +2646,10 @@ type UI struct {
 	byAID map[*state]map[uint64]*state
 	// aFocus is the node the tree being gathered says has the focus; see accessFocus.
 	aFocus *state
-	// busy holds the IDs of the busy nodes of each tree as last published, keyed by the tree's root, busyNow is room to
-	// gather the next, and announced says Announce was called since; see busyNews.
-	busy      map[*state][]uint64
-	busyNow   []uint64
-	announced bool
+	// busy holds the IDs of the busy nodes of each tree as last published, keyed by the tree's root, and busyNow is
+	// room to gather the next; see busyNews.
+	busy    map[*state][]uint64
+	busyNow []uint64
 	// focusMoved is set when focus moves, until the tree has told
 	// assistive technology.
 	focusMoved bool

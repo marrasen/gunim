@@ -166,20 +166,24 @@ func TestTheFocusInsideALeafIsOnTheLeaf(t *testing.T) {
 }
 
 // A node that turns busy is heard once as it does, with its name, and once as it ends, on every frame of the change
-// and the frames after it. A node that comes busy, and one that goes while busy, say nothing. An announcement of the
-// app's own in the frame of a change is read in place of the engine's words, so the change is heard once.
+// and the frames after it. A node that comes busy, and one that goes while busy, say nothing. An announcement in the
+// same frame, of another control's, hides nothing; a node that tells of its own changes says nothing of them.
 func TestABusyNodeIsHeardOnceAsItStartsAndOnceAsItEnds(t *testing.T) {
 	sync := &says{info: access.Info{Role: access.RoleButton, Name: "Sync"}}
 	w := newTestWindow()
 	w.ui.Insert(w.ui.Root(), sync)
 	w.Offscreen().ListenForAccess()
 	run(w, 2)
-	// frames runs n frames, each with something to draw, and checks the words heard on each: want on the first,
-	// none after.
+	// frames runs n frames, each with something to draw, and checks the words heard on each, counted from mark on
+	// the first: want on the first, none after.
+	mark := 0
 	frames := func(step string, n int, want ...string) {
 		t.Helper()
 		for i := range n {
 			before := len(w.Offscreen().Announced())
+			if i == 0 {
+				before = mark
+			}
 			w.ui.Invalidate()
 			run(w, 1)
 			got := w.Offscreen().Announced()[before:]
@@ -194,6 +198,7 @@ func TestABusyNodeIsHeardOnceAsItStartsAndOnceAsItEnds(t *testing.T) {
 				t.Fatalf("%s, frame %d: Sync reads busy %v, want %v", step, i, !busy, busy)
 			}
 		}
+		mark = len(w.Offscreen().Announced())
 	}
 	frames("at rest", 3)
 	sync.info.State = access.StateBusy
@@ -201,14 +206,19 @@ func TestABusyNodeIsHeardOnceAsItStartsAndOnceAsItEnds(t *testing.T) {
 	sync.info.State = 0
 	frames("ended", 6, "Sync, done")
 	sync.info.State = access.StateBusy
-	mark := len(w.Offscreen().Announced())
-	w.ui.Announce("Syncing your files")
-	frames("turned busy, with words of its own", 6)
-	if got := w.Offscreen().Announced()[mark:]; !slices.Equal(got, []string{"Syncing your files"}) {
-		t.Fatalf("turned busy with words of its own, heard %q", got)
-	}
+	w.ui.Announce("Moved to Week")
+	frames("turned busy as another control spoke", 6, "Moved to Week", "Sync, busy")
 	sync.info.State = 0
 	frames("ended again", 6, "Sync, done")
+
+	feed := &says{info: access.Info{Role: access.RoleGroup, Name: "Feed", TellsBusy: true}}
+	w.ui.Insert(w.ui.Root(), feed)
+	frames("a node that tells came", 2)
+	feed.info.State = access.StateBusy
+	w.ui.Announce("Refreshing")
+	frames("the node that tells turned busy", 6, "Refreshing")
+	feed.info.State = 0
+	frames("the node that tells ended without words", 6)
 
 	spinner := &says{info: access.Info{Role: access.RoleImage, State: access.StateBusy}}
 	w.ui.Insert(w.ui.Root(), spinner)

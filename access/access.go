@@ -116,7 +116,7 @@ const (
 	StateModal
 	// StateBusy marks a node at work, as a switch whose connection is on its way or a list loading its rows: a
 	// spinner shows. A screen reader hears it once as it starts and once as it ends; see
-	// [github.com/marrasen/gunim.AccessBusy].
+	// [github.com/marrasen/gunim.AccessBusy] and [Info.TellsBusy].
 	StateBusy
 )
 
@@ -164,6 +164,9 @@ type Info struct {
 	// menu leaves out the avatars beside the names it reads. With RoleNone, the node and everything inside it say
 	// nothing, as a list whose rows the view round it reads its own way.
 	Leaf bool
+	// TellsBusy says the node announces its own words as it turns busy and as it ends, as a pull to refresh says
+	// "Refreshing" and "Refreshed": the engine says nothing of the node's StateBusy changing.
+	TellsBusy bool
 	// Level is how deep a node sits in a hierarchy, from 1, as a tree's row; zero for a node outside one.
 	Level int
 	// PosInSet and SetSize say where a node stands among the nodes it belongs with, from 1, as "3 of 7": a tree's

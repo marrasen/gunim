@@ -229,6 +229,9 @@ func (a *atspi) publish(aw *atspiWindow, t *access.Tree) {
 					a.emit(p, "Object.StateChanged", s.name, boolInt(is), dbus.MakeVariant(int32(0)))
 				}
 			}
+			if was, is := collapsed(o.State), collapsed(n.State); was != is {
+				a.emit(p, "Object.StateChanged", "collapsed", boolInt(is), dbus.MakeVariant(int32(0)))
+			}
 			if o.Name != n.Name {
 				a.emit(p, "Object.PropertyChange", "accessible-name", 0, dbus.MakeVariant(n.Name))
 			}
@@ -650,8 +653,8 @@ func nodeStates(n *access.Node, active bool) []uint32 {
 				set(m.bit)
 			}
 		}
-		if s.Has(access.StateExpandable) && !s.Has(access.StateExpanded) {
-			set(5) // collapsed
+		if collapsed(s) {
+			set(5)
 		}
 		switch n.Role {
 		case access.RoleTab, access.RoleMenuItem, access.RoleListItem, access.RoleRow, access.RoleTreeItem:
@@ -668,6 +671,11 @@ func nodeStates(n *access.Node, active bool) []uint32 {
 		}
 	}
 	return []uint32{uint32(bits), uint32(bits >> 32)}
+}
+
+// collapsed reports whether s is AT-SPI's collapsed: a node that opens, shut.
+func collapsed(s access.State) bool {
+	return s.Has(access.StateExpandable) && !s.Has(access.StateExpanded)
 }
 
 // attributes are n's AT-SPI attributes: the toolkit, and, as GTK gives them, a tree row's level and where it stands
