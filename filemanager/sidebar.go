@@ -105,6 +105,8 @@ func newSidebar() *sidebar {
 	// themselves.
 	s.sections.OnActivate = func(k widget.Key, u *gunim.UI) gunim.Intent { return s.toggle(string(k)) }
 	s.sections.ClickOnce, s.sections.SkipFocus = true, true
+	// A heading lights itself, and a section is no row to light whole.
+	s.sections.NoHover = true
 	s.sections.OnReorder = func(keys []widget.Key, u *gunim.UI) gunim.Intent {
 		order := make([]string, len(keys))
 		for i, k := range keys {
@@ -298,6 +300,8 @@ func (s *sidebar) newSection(it sectionItem) *section {
 	// A double click on a place goes there once, and with Ctrl opens
 	// one window, as Explorer's do.
 	c.list.ClickOnce = true
+	// A place lights itself under the pointer, with SidebarHot.
+	c.list.NoHover = true
 	c.head = newSectionHead(c, it.title)
 	if group, ok := strings.CutPrefix(it.id, GroupSection("")); ok {
 		// Its movable places move among themselves.

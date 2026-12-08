@@ -109,6 +109,7 @@ func buildCal(s Cal) *calView {
 	caption := widget.NewLabel("Calendars")
 	caption.Face, caption.Color = widget.BoldFont, widget.PaletteHint
 	v.cals = widget.NewList()
+	v.cals.NoHover = true // a calRow lights itself
 	v.cals.OnActivate = func(k widget.Key, u *gunim.UI) gunim.Intent { return CalendarToggled{ID: string(k)} }
 	v.invites = widget.NewLink("")
 	v.invites.Icon = icon.Mail
