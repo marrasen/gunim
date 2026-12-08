@@ -33,15 +33,23 @@ func sideBoxes(t *testing.T, s *SidePages, _ *gunim.UI) (list, page geom.Rect) {
 
 // watchSlide runs frames and checks, on every one, that the page and the
 // list move only toward where they go, never jumping, the list never
-// over the page, and returns where they rest.
+// over the page, the page keeping one width so its words never wrap
+// anew on the way, and returns where they rest.
 func watchSlide(t *testing.T, s *SidePages, u *gunim.UI, run func(int), what string, frames int) (list, page geom.Rect) {
 	t.Helper()
 	list, page = sideBoxes(t, s, u)
 	lastPage := page.Min.X
 	dir := float32(0)
+	width := float32(-1)
 	for i := range frames {
 		run(1)
 		l, p := sideBoxes(t, s, u)
+		if width < 0 {
+			width = p.Size().W
+		}
+		if abs32(p.Size().W-width) > 0.5 {
+			t.Fatalf("%s, frame %d: the page laid out %v wide, after %v: it should keep the width it goes to", what, i, p.Size().W, width)
+		}
 		if l.Max.X > p.Min.X+0.01 && l.Min.X < p.Min.X-0.01 && s.narrow.Value() > 0.999 {
 			t.Fatalf("%s, frame %d: the list %v runs under the page at %v", what, i, l, p.Min.X)
 		}
@@ -138,5 +146,22 @@ func TestSidePagesGoNarrowAndBack(t *testing.T) {
 	run(30)
 	if !w.Still() {
 		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// With PageTitles, the bar over a page opened narrow names the list Back
+// goes to, faint, not the page's own title a second time.
+func TestSidePagesWithPageTitlesNameTheListOverAPage(t *testing.T) {
+	s, _, w, u, run := stageSideAt(t, 480)
+	s.Label, s.PageTitles = "Settings", true
+	s.OnSelect = func(k Key, u *gunim.UI) gunim.Intent {
+		s.Show(newSpot(400, 300), k, u)
+		return nil
+	}
+	c := rowBox(t, s, u, "c")
+	click(w, c.Center().X, c.Center().Y)
+	run(60)
+	if !s.PageOpen() || s.heading.Text != "Settings" || s.heading.Color.Key() != SideFaint.Key() {
+		t.Fatalf("open %v, the bar says %q in %v, want it open saying Settings, faint", s.PageOpen(), s.heading.Text, s.heading.Color.Key())
 	}
 }

@@ -2,6 +2,7 @@ package filemanager
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,21 +47,104 @@ func TestTheSpeedComesFromACopysProgress(t *testing.T) {
 	}
 }
 
+// heldDisk is the computer's own disk, whose files give a quarter of a
+// megabyte a read, each read once step hands it a turn, or at once
+// after release closes. A copy from it runs, with its card showing, as
+// the test steps it, however busy the machine is.
+type heldDisk struct {
+	FS
+	step, release chan struct{}
+}
+
+func (h heldDisk) Open(p string) (io.ReadSeekCloser, error) {
+	f, err := h.FS.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	return &heldOpen{ReadSeekCloser: f, step: h.step, release: h.release}, nil
+}
+
+type heldOpen struct {
+	io.ReadSeekCloser
+	step, release chan struct{}
+}
+
+// heldRead is how much a read of a heldDisk gives at most.
+const heldRead = 256 << 10
+
+func (f *heldOpen) Read(b []byte) (int, error) {
+	select {
+	case <-f.step:
+	case <-f.release:
+	}
+	return f.ReadSeekCloser.Read(b[:min(len(b), heldRead)])
+}
+
+// heldHarness is a harness on a heldDisk.
+type heldHarness struct {
+	*harness
+	step chan struct{}
+	// release lets every read go from then on. The test's end calls it
+	// too.
+	release func()
+}
+
+// newHeldHarness is newHarness on a heldDisk, with the trash newHarness
+// gives.
+func newHeldHarness(t *testing.T, spec ...string) heldHarness {
+	t.Helper()
+	step, release := make(chan struct{}), make(chan struct{})
+	h := newHarnessWith(t, func(o *Options) {
+		o.FS = heldDisk{FS: LocalFS(), step: step, release: release}
+		// The harness's root holds the prefs, and the trash beside them.
+		o.trash = xdgTrash{dir: filepath.Join(filepath.Dir(o.PrefsPath), "Trash")}
+	}, spec...)
+	return heldHarness{harness: h, step: step, release: openOnCleanup(t, release)}
+}
+
+// read lets operation id read once more, pumps until it has told of
+// the read, and returns the bytes it has read.
+func (h heldHarness) read(id int) int64 {
+	h.t.Helper()
+	before := h.a.ops.running[id].last.bytes
+	select {
+	case h.step <- struct{}{}:
+	case <-time.After(untilLimit):
+		h.t.Fatalf("waited %v for the copy to read again", untilLimit)
+	}
+	h.until("the copy tells of its read", func() bool { return h.a.ops.running[id].last.bytes > before })
+	return h.a.ops.running[id].last.bytes
+}
+
+// A copy's card shows its speed while it runs, and cheers as it ends.
+// The test steps the copy a read at a time, a speed sample apart, so it
+// sees the running card whatever the machine's load: a copy left to run
+// could end before a busy test looked, and progress the test took all at
+// once would make no samples.
 func TestACopyDrawsItsSpeedAndCheersAsItEnds(t *testing.T) {
-	h := newHarness(t, "sub/")
+	h := newHeldHarness(t, "sub/")
 	h.a.ops.noPanel = false
-	if err := os.WriteFile(filepath.Join(h.dir, "big.bin"), make([]byte, 3<<20), 0o644); err != nil {
+	const size = 3 << 20
+	if err := os.WriteFile(filepath.Join(h.dir, "big.bin"), make([]byte, size), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h.a.ops.limit = 3 << 20
 	h.a.startOp(job{kind: OpCopy, srcs: []string{filepath.Join(h.dir, "big.bin")}, dest: filepath.Join(h.dir, "sub")},
 		"Copying big.bin")
-	h.a.ops.limit = 0
-	card := func() *opCard { return h.b.ops.card(h.a.ops.next) }
-	h.until("the graph has speeds", func() bool { return card() != nil && len(card().graph.samples) >= 2 })
+	id := h.a.ops.next
+	card := func() *opCard { return h.b.ops.card(id) }
+	h.until("the card shows", func() bool { return card() != nil })
+	for len(card().graph.samples) < 2 {
+		if read := h.read(id); read >= size-heldRead {
+			t.Fatalf("the copy read all but its last piece with %d speed samples", len(card().graph.samples))
+		}
+		// The next read is told a sample's time after this one.
+		time.Sleep(speedEvery)
+		h.frames(2)
+	}
 	if c := card(); !strings.HasSuffix(c.big.Text, "/s") || c.moved.Text == "" {
 		t.Fatalf("the running card says %q and %q", c.big.Text, c.moved.Text)
 	}
+	h.release()
 	h.until("the copy ends with a cheer", func() bool { return card() != nil && card().badge.cheering })
 	if c := card(); c.big.Text != "Done" || c.title.Text != "Copied 1 item" || !strings.HasPrefix(c.file.Text, "Average ") || c.moved.Text != "3.0 MB" {
 		t.Fatalf("the finished card says %q, %q, %q and %q", c.title.Text, c.big.Text, c.file.Text, c.moved.Text)
@@ -71,26 +155,28 @@ func TestACopyDrawsItsSpeedAndCheersAsItEnds(t *testing.T) {
 	if c := card(); c.view.Stays {
 		t.Fatal("the card of a short copy stays until closed")
 	}
-	h.do(DismissOp{ID: h.a.ops.next})
+	h.do(DismissOp{ID: id})
 	h.until("the card leaves", func() bool { return card() == nil })
 }
 
 // The card of an operation that ran a long time stays once it went well,
 // with no toast saying it again, until the user closes it or undoes it.
+// The copy is held until its card shows: one that ended before the card
+// was due, as a busy machine can make it, would end in a toast.
 func TestALongOperationsCardStaysUntilClosed(t *testing.T) {
-	h := newHarness(t, "sub/")
+	h := newHeldHarness(t, "sub/")
 	h.a.ops.noPanel = false
 	if err := os.WriteFile(filepath.Join(h.dir, "big.bin"), make([]byte, 2<<20), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h.a.ops.limit = 4 << 20
 	h.a.startOp(job{kind: OpCopy, srcs: []string{filepath.Join(h.dir, "big.bin")}, dest: filepath.Join(h.dir, "sub")},
 		"Copying big.bin")
-	h.a.ops.limit = 0
 	id := h.a.ops.next
 	h.a.ops.running[id].started = time.Now().Add(-stayAfter)
 	card := func() *opCard { return h.b.ops.card(id) }
 	toasts := h.b.toasts.Len()
+	h.until("the card shows", func() bool { return card() != nil })
+	h.release()
 	h.until("the copy ends with a cheer", func() bool { return card() != nil && card().badge.cheering && card().view.Stays })
 	if c := card(); !c.view.Undo || c.left.Text == "" || h.b.toasts.Len() != toasts {
 		t.Fatalf("the card offers Undo %v and says %q; %d toasts came", c.view.Undo, c.left.Text, h.b.toasts.Len()-toasts)

@@ -3,6 +3,7 @@ package audio
 import (
 	"io"
 	"math"
+	"runtime"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestASoundEndsAndItsVoiceIsDone(t *testing.T) {
 	if out[2*299] != 0.5 || out[2*300] != 0 {
 		t.Errorf("frames 299 and 300 are %v and %v, want the sound's last and then silence", out[2*299], out[2*300])
 	}
-	if !soon(v.Done()) {
+	if !soon(v, v.Done()) {
 		t.Error("the voice is not done once its sound ended")
 	}
 	if m.Playing() != 0 {
@@ -107,7 +108,7 @@ func TestStopFadesOutAndEnds(t *testing.T) {
 	if end := out[len(out)-2]; end != 0 {
 		t.Errorf("after a stop the sound is at %v, want silence", end)
 	}
-	if !soon(v.Done()) {
+	if !soon(v, v.Done()) {
 		t.Error("a stopped voice is not done")
 	}
 }
@@ -326,7 +327,7 @@ func TestAVoiceTurnsToTheNextSourceWithoutAGap(t *testing.T) {
 			t.Fatalf("frame %d is %v, want %v: the second source ran on from the first's last frame", i, out[2*i], want)
 		}
 	}
-	if !soon(v.Turned()) {
+	if !soon(v, v.Turned()) {
 		t.Fatal("the turn went unheard")
 	}
 	if p := v.Position(); p != Duration(500) {
@@ -336,7 +337,7 @@ func TestAVoiceTurnsToTheNextSourceWithoutAGap(t *testing.T) {
 		t.Fatalf("the voice's length is %v, want the second source's, %v", l, Duration(1000))
 	}
 	m.Mix(out)
-	if !soon(v.Done()) {
+	if !soon(v, v.Done()) {
 		t.Fatal("the voice played on after its last source ended")
 	}
 }
@@ -439,13 +440,18 @@ func TestAMixerAtAnotherRate(t *testing.T) {
 	}
 }
 
-// soon says ch receives, or is closed, within a second: the mixer
-// tells of an end or a turn a moment after it mixes it.
-func soon(ch <-chan struct{}) bool {
+// soon says ch, v's Done or Turned, receives or is closed within ten
+// seconds: the mixer tells of an end or a turn a moment after it mixes
+// it, and a busy machine may take a while to run the goroutine that
+// tells. It holds v while it waits. A mixer that nothing holds may be
+// collected before it tells, and its voices' Done then waits for ever,
+// as [Mixer.Close] says.
+func soon(v *Voice, ch <-chan struct{}) bool {
+	defer runtime.KeepAlive(v)
 	select {
 	case <-ch:
 		return true
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		return false
 	}
 }
