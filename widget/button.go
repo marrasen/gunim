@@ -532,7 +532,8 @@ func (b *Button) chevronRoom(th *theme.Live) float32 {
 
 // iconInk is the icon's ink in th, hot of the way from its ink at rest to its ink under the pointer, where inked is
 // the label's ink. A plain button that shows an icon alone and no fill at rest, as an [IconButton] or a toolbar's
-// button, rests in the quieter [ButtonIconInk]. Where the program sets the button's Ink, the icon keeps it at rest.
+// button, rests in the quieter [ButtonIconInk], and a danger one in [ButtonDangerIcon]. Where the program sets the
+// button's Ink, the icon keeps it at rest.
 func (b *Button) iconInk(th *theme.Live, inked color.NRGBA, ghost bool, t, hot float32) color.NRGBA {
 	// Another kind's icon keeps to its kind's colour: only a plain one takes the theme's own icon inks. An icon at
 	// rest in the label's ink stays in it under the pointer, so the icon and the words stay one colour.
@@ -546,6 +547,11 @@ func (b *Button) iconInk(th *theme.Live, inked color.NRGBA, ghost bool, t, hot f
 	case ghost && b.Label == "":
 		quiet := fadedBy(inked, iconQuiet)
 		rest, quieted = anim.Mix(anim.ColorCodec, quiet, ButtonIconInk.GetOr(th, quiet), plain), true
+		// A danger icon on no fill takes danger's red: the strong ink a danger button's fill carries would sit on
+		// the ground beside it.
+		if danger := kindDanger(b.was)*(1-t) + kindDanger(b.is)*t; danger > 0 {
+			rest = anim.Mix(anim.ColorCodec, rest, ButtonDangerIcon.GetOr(th, ButtonQuietInk.Get(th)), danger)
+		}
 	}
 	if quieted && plain > 0 {
 		lit = anim.Mix(anim.ColorCodec, inked, ButtonIconHover.GetOr(th, inked), plain)
@@ -559,6 +565,14 @@ func (b *Button) iconInk(th *theme.Live, inked color.NRGBA, ghost bool, t, hot f
 // kindPlain is 1 for the plain kind of button and 0 for the others.
 func kindPlain(k ButtonKind) float32 {
 	if k == ButtonPlain {
+		return 1
+	}
+	return 0
+}
+
+// kindDanger is 1 for the danger kind of button and 0 for the others.
+func kindDanger(k ButtonKind) float32 {
+	if k == ButtonDanger {
 		return 1
 	}
 	return 0

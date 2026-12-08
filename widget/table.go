@@ -44,6 +44,11 @@ var (
 	// MediumFont. TableHeaderSize is their size.
 	TableHeaderFont = theme.Choice[*text.Face]("table.header.font", nil)
 	TableHeaderSize = theme.FontSize("table.header.size", 12)
+	// TableHeaderTracking spaces the titles' letters, in ems, as CSS's letter-spacing does, and TableHeaderUpper
+	// shows them in capitals, as CSS's text-transform: uppercase does. A design that heads its columns in small
+	// capitals sets both, with a size a little under the rows'. A screen reader reads each title in its own case.
+	TableHeaderTracking = theme.Number("table.header.tracking", 0)
+	TableHeaderUpper    = theme.Choice("table.header.upper", false)
 	// TableHeader is the titles' ink. Unset, it is [Placeholder].
 	TableHeader = theme.Foreground("table.header", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
 	// TableHeaderSorted is the ink of the title the rows are sorted by. Unset, it is [Ink]. Its chevron is [Accent].
@@ -54,7 +59,8 @@ var (
 type headerLook struct {
 	fill, rule, ink, sorted, chevron color.NRGBA
 	face                             *text.Face
-	size                             float32
+	style                            text.Style
+	upper                            bool
 }
 
 func headerLookIn(th *theme.Live) headerLook {
@@ -65,7 +71,8 @@ func headerLookIn(th *theme.Live) headerLook {
 		sorted:  colorOr(TableHeaderSorted, Ink, th),
 		chevron: Accent.Get(th),
 		face:    widgetFace(theme.Token[*text.Face]{}, TableHeaderFont, th),
-		size:    TableHeaderSize.Get(th),
+		style:   lineStyle(TableHeaderSize.Get(th), TableHeaderTracking.Get(th)),
+		upper:   TableHeaderUpper.Get(th),
 	}
 }
 
@@ -680,7 +687,9 @@ func cellText(cache *shapedText, face *text.Face, s string, size, width float32)
 type tableHeader struct {
 	t      *Table
 	titles []shapedText
-	click  Clicker
+	// shown holds each title as the header shows it, in capitals where the theme says so.
+	shown []capitals
+	click Clicker
 }
 
 // Layout implements [gunim.Node].
@@ -696,6 +705,7 @@ func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 	look := headerLookIn(th)
 	if len(h.titles) != len(t.Columns) {
 		h.titles = make([]shapedText, len(t.Columns))
+		h.shown = make([]capitals, len(t.Columns))
 	}
 	if look.fill.A > 0 {
 		p.RRect(geom.Rc(0, 0, box.W, box.H), 0, paint.Solid(look.fill))
@@ -720,7 +730,8 @@ func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 		if room <= 0 {
 			continue
 		}
-		run, shown, _ := cellText(&h.titles[i], look.face, c.Title, look.size, room)
+		run := h.titles[i].shapeStyle(look.face, h.shown[i].of(c.Title, look.upper), look.style)
+		shown := min(run.Advance, room)
 		at := x + pad
 		if c.End {
 			at = x + w - pad - shown

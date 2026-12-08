@@ -34,6 +34,8 @@ var bothThemes = map[string]bool{
 	// which follow Accent and Ink, unless a theme sets them.
 	"button.icon.ink": true, "button.icon.hover": true, "button.active.ink": true, "button.active": true,
 	"button.active.hover": true, "button.active.edge": true, "sliderrow.reset.hover": true,
+	// A danger icon's red, which follows ButtonQuietInk unless a theme sets it.
+	"button.danger.icon": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
@@ -76,6 +78,8 @@ var bothThemes = map[string]bool{
 	"histogram.edge": true, "progress.fill": true,
 	// A scroll bar hidden at rest, unless a theme shows a quiet thumb.
 	"scroll.bar.rest": true,
+	// No edge down a scroll bar's track, unless a theme draws one.
+	"scroll.bar.track.edge": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
