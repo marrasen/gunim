@@ -113,12 +113,17 @@ func (i *Icon) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	drawIcon(p, f.Theme, i.Icon, r, c, i.drawn.Value())
 }
 
-// Access implements [gunim.Accessible]. An icon without a name says nothing of its own.
+// Access implements [gunim.Accessible]. An icon without a name says nothing of its own. A named icon that spins, as a
+// loader, is busy.
 func (i *Icon) Access() access.Info {
 	if i.Name == "" {
 		return access.Info{Role: access.RoleGroup}
 	}
-	return access.Info{Role: access.RoleImage, Name: i.Name}
+	info := access.Info{Role: access.RoleImage, Name: i.Name}
+	if i.Spin {
+		info.State |= access.StateBusy
+	}
+	return info
 }
 
 // drawIcon draws ic into r, tinted c, with the theme's stroke width, drawn on as far as progress.

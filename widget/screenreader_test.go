@@ -161,8 +161,8 @@ func TestADataGridReadsItsSelectedRowsWhileItScrolls(t *testing.T) {
 	}
 }
 
-// A tree reads as a list of its rows in view, each an item with its text, and a screen reader follows the cursor
-// from row to row as the keys move it, on every frame.
+// A tree reads as a tree of its rows in view, each an item with its text, its level and where it stands among its
+// branch's rows, and a screen reader follows the cursor from row to row as the keys move it, on every frame.
 func TestATreeReadsItsRowsAsItemsAndFollowsTheCursor(t *testing.T) {
 	w, tr, run, _ := newTreeStage(t)
 	w.Offscreen().ListenForAccess()
@@ -170,14 +170,19 @@ func TestATreeReadsItsRowsAsItemsAndFollowsTheCursor(t *testing.T) {
 	check := func(frame int) {
 		t.Helper()
 		tree := w.Offscreen().AccessTree()
-		lists := findAll(tree.Root, access.RoleList)
-		if len(lists) != 1 {
-			t.Fatalf("frame %d: %d lists, want the tree alone:\n%s", frame, len(lists), treeText(tree.Root))
+		lists := findAll(tree.Root, access.RoleTree)
+		if len(lists) != 1 || len(findAll(tree.Root, access.RoleList)) != 0 {
+			t.Fatalf("frame %d: %d trees, want one and no list:\n%s", frame, len(lists), treeText(tree.Root))
 		}
 		cursor, _ := tr.Cursor()
 		for _, item := range lists[0].Children {
-			if item.Role != access.RoleListItem || item.Name == "" || len(item.Children) != 0 {
+			if item.Role != access.RoleTreeItem || item.Name == "" || len(item.Children) != 0 {
 				t.Fatalf("frame %d: the tree holds %s %q:\n%s", frame, item.Role, item.Name, treeText(lists[0]))
+			}
+			if want := treePlaceOf(item.Name); item.Level != want.level || item.PosInSet != want.pos ||
+				item.SetSize != want.size {
+				t.Fatalf("frame %d: row %q reads level %d, %d of %d, want level %d, %d of %d", frame, item.Name,
+					item.Level, item.PosInSet, item.SetSize, want.level, want.pos, want.size)
 			}
 			on := item.Name == string(cursor)
 			if item.Focused != on || item.State.Has(access.StateSelected) != on {
@@ -198,6 +203,82 @@ func TestATreeReadsItsRowsAsItemsAndFollowsTheCursor(t *testing.T) {
 	}
 	if c, _ := tr.Cursor(); c != "b" {
 		t.Fatalf("the keys left the cursor on %q, want b", c)
+	}
+}
+
+// treePlaceOf is where the row named name stands in the tree of newTreeStage, with a open: its level, and its
+// place among its branch's rows.
+func treePlaceOf(name string) (p struct{ level, pos, size int }) {
+	at := map[string][3]int{"a": {1, 1, 3}, "a/1": {2, 1, 2}, "a/2": {2, 2, 2}, "b": {1, 2, 3}, "c": {1, 3, 3}}[name]
+	p.level, p.pos, p.size = at[0], at[1], at[2]
+	return p
+}
+
+// A screen reader's open on a shut branch opens it, and its close on the open branch shuts it, with the cursor left
+// where it was: on every frame of the motion, each row reads its level and its place, and the branch whether it is
+// open. An open on an open branch or on a leaf, and a close on a shut one, do nothing.
+func TestATreeOpensAndShutsABranchForAScreenReader(t *testing.T) {
+	w, tr, run, apply := newTreeStage(t)
+	w.Offscreen().ListenForAccess()
+	run(1)
+	ask := func(name, action string) {
+		t.Helper()
+		row := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, name)
+		if row == nil {
+			t.Fatalf("no row %q", name)
+		}
+		w.Input(access.Request{ID: row.ID, Action: action})
+	}
+	check := func(frame int, open bool) {
+		t.Helper()
+		tree := findAll(w.Offscreen().AccessTree().Root, access.RoleTree)[0]
+		for _, item := range tree.Children {
+			want := treePlaceOf(item.Name)
+			if item.Level != want.level || item.PosInSet != want.pos || item.SetSize != want.size {
+				t.Fatalf("frame %d: row %q reads level %d, %d of %d, want level %d, %d of %d:\n%s", frame, item.Name,
+					item.Level, item.PosInSet, item.SetSize, want.level, want.pos, want.size, treeText(tree))
+			}
+			branch := item.Name == "a" || item.Name == "b"
+			if item.State.Has(access.StateExpandable) != branch {
+				t.Fatalf("frame %d: row %q reads expandable %v", frame, item.Name, !branch)
+			}
+			if item.Name == "a" && item.State.Has(access.StateExpanded) != open {
+				t.Fatalf("frame %d: a reads expanded %v, want %v", frame, !open, open)
+			}
+		}
+	}
+	ask("a", access.ActionOpen)
+	run(1)
+	if got := apply(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("an open on a activated %v, want a", got)
+	}
+	if c, ok := tr.Cursor(); ok {
+		t.Fatalf("an open put the cursor on %q", c)
+	}
+	for i := range 30 {
+		run(1)
+		check(i, true)
+	}
+	if find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a/2") == nil {
+		t.Fatal("a opened without its rows")
+	}
+	for _, no := range []struct{ row, action string }{
+		{"a", access.ActionOpen}, {"b", access.ActionClose}, {"c", access.ActionOpen}, {"a/1", access.ActionClose},
+	} {
+		ask(no.row, no.action)
+		run(1)
+		if got := apply(); len(got) != 0 {
+			t.Fatalf("%s on %s activated %v", no.action, no.row, got)
+		}
+	}
+	ask("a", access.ActionClose)
+	run(1)
+	if got := apply(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("a close on a activated %v, want a", got)
+	}
+	for i := range 30 {
+		run(1)
+		check(30+i, false)
 	}
 }
 
@@ -357,8 +438,8 @@ func TestATreeKeepsTheFocusAsItsCursorsRowScrollsAway(t *testing.T) {
 		if len(got) != 1 || tree.Focus != got[0] {
 			t.Fatalf("frame %d: %d nodes have the focus, the tree says %+v:\n%s", i, len(got), tree.Focus, treeText(tree.Root))
 		}
-		list := findAll(tree.Root, access.RoleList)[0]
-		row := find(list, access.RoleListItem, "0")
+		list := findAll(tree.Root, access.RoleTree)[0]
+		row := find(list, access.RoleTreeItem, "0")
 		switch {
 		case row != nil && got[0] != row:
 			t.Fatalf("frame %d: row 0 shows, and the focus is on %s %q", i, got[0].Role, got[0].Name)
@@ -378,7 +459,7 @@ func TestATreeRowSelectsWithoutOpening(t *testing.T) {
 	w, tr, run, apply := newTreeStage(t)
 	w.Offscreen().ListenForAccess()
 	run(1)
-	c := find(w.Offscreen().AccessTree().Root, access.RoleListItem, "c")
+	c := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "c")
 	if c == nil {
 		t.Fatal("no row c")
 	}
@@ -390,7 +471,7 @@ func TestATreeRowSelectsWithoutOpening(t *testing.T) {
 	if got := apply(); len(got) != 0 {
 		t.Fatalf("a select activated %v", got)
 	}
-	a := find(w.Offscreen().AccessTree().Root, access.RoleListItem, "a")
+	a := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a")
 	w.Input(access.Request{ID: a.ID, Action: access.ActionPress})
 	run(2)
 	if got := apply(); len(got) != 1 || got[0] != "a" {
@@ -412,6 +493,173 @@ func TestASliderWritesTheDecimalsItsStepNeeds(t *testing.T) {
 		s.SetValue(c.v, nil)
 		if got := s.Access().Value; got != c.want {
 			t.Errorf("a slider from %v to %v snapping to %v at %v reads %q, want %q", c.lo, c.hi, c.snap, c.v, got, c.want)
+		}
+	}
+}
+
+// heardEach runs n frames of w and checks what a screen reader hears on each: want on the first, nothing after, and
+// check passes on every frame.
+func heardEach(t *testing.T, w *gunim.Window, step string, n int, check func(frame int), want ...string) {
+	t.Helper()
+	for i := range n {
+		before := len(w.Offscreen().Announced())
+		w.Frame(time.Second / 60)
+		got := w.Offscreen().Announced()[before:]
+		if i > 0 {
+			want = nil
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("%s, frame %d: heard %q, want %q", step, i, got, want)
+		}
+		check(i)
+	}
+}
+
+// A status switch reads busy on every frame its spinner shows or fades in, and a screen reader hears it once as it
+// turns busy, with its words then, and once as it ends.
+func TestAStatusSwitchIsHeardOnceAsItTurnsBusyAndAsItEnds(t *testing.T) {
+	s := NewStatusSwitch("offline")
+	w, run := stage(t, &frame{child: topRow(s), size: geom.Sz(400, 60)})
+	w.Offscreen().ListenForAccess()
+	run(2)
+	reads := func(step, name string, busy bool) func(int) {
+		return func(frame int) {
+			t.Helper()
+			n := find(w.Offscreen().AccessTree().Root, access.RoleSwitch, name)
+			if n == nil || n.State.Has(access.StateBusy) != busy {
+				t.Fatalf("%s, frame %d: the switch reads %+v, want %q busy %v:\n%s", step, frame, n, name, busy,
+					treeText(w.Offscreen().AccessTree().Root))
+			}
+		}
+	}
+	do(t, w, func(u *gunim.UI) {
+		s.Label = "connecting"
+		s.SetBusy(true, u)
+	})
+	heardEach(t, w, "connecting", 40, reads("connecting", "connecting", true), "connecting, busy")
+	do(t, w, func(u *gunim.UI) {
+		s.Label = "connected"
+		s.SetBusy(false, u)
+		s.SetChecked(true, u)
+	})
+	heardEach(t, w, "connected", 40, reads("connected", "connected", false), "connected, done")
+}
+
+// A pull to refresh reads busy while it refreshes, and a screen reader hears the refresh start and end once each, in
+// the pull's own words.
+func TestAPullToRefreshIsHeardOnceAsItStartsAndEnds(t *testing.T) {
+	r, _, w, g, _ := pullStage(t)
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 60)
+	reads := func(busy bool) func(int) {
+		return func(frame int) {
+			t.Helper()
+			n := find(w.Offscreen().AccessTree().Root, access.RoleGroup, "")
+			if n == nil || n.State.Has(access.StateBusy) != busy {
+				t.Fatalf("frame %d: the pull reads %+v, want busy %v", frame, n, busy)
+			}
+		}
+	}
+	heardEach(t, w, "at rest", 3, reads(false))
+	before := len(w.Offscreen().Announced())
+	drag(w, 100, 400, 300*time.Millisecond)
+	heardEach(t, w, "refreshing", 30, reads(true))
+	if got := w.Offscreen().Announced()[before:]; strings.Join(got, "|") != "Refreshing" {
+		t.Fatalf("as the refresh started, heard %q, want Refreshing alone", got)
+	}
+	before = len(w.Offscreen().Announced())
+	r.Done(1, g.ui)
+	heardEach(t, w, "done", 30, reads(false))
+	if got := w.Offscreen().Announced()[before:]; strings.Join(got, "|") != "Refreshed" {
+		t.Fatalf("as the refresh ended, heard %q, want Refreshed alone", got)
+	}
+}
+
+// A named icon that spins reads busy, and one at rest does not.
+func TestASpinningIconReadsBusy(t *testing.T) {
+	ic := &Icon{Name: "Loading"}
+	if ic.Access().State.Has(access.StateBusy) {
+		t.Fatal("an icon at rest reads busy")
+	}
+	ic.Spin = true
+	if !ic.Access().State.Has(access.StateBusy) {
+		t.Fatal("a spinning icon reads not busy")
+	}
+}
+
+// A progress bar whose amount of work is unknown reads no value and is never busy, so a job that learns its size
+// part way, as a copy that has counted its files, is heard saying nothing on any frame, never "done".
+func TestAProgressBarThatLearnsItsSizeSaysNothing(t *testing.T) {
+	bar := NewProgressBar()
+	bar.Indeterminate = true
+	w, _ := stage(t, &frame{child: bar, size: geom.Sz(300, 20)})
+	w.Offscreen().ListenForAccess()
+	reads := func(step string, ranged bool) func(int) {
+		return func(frame int) {
+			t.Helper()
+			n := findAll(w.Offscreen().AccessTree().Root, access.RoleProgressBar)
+			if len(n) != 1 || n[0].State.Has(access.StateBusy) || (n[0].Range != nil) != ranged {
+				t.Fatalf("%s, frame %d: the bar reads %+v", step, frame, n)
+			}
+		}
+	}
+	heardEach(t, w, "unknown", 10, reads("unknown", false))
+	do(t, w, func(u *gunim.UI) {
+		bar.Indeterminate = false
+		bar.SetValue(0.3, u)
+	})
+	heardEach(t, w, "sized", 30, reads("sized", true))
+}
+
+// A refresh that fails with no reason given is heard as failed, once, on every frame, and never as done; one that fails
+// with a reason is heard saying it.
+func TestAPullThatFailsIsHeardAsFailed(t *testing.T) {
+	r, _, w, g, _ := pullStage(t)
+	r.Label = "Feed"
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 60)
+	for n, why := range []string{"", "No network"} {
+		drag(w, 100, 400, 300*time.Millisecond)
+		heardEach(t, w, "refreshing", 10, func(int) {})
+		before := len(w.Offscreen().Announced())
+		r.Fail(n+1, why, g.ui)
+		heardEach(t, w, "failed", 120, func(int) {})
+		want := why
+		if why == "" {
+			want = "Refresh failed"
+		}
+		if got := w.Offscreen().Announced()[before:]; strings.Join(got, "|") != want {
+			t.Fatalf("a refresh that failed with %q was heard as %q, want %q alone", why, got, want)
+		}
+	}
+}
+
+// Two opens a screen reader asks of a shut branch before the application answers open it once, and two closes then
+// shut it once: on every frame after, the branch reads as asked.
+func TestATreeBranchOpensOnceForTwoQuickOpens(t *testing.T) {
+	w, _, run, apply := newTreeStage(t)
+	w.Offscreen().ListenForAccess()
+	run(1)
+	for _, step := range []struct {
+		action string
+		open   bool
+	}{{access.ActionOpen, true}, {access.ActionClose, false}} {
+		a := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a")
+		w.Input(access.Request{ID: a.ID, Action: step.action})
+		w.Input(access.Request{ID: a.ID, Action: step.action})
+		run(1)
+		if got := apply(); len(got) != 1 || got[0] != "a" {
+			t.Fatalf("two %ss activated %v, want a once", step.action, got)
+		}
+		for i := range 30 {
+			run(1)
+			a := find(w.Offscreen().AccessTree().Root, access.RoleTreeItem, "a")
+			if a == nil || a.State.Has(access.StateExpanded) != step.open {
+				t.Fatalf("after two %ss, frame %d: a reads %+v, want open %v", step.action, i, a, step.open)
+			}
+		}
+		if got := apply(); len(got) != 0 {
+			t.Fatalf("after two %ss more was activated: %v", step.action, got)
 		}
 	}
 }

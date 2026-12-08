@@ -3,11 +3,20 @@ package gunim
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
+)
+
+// AccessBusy is what a screen reader hears after a node's name as the node turns [access.StateBusy], as "Connecting,
+// busy", and AccessDone as it ends, as "Connected, done".
+var (
+	AccessBusy = theme.Choice("access.busy", "busy")
+	AccessDone = theme.Choice("access.done", "done")
 )
 
 // An Accessible is a node that means something to a person using a
@@ -134,6 +143,7 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 	for r := range u.byAID {
 		if r != u.root && !slices.ContainsFunc(u.popups, func(p *surface) bool { return p.root == r }) {
 			delete(u.byAID, r)
+			delete(u.busy, r)
 		}
 	}
 	ids := map[uint64]*state{}
@@ -311,7 +321,80 @@ func (u *UI) publishAccess(dw driver.Window, root *state, title string) {
 	if !ok || !pub.AccessWanted() {
 		return
 	}
-	pub.PublishAccess(u.accessTree(root, title))
+	before := u.byAID[root]
+	t := u.accessTree(root, title)
+	news := u.busyNews(t, root, before)
+	pub.PublishAccess(t)
+	if news != "" {
+		if a, ok := dw.(driver.Announcer); ok {
+			a.Announce(news)
+		}
+	}
+}
+
+// busyNews returns what a screen reader hears of the nodes of t that turned busy, or ended being so, since root's
+// tree was last published, as "Connecting, busy", and keeps which nodes are busy now. A node new to the tree, as a
+// busy row scrolled into view, says nothing: only a node that changes does. A node that tells of its own changes
+// ([access.Info.TellsBusy]), as a pull to refresh does, says nothing here either, so its change is heard once.
+// before is root's nodes by ID as last gathered.
+func (u *UI) busyNews(t *access.Tree, root *state, before map[uint64]*state) string {
+	was := u.busy[root]
+	now := busyIn(t.Root, u.busyNow[:0])
+	u.busyNow = now
+	if len(was) == 0 && len(now) == 0 {
+		return ""
+	}
+	// was is copied over once read, in place.
+	defer func() {
+		if len(now) == 0 {
+			delete(u.busy, root)
+			return
+		}
+		if u.busy == nil {
+			u.busy = map[*state][]uint64{}
+		}
+		u.busy[root] = append(was[:0], now...)
+	}()
+	if before == nil {
+		return ""
+	}
+	th := u.Theme()
+	var b strings.Builder
+	tell := func(n *access.Node, word string) {
+		if n.TellsBusy {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString(". ")
+		}
+		if n.Name != "" {
+			b.WriteString(n.Name)
+			b.WriteString(", ")
+		}
+		b.WriteString(word)
+	}
+	for _, id := range now {
+		if !slices.Contains(was, id) && before[id&(1<<partBits-1)] != nil {
+			tell(t.Find(id), AccessBusy.Get(th))
+		}
+	}
+	for _, id := range was {
+		if n := t.Find(id); n != nil && !slices.Contains(now, id) {
+			tell(n, AccessDone.Get(th))
+		}
+	}
+	return b.String()
+}
+
+// busyIn adds the IDs of n and the nodes under it that are busy to out.
+func busyIn(n *access.Node, out []uint64) []uint64 {
+	if n.State.Has(access.StateBusy) {
+		out = append(out, n.ID)
+	}
+	for _, k := range n.Children {
+		out = busyIn(k, out)
+	}
+	return out
 }
 
 // Announce has a screen reader say text, as for a change the user did not make: "Syncing 3 files" turning into "You're
@@ -319,8 +402,9 @@ func (u *UI) publishAccess(dw driver.Window, root *state, title string) {
 //
 // On Windows it goes through UI Automation's notification event, from this window. So it needs the window open, and
 // a screen reader to have looked at it; an application in the tray with no window open has nothing to speak from.
-// Elsewhere, and on a nil u, it does nothing and reports false. A node that keeps saying how things stand is better
-// given [access.RoleStatus], which a screen reader follows by itself.
+// On Linux it goes through AT-SPI's announcement event, from this window, for a screen reader that reads it. Elsewhere,
+// and on a nil u, it does nothing and reports false. A node that keeps saying how things stand is better given
+// [access.RoleStatus], which a screen reader follows by itself.
 func (u *UI) Announce(text string) bool {
 	if u == nil || u.w == nil {
 		return false

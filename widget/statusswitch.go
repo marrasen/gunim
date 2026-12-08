@@ -435,11 +435,14 @@ func (s *StatusSwitch) flip(u *gunim.UI) {
 	act0(u, s, cue, func(u *gunim.UI) gunim.Intent { return s.OnChange(on, u) })
 }
 
-// Access implements [gunim.Accessible]: a switch, named by its words.
+// Access implements [gunim.Accessible]: a switch, named by its words, and busy while its spinner turns.
 func (s *StatusSwitch) Access() access.Info {
 	st := s.accessState() | access.StateCheckable
 	if s.checked {
 		st |= access.StateChecked
+	}
+	if s.busy {
+		st |= access.StateBusy
 	}
 	return s.accessHeld(access.Info{Role: access.RoleSwitch, Name: s.accessName(s.Label), State: st,
 		Actions: []string{access.ActionPress}})

@@ -1,6 +1,7 @@
 package gunim
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/marrasen/gunim/access"
@@ -162,4 +163,83 @@ func TestTheFocusInsideALeafIsOnTheLeaf(t *testing.T) {
 	if tree.Focus == nil || tree.Focus.Name != "People" || !tree.Focus.Focused {
 		t.Fatalf("the focus is on %+v, want the menu round the field", tree.Focus)
 	}
+}
+
+// A node that turns busy is heard once as it does, with its name, and once as it ends, on every frame of the change
+// and the frames after it. A node that comes busy, and one that goes while busy, say nothing. An announcement in the
+// same frame, of another control's, hides nothing; a node that tells of its own changes says nothing of them.
+func TestABusyNodeIsHeardOnceAsItStartsAndOnceAsItEnds(t *testing.T) {
+	sync := &says{info: access.Info{Role: access.RoleButton, Name: "Sync"}}
+	w := newTestWindow()
+	w.ui.Insert(w.ui.Root(), sync)
+	w.Offscreen().ListenForAccess()
+	run(w, 2)
+	// frames runs n frames, each with something to draw, and checks the words heard on each, counted from mark on
+	// the first: want on the first, none after.
+	mark := 0
+	frames := func(step string, n int, want ...string) {
+		t.Helper()
+		for i := range n {
+			before := len(w.Offscreen().Announced())
+			if i == 0 {
+				before = mark
+			}
+			w.ui.Invalidate()
+			run(w, 1)
+			got := w.Offscreen().Announced()[before:]
+			if i > 0 {
+				want = nil
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s, frame %d: heard %q, want %q", step, i, got, want)
+			}
+			busy := sync.info.State.Has(access.StateBusy)
+			if n := find(w.Offscreen().AccessTree().Root, "Sync"); n != nil && n.State.Has(access.StateBusy) != busy {
+				t.Fatalf("%s, frame %d: Sync reads busy %v, want %v", step, i, !busy, busy)
+			}
+		}
+		mark = len(w.Offscreen().Announced())
+	}
+	frames("at rest", 3)
+	sync.info.State = access.StateBusy
+	frames("turned busy", 6, "Sync, busy")
+	sync.info.State = 0
+	frames("ended", 6, "Sync, done")
+	sync.info.State = access.StateBusy
+	w.ui.Announce("Moved to Week")
+	frames("turned busy as another control spoke", 6, "Moved to Week", "Sync, busy")
+	sync.info.State = 0
+	frames("ended again", 6, "Sync, done")
+
+	feed := &says{info: access.Info{Role: access.RoleGroup, Name: "Feed", TellsBusy: true}}
+	w.ui.Insert(w.ui.Root(), feed)
+	frames("a node that tells came", 2)
+	feed.info.State = access.StateBusy
+	w.ui.Announce("Refreshing")
+	frames("the node that tells turned busy", 6, "Refreshing")
+	feed.info.State = 0
+	frames("the node that tells ended without words", 6)
+
+	spinner := &says{info: access.Info{Role: access.RoleImage, State: access.StateBusy}}
+	w.ui.Insert(w.ui.Root(), spinner)
+	frames("a busy node came", 6)
+	spinner.info.State = 0
+	frames("the unnamed node ended", 6, "done")
+	spinner.info.State = access.StateBusy
+	frames("the unnamed node turned busy", 6, "busy")
+	w.ui.Remove(spinner)
+	frames("a busy node went", 6)
+}
+
+// find returns the node under n named name, or nil.
+func find(n *access.Node, name string) *access.Node {
+	if n.Name == name {
+		return n
+	}
+	for _, k := range n.Children {
+		if f := find(k, name); f != nil {
+			return f
+		}
+	}
+	return nil
 }

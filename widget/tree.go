@@ -1,9 +1,9 @@
 package widget
 
 import (
-	"fmt"
 	"image/color"
 	"math"
+	"slices"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -99,7 +99,18 @@ type Tree struct {
 	lag, shown *anim.Float
 	tip        PartTip
 	rowH       float32
+	// places is where each row stands among its branch's rows, by its place in keys, for a screen reader, counted
+	// when placed is false and one asks.
+	places []treePlace
+	placed bool
+	// asked is whether a screen reader asked each branch to be open, since the last SetKeys, which brings the
+	// application's answer: a second ask for the same asks nothing more.
+	asked map[Key]bool
 }
+
+// treePlace is where a row stands among the rows of its branch: its number there, from 1, and the branch's set of
+// rows, an index into the sizes counted with it.
+type treePlace struct{ pos, set int32 }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree {
@@ -116,6 +127,8 @@ func NewTree() *Tree {
 // SetKeys makes keys the tree's rows, in order: the rows of the open branches, each branch's rows after it.
 func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	t.keys = keys
+	t.placed = false
+	clear(t.asked)
 	clear(t.index)
 	for i, k := range keys {
 		t.index[k] = i
@@ -552,16 +565,20 @@ func (r *treeRow) tipText() string {
 	return r.t.item(r.key).Text
 }
 
-// Access implements [gunim.Accessible]: an item of the tree, read as the row's text, its level, and whether it opens,
-// is open and is the cursor's.
+// Access implements [gunim.Accessible]: an item of the tree, read as the row's text, its level, where it stands among
+// its branch's rows, and whether it opens, is open and is the cursor's.
 func (r *treeRow) Access() access.Info {
 	it := r.t.item(r.key)
-	info := access.Info{Role: access.RoleListItem, Name: it.Text, Description: fmt.Sprintf("level %d", it.Depth+1),
-		Actions: treeRowActions}
+	info := access.Info{Role: access.RoleTreeItem, Name: it.Text, Level: it.Depth + 1, Actions: treeRowActions}
+	if pos, size := r.t.place(r.key); pos > 0 {
+		info.PosInSet, info.SetSize = pos, size
+	}
 	if it.Branch {
 		info.State |= access.StateExpandable
+		info.Actions = treeOpenActions
 		if it.Open {
 			info.State |= access.StateExpanded
+			info.Actions = treeCloseActions
 		}
 	}
 	if r.key == r.t.cursor {
@@ -571,25 +588,86 @@ func (r *treeRow) Access() access.Info {
 }
 
 // treeRowActions are what a screen reader can ask of a tree's row: a press, which activates it as a click does, and
-// a select, which only puts the cursor on it.
-var treeRowActions = []string{access.ActionPress, access.ActionSelect}
+// a select, which only puts the cursor on it. A shut branch offers an open beside them, and an open one a close.
+var (
+	treeRowActions   = []string{access.ActionPress, access.ActionSelect}
+	treeOpenActions  = []string{access.ActionPress, access.ActionSelect, access.ActionOpen}
+	treeCloseActions = []string{access.ActionPress, access.ActionSelect, access.ActionClose}
+)
 
-// AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it.
+// AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it. An open
+// on a shut branch, or a close on an open one, activates it, as Right and Left do with the cursor on it, and leaves the
+// cursor where it is. Each sets the branch open or shut, so a second open asked before the application has opened it
+// does nothing, as an open on an open branch does.
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
-	if req.Action != access.ActionPress && req.Action != access.ActionSelect {
-		return false
-	}
-	if i, ok := r.t.index[r.key]; ok {
-		r.t.move(i, u)
-	}
-	if req.Action == access.ActionPress {
+	switch req.Action {
+	case access.ActionPress, access.ActionSelect:
+		if i, ok := r.t.index[r.key]; ok {
+			r.t.move(i, u)
+		}
+		if req.Action == access.ActionPress {
+			r.t.activate(r.key, u)
+		}
+		return true
+	case access.ActionOpen, access.ActionClose:
+		it := r.t.item(r.key)
+		if !it.Branch {
+			return false
+		}
+		open, want := it.Open, req.Action == access.ActionOpen
+		if asked, ok := r.t.asked[r.key]; ok {
+			open = asked
+		}
+		if open == want {
+			return false
+		}
+		if r.t.asked == nil {
+			r.t.asked = map[Key]bool{}
+		}
+		r.t.asked[r.key] = want
 		r.t.activate(r.key, u)
+		return true
 	}
-	return true
+	return false
 }
 
-// Access implements [gunim.Accessible]: a list of the rows in view, each an item.
-func (t *Tree) Access() access.Info { return access.Info{Role: access.RoleList} }
+// place returns where key's row stands among the rows of its branch, from 1, and how many rows the branch has, or
+// 0, 0 for a row the tree no longer holds. The first ask after SetKeys counts every row's place, once, reading each
+// row's Depth; a row deeper than one below the row before it counts as one level below.
+func (t *Tree) place(key Key) (pos, size int) {
+	i, ok := t.index[key]
+	if !ok {
+		return 0, 0
+	}
+	if !t.placed {
+		t.places, t.placed = treePlaces(t.places, t.keys, t.item), true
+	}
+	p := t.places[i]
+	return int(p.pos), int(t.places[len(t.keys)+int(p.set)].pos)
+}
+
+// treePlaces counts where each of keys stands among its branch's rows, into out: a place for each key, by its
+// place in keys, and after those, one for each branch's set of rows, whose pos is the set's size.
+func treePlaces(out []treePlace, keys []Key, item func(Key) TreeItem) []treePlace {
+	out = slices.Grow(out[:0], len(keys))[:len(keys)]
+	// open holds, for each level from the top down to the row before, the set of rows being counted there.
+	var open []int32
+	for i, k := range keys {
+		d := min(max(item(k).Depth, 0), len(open))
+		open = open[:min(d+1, len(open))]
+		if d == len(open) {
+			open = append(open, int32(len(out)-len(keys)))
+			out = append(out, treePlace{})
+		}
+		set := open[d]
+		out[len(keys)+int(set)].pos++
+		out[i] = treePlace{pos: out[len(keys)+int(set)].pos, set: set}
+	}
+	return out
+}
+
+// Access implements [gunim.Accessible]: a tree of the rows in view, each an item.
+func (t *Tree) Access() access.Info { return access.Info{Role: access.RoleTree} }
 
 // AccessFocus implements [gunim.AccessFocusHolder]: while the tree has the keyboard, a screen reader hears the
 // cursor's row has it, and follows the row as the keys move the cursor.

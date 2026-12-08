@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,4 +120,47 @@ func BenchmarkTree100000ScrollRead(b *testing.B) {
 func BenchmarkDataGrid100000ScrollRead(b *testing.B) {
 	_, w := benchGrid(b, 100_000)
 	readFrames(b, w)
+}
+
+// BenchmarkTree100000ToggleRead times frames that each open or shut the first branch of a tree of 1000 branches of
+// 99 rows, 100 000 rows open, with a screen reader listening: every frame hands the tree new keys, so each counts
+// where every row stands among its branch's rows again.
+func BenchmarkTree100000ToggleRead(b *testing.B) {
+	open, shut := make([]Key, 0, 100_000), make([]Key, 0, 100_000)
+	for f := range 1000 {
+		branch := Key(fmt.Sprintf("f%03d", f))
+		open = append(open, branch)
+		if f > 0 {
+			shut = append(shut, branch)
+		}
+		for i := range 99 {
+			open = append(open, Key(fmt.Sprintf("f%03d/%02d", f, i)))
+			if f > 0 {
+				shut = append(shut, Key(fmt.Sprintf("f%03d/%02d", f, i)))
+			}
+		}
+	}
+	shut = append([]Key{"f000"}, shut...)
+	t := NewTree()
+	t.Item = func(k Key) TreeItem {
+		depth := strings.Count(string(k), "/")
+		return TreeItem{Text: string(k), Depth: depth, Branch: depth == 0, Open: depth == 0, Detail: "4 KB"}
+	}
+	t.SetKeys(open, nil)
+	w, _ := stage(b, &frame{child: t, size: geom.Sz(600, 500)})
+	gunim.RegisterPatch(w, "stage", func(_ gunim.Node, p doPatch, u *gunim.UI) { p.fn(u) })
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 120)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		keys := open
+		if i%2 == 0 {
+			keys = shut
+		}
+		if err := w.Client().Patch("stage", doPatch{func(u *gunim.UI) { t.SetKeys(keys, u) }}); err != nil {
+			b.Fatal(err)
+		}
+		w.Frame(time.Second / 120)
+	}
 }
