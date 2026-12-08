@@ -484,3 +484,177 @@ func BenchmarkCompleteFrame(b *testing.B) {
 		run(1)
 	}
 }
+
+// Under a contrast theme, the hot palette row's matched letters take the highlight's ink, as the rest of its text
+// does, so they read on the highlight's fill.
+func TestAHotPaletteRowsMarksTakeTheHighlightsInkUnderContrast(t *testing.T) {
+	w, o, run := newPaletteStage(t)
+	focusOpener(w, run)
+	w.Input(input.KeyPress{Key: input.KeyF1})
+	run(5)
+	w.Input(input.TextInput{Text: "spl"})
+	run(20)
+	live := theme.NewLive(contrastThemes()["Night sky"])
+	r := newPaletteRow(o.p.card, o.p.keyOf(1))
+	r.hot.Jump(1)
+	var p paint.Painter
+	r.Paint(&p, gunim.Frame{Theme: live}, geom.Sz(500, PaletteRowHeight.Default()), gunim.Children{})
+	texts := textOps(p.Ops())
+	if len(texts) == 0 || len(texts[0].Glyphs) != 3 {
+		t.Fatal("the hot row drew no marked letters")
+	}
+	if got := texts[0].Color; got != blackContrast.HighlightText {
+		t.Fatalf("the hot row's matched letters are in %v, want the highlight's ink %v", got, blackContrast.HighlightText)
+	}
+}
+
+// A theme that sets both MenuMarkInk and MenuHotInk has the hot suggestion's typed letters in the hot ink, and the
+// others in the mark ink.
+func TestAHotSuggestionsMarksTakeTheHotInk(t *testing.T) {
+	wr, _ := mentions(t)
+	markInk, hotInk := color.NRGBA{R: 0x40, G: 0x80, B: 0xff, A: 0xff}, color.NRGBA{R: 0xff, G: 0xff, B: 0x00, A: 0xff}
+	wr.w.RegisterTheme(theme.Make("marks", theme.Set(MenuMarkInk, markInk), theme.Set(MenuHotInk, hotInk),
+		theme.Set(MenuHot, color.NRGBA{B: 0x80, A: 0xff})))
+	if err := wr.w.Client().SetTheme("marks"); err != nil {
+		t.Fatal(err)
+	}
+	wr.run(120)
+	wr.w.Input(input.TextInput{Text: "Ask @a"})
+	bold := faceIndex(BoldFont.Default())
+	var hot, marked int
+	for range 40 {
+		if c := wr.area.completing; c != nil {
+			tickPopup(c.popup)
+		}
+		wr.run(1)
+		c := wr.area.completing
+		if c == nil || c.popup.Offscreen() == nil {
+			continue
+		}
+		hot, marked = 0, 0
+		for _, op := range textOps(c.popup.Offscreen().Ops()) {
+			if faceOf(op) != bold {
+				continue
+			}
+			switch op.Color {
+			case hotInk:
+				hot++
+			case markInk:
+				marked++
+			}
+		}
+	}
+	if hot != 1 || marked < 1 {
+		t.Fatalf("%d suggestions' typed letters are in the hot ink and %d in the mark ink, want one and the rest", hot, marked)
+	}
+}
+
+// A menu taken out of the tree and put back draws its items' leads again.
+func TestAMenuPutBackDrawsItsLeadsAgain(t *testing.T) {
+	names := []string{"Anna Berg", "Erik Ek"}
+	items := make([]MenuItem, 0, len(names))
+	for _, name := range names {
+		a := NewAvatar(name)
+		a.Size = theme.Fixed[float32](20)
+		items = append(items, MenuItem{Label: name, Lead: a})
+	}
+	m := NewMenu(items)
+	col := Column(m)
+	w, run := stage(t, &frame{child: col, size: geom.Sz(800, 600)})
+	u := stageUI(t, w, run)
+	run(40)
+	if n := len(avatarRounds(w.Offscreen().Ops())); n != 2 {
+		t.Fatalf("the menu draws %d avatars, want 2", n)
+	}
+	u.Remove(m)
+	run(60)
+	if n := len(avatarRounds(w.Offscreen().Ops())); n != 0 {
+		t.Fatalf("taken out, the menu still draws %d avatars", n)
+	}
+	u.Insert(col, m)
+	run(40)
+	if n := len(avatarRounds(w.Offscreen().Ops())); n != 2 {
+		t.Fatalf("put back, the menu draws %d avatars, want 2", n)
+	}
+}
+
+// wholeGlyphs are the glyphs a marked line draws, each at its x in the line, and the glyphs of its marked stretches.
+func wholeGlyphs(m *markedText) (all, marked []paint.Glyph) {
+	for _, r := range m.runs {
+		for _, g := range r.run.Glyphs {
+			g.At.X += r.x
+			all = append(all, g)
+			if r.marked {
+				marked = append(marked, g)
+			}
+		}
+	}
+	return all, marked
+}
+
+// sameGlyphs reports whether a and b are the same glyphs at the same places, to a hundredth of a pixel.
+func sameGlyphs(a, b []paint.Glyph) bool {
+	return slices.EqualFunc(a, b, func(x, y paint.Glyph) bool {
+		return x.ID == y.ID && x.Face == y.Face && nearPx(x.At.X, y.At.X) && nearPx(x.At.Y, y.At.Y)
+	})
+}
+
+// A right-to-left title with a letter marked is set as it is set whole, its words in their order, and the marked
+// letter is drawn in the mark's ink.
+func TestARightToLeftTitleKeepsItsOrderWithALetterMarked(t *testing.T) {
+	const title = "שלום עולם"
+	face, bold := Font.Default(), BoldFont.Default()
+	var m markedText
+	m.shape(face, bold, title, []int{0}, 13)
+	whole := face.Shape(title, 13)
+	all, marked := wholeGlyphs(&m)
+	if !sameGlyphs(all, whole.Glyphs) {
+		t.Fatalf("the marked title draws %v, want it as set whole, %v", all, whole.Glyphs)
+	}
+	// The first letter is at the right end.
+	if last := whole.Glyphs[len(whole.Glyphs)-1]; len(marked) != 1 || marked[0].ID != last.ID {
+		t.Fatalf("the marked glyphs are %v, want the first letter, %v", marked, last)
+	}
+	ink, markInk := color.NRGBA{A: 0xff}, color.NRGBA{R: 0xff, A: 0xff}
+	var p paint.Painter
+	m.paint(&p, geom.Pt(0, 0), 500, ink, markInk, color.NRGBA{})
+	inMark := 0
+	for _, op := range textOps(p.Ops()) {
+		if op.Color == markInk {
+			inMark += len(op.Glyphs)
+		}
+	}
+	if inMark != 1 {
+		t.Fatalf("%d glyphs are drawn in the mark's ink, want the one letter", inMark)
+	}
+}
+
+// A mark that ends inside a character, as an e marked and its combining accent not, marks the whole character in the
+// plain face, with the line set as it is whole.
+func TestAMarkInsideACharacterMarksItWhole(t *testing.T) {
+	const title = "Café au lait"
+	face, bold := Font.Default(), BoldFont.Default()
+	var m markedText
+	m.shape(face, bold, title, []int{3}, 13)
+	whole := face.Shape(title, 13)
+	all, marked := wholeGlyphs(&m)
+	if !sameGlyphs(all, whole.Glyphs) {
+		t.Fatalf("the marked title draws %v, want it as set whole, %v", all, whole.Glyphs)
+	}
+	// The glyphs of é, the fourth character, and no more.
+	var want []paint.Glyph
+	from, to := whole.CaretX(3), whole.CaretX(5)
+	for _, g := range whole.Glyphs {
+		if g.At.X >= from-0.01 && g.At.X < to-0.01 {
+			want = append(want, g)
+		}
+	}
+	if len(want) == 0 || !sameGlyphs(marked, want) {
+		t.Fatalf("the marked glyphs are %v, want those of é, %v", marked, want)
+	}
+	// A line that marks whole characters keeps its marks in their own face.
+	m.shape(face, bold, title, []int{3, 4}, 13)
+	if m.whole || len(m.runs) != 3 || !m.runs[1].marked {
+		t.Fatalf("with é marked whole the line is %d stretches, shaped whole %v, want three in their faces", len(m.runs), m.whole)
+	}
+}

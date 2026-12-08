@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/go-text/typesetting/segmenter"
+
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
@@ -61,8 +63,10 @@ func markFace(tok theme.Token[*text.Face], th *theme.Live) *text.Face {
 }
 
 // markedText is a line with some of its runes marked, as the letters a query matched: a run for each stretch of
-// plain or marked runes, the marked set in a face of their own. It is shaped again only when the text, the marks, the
-// faces or the size change, or the fonts do.
+// plain or marked runes, the marked set in a face of their own. A line with right-to-left text, or with a mark that
+// starts or ends inside a character, is shaped whole in the plain face and marked by ink alone, as its stretches
+// shaped apart would be set in the wrong order, or split an accent from its letter. It is shaped again only when the
+// text, the marks, the faces or the size change, or the fonts do.
 type markedText struct {
 	s          string
 	at         []int
@@ -71,6 +75,10 @@ type markedText struct {
 	ok         bool
 	from       text.Stamp
 	runs       []markedRun
+	// whole says the line was shaped as one run, and chars are where its characters start, as rune indices, with the
+	// line's end last.
+	whole bool
+	chars []int
 	// advance is the whole line's width.
 	advance float32
 	// ell and markEll are an ellipsis in each face, for a line cut short.
@@ -97,6 +105,10 @@ func (m *markedText) shape(face, mark *text.Face, s string, at []int, size float
 // split cuts the line into its stretches and shapes each.
 func (m *markedText) split() {
 	m.runs, m.advance = m.runs[:0], 0
+	if m.whole = m.needsWhole(); m.whole {
+		m.splitGlyphs()
+		return
+	}
 	add := func(part string, marked bool) {
 		if part == "" {
 			return
@@ -124,6 +136,97 @@ func (m *markedText) split() {
 		r++
 	}
 	add(m.s[start:], marked)
+}
+
+// marked reports whether rune i is marked.
+func (m *markedText) marked(i int) bool {
+	_, ok := slices.BinarySearch(m.at, i)
+	return ok
+}
+
+// needsWhole reports whether the line is shaped whole: it holds right-to-left text, or a mark starts or ends inside a
+// character. It finds the line's characters where it holds runes that may join others.
+func (m *markedText) needsWhole() bool {
+	m.chars = m.chars[:0]
+	if len(m.at) == 0 {
+		return false
+	}
+	rtl, simple := false, true
+	for _, r := range m.s {
+		rtl = rtl || rightToLeft(r)
+		// Below the combining marks, each rune is a character of its own.
+		simple = simple && r < 0x300
+	}
+	if simple {
+		return rtl
+	}
+	runes := []rune(m.s)
+	var seg segmenter.Segmenter
+	seg.Init(runes)
+	for it := seg.GraphemeIterator(); it.Next(); {
+		m.chars = append(m.chars, it.Grapheme().Offset)
+	}
+	m.chars = append(m.chars, len(runes))
+	if rtl {
+		return true
+	}
+	for i := 1; i < len(runes); i++ {
+		if m.marked(i-1) != m.marked(i) {
+			if _, ok := slices.BinarySearch(m.chars, i); !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// splitGlyphs shapes the line as one run in the plain face, and cuts its glyphs into stretches of plain and marked
+// ones, each in its place. A character is marked whole where any rune of it is.
+func (m *markedText) splitGlyphs() {
+	run := m.face.Shape(m.s, m.size)
+	m.advance = run.Advance
+	if len(m.chars) == 0 {
+		// Each rune is a character of its own.
+		for i := range utf8.RuneCountInString(m.s) + 1 {
+			m.chars = append(m.chars, i)
+		}
+	}
+	// spans are the x ranges of the marked characters: from the caret before a character to the caret after it.
+	var spans [][2]float32
+	for k := 0; k+1 < len(m.chars); k++ {
+		from, to := m.chars[k], m.chars[k+1]
+		if !slices.ContainsFunc(m.at, func(i int) bool { return i >= from && i < to }) {
+			continue
+		}
+		a, b := run.CaretX(from), run.CaretX(to)
+		spans = append(spans, [2]float32{min(a, b), max(a, b)})
+	}
+	markedAt := func(x float32) bool {
+		return slices.ContainsFunc(spans, func(s [2]float32) bool { return x >= s[0]-0.01 && x < s[1]-0.01 })
+	}
+	for k := 0; k < len(run.Glyphs); {
+		on := markedAt(run.Glyphs[k].At.X)
+		end := k + 1
+		for end < len(run.Glyphs) && markedAt(run.Glyphs[end].At.X) == on {
+			end++
+		}
+		x, stop := float32(0), run.Advance
+		if k > 0 {
+			x = run.Glyphs[k].At.X
+		}
+		if end < len(run.Glyphs) {
+			stop = run.Glyphs[end].At.X
+		}
+		part := run
+		part.Glyphs = make([]paint.Glyph, end-k)
+		for i, g := range run.Glyphs[k:end] {
+			g.At.X -= x
+			part.Glyphs[i] = g
+		}
+		part.Advance = stop - x
+		m.runs = append(m.runs, markedRun{run: part, x: x, marked: on})
+		k = end
+	}
 }
 
 // paint draws the line with its top left at at, cut with an ellipsis to room. Plain runes are in ink, and marked ones
@@ -167,7 +270,7 @@ func (m *markedText) paint(p *paint.Painter, at geom.Point, room float32, ink, m
 
 // ellipsis is an ellipsis in the face of the marked runes, or of the plain.
 func (m *markedText) ellipsis(marked bool) text.Run {
-	if marked {
+	if marked && !m.whole {
 		return m.markEll.shape(m.mark, "…", m.size)
 	}
 	return m.ell.shape(m.face, "…", m.size)

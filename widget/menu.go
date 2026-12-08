@@ -137,8 +137,9 @@ type Menu struct {
 	waitFor int
 	// leaving says the menu is on its way out, and opens no submenu.
 	leaving bool
-	// leads are the items' leads built, the nodes of the rows in view, and wasLeads those of the layout before.
-	leads, wasLeads []gunim.Node
+	// leads are the leads of the rows in view, and built those of them among the menu's children at its last layout.
+	// gone is a scratch list of the leads that go.
+	leads, built, gone []gunim.Node
 }
 
 // menuRow is an item's text and hint, shaped. cut says the last paint cut the text or the hint short, so the row's
@@ -969,23 +970,33 @@ func (m *Menu) layLeads(kids gunim.Children, th *theme.Live) {
 	if !m.list.leads {
 		from, to = 0, 0
 	}
-	m.wasLeads, m.leads = m.leads, m.wasLeads[:0]
+	m.leads = m.leads[:0]
 	for i := from; i < to; i++ {
 		if n := m.list.items[i].Lead; n != nil && !slices.Contains(m.leads, n) {
 			m.leads = append(m.leads, n)
 		}
 	}
-	for _, n := range m.wasLeads {
-		if !slices.Contains(m.leads, n) {
-			kids.Drop(n)
-		}
-	}
+	// The children are what the tree holds, so a menu taken out and put back builds its leads again.
 	size, x := MenuLeadSize.Get(th), m.card.Min.X+MenuRowPadding.Get(th)+m.gut
+	m.built, m.gone = m.built[:0], m.gone[:0]
 	for k := range kids.All {
+		n, leaving := k.Node(), k.Presence() == gunim.Exiting
+		switch {
+		case !slices.Contains(m.leads, n):
+			if !leaving {
+				m.gone = append(m.gone, n)
+			}
+		case !leaving:
+			m.built = append(m.built, n)
+		}
 		m.layLead(k, from, to, size, x)
 	}
+	for _, n := range m.gone {
+		kids.Drop(n)
+	}
+	// A lead missing, or on its way out, is built: one leaving comes back.
 	for _, n := range m.leads {
-		if !slices.Contains(m.wasLeads, n) {
+		if !slices.Contains(m.built, n) {
 			m.layLead(kids.Build(n), from, to, size, x)
 		}
 	}
@@ -1200,6 +1211,10 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 			mark := col
 			if marksInk {
 				mark = markInk
+				if th.Sets(MenuHotInk.Key()) {
+					// On the theme's own hot fill the letters take its ink, as the rest of the row does.
+					mark = anim.Mix(anim.ColorCodec, markInk, hotInk, lit)
+				}
 				if !m.enabled(i) {
 					mark.A /= 3
 				}
