@@ -62,9 +62,9 @@ Checked() bool            SetChecked(on bool, u *gunim.UI)
 - Plain shown text, such as `Button.Label` or `Label.Text`, is an exported field.
 
 **Items as one struct each.** A list of items is a slice of structs, set with `SetItems` and read with `Items()`.
-Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Danger, Break}`; `widget.Labels(...)`
-makes plain ones. Use one struct per item for anything that gives each item several facts; parallel slices of
-different lengths were a source of bugs.
+Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Lead, Checked, Disabled, Caption, Danger, Break}`;
+`widget.Labels(...)` makes plain ones. Use one struct per item for anything that gives each item several facts;
+parallel slices of different lengths were a source of bugs.
 
 **Keys keep state on its item.** Where items can move, give the item struct a `Key`, as `NavItem.Key`. Then, as in
 `NavList`:
@@ -222,14 +222,24 @@ side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight
 page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
-**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
+**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. In a column of rows, the
-chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades.
+
+**Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
+pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
+and rounded by `row.radius`, filled with `row.select` while the view has the keyboard and `row.select.idle`, a quiet
+grey, without it. The row the keys are on shows a ring inside its band, `FocusWidth` wide in `row.cursor`, while the
+view has the keyboard by Tab. That ring is the view's one focus mark: `GroupRing` shows only for a view with
+no cursor row, as an empty one. A colour a theme leaves unset comes from its `Ink`, `Accent` and focus ink, so a theme
+that sets only its base colours gets rows that match it. `widget.RowInk` gives an app's own rows the same colours.
+A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
+and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, and `Tree` draws one with `Bar`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
 the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
@@ -417,12 +427,13 @@ The kit's own widgets:
 Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
 
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
-  dot on the icon's corner. A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
+  dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is
   shorter. It is a modal: mount it over the window's root, as a `Dialog`, and it takes the keyboard and gives it back
-  as it closes. A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
+  as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
+  up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.

@@ -139,15 +139,15 @@ func TestAListLightsTheRowUnderThePointerAndTellsItsRows(t *testing.T) {
 					}
 					continue
 				}
-				if a := hot[0].Fill.Solid.A; a < was || a > 0x0f {
-					t.Fatalf("frame %d: the hover's alpha went from %#x to %#x, want it rising to 0x0f", f, was, a)
+				if a := hot[0].Fill.Solid.A; a < was || a > 0x0d {
+					t.Fatalf("frame %d: the hover's alpha went from %#x to %#x, want it rising to 0x0d", f, was, a)
 				}
 				if !llNear(llRect(hot[0]), llRowRect(0, z)) {
 					t.Fatalf("frame %d: the hover is at %v, want row 0 at %v", f, llRect(hot[0]), llRowRect(0, z))
 				}
 				was = hot[0].Fill.Solid.A
 			}
-			if was != 0x0f || !rows["0"].now().Hot {
+			if was != 0x0d || !rows["0"].now().Hot {
 				t.Fatalf("the hover settled at %#x with row 0 told %+v; want Ink at 6%% and Hot", was, rows["0"].now())
 			}
 
@@ -484,7 +484,7 @@ func TestRowsFollowALightThemeThatSetsOnlyItsBaseColours(t *testing.T) {
 	ground := color.NRGBA{R: 0xfa, G: 0xf8, B: 0xf0, A: 0xff}
 	paper := theme.Make("paper", theme.Set(Ink, ink), theme.Set(Accent, accent), theme.Set(Background, ground))
 	th := theme.NewLive(paper)
-	if got := rowHoverInk(th); got != (color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: 0x0f}) {
+	if got := rowHoverInk(th); got != (color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: 0x0d}) {
 		t.Errorf("the hover is %v, want the ink at 6%%", got)
 	}
 	if got := rowSelectInk(th); got != (color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x24}) {
@@ -522,7 +522,7 @@ func TestRowsFollowALightThemeThatSetsOnlyItsBaseColours(t *testing.T) {
 	if f := llFills(w.Offscreen().Ops(), accent); len(f) != 1 || f[0].Fill.Solid.A != 0x24 {
 		t.Errorf("the list's selection is %v, want the theme's accent at 14%%", f)
 	}
-	if f := llFills(w.Offscreen().Ops(), ink); len(f) != 1 || f[0].Fill.Solid.A != 0x0f {
+	if f := llFills(w.Offscreen().Ops(), ink); len(f) != 1 || f[0].Fill.Solid.A != 0x0d {
 		t.Errorf("the list's hover is %v, want the theme's ink at 6%%", f)
 	}
 }

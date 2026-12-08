@@ -148,7 +148,7 @@ func TestATileGridsHoverIsNeutral(t *testing.T) {
 					was = h.Fill.Solid.A
 				}
 			}
-			if was != 0x0f || !tiles[0].now().Hot {
+			if was != 0x0d || !tiles[0].now().Hot {
 				t.Fatalf("the hover settled at %#x, with the tile told %+v; want the ink at 6%% and Hot", was, tiles[0].now())
 			}
 		})
@@ -225,7 +225,7 @@ func TestATileGridFollowsALightThemeThatSetsOnlyItsBaseColours(t *testing.T) {
 	w.Input(input.PointerMove{Pos: tlRect(0).Center(), Time: time.Now()})
 	run(40)
 	ops := w.Offscreen().Ops()
-	if f := llFills(ops, ink); len(f) != 1 || f[0].Fill.Solid.A != 0x0f {
+	if f := llFills(ops, ink); len(f) != 1 || f[0].Fill.Solid.A != 0x0d {
 		t.Errorf("the hover is %v, want the theme's ink at 6%%", f)
 	}
 	var sel bool

@@ -25,7 +25,9 @@ var bothThemes = map[string]bool{
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
-	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true,
+	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
+	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
+	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
@@ -65,6 +67,16 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
+	// which follow RowHover and Accent.
+	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
+	"tree.branch": true,
+	// The header's close button, the danger mark's tile, and a sheet's and a drawer's colours, which follow
+	// Placeholder, DialogDangerInk, DialogFill, DialogBorder, PanelFill, MenuBorder and the tab count's unless a
+	// theme sets them.
+	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
+	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
+	"drawer.count.ink": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
@@ -76,6 +88,9 @@ var bothThemes = map[string]bool{
 	"field.disabled.edge": true, "number.step.line": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
 	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
+	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
+	// badge, which follows ButtonDangerFill unless a theme sets it.
+	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

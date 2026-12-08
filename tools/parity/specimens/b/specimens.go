@@ -178,6 +178,13 @@ func tableSpecimen() specimen {
 	}
 	empty := widget.NewTable(widget.TableColumn{Title: "Name"})
 	empty.Row = func(widget.Key) widget.TableRow { return widget.TableRow{} }
+	{
+		title := weighted(label("This folder is empty", inkSoft), widget.MediumFont)
+		hint := small("Drop files here to add them.", inkQuiet)
+		f := widget.Column(glyph(icon.FolderOpen, 24, inkQuiet), title, hint)
+		f.Gap, f.Cross = theme.Fixed[float32](6), widget.CrossCenter
+		empty.Empty = f
+	}
 	build := func() (gunim.Node, func(*gunim.UI)) {
 		root := sheet(
 			cell("Header · sorted · hover · selected · focused", card(t, 500, 276, 0)),
