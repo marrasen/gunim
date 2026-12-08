@@ -54,6 +54,12 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A list's selection and a tile grid's hover, selection, cursor, ring and check, which follow the row tokens,
+	// Accent and CheckMark unless a theme sets them.
+	"list.selected": true, "tiles.hover": true, "tiles.selected": true, "tiles.cursor": true, "tiles.ring": true,
+	"tiles.check": true, "tiles.check.ink": true,
+	// A lifted row's fill, edge and landing mark, made from Background and Ink unless a theme sets them.
+	"reorder.lift": true, "reorder.lift.edge": true, "reorder.slot": true,
 	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
 	// theme sets it.
 	"histogram.edge": true, "progress.fill": true,

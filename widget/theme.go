@@ -174,8 +174,8 @@ var (
 var (
 	// ListSpacing is the gap between rows.
 	ListSpacing = theme.Length("list.spacing", 6)
-	// ListSelected fills the row a [List] shows as picked.
-	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
+	// ListSelected fills the rows a [List] shows as picked. Unset, it is [RowSelect].
+	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
 )
 
 // setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
@@ -253,7 +253,6 @@ func Light() theme.Theme {
 		theme.Set(DialogWidth, 460),
 		theme.Set(DialogHeight, 220),
 		theme.Set(ListSpacing, 10),
-		theme.Set(ListSelected, color.NRGBA{R: 0xdc, G: 0xe6, B: 0xf7, A: 0xff}),
 		theme.Set(LogViewLead, color.NRGBA{R: 0x6b, G: 0x73, B: 0x85, A: 0xff}),
 		theme.Set(Background, color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf9, A: 0xff}),
 		theme.Set(Margin, geom.Uniform(24)),
@@ -349,9 +348,7 @@ func Light() theme.Theme {
 		theme.Set(OverviewBoxEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x80}),
 		theme.Set(BandFill, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x2a}),
 		theme.Set(BandEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xd0}),
-		theme.Set(TileCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xc0}),
-		theme.Set(TileHover, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x14}),
-		theme.Set(TileSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x38}),
+		theme.Set(ReorderShadow, color.NRGBA{A: 0x29}),
 		theme.Set(TreeGuide, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x16}),
 		theme.Set(NavHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
 		theme.Set(NavSelected, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x12}),

@@ -124,7 +124,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
-		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill),
+		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill,
+			ReorderShadow),
 		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
 		set(none, DialogDangerTint, DrawerCountFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
