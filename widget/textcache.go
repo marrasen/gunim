@@ -68,6 +68,22 @@ type shapedText struct {
 	from  text.Stamp
 }
 
+// capitals holds a text in capitals, as a heading shows it in upper case, made once for each text, never per frame.
+type capitals struct {
+	from, s string
+}
+
+// of returns s in capitals where upper is set, and else s.
+func (c *capitals) of(s string, upper bool) string {
+	if !upper {
+		return s
+	}
+	if c.from != s || c.s == "" && s != "" {
+		c.from, c.s = s, text.Upper(s)
+	}
+	return c.s
+}
+
 // lineStyle is the style a line is shaped in alone: size logical pixels, and track ems after each character. The
 // device's scale leaves one shaped line as it is.
 func lineStyle(size, track float32) text.Style { return text.Style{Size: size, Tracking: track} }

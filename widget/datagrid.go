@@ -36,8 +36,9 @@ var (
 	GridMarkFill  = theme.Color("grid.mark.fill", color.NRGBA{})
 	// GridChipRadius rounds a span drawn on a fill.
 	GridChipRadius = theme.Length("grid.chip.radius", 4)
-	// GridIconGap is the space between a span's icon and its text.
-	GridIconGap = theme.Length("grid.icon.gap", 4)
+	// GridIconGap is the space between a span's icon and its text. While a theme leaves it unset, it follows
+	// [ControlGap], whose default, 8, it shares, as a list's, a tree's and a menu's icons stand from their words.
+	GridIconGap = theme.Length("grid.icon.gap", 8)
 	// GridBarWidth is the width of the scrollbar's track, the room the
 	// grid keeps for it beside the columns. The thumb in it takes the
 	// scroll bar's tokens: ScrollbarColor, and under the pointer
@@ -327,6 +328,8 @@ type DataGrid struct {
 	partRow, partCol []int
 
 	shapes map[spanKey]*spanShape
+	// titles holds the columns' titles as the header shows them, in capitals where the theme says so.
+	titles []capitals
 	// shapedFrom tells when the fonts change what they were shaped as.
 	shapedFrom text.Stamp
 	frame      uint64
@@ -364,11 +367,11 @@ type spanKey struct {
 }
 
 type spanShape struct {
-	face *text.Face
-	s    string
-	size float32
-	run  text.Run
-	seen uint64
+	face  *text.Face
+	s     string
+	style text.Style
+	run   text.Run
+	seen  uint64
 }
 
 // NewDataGrid returns an empty grid of columns.
@@ -961,8 +964,7 @@ func (g *DataGrid) fit(th *theme.Live) {
 		}
 		// The title leaves room for the arrow it shows when the rows are
 		// sorted by it, so sorting moves nothing.
-		look := headerLookIn(th)
-		w := g.shape(spanKey{row: -1, col: int32(c)}, look.face, col.Title, look.size).Advance + sortArrowIn(th) + sortGap
+		w := g.title(c, headerLookIn(th)).Advance + sortArrowIn(th) + sortGap
 		measured := false
 		for _, r := range rows {
 			if c >= len(r.row.Cells) {
@@ -1365,7 +1367,7 @@ func spanIconWidth(s GridSpan, size float32, th *theme.Live) float32 {
 	if s.Text == "" {
 		return w
 	}
-	return w + GridIconGap.Get(th)
+	return w + lengthOr(GridIconGap, ControlGap, th)
 }
 
 // spanImageSide is how wide and tall a span's picture is at text size.
@@ -1374,6 +1376,11 @@ func spanImageSide(size float32) float32 { return size * 1.35 }
 // shape returns s shaped in face at size, from the grid's cache when it
 // was shaped for the same span before.
 func (g *DataGrid) shape(k spanKey, face *text.Face, s string, size float32) text.Run {
+	return g.shapeStyle(k, face, s, lineStyle(size, 0))
+}
+
+// shapeStyle is shape with st's size and tracking, as a column's title is set.
+func (g *DataGrid) shapeStyle(k spanKey, face *text.Face, s string, st text.Style) text.Run {
 	if g.shapedFrom.Moved() {
 		clear(g.shapes)
 	}
@@ -1382,11 +1389,19 @@ func (g *DataGrid) shape(k spanKey, face *text.Face, s string, size float32) tex
 		sh = &spanShape{}
 		g.shapes[k] = sh
 	}
-	if sh.face != face || sh.s != s || sh.size != size || !ok {
-		sh.face, sh.s, sh.size, sh.run = face, s, size, face.Shape(s, size)
+	if sh.face != face || sh.s != s || sh.style != st || !ok {
+		sh.face, sh.s, sh.style, sh.run = face, s, st, face.ShapeStyle(s, st)
 	}
 	sh.seen = g.frame
 	return sh.run
+}
+
+// title returns column c's title shaped as the header sets it, in capitals where look says so.
+func (g *DataGrid) title(c int, look headerLook) text.Run {
+	if len(g.titles) != len(g.Columns) {
+		g.titles = make([]capitals, len(g.Columns))
+	}
+	return g.shapeStyle(spanKey{row: -1, col: int32(c)}, look.face, g.titles[c].of(g.Columns[c].Title, look.upper), look.style)
 }
 
 func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, pad float32) {
@@ -1406,7 +1421,7 @@ func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, pad floa
 		if x > bodyW || x+w < 0 {
 			continue
 		}
-		run := g.shape(spanKey{row: -1, col: int32(c)}, look.face, col.Title, look.size)
+		run := g.title(c, look)
 		// right is where the title may reach: the column's edge, less the cross and the chevron after the title.
 		right := x + w - pad
 		closing := col.Closable && c == g.hoverCol
@@ -1475,9 +1490,7 @@ func (g *DataGrid) paintBar(p *paint.Painter, th *theme.Live) {
 		return
 	}
 	hot := g.barHotness()
-	if bg := fadeColor(ScrollbarTrack.Get(th), hot); bg.A > 0 {
-		p.RRect(track, 0, paint.Solid(bg))
-	}
+	paintTrack(p, th, track, hot)
 	col := blendColor(ScrollbarColor.Get(th), ScrollbarHover.Get(th), hot)
 	p.RRect(thumb, thumb.Size().W/2, paint.Solid(col))
 }
