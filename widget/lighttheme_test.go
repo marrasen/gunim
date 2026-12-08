@@ -59,11 +59,17 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
+	// which follow RowHover and Accent.
+	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
+	"tree.branch": true,
 	// The focus rings' inks, which follow Accent unless a theme sets them.
 	"focus.ink": true, "focus.group.ink": true,
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
+	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

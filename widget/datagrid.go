@@ -20,15 +20,12 @@ import (
 
 // DataGrid tokens.
 var (
-	GridRowHeight    = theme.TextRow("grid.row", 22)
-	GridHeaderHeight = theme.Length("grid.header", 26)
-	GridTextSize     = theme.FontSize("grid.text.size", 12.5)
+	GridRowHeight = theme.TextRow("grid.row", 22)
+	GridTextSize  = theme.FontSize("grid.text.size", 12.5)
 	// GridCellPadding is the room at either side of a cell's text.
 	GridCellPadding = theme.Length("grid.cell.padding", 6)
-	// GridCursor lights the selected row, and GridRule marks a row that
-	// starts something new, such as a session in a log.
-	GridCursor = theme.Color("grid.cursor", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x38})
-	GridRule   = theme.Color("grid.rule", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x90})
+	// GridRule marks a row that starts something new, such as a session in a log.
+	GridRule = theme.Color("grid.rule", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x90})
 	// GridPending draws a row that has not arrived yet.
 	GridPending = theme.Color("grid.pending", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
 	// GridMark lights the text a span marks.
@@ -146,6 +143,13 @@ func (r GridRow) Text() string {
 // selected at once. A press with the secondary button selects the row
 // under it, unless it is selected already, and leaves the press to a
 // context menu around the grid.
+//
+// The row under the pointer lights. A selected row sits on the
+// selection's fill, [RowSelect], which turns a quiet grey,
+// [RowSelectIdle], while the grid is without the keyboard. While the grid
+// has the keyboard by Tab, or since Ctrl moved it, a ring inside the row
+// the keyboard is on shows where it is, and glides from row to row. The
+// titles take the header tokens Table takes, as [TableHeaderHeight].
 type DataGrid struct {
 	Columns []GridColumn
 	// Row returns row i, and false while it has not arrived.
@@ -235,17 +239,25 @@ type DataGrid struct {
 	glideTo           [2]int
 	glideOn           bool
 	cue               ringCue
-	// curY is where the outline of the row the keyboard is on is, in
-	// rows, gliding after it, and curIn how far the outline has faded
-	// in. The outline shows, with Multi, while the keyboard is on a row
-	// that is not the whole selection. keyed is set from when Ctrl moves
-	// the keyboard until a press of the pointer, and shows the outline
+	// curY is where the ring of the row the keyboard is on is, in
+	// rows, gliding after it, and curIn how far the ring has faded
+	// in. keyed is set from when Ctrl moves
+	// the keyboard until a press of the pointer, and shows the ring
 	// though the focus rings do not.
 	curY, curIn *anim.Float
 	keyed       bool
 	// barHot lights and widens the scrollbar's thumb from 0 to 1 while
 	// the pointer is on its track or drags it.
 	barHot *anim.Float
+	// focusIn turns the selection's fill from grey to the accent as the grid has the keyboard.
+	focusIn rowFade
+	// hover is the row under the pointer, lit, and the row it left, fading.
+	hover gridHover
+	// Empty is shown in the middle of the rows' room while the grid has no rows, under the titles, such as an icon
+	// and "No messages yet". It fades in and out. Nil shows nothing.
+	Empty gunim.Node
+	blank *emptyNote
+	laid  bool
 	// runs are the rows selected with Multi, and anchor the row a
 	// selection with Shift runs from.
 	runs   [][2]int
@@ -368,11 +380,95 @@ func NewDataGrid(columns ...GridColumn) *DataGrid {
 		curY:      anim.NewFloat(0),
 		curIn:     anim.NewFloat(0),
 		barHot:    anim.NewFloat(0),
+		focusIn:   newRowFade(),
+		hover:     gridHover{row: -1, was: -1, in: anim.NewFloat(0), out: anim.NewFloat(0)},
 	}
 }
 
 // Rows returns how many rows the grid has.
 func (g *DataGrid) Rows() int { return g.rows }
+
+// Children implements [gunim.Composite]: the Empty node while it shows.
+func (g *DataGrid) Children() []gunim.Node {
+	e := note(&g.blank, g.Empty)
+	if e != nil && !g.laid {
+		e.show(g.rows == 0, true, nil)
+	}
+	if e.held() {
+		return []gunim.Node{e}
+	}
+	return nil
+}
+
+// gridHover is the row under the pointer, row, lit by in, and the row the pointer left, was, fading by out.
+type gridHover struct {
+	row, was int
+	in, out  *anim.Float
+	// at is where the pointer is, in the grid's space, while over is set.
+	at   geom.Point
+	over bool
+}
+
+// to lights row, -1 for none, and fades the row lit before.
+func (h *gridHover) to(row int, m anim.Spring) {
+	if row == h.row {
+		return
+	}
+	from := float32(0)
+	if row >= 0 && row == h.was {
+		// Back to the row still fading: on from where it is.
+		from, h.was = h.out.Value(), -1
+		h.out.Jump(0)
+	}
+	if h.row >= 0 {
+		h.was = h.row
+		h.out.Jump(h.in.Value())
+		h.out.Animate(0, m)
+	}
+	h.row = row
+	h.in.Jump(from)
+	if row >= 0 {
+		h.in.Animate(1, m)
+	}
+}
+
+// step moves the fades on by dt, and reports whether they move.
+func (h *gridHover) step(dt time.Duration) bool {
+	a, b := h.in.Step(dt), h.out.Step(dt)
+	if h.out.Value() < 0.005 && h.out.Target() == 0 {
+		h.was = -1
+	}
+	return a || b
+}
+
+// aimHover lights the row under the pointer, from where it last was, so the light follows the rows as they scroll
+// under a still pointer. A drag, the titles and the scrollbar light none.
+func (g *DataGrid) aimHover() {
+	if g.th == nil {
+		return
+	}
+	row := -1
+	if h := g.hover; h.over && g.drag == dragNone && !g.lift.dragging && h.at.X < g.bodyWidth(g.th) {
+		row = g.rowAtY(h.at.Y)
+	}
+	g.hover.to(row, Quick.Get(g.th))
+}
+
+// paintHover lights the row under the pointer and fades the row it left, among the rows first to last, under the
+// rows.
+func (g *DataGrid) paintHover(p *paint.Painter, th *theme.Live, bodyW float32, first, last int) {
+	ink := rowHoverInk(th)
+	radius := RowRadius.Get(th)
+	for _, lit := range [2]struct {
+		row int
+		v   float32
+	}{{g.hover.row, g.hover.in.Value()}, {g.hover.was, g.hover.out.Value()}} {
+		if lit.row < first || lit.row >= last || lit.v <= 0.01 {
+			continue
+		}
+		p.RRect(rowBand(bodyW, g.rowY(lit.row), g.rowH, th), radius, paint.Solid(paint.Faded(ink, min(lit.v, 1))))
+	}
+}
 
 // SetRows sets how many rows the grid has. The view stays where it is,
 // inside the new rows, and a selection past the end is cleared.
@@ -388,6 +484,9 @@ func (g *DataGrid) SetRows(n int, u *gunim.UI) {
 	g.goal = g.clampTop(g.goal)
 	g.top = g.clampTop(g.top)
 	g.sentFirst = -1
+	if e := note(&g.blank, g.Empty); e != nil {
+		e.show(g.rows == 0, u == nil || !g.laid, u.Theme())
+	}
 	if g.glideTo[1] > g.rows {
 		g.glideOn = false
 	}
@@ -621,6 +720,13 @@ func (g *DataGrid) Step(dt time.Duration) bool {
 	if g.curIn != nil && g.curIn.Step(dt) {
 		moving = true
 	}
+	if g.focusIn.Float != nil && g.focusIn.Step(dt) {
+		moving = true
+	}
+	g.aimHover()
+	if g.hover.step(dt) {
+		moving = true
+	}
 	if g.glideOn {
 		px := float64(max(g.rowH, 1))
 		still := true
@@ -749,14 +855,14 @@ func (g *DataGrid) arrived(i int) float32 {
 }
 
 // Layout implements [gunim.Node]. The grid fills the space it is given.
-func (g *DataGrid) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (g *DataGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	g.view = c.Max
 	g.th, g.scale = th, f.Scale
 	g.rowH = GridRowHeight.Get(th)
 	g.header = 0
 	if !g.NoHeader {
-		g.header = GridHeaderHeight.Get(th)
+		g.header = TableHeaderHeight.Get(th)
 	}
 	viewW := g.bodyWidth(th)
 	g.fit(th)
@@ -787,6 +893,14 @@ func (g *DataGrid) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	}
 	g.contentW = x
 	g.left = max(0, min(g.left, g.contentW-viewW))
+	g.focusIn.aim(g.focused, th)
+	g.aimHover()
+	if kids.Len() > 0 {
+		body := geom.Sz(viewW, max(0, c.Max.H-g.header))
+		kids.At(0).Layout(gunim.Tight(body))
+		kids.At(0).Place(geom.Pt(0, g.header))
+	}
+	g.laid = true
 	g.goal = g.clampTop(g.goal)
 	if !g.dragging() {
 		g.top = g.clampTop(g.top)
@@ -833,7 +947,8 @@ func (g *DataGrid) fit(th *theme.Live) {
 		}
 		// The title leaves room for the arrow it shows when the rows are
 		// sorted by it, so sorting moves nothing.
-		w := g.shape(spanKey{row: -1, col: int32(c)}, faceIn(Font, th), col.Title, size).Advance + sortArrow + 2
+		look := headerLookIn(th)
+		w := g.shape(spanKey{row: -1, col: int32(c)}, look.face, col.Title, look.size).Advance + sortArrowIn(th) + sortGap
 		measured := false
 		for _, r := range rows {
 			if c >= len(r.row.Cells) {
@@ -909,11 +1024,11 @@ func (g *DataGrid) bodyWidth(th *theme.Live) float32 {
 }
 
 // Paint implements [gunim.Node].
-func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	// Drawn last, over the rest
+	// Drawn last, over the rest: the group's ring, only while no row has the cursor to show the keyboard is here.
 	defer func() {
-		if g.cue.whole {
+		if g.cue.whole && (g.selected < 0 || g.selected >= g.rows) {
 			GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 		}
 	}()
@@ -930,6 +1045,7 @@ func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, g.header, bodyW, box.H-g.header), Opacity: 1, Clip: true})()
 			first := int(math.Floor(g.top))
 			last := min(g.rows, int(math.Ceil(g.top+g.Visible()))+1)
+			g.paintHover(p, th, bodyW, first, last)
 			g.paintGlide(p, th, bodyW)
 			defer g.paintCursor(p, th, bodyW)
 			if len(g.gone) > 0 {
@@ -941,8 +1057,11 @@ func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			}
 		}()
 	}
+	for k := range kids.All {
+		k.Paint(p)
+	}
 	if !g.NoHeader {
-		g.paintHeader(p, th, bodyW, size, pad)
+		g.paintHeader(p, th, bodyW, pad)
 	}
 	if !g.NoBar {
 		g.paintBar(p, th)
@@ -1026,11 +1145,7 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 		p.RRect(band, 0, paint.Solid(row.Tint.Get(th)))
 	}
 	if selected {
-		c := GridCursor.Get(th)
-		if !g.focused {
-			c.A = c.A * 2 / 3
-		}
-		p.RRect(band, 0, paint.Solid(c))
+		p.RRect(rowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
 	}
 	if row.Rule {
 		p.RRect(geom.Rc(0, y, bodyW, 1), 0, paint.Solid(GridRule.Get(th)))
@@ -1220,11 +1335,13 @@ func (g *DataGrid) shape(k spanKey, face *text.Face, s string, size float32) tex
 	return sh.run
 }
 
-func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, size, pad float32) {
+func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, pad float32) {
 	h := g.header
-	p.RRect(geom.Rc(0, 0, g.view.W, h), 0, paint.Solid(DialogFill.Get(th)))
-	ink := TableHeader.Get(th)
-	face := faceIn(Font, th)
+	look := headerLookIn(th)
+	if look.fill.A > 0 {
+		p.RRect(geom.Rc(0, 0, g.view.W, h), 0, paint.Solid(look.fill))
+	}
+	arrow := sortArrowIn(th)
 	// The titles keep to the grid's body, as the rows do, scrolled sideways or past its right edge.
 	end := p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, 0, bodyW, h), Opacity: 1, Clip: true})
 	for c, col := range g.Columns {
@@ -1235,15 +1352,17 @@ func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, size, pa
 		if x > bodyW || x+w < 0 {
 			continue
 		}
-		run := g.shape(spanKey{row: -1, col: int32(c)}, face, col.Title, size)
-		// right is where the title may reach: the column's edge, less the cross and the arrow after the title.
+		run := g.shape(spanKey{row: -1, col: int32(c)}, look.face, col.Title, look.size)
+		// right is where the title may reach: the column's edge, less the cross and the chevron after the title.
 		right := x + w - pad
 		closing := col.Closable && c == g.hoverCol
 		if closing {
 			right -= h / 2
 		}
+		ink := look.ink
 		if col.Sort != 0 {
-			right -= sortArrow + 2
+			right -= arrow + sortGap
+			ink = look.sorted
 		}
 		room := max(right-x-pad, 0)
 		shown := min(run.Advance, room)
@@ -1253,17 +1372,17 @@ func (g *DataGrid) paintHeader(p *paint.Painter, th *theme.Live, bodyW, size, pa
 		}
 		run.PaintFaded(p, geom.Pt(at, (h-run.Height())/2), ink, room, TextFade.Get(th))
 		if col.Sort != 0 {
-			paintSort(p, th, geom.Pt(at+shown+sortArrow/2+2, h/2), col.Sort > 0, ink)
+			paintSort(p, th, geom.Pt(at+shown+sortGap+arrow/2, h/2), col.Sort > 0, look.chevron)
 		}
 		if closing {
-			paintCross(p, th, geom.Pt(x+w-pad-h/4, h/2), h/4, ink)
+			paintCross(p, th, geom.Pt(x+w-pad-h/4, h/2), h/4, look.ink)
 		}
 		if c < len(g.Columns)-1 {
-			p.RRect(geom.Rc(x+w-1, h*0.25, 1, h*0.5), 0, paint.Solid(MenuBorder.Get(th)))
+			p.RRect(geom.Rc(x+w-1, h*0.25, 1, h*0.5), 0, paint.Solid(look.rule))
 		}
 	}
 	end()
-	p.RRect(geom.Rc(0, h-1, g.view.W, 1), 0, paint.Solid(MenuBorder.Get(th)))
+	p.RRect(geom.Rc(0, h-1, g.view.W, 1), 0, paint.Solid(look.rule))
 }
 
 // barRect returns the scrollbar's track, and its thumb within it.
@@ -1498,8 +1617,16 @@ func (g *DataGrid) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.PointerDown:
 		g.keyed = false
+		g.hover.at, g.hover.over = e.Pos, true
 		return g.press(e, u)
+	case input.PointerEnter:
+		g.hover.at, g.hover.over = e.Pos, true
+		g.aimHover()
+		u.Invalidate()
+		return false
 	case input.PointerMove:
+		g.hover.at, g.hover.over = e.Pos, true
+		g.aimHover()
 		return g.move(e, u)
 	case input.PointerUp:
 		if g.lift.armed {
@@ -1518,6 +1645,9 @@ func (g *DataGrid) Handle(e input.Event, u *gunim.UI) bool {
 		u.Invalidate()
 		return true
 	case input.PointerLeave:
+		g.hover.over = false
+		g.aimHover()
+		u.Invalidate()
 		if g.hoverCol >= 0 {
 			g.hoverCol = -1
 			u.Invalidate()
@@ -1967,14 +2097,13 @@ func (g *DataGrid) gliding() bool {
 	return ok && to == g.glideTo
 }
 
-// showsCursor reports whether the row the keyboard is on is outlined:
-// with Multi, while the focus rings show or since Ctrl moved the
-// keyboard, while that row is not the whole selection.
+// showsCursor reports whether the row the keyboard is on shows its ring: while the grid has the keyboard and the
+// focus rings show, or since Ctrl moved the keyboard.
 func (g *DataGrid) showsCursor() bool {
-	return g.Multi && (g.cue.on || g.keyed) && g.selected >= 0 && (countRuns(g.runs) > 1 || !hasRun(g.runs, g.selected))
+	return g.focused && (g.cue.on || g.keyed) && g.selected >= 0 && g.selected < g.rows
 }
 
-// aimCursor sends the outline of the row the keyboard is on to that row,
+// aimCursor sends the ring of the row the keyboard is on to that row,
 // and has it fade in or out as it shows or not.
 func (g *DataGrid) aimCursor(th *theme.Live) {
 	if g.curY == nil || g.curIn == nil || th == nil {
@@ -1994,9 +2123,8 @@ func (g *DataGrid) aimCursor(th *theme.Live) {
 	g.curIn.Animate(1, m)
 }
 
-// paintCursor outlines the row the keyboard is on, over the rows. The
-// outline glides from row to row and fades in and out; it jumps to a
-// row farther than the view, and appears where the keyboard is.
+// paintCursor draws the ring inside the row the keyboard is on, over the rows. The ring glides from row to row and
+// fades in and out; it jumps to a row farther than the view, and appears where the keyboard is.
 func (g *DataGrid) paintCursor(p *paint.Painter, th *theme.Live, bodyW float32) {
 	if g.curY == nil || g.curIn == nil {
 		return
@@ -2012,8 +2140,7 @@ func (g *DataGrid) paintCursor(p *paint.Painter, th *theme.Live, bodyW float32) 
 		at := int(math.Round(float64(g.curY.Value())))
 		y = g.rowY(at) + (g.curY.Value()-float32(at))*g.rowH
 	}
-	band := geom.Rc(0, y, bodyW, g.rowH)
-	p.RRectStroke(band.Inset(geom.Uniform(0.5)), 0, paint.Fill{}, paint.Stroke{Width: 1, Color: paint.Faded(GridRule.Get(th), in)})
+	paintRowCursor(p, rowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), in, th)
 }
 
 // paintGlide paints the selection on its way to a row, under the rows.
@@ -2023,11 +2150,8 @@ func (g *DataGrid) paintGlide(p *paint.Painter, th *theme.Live, bodyW float32) {
 	}
 	top := g.rowY(g.glideTo[0]) + float32((g.glideAt[0]-float64(g.glideTo[0]))*float64(g.rowH))
 	end := g.rowY(g.glideTo[1]-1) + g.rowH + float32((g.glideAt[1]-float64(g.glideTo[1]))*float64(g.rowH))
-	c := GridCursor.Get(th)
-	if !g.focused {
-		c.A = c.A * 2 / 3
-	}
-	p.RRect(geom.Rc(0, top, bodyW, max(0, end-top)), 0, paint.Solid(c))
+	band := rowBand(bodyW, top, max(0, end-top), th)
+	p.RRect(band, RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
 }
 
 // pick changes the selection for a click on row i, with Multi.
@@ -2113,9 +2237,6 @@ func (g *DataGrid) copyText(i int) (string, bool) {
 	row, ok := g.Row(i)
 	return row.Text(), ok
 }
-
-// sortArrow is the room the arrow by a sorted column's title takes.
-const sortArrow = 12
 
 // paintSort draws the chevron by a sorted column's title centred on at, pointing up for rows sorted up.
 func paintSort(p *paint.Painter, th *theme.Live, at geom.Point, up bool, c color.NRGBA) {
@@ -2251,3 +2372,9 @@ func anchorsRuns(anchor, cursor int, runs [][2]int) bool {
 	}
 	return runs[0] == [2]int{min(anchor, cursor), max(anchor, cursor) + 1}
 }
+
+// sortArrowIn is the room the chevron by a sorted column's title takes, and sortGap the room between it and the
+// title.
+func sortArrowIn(th *theme.Live) float32 { return IconSize.Get(th) * sortScale }
+
+const sortGap = 4

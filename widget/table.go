@@ -16,18 +16,58 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// Table tokens.
+// Table tokens. A row's hover, selection and cursor take the row tokens ([RowHover], [RowSelect], [RowSelectIdle],
+// [RowCursor], [RowInset] and [RowRadius]).
 var (
 	TableRowHeight = theme.TextRow("table.row", 26)
-	TableHeader    = theme.Color("table.header", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
-	// TableCursor lights the row the keys are on, and TableMark the rows
-	// marked.
-	TableCursor = theme.Color("table.cursor", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x40})
-	TableMark   = theme.Color("table.mark", color.NRGBA{R: 0xe8, G: 0xb3, B: 0x4a, A: 0x30})
+	// TableMark fills the rows marked. Unset, it is the selection's fill, [RowSelect], or [RowSelectIdle] while the
+	// table is without the keyboard.
+	TableMark = theme.Color("table.mark", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
 	// TableStrong colours a strong row's text, such as a folder's.
 	TableStrong = theme.Color("table.strong", color.NRGBA{R: 0x8c, G: 0xb8, B: 0xff, A: 0xff})
-	tableNoGap  = theme.Length("table.gap", 0)
+	// TableCellPadding is the room at either side of a cell's text, and TableIconGap the room between a row's icon
+	// and its text.
+	TableCellPadding = theme.Length("table.cell.padding", 8)
+	TableIconGap     = theme.Length("table.icon.gap", 8)
+	tableNoGap       = theme.Length("table.gap", 0)
 )
+
+// Header tokens, shared by the column titles of [Table] and [DataGrid].
+var (
+	// TableHeaderHeight is how tall the row of titles is.
+	TableHeaderHeight = theme.TextRow("table.header.height", 30)
+	// TableHeaderFill fills the row of titles. Unset, it is [Ink] at 3%.
+	TableHeaderFill = theme.Color("table.header.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x08})
+	// TableHeaderRule is the 1 px line under the titles, and between a grid's titles. Unset, it is [Ink] at 9%.
+	TableHeaderRule = theme.Color("table.header.rule", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x17})
+	// TableHeaderFont is the titles' face. Unset, it is [MediumFont], or [Font] where a theme sets Font and leaves
+	// MediumFont. TableHeaderSize is their size.
+	TableHeaderFont = theme.Choice[*text.Face]("table.header.font", nil)
+	TableHeaderSize = theme.FontSize("table.header.size", 12)
+	// TableHeader is the titles' ink. Unset, it is [Placeholder].
+	TableHeader = theme.Foreground("table.header", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	// TableHeaderSorted is the ink of the title the rows are sorted by. Unset, it is [Ink]. Its chevron is [Accent].
+	TableHeaderSorted = theme.Foreground("table.header.sorted", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+)
+
+// headerLook is how a row of column titles is drawn, read from the theme once a paint.
+type headerLook struct {
+	fill, rule, ink, sorted, chevron color.NRGBA
+	face                             *text.Face
+	size                             float32
+}
+
+func headerLookIn(th *theme.Live) headerLook {
+	return headerLook{
+		fill:    fieldColor(TableHeaderFill, th, func(th *theme.Live) color.NRGBA { return alpha(Ink.Get(th), 0x08) }),
+		rule:    fieldColor(TableHeaderRule, th, func(th *theme.Live) color.NRGBA { return alpha(Ink.Get(th), 0x17) }),
+		ink:     colorOr(TableHeader, Placeholder, th),
+		sorted:  colorOr(TableHeaderSorted, Ink, th),
+		chevron: Accent.Get(th),
+		face:    widgetFace(theme.Token[*text.Face]{}, TableHeaderFont, th),
+		size:    TableHeaderSize.Get(th),
+	}
+}
 
 // TableColumn is one column of a [Table].
 type TableColumn struct {
@@ -61,10 +101,18 @@ type TableRow struct {
 // a hundred thousand rows costs what the rows on screen do.
 //
 // The rows ask Row for their cells as they draw, so the data can change
-// under the same keys. A cursor row, lit, follows the arrow keys, Page
-// Up and Page Down, Home and End, and the pointer; Enter or a double
-// click activates it. Space marks it and moves on, and the marked rows
-// are tinted. Typing a row's first letters moves the cursor to it; see
+// under the same keys. A row at rest is carried from frame to frame
+// until input, a command or [gunim.UI.Invalidate] reaches the window,
+// so data that changes under a key shows on the next such frame.
+//
+// A cursor row follows the arrow keys, Page Up and Page Down, Home and
+// End, and the pointer; Enter or a double click activates it. Space
+// marks it and moves on. The marked rows are the selection, and with
+// none marked the cursor's row is: it sits on the selection's fill,
+// which turns a quiet grey while the table is without the keyboard.
+// While the table has the keyboard by Tab, or has it with rows marked,
+// a ring inside the cursor's row shows where the keys are, and fades
+// as it moves. The row under the pointer lights. Typing a row's first letters moves the cursor to it; see
 // [Table.SetKeys] for when the table reads the names. A click on a column's title asks for the rows sorted by
 // it, and again for the other way round. Columns wider than the table
 // scroll sideways, the header with them, by a sideways wheel, the wheel
@@ -86,7 +134,12 @@ type Table struct {
 	// data drags nothing. OnDragEnd hears how the drag ended.
 	DragRows  func(keys []Key, at geom.Point) (data any, ghost gunim.Node, grab geom.Point)
 	OnDragEnd func(e input.DragEnd, u *gunim.UI) gunim.Intent
+	// Empty is shown in the middle of the rows' room while the table has no rows, under the titles, such as an icon
+	// and "This folder is empty". It fades in and out. Nil shows nothing.
+	Empty gunim.Node
 
+	blank  *emptyNote
+	laid   bool
 	list   *VirtualList
 	header *tableHeader
 	keys   []Key
@@ -199,6 +252,9 @@ func (t *Table) SetKeys(keys []Key, u *gunim.UI) {
 	}
 	t.cursor = max(t.cursor, 0)
 	t.list.SetKeys(keys, u)
+	if e := note(&t.blank, t.Empty); e != nil {
+		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
+	}
 }
 
 // SetSorted shows the header's arrow on column, pointing the way the
@@ -303,8 +359,31 @@ func (t *Table) move(i int, u *gunim.UI) {
 	t.list.RevealKey(t.keys[t.cursor], u)
 }
 
-// Children implements [gunim.Composite].
-func (t *Table) Children() []gunim.Node { return []gunim.Node{t.header, t.list} }
+// Children implements [gunim.Composite]: the titles, the rows, and the Empty node while it shows.
+func (t *Table) Children() []gunim.Node {
+	e := note(&t.blank, t.Empty)
+	if e != nil && !t.laid {
+		e.show(len(t.keys) == 0, true, nil)
+	}
+	if e.held() {
+		return []gunim.Node{t.header, t.list, e}
+	}
+	return []gunim.Node{t.header, t.list}
+}
+
+// selects reports whether row i is selected: marked, or the cursor's row while none is.
+func (t *Table) selects(k Key, i int) bool {
+	if len(t.marked) > 0 {
+		return t.marked[k]
+	}
+	return i == t.cursor
+}
+
+// ringShown reports whether the cursor's ring shows: while the table has the keyboard by Tab, or has it
+// with rows marked, where the fill no longer shows the cursor.
+func (t *Table) ringShown() bool {
+	return t.focused && (t.cue.on || len(t.marked) > 0) && len(t.keys) > 0
+}
 
 // Focusable implements [gunim.Focusable].
 func (t *Table) Focusable() bool { return true }
@@ -519,7 +598,8 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	// Every row is as tall, so a row not laid out yet is where it will
 	// be: a view put back far down a table stays on the rows it showed.
 	t.list.Estimate = TableRowHeight.Get(f.Theme)
-	pad := MenuRowPadding.Get(f.Theme)
+	// The columns start where a row's band does, so a cell's text keeps its padding inside the band.
+	pad := RowInset.Get(f.Theme)
 	// Fixed columns take their widths; the rest share what is left.
 	fixed, shared := float32(0), 0
 	for _, col := range t.Columns {
@@ -543,22 +623,28 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 		t.xs = append(t.xs, [2]float32{x, w})
 		x += w
 	}
-	hh := TableRowHeight.Get(f.Theme)
-	t.rowH, t.headH, t.width, t.wide, t.viewH = hh, hh, own.W, x+pad, max(0, own.H-hh)
+	hh := TableHeaderHeight.Get(f.Theme)
+	t.rowH, t.headH, t.width, t.wide, t.viewH = TableRowHeight.Get(f.Theme), hh, own.W, x+pad, max(0, own.H-hh)
 	t.left = max(0, min(t.left, t.wide-own.W))
+	body := geom.Sz(own.W, max(0, own.H-hh))
 	kids.At(0).Layout(gunim.Tight(geom.Sz(own.W, hh)))
 	kids.At(0).Place(geom.Point{})
-	kids.At(1).Layout(gunim.Tight(geom.Sz(own.W, max(0, own.H-hh))))
+	kids.At(1).Layout(gunim.Tight(body))
 	kids.At(1).Place(geom.Pt(0, hh))
+	if kids.Len() > 2 {
+		kids.At(2).Layout(gunim.Tight(body))
+		kids.At(2).Place(geom.Pt(0, hh))
+	}
+	t.laid = true
 	return own
 }
 
 // Paint implements [gunim.Node].
 func (t *Table) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	// Drawn last, over the rest
+	// Drawn last, over the rest: the group's ring, only while no row has the cursor to show the keyboard is here.
 	defer func() {
-		if t.cue.whole {
+		if t.cue.whole && len(t.keys) == 0 {
 			GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 		}
 	}()
@@ -594,15 +680,20 @@ func (h *tableHeader) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Childre
 	return c.Max
 }
 
-// Paint implements [gunim.Node].
+// Paint implements [gunim.Node]: the titles on the header's fill, over its rule. The title the rows are sorted by
+// takes the stronger ink, with a chevron in the accent pointing the way they run.
 func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	t := h.t
 	th := f.Theme
+	look := headerLookIn(th)
 	if len(h.titles) != len(t.Columns) {
 		h.titles = make([]shapedText, len(t.Columns))
 	}
-	size := TextSize.Get(th) * 0.9
-	col := TableHeader.Get(th)
+	if look.fill.A > 0 {
+		p.RRect(geom.Rc(0, 0, box.W, box.H), 0, paint.Solid(look.fill))
+	}
+	pad := TableCellPadding.Get(th)
+	arrow := sortArrowIn(th)
 	for i, c := range t.Columns {
 		if i >= len(t.xs) {
 			break
@@ -611,34 +702,31 @@ func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 		if x > box.W || x+w < 0 {
 			continue
 		}
-		// A sorted title leaves room in its column for its arrow.
-		arrow := float32(0)
+		ink := look.ink
+		// A sorted title leaves room in its column for its chevron.
+		room := w - 2*pad
 		if i == t.sorted {
-			arrow = sortArrow + 4
+			ink = look.sorted
+			room -= arrow + sortGap
 		}
-		room := w - 12 - arrow
 		if room <= 0 {
 			continue
 		}
-		run, shown, _ := cellText(&h.titles[i], faceIn(Font, th), c.Title, size, room)
-		at := x
+		run, shown, _ := cellText(&h.titles[i], look.face, c.Title, look.size, room)
+		at := x + pad
 		if c.End {
-			at = x + w - 12 - shown
-		}
-		run.PaintFaded(p, geom.Pt(at, (box.H-run.Height())/2), col, room, TextFade.Get(th))
-		if i == t.sorted {
-			// A small arrow beside the title, pointing the way the rows
-			// run.
-			ax := at + shown + 8
-			if c.End {
-				ax = at - 8
+			at = x + w - pad - shown
+			if i == t.sorted {
+				at -= arrow + sortGap
 			}
-			ay := box.H / 2
-			paintSort(p, th, geom.Pt(ax, ay), !t.descending, col)
+		}
+		run.PaintFaded(p, geom.Pt(at, (box.H-run.Height())/2), ink, room, TextFade.Get(th))
+		if i == t.sorted {
+			// The chevron after the title, pointing the way the rows run.
+			paintSort(p, th, geom.Pt(at+shown+sortGap+arrow/2, box.H/2), !t.descending, look.chevron)
 		}
 	}
-	line := MenuBorder.Get(th)
-	p.RRect(geom.Rc(0, box.H-1, box.W, 1), 0, paint.Solid(line))
+	p.RRect(geom.Rc(0, box.H-1, box.W, 1), 0, paint.Solid(look.rule))
 }
 
 // Handle implements [gunim.Handler]: a click on a title sorts by it.
@@ -695,50 +783,86 @@ func (h *tableHeader) titleAt(p geom.Point) int {
 // Row.
 type tableRow struct {
 	anim.Group
-	t     *Table
-	key   Key
-	lit   *anim.Float
-	on    bool
-	cells []shapedText
+	t   *Table
+	key Key
+	// hot follows the pointer over the row, sel the row being selected, focus the table having the keyboard, which
+	// turns the selection's fill from grey to the accent, and ring the cursor's ring.
+	hot, sel, focus, ring rowFade
+	cells                 []shapedText
+	// key is the last SteadyKey, and keyed it boxed, handed out again while it holds so a frame allocates none.
+	steady tableRowKey
+	keyed  any
 }
 
 func newTableRow(t *Table, k Key) *tableRow {
-	r := &tableRow{t: t, key: k, lit: anim.NewFloat(0)}
-	r.Add(r.lit)
+	r := &tableRow{t: t, key: k, hot: newRowFade(), sel: newRowFade(), focus: newRowFade(), ring: newRowFade()}
+	r.hot.aimed = true
+	r.Add(r.hot.Float, r.sel.Float, r.focus.Float, r.ring.Float)
 	return r
 }
 
-// Layout implements [gunim.Node]. The cursor's light fades to it.
-func (r *tableRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	i, ok := r.t.index[r.key]
-	on := ok && i == r.t.cursor
-	if on != r.on {
-		r.on = on
-		to := float32(0)
-		if on {
-			to = 1
-		}
-		r.lit.Animate(to, Quick.Get(f.Theme))
+// tableRowKey is what a row draws, beside its data, which input, a command or an Invalidate brings: a row at rest
+// is carried while it holds.
+type tableRowKey struct {
+	th                         *theme.Live
+	left, width                float32
+	sel, focus, ring, hot, dim bool
+	columns                    int
+}
+
+// SteadyKey implements [gunim.Steady]: a row at rest draws the same until its state, the theme or the columns'
+// sideways scroll change. Its springs moving draw it anew.
+func (r *tableRow) SteadyKey(f gunim.Frame) (any, bool) {
+	t := r.t
+	i, ok := t.index[r.key]
+	k := tableRowKey{
+		th: f.Theme, left: t.left, width: t.width,
+		sel: ok && t.selects(r.key, i), focus: t.focused, ring: ok && i == t.cursor && t.ringShown(),
+		hot: r.hot.Target() > 0, dim: r.dimmed(), columns: len(t.xs),
 	}
+	if r.keyed == nil || k != r.steady {
+		r.steady, r.keyed = k, k
+	}
+	return r.keyed, true
+}
+
+// dimmed reports whether the row is on its way elsewhere, dragged.
+func (r *tableRow) dimmed() bool {
+	t := r.t
+	return t.lift.dragging && (t.lift.key == r.key || t.marked[t.lift.key] && t.marked[r.key])
+}
+
+// Layout implements [gunim.Node]. The selection's fill, its colour and the cursor's ring fade to the row's state.
+func (r *tableRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	t := r.t
+	i, ok := t.index[r.key]
+	r.sel.aim(ok && t.selects(r.key, i), f.Theme)
+	r.focus.aim(t.focused, f.Theme)
+	r.ring.aim(ok && i == t.cursor && t.ringShown(), f.Theme)
 	return c.Constrain(geom.Sz(c.Max.W, TableRowHeight.Get(f.Theme)))
 }
 
-// Paint implements [gunim.Node].
+// Paint implements [gunim.Node]: the band of its hover, its selection and its cursor, then its cells.
 func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	t := r.t
 	th := f.Theme
-	band := geom.Rc(4, 1, box.W-8, box.H-2)
-	if t.marked[r.key] {
-		p.RRect(band, 5, paint.Solid(TableMark.Get(th)))
-	}
-	if v := min(max(r.lit.Value(), 0), 1); v > 0.01 {
-		c := TableCursor.Get(th)
-		if !t.focused {
-			c.A /= 2
+	band := rowBand(box.W, 0, box.H, th)
+	radius := RowRadius.Get(th)
+	// Its springs only fade the band, so it stays on whole pixels.
+	func() {
+		defer p.Still()()
+		if v := r.hot.at(); v > 0.01 {
+			p.RRect(band, radius, paint.Solid(paint.Faded(rowHoverInk(th), v)))
 		}
-		c.A = uint8(float32(c.A) * v)
-		p.RRect(band, 5, paint.Solid(c))
-	}
+		if v := r.sel.at(); v > 0.01 {
+			fill := selectInk(r.focus.at(), th)
+			if t.marked[r.key] && th.Sets(TableMark.Key()) {
+				fill = TableMark.Get(th)
+			}
+			p.RRect(band, radius, paint.Solid(paint.Faded(fill, v)))
+		}
+		paintRowCursor(p, band, radius, r.ring.at(), th)
+	}()
 	if t.Row == nil {
 		return
 	}
@@ -756,10 +880,11 @@ func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		ink.A /= 2
 	}
 	size := TextSize.Get(th)
-	if t.lift.dragging && (t.lift.key == r.key || t.marked[t.lift.key] && t.marked[r.key]) {
+	if r.dimmed() {
 		// On its way elsewhere: dimmed while it is dragged.
 		ink.A /= 2
 	}
+	pad, side, gap := TableCellPadding.Get(th), IconSize.Get(th), TableIconGap.Get(th)
 	for i, s := range row.Cells {
 		if i >= len(t.xs) {
 			break
@@ -768,27 +893,26 @@ func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		if x > box.W || x+w < 0 {
 			continue
 		}
-		if i == 0 && row.Icon != nil && w >= 16 {
+		x, w = x+pad, w-2*pad
+		if i == 0 && row.Icon != nil && w >= side {
 			// The icon first, the text after it, where the column has room for it.
-			const side = 16
 			c := ink
 			if row.IconInk != nil {
 				c = row.IconInk.Get(th)
 				c.A = min(c.A, ink.A)
 			}
 			drawIcon(p, th, row.Icon, geom.Rc(x, (box.H-side)/2, side, side), c, 1)
-			x, w = x+side+6, w-side-6
+			x, w = x+side+gap, w-side-gap
 		}
-		room := w - 12
-		if room <= 0 {
+		if w <= 0 {
 			continue
 		}
-		run, shown, _ := cellText(&r.cells[i], faceIn(t.Columns[i].Face, th), s, size, room)
+		run, shown, _ := cellText(&r.cells[i], faceIn(t.Columns[i].Face, th), s, size, w)
 		at := x
 		if t.Columns[i].End {
-			at = x + w - 12 - shown
+			at = x + w - shown
 		}
-		run.PaintFaded(p, geom.Pt(at, (box.H-run.Height())/2), ink, room, TextFade.Get(th))
+		run.PaintFaded(p, geom.Pt(at, (box.H-run.Height())/2), ink, w, TextFade.Get(th))
 	}
 }
 
@@ -800,6 +924,12 @@ func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 func (r *tableRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
+	case input.PointerEnter:
+		r.hot.aim(true, u.Theme())
+		return false
+	case input.PointerLeave:
+		r.hot.aim(false, u.Theme())
+		return false
 	case input.Scroll:
 		// A sideways wheel scrolls the columns, before the list takes the wheel to scroll the rows.
 		return t.wheel(e, u)

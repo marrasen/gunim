@@ -16,19 +16,28 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// Tree tokens.
+// Tree tokens. The cursor's pill takes the row tokens: [RowSelect], [RowSelectIdle], [RowCursor], [RowInset] and
+// [RowRadius].
 var (
 	TreeRowHeight = theme.TextRow("tree.row", 26)
 	// TreeIndent is how far each level sits in from the one above it.
 	TreeIndent = theme.Length("tree.indent", 16)
-	// TreeHover lights the row under the pointer, and TreeSelected the cursor's row.
-	TreeHover    = theme.Color("tree.hover", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0e})
-	TreeSelected = theme.Color("tree.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x30})
+	// TreeHover lights the row under the pointer. Unset, it is [RowHover].
+	TreeHover = theme.Color("tree.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0f})
 	// TreeGuide draws the lines that run down beside each open branch's rows.
 	TreeGuide = theme.Color("tree.guide", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
-	// TreeBranch colours a branch's icon, as a folder's.
-	TreeBranch = theme.Color("tree.branch", color.NRGBA{R: 0xe8, G: 0xb3, B: 0x4a, A: 0xff})
-	treeNoGap  = theme.Length("tree.gap", 0)
+	// TreeBranch colours a branch's icon, as a folder's. Unset, it is [Accent].
+	TreeBranch = theme.Color("tree.branch", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// TreePadding is the room at either end of a row, inside its band, TreeChevron the size of a branch's chevron,
+	// and TreeIconGap the room after a row's icon.
+	TreePadding = theme.Length("tree.padding", 8)
+	TreeChevron = theme.Length("tree.chevron", 14)
+	TreeIconGap = theme.Length("tree.icon.gap", 8)
+	// TreeTextSize is the size of a row's text. Unset, it is [TextSize]. TreeDetailSize is the size of its quiet
+	// detail at the right end; unset, it is TextSize at 92%.
+	TreeTextSize   = theme.FontSize("tree.text.size", 14)
+	TreeDetailSize = theme.FontSize("tree.detail.size", 12.9)
+	treeNoGap      = theme.Length("tree.gap", 0)
 )
 
 // TreeItem is what a [Tree] shows for one row.
@@ -54,14 +63,29 @@ type TreeItem struct {
 //
 // The application keeps the hierarchy and gives the tree the rows of the open branches, in order, with SetKeys. Rows
 // that arrive grow into place and rows that go collapse, so a branch opens and shuts with motion, and its chevron
-// turns as it does. A selection pill slides to the cursor's row. The arrow keys move the cursor, Right and Left open
-// and shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// turns as it does. The row under the pointer lights. The cursor's row sits on the selection's pill, which slides
+// to it, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
+// ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
+// shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
 type Tree struct {
 	anim.Group
 	Item func(Key) TreeItem
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
+	// Bar draws an accent bar at the left of the cursor's pill, growing from its middle, as a sidebar marks its page,
+	// [NavMark] tall and [NavMarkWidth] wide.
+	Bar bool
+	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
+	// and out. Nil shows nothing.
+	Empty gunim.Node
+
+	blank *emptyNote
+	// focus turns the pill from grey to the selection's fill as the tree has the keyboard, and ring is the cursor's
+	// ring.
+	focus, ring rowFade
+	laid        bool
 
 	list   *VirtualList
 	keys   []Key
@@ -79,10 +103,11 @@ type Tree struct {
 
 // NewTree returns an empty tree.
 func NewTree() *Tree {
-	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0)}
+	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0), focus: newRowFade(),
+		ring: newRowFade()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
 	t.list.Spacing = treeNoGap
-	t.Add(t.lag, t.shown)
+	t.Add(t.lag, t.shown, t.focus.Float, t.ring.Float)
 	return t
 }
 
@@ -97,6 +122,9 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 		t.at = i
 	}
 	t.list.SetKeys(keys, u)
+	if e := note(&t.blank, t.Empty); e != nil {
+		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
+	}
 }
 
 // Cursor returns the cursor's row, and false when it is on none.
@@ -177,8 +205,17 @@ func (t *Tree) item(key Key) TreeItem {
 	return t.Item(key)
 }
 
-// Children implements [gunim.Composite].
-func (t *Tree) Children() []gunim.Node { return []gunim.Node{t.list} }
+// Children implements [gunim.Composite]: the rows, and the Empty node while it shows.
+func (t *Tree) Children() []gunim.Node {
+	e := note(&t.blank, t.Empty)
+	if e != nil && !t.laid {
+		e.show(len(t.keys) == 0, true, nil)
+	}
+	if e.held() {
+		return []gunim.Node{t.list, e}
+	}
+	return []gunim.Node{t.list}
+}
 
 // Focusable implements [gunim.Focusable].
 func (t *Tree) Focusable() bool { return true }
@@ -285,6 +322,14 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	t.list.Estimate = t.rowH
 	kids.At(0).Layout(gunim.Tight(own))
 	kids.At(0).Place(geom.Point{})
+	if kids.Len() > 1 {
+		kids.At(1).Layout(gunim.Tight(own))
+		kids.At(1).Place(geom.Point{})
+	}
+	t.laid = true
+	_, on := t.index[t.cursor]
+	t.focus.aim(t.focused, f.Theme)
+	t.ring.aim(t.focused && t.cue.on && on, f.Theme)
 	_, built := t.rowY(t.cursor)
 	to := float32(0)
 	if built {
@@ -307,20 +352,24 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			func() {
 				defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 				top := y + t.lag.Value() - t.list.Offset()
-				pill := geom.Rc(4, top+1, box.W-8, t.rowH-2)
-				fill := TreeSelected.Get(th)
-				if !t.focused {
-					fill.A = uint8(float32(fill.A) * 0.7)
+				pill := rowBand(box.W, top, t.rowH, th)
+				radius := RowRadius.Get(th)
+				p.RRect(pill, radius, paint.Solid(paint.Faded(selectInk(t.focus.at(), th), v)))
+				paintRowCursor(p, pill, radius, t.ring.at()*v, th)
+				if t.Bar {
+					// An accent bar that grows from the middle of the pill's left side, as a sidebar's mark
+					edge := min(NavMark.Get(th), t.rowH) * v
+					w := NavMarkWidth.Get(th)
+					p.RRect(geom.Rc(pill.Min.X, top+t.rowH/2-edge/2, w, edge), w/2, paint.Solid(paint.Faded(Accent.Get(th), v)))
 				}
-				p.RRect(pill, 6, paint.Solid(paint.Faded(fill, v)))
-				// An accent edge that grows from the middle of the pill's left side
-				edge := (t.rowH - 10) * v
-				p.RRect(geom.Rc(4, top+t.rowH/2-edge/2, 3, edge), 1.5, paint.Solid(paint.Faded(Accent.Get(th), v)))
 			}()
 		}
 	}
-	kids.At(0).Paint(p)
-	if t.cue.whole {
+	for k := range kids.All {
+		k.Paint(p)
+	}
+	// The group's ring, only while no row has the cursor to show the keyboard is here.
+	if _, on := t.index[t.cursor]; t.cue.whole && !on {
 		GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 	}
 }
@@ -331,20 +380,42 @@ type treeRow struct {
 	t   *Tree
 	key Key
 	// hot follows the pointer over the row, and turn the chevron, 1 open.
-	hot, turn *anim.Float
-	laid      bool
-	click     Clicker
-	box       geom.Size
-	name      shapedText
-	detail    shapedText
+	hot    rowFade
+	turn   *anim.Float
+	laid   bool
+	click  Clicker
+	box    geom.Size
+	name   shapedText
+	detail shapedText
 	// cut says the text was cut short at the last paint.
 	cut bool
+	// steady is the last SteadyKey, and keyed it boxed, handed out again while it holds so a frame allocates none.
+	steady treeRowKey
+	keyed  any
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: anim.NewFloat(0), turn: anim.NewFloat(0)}
-	r.Add(r.hot, r.turn)
+	r := &treeRow{t: t, key: k, hot: newRowFade(), turn: anim.NewFloat(0)}
+	r.hot.aimed = true
+	r.Add(r.hot.Float, r.turn)
 	return r
+}
+
+// treeRowKey is what a row draws, beside its item, which input, a command or an Invalidate brings: a row at rest is
+// carried while it holds.
+type treeRowKey struct {
+	th        *theme.Live
+	open, hot bool
+}
+
+// SteadyKey implements [gunim.Steady]: a row at rest draws the same until its item, the theme or the pointer over
+// it change. Its springs moving, the hover fading or the chevron turning, draw it anew.
+func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
+	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0}
+	if r.keyed == nil || k != r.steady {
+		r.steady, r.keyed = k, k
+	}
+	return r.keyed, true
 }
 
 // Layout implements [gunim.Node]. The chevron turns toward the branch being open.
@@ -369,18 +440,21 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	// Its springs fade the hover and turn the chevron, which never snaps,
 	// so the row stays on whole pixels.
 	defer p.Still()()
-	if v := min(max(r.hot.Value(), 0), 1); v > 0.01 {
-		p.RRect(geom.Rc(4, 1, box.W-8, box.H-2), 6, paint.Solid(paint.Faded(TreeHover.Get(th), v)))
+	band := rowBand(box.W, 0, box.H, th)
+	if v := r.hot.at(); v > 0.01 {
+		hover := fieldColor(TreeHover, th, rowHoverInk)
+		p.RRect(band, RowRadius.Get(th), paint.Solid(paint.Faded(hover, v)))
 	}
-	indent := TreeIndent.Get(th)
-	const pad, chev, side = 10, 14, 16
+	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
+	side := IconSize.Get(th)
+	left := band.Min.X + pad
 	mid := box.H / 2
 	guide := TreeGuide.Get(th)
 	for d := range it.Depth {
-		x := pad + float32(d)*indent + chev/2
+		x := left + float32(d)*indent + chev/2
 		p.RRect(geom.Rc(x, 0, 1, box.H), 0, paint.Solid(guide))
 	}
-	x := pad + float32(it.Depth)*indent
+	x := left + float32(it.Depth)*indent
 	ink := Ink.Get(th)
 	if it.Faint {
 		ink = Placeholder.Get(th)
@@ -394,34 +468,34 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 			PaintIcon(p, th, icon.ChevronDown, geom.Rc(centre.X-chev/2, mid-chev/2, chev, chev), c)
 		}()
 	}
-	x += chev + 4
+	x += chev + gap/2
 	ic, icInk := it.Icon, ink
 	if it.IconInk != nil {
 		icInk = it.IconInk.Get(th)
 	}
 	if ic == nil && it.Branch {
-		ic, icInk = icon.Folder, TreeBranch.Get(th)
+		ic, icInk = icon.Folder, colorOr(TreeBranch, Accent, th)
 		if r.turn.Value() > 0.5 {
 			ic = icon.FolderOpen
 		}
 	}
 	if ic != nil {
 		PaintIcon(p, th, ic, geom.Rc(x, mid-side/2, side, side), icInk)
-		x += side + 6
+		x += side + gap
 	}
-	size := TextSize.Get(th) * 0.93
-	right := box.W - 12
+	size := lengthOr(TreeTextSize, TextSize, th)
+	right := band.Max.X - pad
 	if it.Detail != "" {
 		// The detail takes at most half the room the text has, cut short past that.
 		face := faceIn(Font, th)
-		run := r.detail.shape(face, it.Detail, size*0.88)
+		run := r.detail.shape(face, it.Detail, setOr(TreeDetailSize, th, TextSize.Get(th)*0.92))
 		if room := (right - x) / 2; run.Advance > room {
 			run = cutRunWith(run, face.Shape("…", run.Size), room)
 		}
 		right -= run.Advance
 		quiet := Placeholder.Get(th)
 		run.Paint(p, geom.Pt(right, (box.H-run.Height())/2), quiet)
-		right -= 10
+		right -= gap
 	}
 	run, _, fits := cellText(&r.name, faceIn(it.Face, th), it.Text, size, right-x)
 	r.cut = !fits
@@ -435,11 +509,11 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
 	case input.PointerEnter:
-		r.hot.Animate(1, Quick.Get(u.Theme()))
+		r.hot.aim(true, u.Theme())
 		t.tip.Handle(e, u, r, r.tipText())
 		return false
 	case input.PointerLeave:
-		r.hot.Animate(0, Settle.Get(u.Theme()))
+		r.hot.aim(false, u.Theme())
 		t.tip.Handle(e, u, r, "")
 		return false
 	case input.PointerMove:
