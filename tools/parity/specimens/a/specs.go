@@ -277,18 +277,15 @@ func fileGrid() gunim.Node {
 		return nil
 	}
 	g.SetRows(len(files), nil)
-	// The HTML's table: 32 px rows and header on the panel's fill, 12 px in from the sides, 10 px from an icon to
-	// its name, a 10 px round corner, and the accent's 1 px ring while it has the keyboard.
+	// The HTML's table: 32 px rows and header on the panel's fill, 12 px in from the sides, a 10 px round corner,
+	// and the accent's 1 px ring while it has the keyboard. The header's type and the icon gap are the app's.
 	return scoped(widget.NewSized(g, 400, 236), "specimen.typeahead",
 		theme.Set(widget.GridRowHeight, 32),
 		theme.Set(widget.GridTextSize, 13),
 		theme.Set(widget.GridCellPadding, 12),
-		theme.Set(widget.GridIconGap, 10),
 		theme.Set(widget.TableHeaderHeight, 32),
 		theme.Set(widget.TableHeaderFill, cPanel),
 		theme.Set(widget.TableHeaderRule, cLine),
-		theme.Set(widget.TableHeaderSize, 11),
-		theme.Set(widget.TableHeaderFont, text.Inter(text.SemiBold, false)),
 		theme.Set(widget.TableHeader, cInk3),
 		theme.Set(widget.RowSelect, cAccentSoft),
 		theme.Set(widget.FocusGroupWidth, 1),
