@@ -229,8 +229,17 @@ pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is 
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. In a column of rows, the
-chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades.
+
+**Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
+pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
+and rounded by `row.radius`, filled with `row.select` while the view has the keyboard and `row.select.idle`, a quiet
+grey, without it. The row the keys are on shows a ring inside its band, `FocusWidth` wide in `row.cursor`, while the
+view has the keyboard by Tab. That ring is the view's one focus mark: `GroupRing` shows only for a view with
+no cursor row, as an empty one. A colour a theme leaves unset comes from its `Ink`, `Accent` and focus ink, so a theme
+that sets only its base colours gets rows that match it. `widget.RowInk` gives an app's own rows the same colours.
+A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
+and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, and `Tree` draws one with `Bar`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
 the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
