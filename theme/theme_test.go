@@ -248,3 +248,46 @@ func TestAScopeReadsThroughToItsParentWithoutAllocating(t *testing.T) {
 		t.Fatalf("a read through a scope allocates %v times, want 0", n)
 	}
 }
+
+// widths is a blended token of a list no codec holds: each width glides by itself, and one missing from either list
+// grows from or shrinks to nothing.
+var widths = Blended("test.widths", []float32{1, 2}, func(from, to []float32, p float32) []float32 {
+	out := make([]float32, max(len(from), len(to)))
+	for i := range out {
+		var a, b float32
+		if i < len(from) {
+			a = from[i]
+		}
+		if i < len(to) {
+			b = to[i]
+		}
+		out[i] = a + (b-a)*p
+	}
+	return out
+})
+
+func TestABlendedTokenGlidesThroughItsBlend(t *testing.T) {
+	l := NewLive(Make("one"))
+	if got := widths.Get(l); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("at rest the widths are %v, want the default", got)
+	}
+	l.Use(Make("two", Set(widths, []float32{5, 2, 4}), Set(Switch, anim.Spring{Response: 0.5, Damping: 1})))
+	last := float32(1)
+	between := false
+	for range 120 {
+		l.Step(time.Second / 120)
+		got := widths.Get(l)
+		if len(got) != 3 || got[0] < last || got[1] != 2 {
+			t.Fatalf("mid switch the widths are %v, after %v first", got, last)
+		}
+		between = between || got[0] > 1 && got[0] < 5
+		last = got[0]
+	}
+	if !between {
+		t.Fatal("the widths jumped: none fell between the two themes'")
+	}
+	step(l, 300)
+	if got := widths.Get(l); len(got) != 3 || got[0] != 5 || got[2] != 4 {
+		t.Fatalf("once settled, the widths are %v, want the new theme's", got)
+	}
+}
