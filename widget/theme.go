@@ -174,8 +174,6 @@ var (
 var (
 	// ListSpacing is the gap between rows.
 	ListSpacing = theme.Length("list.spacing", 6)
-	// RowRadius rounds a row's clip.
-	RowRadius = theme.Length("list.row.radius", 4)
 	// ListSelected fills the row a [List] shows as picked.
 	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
 )
@@ -270,7 +268,6 @@ func Light() theme.Theme {
 		theme.Set(ListSpacing, 10),
 		theme.Set(ListSelected, color.NRGBA{R: 0xdc, G: 0xe6, B: 0xf7, A: 0xff}),
 		theme.Set(LogViewLead, color.NRGBA{R: 0x6b, G: 0x73, B: 0x85, A: 0xff}),
-		theme.Set(RowRadius, 10),
 		theme.Set(Background, color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf9, A: 0xff}),
 		theme.Set(Margin, geom.Uniform(24)),
 		theme.Set(CardFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
@@ -359,8 +356,6 @@ func Light() theme.Theme {
 		theme.Set(SplitHot, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(SplitHandle, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
-		theme.Set(GridCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
-		theme.Set(TableCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
 		theme.Set(PaletteMarkInk, color.NRGBA{R: 0x1f, G: 0x5c, B: 0xc8, A: 0xff}),
 		theme.Set(OverviewMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xe6}),
 		theme.Set(OverviewBox, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x22}),
@@ -370,12 +365,9 @@ func Light() theme.Theme {
 		theme.Set(TileCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xc0}),
 		theme.Set(TileHover, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x14}),
 		theme.Set(TileSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x38}),
-		theme.Set(TreeHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
-		theme.Set(TreeSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x26}),
 		theme.Set(TreeGuide, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x16}),
 		theme.Set(NavHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
 		theme.Set(NavSelected, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x12}),
-		theme.Set(TreeBranch, color.NRGBA{R: 0xc9, G: 0x8f, B: 0x1c, A: 0xff}),
 		// Code, in the colours of a light editor.
 		theme.Set(CodeEditorFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfc, A: 0xff}),
 		theme.Set(CodeGutterFill, color.NRGBA{R: 0xf0, G: 0xf2, B: 0xf6, A: 0xff}),

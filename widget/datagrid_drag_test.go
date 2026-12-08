@@ -30,7 +30,7 @@ func dragGrid(t *testing.T) (g *DataGrid, w *gunim.Window, run func(int), rowY f
 	target := NewDropTarget(&block{h: 300})
 	target.OnDrop = func(e input.Drop, u *gunim.UI) gunim.Intent { got = append(got, e.Data); return nil }
 	w, run = stage(t, &halves{left: g, right: target})
-	rowY = func(i int) float32 { return GridHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5 }
+	rowY = func(i int) float32 { return TableHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5 }
 	return g, w, run, rowY, &got
 }
 

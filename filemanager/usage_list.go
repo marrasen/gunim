@@ -469,12 +469,12 @@ func (r *usageRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		if pg.hot == r.key {
 			v = 1
 		}
-		p.RRect(band, 6, paint.Solid(scaleA(widget.TreeHover.Get(th), v)))
+		p.RRect(band, 6, paint.Solid(scaleA(widget.RowInk(widget.RowHover, th), v)))
 	}
 	if v := min(max(r.pick.Value(), 0), 1); v > 0.01 {
-		fill := widget.TreeSelected.Get(th)
+		fill := widget.RowInk(widget.RowSelect, th)
 		if !r.l.focused {
-			fill.A = uint8(float32(fill.A) * 0.7)
+			fill = widget.RowInk(widget.RowSelectIdle, th)
 		}
 		p.RRect(band, 6, paint.Solid(scaleA(fill, v)))
 		edge := (box.H - 10) * v

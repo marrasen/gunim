@@ -98,6 +98,8 @@ type Button struct {
 	self gunim.Node
 	// bare draws the button as a Ghost, for a menu button with an icon alone.
 	bare bool
+	// tool is the [Toolbar] the button is one of, or nil: the toolbar sizes it, and it lights by its fill alone.
+	tool *Toolbar
 	ell  shapedText
 	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
 	// most lines the last layout had height for, 0 for no limit.
@@ -274,6 +276,8 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 				h = max(h, para.Size.H+2*pad)
 			}
 		}
+	case b.tool != nil:
+		// Square at the toolbar's size, with the icon at its own.
 	case b.IconSize.Key() != "":
 		w = b.iconSize(th) + 2*IconPadding.Get(th)
 		h = w
@@ -336,8 +340,11 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		defer p.Still()()
 	}
 
-	// The focus ring grows outward from the button's edge.
-	b.paintRing(p, r, radius, th)
+	// The focus ring grows outward from the button's edge. A toolbar's button draws it inside itself, over its
+	// fill, as its neighbours and the toolbar's edge stand close round it.
+	if b.tool == nil {
+		b.paintRing(p, r, radius, th)
+	}
 
 	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was, th)
 	rest, hover, ink, edgeTok := kindColours(b.is, th)
@@ -347,6 +354,12 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	}
 	restFill, hoverFill := mix(fromRest, rest), mix(fromHover, hover)
 	ghost := b.Ghost || b.bare
+	// A plain button in a toolbar lights by its fill alone, and its fill deepens as it is pressed.
+	flat := b.tool != nil && b.is == ButtonPlain && b.was == ButtonPlain
+	if flat {
+		ghost = true
+		hoverFill = fieldColor(ToolbarButtonHover, th, toolHover)
+	}
 	if ghost {
 		restFill = hoverFill
 		restFill.A = 0
@@ -354,9 +367,16 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	open := min(max(b.open.Value(), 0), 1)
 	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
 	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(lit, open))
+	if flat {
+		fill = anim.Mix(anim.ColorCodec, fill, fieldColor(ToolbarButtonPress, th, toolPress), clamp01(b.squash.Value()))
+	}
 	// While its popup shows, the edge turns to the accent: the button's open look.
 	edge := anim.Mix(anim.ColorCodec, mix(fromEdge, edgeTok), Accent.Get(th), open)
-	if ghost {
+	switch {
+	case flat:
+		// The open look keeps its accent line; the plain edge stays off.
+		edge = paint.Faded(Accent.Get(th), open)
+	case ghost:
 		edge = paint.Faded(edge, clamp01(max(lit, open)))
 	}
 	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !ghost {
@@ -366,6 +386,10 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	}
 	edged(p, r, min(radius, box.H/2), fill, edge, ButtonEdgeWidth.Get(th))
 	b.paintGlow(p, r, min(radius, box.H/2), th)
+	if b.tool != nil {
+		in := FocusGap.Get(th) + FocusWidth.Get(th)
+		b.paintRing(p, r.Inset(geom.Uniform(in)), max(min(radius, box.H/2)-in, 0), th)
+	}
 	inked := mix(fromInk, ink)
 	if b.Ink.Key() != "" {
 		inked = b.Ink.Get(th)
@@ -442,6 +466,9 @@ func (b *Button) iconSize(th *theme.Live) float32 {
 
 // height, padding and radius are the button's height, the room at its ends and its corners, at its size.
 func (b *Button) height(th *theme.Live) float32 {
+	if b.tool != nil {
+		return b.tool.buttonSize(th)
+	}
 	if b.Small {
 		return ButtonSmallHeight.Get(th)
 	}

@@ -23,8 +23,8 @@ var (
 	DialogCloseName = theme.Choice("dialog.close", "Close")
 )
 
-// boldIn is the face for a heading a design sets at weight 600: [BoldFont], or [Font] where the theme sets Font and
-// leaves BoldFont, so a theme that picks another family keeps to it.
+// boldIn is the face for text a design sets at weight 600, as a heading or a query's marked letters: [BoldFont],
+// or [Font] where the theme sets Font and leaves BoldFont, so a theme that picks another family keeps to it.
 func boldIn(th *theme.Live) *text.Face {
 	if th.Sets(Font.Key()) && !th.Sets(BoldFont.Key()) {
 		return faceIn(Font, th)
