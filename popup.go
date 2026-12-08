@@ -110,12 +110,22 @@ func (p *Popup) Offscreen() *driver.OffscreenWindow {
 // Tick has the popup's window report its last frame shown, as [driver.OffscreenWindow.Tick] does, and returns once the
 // report waits for the engine, so the next [Window.Frame] takes it: the window then takes that frame. A report made
 // with Offscreen().Tick alone goes to the engine on a goroutine of its own, and may reach it a frame late. Tick does
-// nothing before the popup's window opens or for a window on a display, and must be called from the goroutine
-// calling Frame.
+// nothing before the popup's window opens, for a window on a display, and once the popup has closed and its window
+// takes no more reports from it, as when the window is kept as a spare. It must be called from the goroutine calling
+// Frame.
+//
+// Tick waits for one more report to reach the engine. Mixed with Offscreen().Tick on the same popup, it may return
+// on that earlier report, before its own.
 func (p *Popup) Tick() {
 	pw, stop := p.Offscreen(), p.s.stop
 	if pw == nil {
 		return
+	}
+	select {
+	case <-stop:
+		// The window's events go to the engine no more: nothing takes the report.
+		return
+	default:
 	}
 	n := p.s.reports.Load()
 	pw.Tick()

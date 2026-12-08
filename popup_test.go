@@ -87,8 +87,33 @@ func TestPopupFollowsItsAnchor(t *testing.T) {
 	}
 }
 
-// A popup moved while its window holds a frame stays where it is until the window reports that frame shown, then
-// goes to its new place with the next frame, the report a frame late or not.
+// A popup moved while its window holds a frame stays where it is for every frame until the window reports that frame
+// shown, then goes to its new place with the next frame.
+// Popup.Tick on a closed popup, its window kept as a spare, returns at once: nothing takes the report.
+func TestPopupTickReturnsOnceAClosedPopupsWindowIsKept(t *testing.T) {
+	w, _, _, pop := openMenu(t, nil)
+	pop.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 120 {
+			pop.Tick()
+			run(w, 1)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Popup.Tick hung once the popup closed")
+	}
+	if len(w.ui.popups) != 0 || len(w.ui.spare) != 1 {
+		t.Fatalf("%d popups open and %d windows spare, want 0 and 1", len(w.ui.popups), len(w.ui.spare))
+	}
+	if pop.Offscreen() == nil {
+		t.Fatal("the closed popup has no window, so Tick was never asked to tick a spare")
+	}
+}
+
 func TestAPopupMovedWhileItsFrameIsInFlightMovesOnceItIsShown(t *testing.T) {
 	w, _, _, pop := openMenu(t, nil)
 	pw := popupWindow(t, w)
