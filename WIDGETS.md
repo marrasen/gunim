@@ -220,7 +220,9 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
-fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
+fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
+pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
+with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
 chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
@@ -249,6 +251,12 @@ MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `bu
 round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
+`text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
+
+**Code and selections in text.** Inline code sits on a chip: `RichSpan.Code` in `RichText`, and code in markdown. The
+chip is one `CodeChip` for each line the code sits on, with `text.code.*` tokens; its padding takes room beside the
+code and none above or below it. A selection over lines is drawn by `SelectionShape`: rounded at its two ends and
+square where it runs on, and ending with a wrapped line's letters.
 
 ## Motion
 
