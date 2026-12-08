@@ -27,14 +27,22 @@ func (p *Painter) dashed(r geom.Rect, radius float32, s Stroke, blend Blend) {
 	for _, l := range lens {
 		total += l
 	}
-	gap := s.Gap
+	dash, gap := s.Dash, s.Gap
 	if gap <= 0 {
-		gap = s.Dash
+		gap = dash
 	}
+	// A dash and its gap are minDashPeriod device pixels or more, both
+	// grown alike, so a tiny dash costs no more than a fine one; and no
+	// longer than the outline, so a huge one is one dash.
+	if least := minDashPeriod / p.deviceScale(); dash+gap < least {
+		k := least / (dash + gap)
+		dash, gap = dash*k, gap*k
+	}
+	dash, gap = min(dash, total), min(gap, total)
 	// A whole number of dashes fits round it, stretched alike.
-	n := max(1, float32(math.Round(float64(total/(s.Dash+gap)))))
-	k := total / (n * (s.Dash + gap))
-	dash, period := s.Dash*k, (s.Dash+gap)*k
+	n := max(1, float32(math.Round(float64(total/(dash+gap)))))
+	k := total / (n * (dash + gap))
+	dash, period := dash*k, (dash+gap)*k
 	gap = period - dash
 	// ramp is half the length a dash's end fades over: about a pixel in
 	// all, and short enough to leave each dash and gap its middle.
@@ -79,6 +87,25 @@ func (p *Painter) dashed(r geom.Rect, radius float32, s Stroke, blend Blend) {
 	op := p.ribbons.take()
 	*op = RibbonOp{Points: p.copyPoints(pts), Transform: p.at(), Blend: blend}
 	p.record(op, ribbonBounds(pts, op.Transform))
+}
+
+// minDashPeriod is the shortest a dash and its gap together are drawn,
+// in device pixels.
+const minDashPeriod = 2
+
+// deviceScale is how many device pixels a unit of the op space in force
+// spans: the transform's mean scale times the scale the painter snaps
+// to, or the transform's alone where the painter has none.
+func (p *Painter) deviceScale() float32 {
+	t := p.at()
+	sc := float32(math.Sqrt(math.Abs(float64(t.A*t.E - t.B*t.D))))
+	if p.snap.Scale > 0 {
+		sc *= p.snap.Scale
+	}
+	if sc <= 0 || math.IsNaN(float64(sc)) || math.IsInf(float64(sc), 0) {
+		return 1
+	}
+	return sc
 }
 
 // dashAlpha is how much of the colour shows at u along a dashed line

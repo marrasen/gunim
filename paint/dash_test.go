@@ -135,3 +135,44 @@ func TestADashedOutlineAllocatesNothing(t *testing.T) {
 		t.Fatalf("a dashed outline allocates %v times a frame", n)
 	}
 }
+
+// A dash too short to see is drawn as a dash and gap 2 device pixels long together, both grown alike: a box 100 by
+// 50 with dashes of 0.01 and of a millionth of a pixel draws as one with dashes of 1, about 150 dashes, where it once
+// drew 58 302 points. At a scale of 2 the floor is 1 logical pixel, and a dash longer than the outline is one dash.
+func TestATinyDashIsDrawnAtTwoDevicePixels(t *testing.T) {
+	ribbon := func(p *Painter) *RibbonOp {
+		t.Helper()
+		ops := p.Ops()
+		r, ok := ops[len(ops)-1].(*RibbonOp)
+		if !ok {
+			t.Fatalf("the outline is a %T, want a ribbon", ops[len(ops)-1])
+		}
+		return r
+	}
+	box := geom.Rc(0, 0, 100, 50)
+	round := 2.0 * (100 + 50)
+	for _, d := range []float32{0.01, 1e-6} {
+		var p Painter
+		p.Reset()
+		p.RRectStroke(box, 0, Fill{}, Stroke{Width: 1, Color: color.NRGBA{A: 0xff}, Dash: d, Gap: d})
+		r := ribbon(&p)
+		if got, want := dashes(r.Points), int(math.Round(round/2)); got != want {
+			t.Errorf("dashes of %v draw %d dashes, want %d, 2 px a dash and gap", d, got, want)
+		}
+		if len(r.Points) > 700 {
+			t.Errorf("dashes of %v draw %d points, want few more than four a dash", d, len(r.Points))
+		}
+	}
+	var p Painter
+	p.Reset()
+	p.SetSnap(Snap{Scale: 2})
+	p.RRectStroke(box, 0, Fill{}, Stroke{Width: 1, Color: color.NRGBA{A: 0xff}, Dash: 0.01})
+	if got, want := dashes(ribbon(&p).Points), int(math.Round(round/1)); got != want {
+		t.Errorf("at a scale of 2 tiny dashes draw %d dashes, want %d, a logical pixel a dash and gap", got, want)
+	}
+	p.Reset()
+	p.RRectStroke(box, 0, Fill{}, Stroke{Width: 1, Color: color.NRGBA{A: 0xff}, Dash: float32(math.Inf(1))})
+	if got := dashes(ribbon(&p).Points); got != 1 {
+		t.Errorf("an endless dash draws %d dashes, want one", got)
+	}
+}
