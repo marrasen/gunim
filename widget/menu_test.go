@@ -114,6 +114,7 @@ func TestDropdownClosesOnEscapeAndOutsideClick(t *testing.T) {
 		t.Fatal("Escape left the list open")
 	}
 	w.Input(input.KeyPress{Key: input.KeySpace})
+	w.Input(input.KeyRelease{Key: input.KeySpace})
 	run(1)
 	if !d.IsOpen() {
 		t.Fatal("Space did not open the list")
@@ -207,6 +208,7 @@ func TestADropdownDisabledWhileFocusedClosesAndLetsItsRingGo(t *testing.T) {
 		t.Fatalf("Tab to the drop-down rings it %v", d.ring.Value())
 	}
 	w.Input(input.KeyPress{Key: input.KeySpace})
+	w.Input(input.KeyRelease{Key: input.KeySpace})
 	run(1)
 	if !d.IsOpen() {
 		t.Fatal("Space did not open the list")

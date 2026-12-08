@@ -79,6 +79,7 @@ func (t *toggle) SetChecked(on bool, u *gunim.UI) {
 }
 
 func (t *toggle) flip(n gunim.Node, u *gunim.UI) {
+	t.keys.Drop()
 	t.checked = !t.checked
 	if t.checked {
 		u.Cue(gunim.CueToggleOn, n)

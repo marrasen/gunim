@@ -813,6 +813,7 @@ func (q *pickSwatch) Focusable() bool { return !q.Disabled && q.changed() }
 // if it was on the swatch, goes on to the hex field, as the swatch is a
 // Tab stop no more.
 func (q *pickSwatch) restore(u *gunim.UI) {
+	q.keys.Drop()
 	p := q.p
 	if !q.changed() {
 		return
@@ -995,6 +996,8 @@ func (b *ColorButton) Picker() *ColorPicker {
 // Open shows the picker below the button and gives it the keyboard, as
 // a click does.
 func (b *ColorButton) Open(u *gunim.UI) {
+	// The picker opening ends a press by Space, so the gesture opens it once.
+	b.keys.Drop()
 	if b.IsOpen() {
 		return
 	}
@@ -1060,15 +1063,29 @@ func (b *ColorButton) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		switch e.Key {
-		case input.KeySpace, input.KeyEnter, input.KeyKPEnter, input.KeyDown:
+		case input.KeyDown:
 			// Held down, the key opens the picker once.
 			if !e.Repeat {
+				b.Open(u)
+			}
+		case input.KeySpace, input.KeyEnter, input.KeyKPEnter:
+			// Enter opens the picker as it goes down, and Space as it comes up; held down, either opens it once.
+			if act, _ := b.keys.Follow(e, true); act {
 				b.Open(u)
 			}
 		default:
 			return false
 		}
+	case input.KeyRelease:
+		act, took := b.keys.Follow(e, true)
+		if act {
+			b.Open(u)
+		}
+		if !took {
+			return false
+		}
 	default:
+		b.keys.Follow(e, true)
 		if !b.ringFollows(e, th) {
 			return false
 		}

@@ -232,6 +232,7 @@ func (l *Link) Handle(e input.Event, u *gunim.UI) bool {
 }
 
 func (l *Link) fire(u *gunim.UI) {
+	l.keys.Drop()
 	act0(u, l, gunim.CuePress, l.OnClick)
 }
 

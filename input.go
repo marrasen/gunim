@@ -710,14 +710,15 @@ func (u *UI) tab(ev input.Event) {
 // node with the focus, though that node takes the focus no longer, as a
 // control disabled while it had it, or one in a [Closer] closing. It passes a Closer closing by.
 func (u *UI) FocusNext(forward bool) {
-	if next := u.nextFocus(forward); next != nil {
+	if next := u.nextFocus(forward, true); next != nil {
 		u.Focus(next.node)
 		u.revealState(next)
 	}
 }
 
-// nextFocus returns where [UI.FocusNext] moves the keyboard, or nil where it stays.
-func (u *UI) nextFocus(forward bool) *state {
+// nextFocus returns where [UI.FocusNext] moves the keyboard, or nil where it stays. Past either end it wraps round to
+// the other where wrap is set, and gives nil where it is not.
+func (u *UI) nextFocus(forward, wrap bool) *state {
 	var order []*state
 	// stale is the node with the focus, in order to count from, where it takes the focus no longer.
 	var stale *state
@@ -782,6 +783,9 @@ func (u *UI) nextFocus(forward bool) *state {
 			at = i
 		}
 	}
+	if !wrap && at >= 0 && (forward && at == len(order)-1 || !forward && at == 0) {
+		return nil
+	}
 	var next int
 	switch {
 	case at < 0 && forward:
@@ -800,14 +804,14 @@ func (u *UI) nextFocus(forward bool) *state {
 }
 
 // leaveClosing moves the keyboard out of a [Closer] closing round it: to the place before it in Tab order, or
-// nowhere where there is none.
+// nowhere where there is none. It never wraps round to the window's last control.
 func (u *UI) leaveClosing() {
 	if u.focus == nil || u.focus.closing() == nil {
 		return
 	}
 	// Tab order goes by what the last frame drew.
 	u.paintOwed()
-	if next := u.nextFocus(false); next != nil {
+	if next := u.nextFocus(false, false); next != nil {
 		u.Focus(next.node)
 		return
 	}

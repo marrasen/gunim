@@ -219,6 +219,10 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 		b.keyAct(e, u, true, Bounce)
 		b.ring.Animate(0, RingFade.Get(th))
 		b.walked.Animate(0, Settle.Get(th))
+	case input.WindowFocusLost:
+		// The window's keys go with it, and Space held on the button lets go with nothing acting.
+		b.keyAct(e, u, true, Bounce)
+		return false
 	default:
 		return false
 	}
@@ -253,6 +257,7 @@ func (b *Button) Open() bool { return b.opened }
 // about it whenever it gets round to reading. The interface stays fluid
 // while the work queues up behind it.
 func (b *Button) fire(u *gunim.UI) {
+	b.keys.Drop()
 	act0(u, b.node(), gunim.CuePress, b.OnClick)
 }
 

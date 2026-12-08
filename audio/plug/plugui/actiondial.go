@@ -181,11 +181,10 @@ func (d *ActionDial) Focusable() bool { return !d.Disabled }
 func (d *ActionDial) Handle(e input.Event, u *gunim.UI) bool {
 	d.tip.Handle(e, u, d, d.tipText())
 	d.grey.track(e)
-	if d.Disabled && d.keys.Held() {
+	if d.Disabled {
 		// Greyed with Space down, the press ends and acts on nothing.
-		d.keys.Drop()
-		d.squash.Animate(0, widget.Bounce.Get(u.Theme()))
-	} else if !d.Disabled {
+		dropKeys(&d.keys, d.squash, false, u)
+	} else {
 		if act, took := pressKeys(&d.keys, d.squash, d.held, e, u); took {
 			if act {
 				d.click(u)
@@ -244,6 +243,7 @@ func (d *ActionDial) tipText() string {
 
 // click clicks it, unless it is disabled.
 func (d *ActionDial) click(u *gunim.UI) {
+	dropKeys(&d.keys, d.squash, d.held, u)
 	if d.Disabled || d.OnClick == nil {
 		return
 	}

@@ -883,24 +883,24 @@ const panelInset = 16
 // tuner; and the bars between them and the sections.
 func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	size := p.Lay(c.Max, Descriptor.ViewMinSize)
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
+	kids.Of(p.disp).Layout(gunim.Tight(size))
+	kids.Of(p.disp).Place(geom.Point{})
 	top := plugui.PlaceSections(size, panelInset, p.sections, func(i int, r geom.Rect) {
-		kids.At(3 + i).Layout(gunim.Tight(r.Size()))
-		kids.At(3 + i).Place(r.Min)
+		k := kids.Of(p.sections[i])
+		k.Layout(gunim.Tight(r.Size()))
+		k.Place(r.Min)
 	})
-	kids.At(2).Layout(gunim.Tight(geom.Sz(p.output.Width(), plugui.SectionH)))
-	kids.At(2).Place(geom.Pt(panelInset, panelInset))
+	kids.Of(p.output).Layout(gunim.Tight(geom.Sz(p.output.Width(), plugui.SectionH)))
+	kids.Of(p.output).Place(geom.Pt(panelInset, panelInset))
 	cw := min(curveW, size.W-p.output.Width()-2*panelInset-48-plugui.SectionGap)
-	kids.At(1).Layout(gunim.Tight(geom.Sz(max(cw, 0), curveH)))
-	kids.At(1).Place(geom.Pt(size.W-panelInset-40-cw, panelInset))
+	kids.Of(p.curve).Layout(gunim.Tight(geom.Sz(max(cw, 0), curveH)))
+	kids.Of(p.curve).Place(geom.Pt(size.W-panelInset-40-cw, panelInset))
 	p.disp.line = top - plugui.SectionGap - 12
 	p.disp.top = min(panelInset+max(curveH, plugui.SectionH)+34, p.disp.line-40)
-	n := 3 + len(p.sections)
-	kids.At(n).Layout(gunim.Tight(geom.Sz(32, 32)))
-	kids.At(n).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
-	cs := kids.At(n + 1).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
-	kids.At(n + 1).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
+	kids.Of(p.tuner.Button).Layout(gunim.Tight(geom.Sz(32, 32)))
+	kids.Of(p.tuner.Button).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
+	cs := kids.Of(p.tuner.Card).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
+	kids.Of(p.tuner.Card).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
 	return c.Max
 }
 

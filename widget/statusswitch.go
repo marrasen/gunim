@@ -424,6 +424,7 @@ func (s *StatusSwitch) Handle(e input.Event, u *gunim.UI) bool {
 
 // flip runs OnChange with the state asked for, sounding the toggle.
 func (s *StatusSwitch) flip(u *gunim.UI) {
+	s.keys.Drop()
 	on := !s.checked
 	cue := gunim.CueToggleOn
 	if !on {

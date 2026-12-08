@@ -96,3 +96,24 @@ func TestAPalettesListStaysOnceItsFieldLeaves(t *testing.T) {
 		}
 	}
 }
+
+// A dialog's body and buttons keep their places once the line under its body that says what is wrong leaves, on
+// every frame. Before the fix, the buttons moved up a slot: the first was laid out as that line, and the next ones
+// went unplaced.
+func TestADialogsButtonsStayOnceItsProblemLineLeaves(t *testing.T) {
+	d := NewDialog("Rename")
+	d.Body = NewTextField()
+	d.AddButton("Help", nil)
+	w, run := stage(t, d)
+	run(120)
+	u := stageUI(t, w, run)
+	stay := make([]gunim.Node, 0, 1+len(d.standing()))
+	stay = append(stay, d.held())
+	for _, b := range d.standing() {
+		stay = append(stay, d.slots[b])
+	}
+	if len(stay) < 3 {
+		t.Fatalf("the dialog shows %d buttons; want two or more", len(stay)-1)
+	}
+	gunimtest.KeepsPlaces(t, w, u, d.problem, stay...)
+}

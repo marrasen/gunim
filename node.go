@@ -361,7 +361,7 @@ type TabSkipper interface {
 // A Closer is a node whose subtree leaves the keyboard's order while it still shows, as a fold gliding shut does.
 // While Closing reports true, Tab passes the subtree by, a press inside it gives it no keyboard, and [UI.Focus] into
 // it does nothing. The keyboard leaves it before the next key and the next frame: for the place before it in Tab
-// order, as Shift+Tab goes, or for nowhere where nothing else takes it.
+// order, as Shift+Tab goes, or for nowhere where nothing comes before it. It never wraps round to the last control.
 type Closer interface {
 	Node
 	Closing() bool

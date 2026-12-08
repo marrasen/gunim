@@ -12,7 +12,10 @@ type ActKey struct {
 
 // Follow takes e for a control that acts on Space, and on Enter too where enter is set. act says the control acts
 // now, and took that e was such a key, for the control to take. The keyboard leaving while Space is down ends the
-// press, and nothing acts.
+// press, and nothing acts: the control losing focus, or the window losing the keyboard, whose drivers then let go of
+// every key held. Enter acting while Space is down ends the Space press too, so the gesture acts once. Pass every
+// event, so Follow hears the keyboard leave, and call [ActKey.Drop] where the control acts some other way, as by a
+// click.
 func (k *ActKey) Follow(e input.Event, enter bool) (act, took bool) {
 	switch e := e.(type) {
 	case input.KeyPress:
@@ -23,14 +26,18 @@ func (k *ActKey) Follow(e input.Event, enter bool) (act, took bool) {
 			}
 			return false, true
 		case enter && (e.Key == input.KeyEnter || e.Key == input.KeyKPEnter):
-			return !e.Repeat, true
+			if e.Repeat {
+				return false, true
+			}
+			k.spaceDown = false
+			return true, true
 		}
 	case input.KeyRelease:
 		if e.Key == input.KeySpace && k.spaceDown {
 			k.spaceDown = false
 			return true, true
 		}
-	case input.FocusLost:
+	case input.FocusLost, input.WindowFocusLost:
 		k.spaceDown = false
 	}
 	return false, false
@@ -39,5 +46,5 @@ func (k *ActKey) Follow(e input.Event, enter bool) (act, took bool) {
 // Held reports whether Space is down on the control.
 func (k *ActKey) Held() bool { return k.spaceDown }
 
-// Drop ends a press by Space, with nothing acting, as when the control turns disabled.
+// Drop ends a press by Space, with nothing acting, as when the control turns disabled or acts by a click.
 func (k *ActKey) Drop() { k.spaceDown = false }

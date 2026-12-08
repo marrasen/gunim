@@ -155,11 +155,10 @@ func (p *Power) Focusable() bool { return !p.Disabled }
 func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 	p.tip.Handle(e, u, p, p.tooltip())
 	p.grey.track(e)
-	if p.Disabled && p.keys.Held() {
+	if p.Disabled {
 		// Greyed with Space down, the press ends and acts on nothing.
-		p.keys.Drop()
-		p.squash.Animate(0, widget.Bounce.Get(u.Theme()))
-	} else if !p.Disabled {
+		dropKeys(&p.keys, p.squash, false, u)
+	} else {
 		if act, took := pressKeys(&p.keys, p.squash, p.held, e, u); took {
 			if act {
 				p.toggle(u)
@@ -210,6 +209,7 @@ func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 
 // toggle switches it, as the user did.
 func (p *Power) toggle(u *gunim.UI) {
+	dropKeys(&p.keys, p.squash, p.held, u)
 	p.SetChecked(!p.checked, u)
 	u.Cue(gunim.CueTick, p)
 	if p.OnChange != nil {

@@ -149,3 +149,28 @@ func TestTabAndAClickPassAShuttingFoldBy(t *testing.T) {
 		}
 	}
 }
+
+// A fold first in the window, with the keyboard in its body, sends the keyboard nowhere as it shuts, on every frame
+// of the shut: never round to the window's last control. Before the fix, the keyboard wrapped round to the button
+// after the fold, the last control, as Shift+Tab from the first control does.
+func TestAFoldFirstInTheWindowSendsTheKeyboardNowhereAsItShuts(t *testing.T) {
+	tick, after := NewCheckbox("Inside"), NewButton("After")
+	fold := NewFold(tick, true)
+	w, run := stage(t, &frame{child: Column(fold, after), size: geom.Sz(400, 300)})
+	run(2)
+	u := stageUI(t, w, run)
+	if !u.Focus(tick) {
+		t.Fatal("the checkbox in the open fold takes no keyboard")
+	}
+	run(1)
+	gunim.RegisterPatch(w, "stage", func(_ gunim.Node, _ foldShut, u *gunim.UI) { fold.SetOpen(false, u) })
+	if err := w.Client().Patch("stage", foldShut{}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 40 {
+		run(1)
+		if f := u.Focused(); f != nil {
+			t.Fatalf("frame %d of the shut: the keyboard is on %T, want it nowhere", i, f)
+		}
+	}
+}

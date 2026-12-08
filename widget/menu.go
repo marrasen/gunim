@@ -1435,8 +1435,13 @@ func (d *Dropdown) Handle(e input.Event, u *gunim.UI) bool {
 	}
 	switch e := e.(type) {
 	case input.FocusLost:
+		d.keys.Drop()
 		d.ring.Animate(0, RingFade.Get(th))
 		d.close(u)
+	case input.WindowFocusLost:
+		// The window's keys go with it, and Space held on the drop-down lets go with nothing opening.
+		d.keys.Drop()
+		return false
 	case input.PointerEnter:
 		d.hover.Animate(1, Quick.Get(th))
 	case input.PointerLeave:
@@ -1455,6 +1460,12 @@ func (d *Dropdown) Handle(e input.Event, u *gunim.UI) bool {
 		d.ring.Animate(ringTo(e), RingFade.Get(th))
 	case input.KeyPress:
 		return d.key(e, u)
+	case input.KeyRelease:
+		act, took := d.keys.Follow(e, true)
+		if act && !d.IsOpen() {
+			d.open(u)
+		}
+		return took
 	default:
 		return false
 	}
@@ -1465,8 +1476,8 @@ func (d *Dropdown) key(k input.KeyPress, u *gunim.UI) bool {
 	if !d.IsOpen() {
 		switch k.Key {
 		case input.KeySpace, input.KeyEnter, input.KeyKPEnter:
-			// Held down, the key opens the list once.
-			if !k.Repeat {
+			// Enter opens the list as it goes down, and Space as it comes up; held down, either opens it once.
+			if act, _ := d.keys.Follow(k, true); act {
 				d.open(u)
 			}
 			return true
@@ -1526,6 +1537,8 @@ func (d *Dropdown) sync(m *Menu) {
 }
 
 func (d *Dropdown) open(u *gunim.UI) {
+	// The list opening ends a press by Space, so the gesture opens it once.
+	d.keys.Drop()
 	m := d.listMenu()
 	m.OnPick = func(i int, u *gunim.UI) gunim.Intent {
 		d.close(u)

@@ -499,6 +499,18 @@ func followRing(ring *anim.Float, e input.Event, u *gunim.UI) bool {
 	return true
 }
 
+// dropKeys ends a press by Space on a control of this package, as it acts some other way or turns disabled, so the
+// gesture acts once: squash springs back, unless held says the pointer holds the control down.
+func dropKeys(keys *widget.ActKey, squash *anim.Float, held bool, u *gunim.UI) {
+	if !keys.Held() {
+		return
+	}
+	keys.Drop()
+	if !held {
+		squash.Animate(0, widget.Bounce.Get(u.Theme()))
+	}
+}
+
 // pressKeys follows Space and Enter on a control of this package that squashes as it is pressed, by
 // [widget.ActKey]'s rule, keys holding its state: squash goes in as Space goes down and springs back as it comes up,
 // unless held says the pointer holds the control down. It reports whether the control acts now, and whether e was

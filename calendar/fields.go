@@ -43,6 +43,8 @@ type DateField struct {
 	// tip shows Why, and over says the pointer is on the field.
 	tip  widget.PartTip
 	over bool
+	// keys follows Space and Enter, which open the calendar.
+	keys widget.ActKey
 	// text is the day as last laid out, for key.
 	text    text.Paragraph
 	from    text.Stamp
@@ -77,6 +79,8 @@ func (f *DateField) set(day time.Time, u *gunim.UI) {
 
 // open shows the small month under the field.
 func (f *DateField) open(u *gunim.UI) {
+	// The calendar opening ends a press by Space, so the gesture opens it once.
+	f.keys.Drop()
 	if f.popup != nil && f.popup.Open() {
 		return
 	}
@@ -196,6 +200,9 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 		f.over = false
 	}
 	f.tip.Handle(e, u, f, f.tipText())
+	if f.Disabled {
+		f.keys.Drop()
+	}
 	if _, lost := e.(input.FocusLost); f.Disabled && !lost {
 		// A click on it reaches nothing round it; a right click passes to a context menu.
 		if d, ok := e.(input.PointerDown); ok {
@@ -207,7 +214,12 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 	case input.FocusGained:
 		f.focus.Animate(1, widget.Quick.Get(u.Theme()))
 	case input.FocusLost:
+		f.keys.Drop()
 		f.focus.Animate(0, widget.Quick.Get(u.Theme()))
+	case input.WindowFocusLost:
+		// The window's keys go with it, and Space held on the field lets go with nothing opening.
+		f.keys.Drop()
+		return false
 	case input.PointerDown:
 		if e.Button != input.ButtonPrimary {
 			return false
@@ -220,9 +232,9 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.KeyPress:
 		switch e.Key {
-		case input.KeyEnter, input.KeySpace:
-			// Held down, the key opens the calendar once.
-			if !e.Repeat {
+		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+			// Enter opens the calendar as it goes down, and Space as it comes up; held down, either opens it once.
+			if act, _ := f.keys.Follow(e, true); act {
 				f.open(u)
 			}
 		case input.KeyUp:
@@ -233,6 +245,12 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		return true
+	case input.KeyRelease:
+		act, took := f.keys.Follow(e, true)
+		if act {
+			f.open(u)
+		}
+		return took
 	}
 	return false
 }

@@ -100,6 +100,7 @@ func (s *Section) Focusable() bool { return false }
 
 // flip opens or shuts the body for the user, and runs OnChange.
 func (s *Section) flip(u *gunim.UI) {
+	s.keys.Drop()
 	open := !s.fold.Open()
 	s.SetOpen(open, u)
 	if s.OnChange != nil {
