@@ -128,6 +128,7 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ScrollbarRest, rgba(255, 255, 255, 0.16)),
 		theme.Set(widget.ScrollbarHover, rgba(255, 255, 255, 0.34)),
 		theme.Set(widget.ScrollbarTrack, rgba(255, 255, 255, 0.03)),
+		theme.Set(widget.ScrollbarTrackEdge, cLine),
 		theme.Set(widget.ScrollFade, 0),
 
 		// Split: the panes meet at a 1 px line, as the HTML's do, with a 5 by 28 grip in the accent.

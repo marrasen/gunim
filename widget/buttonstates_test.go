@@ -217,7 +217,8 @@ func TestAnActiveButtonIsTintedAndEdgedOnEveryFrame(t *testing.T) {
 }
 
 // A button with a label keeps its icon in the label's ink under the pointer, and an icon in IconInk glides to the
-// label's ink there. An IconButton the program inks keeps that ink, and a danger one keeps its red, at rest quieter.
+// label's ink there. An IconButton the program inks keeps that ink, and a danger one rests in danger's red and turns
+// to the strong ink on its fill under the pointer.
 func TestAButtonsIconInkFollowsItsLabelAndItsOwnInk(t *testing.T) {
 	quiet := color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0xff}
 	red := color.NRGBA{R: 0xff, G: 0x40, B: 0x40, A: 0xff}
@@ -243,8 +244,7 @@ func TestAButtonsIconInkFollowsItsLabelAndItsOwnInk(t *testing.T) {
 			b := &NewIconButton(icon.Check, "Done").Button
 			b.Kind = ButtonDanger
 			return b
-		}, func(th *theme.Live) color.NRGBA { return fadedBy(ButtonStrongInk.Get(th), iconQuiet) },
-			ButtonStrongInk.Get},
+		}, ButtonQuietInk.Get, ButtonStrongInk.Get},
 		{"an icon alone, plain", func() *Button { return &NewIconButton(icon.Check, "Done").Button },
 			func(*theme.Live) color.NRGBA { return quiet }, Ink.Get},
 	} {

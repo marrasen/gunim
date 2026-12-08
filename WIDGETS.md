@@ -234,7 +234,8 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
 toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. A button that
 shows an icon alone with no fill at rest rests in the quieter `button.icon.ink`, and its icon brightens to
-`button.icon.hover` under the pointer. A button that is on (`Active`) takes `button.active.ink`, and a plain one also
+`button.icon.hover` under the pointer. A danger one rests in danger's red (`button.danger.icon`), and under the
+pointer fills with `button.danger.hover` and turns its icon to `button.strong.ink`. A button that is on (`Active`) takes `button.active.ink`, and a plain one also
 a tint of the accent and an edge in it (`button.active`, `button.active.edge`). Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,

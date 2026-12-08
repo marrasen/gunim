@@ -590,10 +590,7 @@ func (s *scrolling) paintBar(p *paint.Painter, f gunim.Frame) {
 	th := f.Theme
 	shown, wide := min(max(s.bar.Value(), 0), 1), min(max(s.wide.Value(), 0), 1)
 	if wide > 0 {
-		if track := fadeColor(ScrollbarTrack.Get(th), wide); track.A > 0 {
-			strip := scrollStrip(th)
-			p.RRect(geom.Rc(s.width-strip, 0, strip, s.viewport), 0, paint.Solid(track))
-		}
+		paintTrack(p, th, geom.Rc(s.width-scrollStrip(th), 0, scrollStrip(th), s.viewport), wide)
 	}
 	col := blendColor(blendColor(ScrollbarRest.Get(th), ScrollbarColor.Get(th), shown), ScrollbarHover.Get(th), wide)
 	if col.A == 0 {
@@ -601,6 +598,17 @@ func (s *scrolling) paintBar(p *paint.Painter, f gunim.Frame) {
 	}
 	w := s.barWidth(th)
 	p.RRect(s.thumb(w), w/2, paint.Solid(col))
+}
+
+// paintTrack draws a scroll bar's track over r, faded to shown of it: [ScrollbarTrack] with [ScrollbarTrackEdge] down
+// its left side, toward the content.
+func paintTrack(p *paint.Painter, th *theme.Live, r geom.Rect, shown float32) {
+	if track := fadeColor(ScrollbarTrack.Get(th), shown); track.A > 0 {
+		p.RRect(r, 0, paint.Solid(track))
+	}
+	if edge := fadeColor(ScrollbarTrackEdge.Get(th), shown); edge.A > 0 {
+		p.RRect(geom.Rc(r.Min.X, r.Min.Y, 1, r.Size().H), 0, paint.Solid(edge))
+	}
 }
 
 // fadeColor is c with its alpha taken down to t of it, for t from 0 to 1.

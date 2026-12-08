@@ -120,7 +120,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
 		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk, PinDeleteInk,
-			ButtonIconInk, ButtonIconHover),
+			ButtonIconInk, ButtonIconHover, ButtonDangerIcon),
 		// An active button's words sit on a tint of the highlight, and take the window text on it.
 		set(c.WindowText, ButtonActiveInk),
 		// Edges ring every control that has one, so each shows where it is.
@@ -142,8 +142,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(ToastShadows, []paint.Shadow(nil)),
 			theme.Set(ToolbarShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
 			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
-		// A scroll bar's track is the window under the thumb.
-		set(none, ScrollbarTrack),
+		// A scroll bar's track and its edge are the window under the thumb.
+		set(none, ScrollbarTrack, ScrollbarTrackEdge),
 		set(scrim, Scrim),
 	} {
 		entries = append(entries, group...)
