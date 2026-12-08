@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bottom bar</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1086px; height: 620px; }
+.stage { position: relative; background: var(--win); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; display: flex; }
+.stage .page { flex: 1; }
+.bar { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 64px; background: var(--side); border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(4, 1fr); }
+.pl { display: flex; flex-direction: column; align-items: center; padding-top: 8px; gap: 4px; color: var(--ink-3); font-size: 11.5px; line-height: 14px; }
+.pl .pill { width: 52px; height: 30px; border-radius: 15px; display: grid; place-items: center; position: relative; }
+.pl .i { width: 20px; height: 20px; }
+.pl.on { color: var(--ink); font-weight: 600; }
+.pl.on .pill { background: var(--accent-soft); color: var(--accent-ink); }
+.pl.hot .pill { background: rgba(255, 255, 255, 0.06); color: var(--ink-2); }
+.pl.hot { color: var(--ink-2); }
+.pill.focus { outline-offset: 1px; }
+.cnt { position: absolute; left: 30px; top: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--red); color: #fff;
+  font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--side); }
+.dot { position: absolute; left: 33px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--side); }
+.rail { width: 80px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; padding-top: 10px; margin: 1px 0 1px 1px; }
+.rail .pl { padding-top: 6px; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:362px;height:260px"><div class="cap">Bar</div><div class="w"><div class="stage" style="width:330px;height:200px">
+  <div class="page"><b>Sharing</b><span>Your shares and sessions.</span></div>
+  <div class="bar">
+    <div class="pl on"><span class="pill"><svg class="i" data-i="house"></svg></span>Home</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="search"></svg></span>Search</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="inbox"></svg><span class="cnt">3</span></span>Inbox</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="user"></svg><span class="dot"></span></span>Profile</div>
+  </div>
+</div></div></div>
+<div class="cell" style="left:362px;top:0;width:362px;height:260px"><div class="cap">Hover on Search</div><div class="w"><div class="stage" style="width:330px;height:200px">
+  <div class="page"><b>Sharing</b><span>Your shares and sessions.</span></div>
+  <div class="bar">
+    <div class="pl on"><span class="pill"><svg class="i" data-i="house"></svg></span>Home</div>
+    <div class="pl hot"><span class="pill"><svg class="i" data-i="search"></svg></span>Search</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="inbox"></svg><span class="cnt">3</span></span>Inbox</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="user"></svg><span class="dot"></span></span>Profile</div>
+  </div>
+</div></div></div>
+<div class="cell" style="left:724px;top:0;width:362px;height:260px"><div class="cap">Focused</div><div class="w"><div class="stage" style="width:330px;height:200px">
+  <div class="page"><b>Sharing</b><span>Your shares and sessions.</span></div>
+  <div class="bar">
+    <div class="pl on"><span class="pill focus"><svg class="i" data-i="house"></svg></span>Home</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="search"></svg></span>Search</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="inbox"></svg><span class="cnt">3</span></span>Inbox</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="user"></svg><span class="dot"></span></span>Profile</div>
+  </div>
+</div></div></div>
+<div class="cell" style="left:0;top:260px;width:1086px;height:360px"><div class="cap">Rail, in a wide window</div><div class="w"><div class="stage" style="width:640px;height:300px">
+  <div class="rail">
+    <div class="pl on"><span class="pill"><svg class="i" data-i="house"></svg></span>Home</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="search"></svg></span>Search</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="inbox"></svg><span class="cnt">3</span></span>Inbox</div>
+    <div class="pl"><span class="pill"><svg class="i" data-i="user"></svg><span class="dot"></span></span>Profile</div>
+  </div>
+  <div class="page"><b>Sharing</b><span>Your shares and sessions.</span></div>
+</div></div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

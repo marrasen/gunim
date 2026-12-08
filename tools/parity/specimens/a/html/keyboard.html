@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Keyboard</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1300px; height: 386px; }
+.kbw { width: 618px; height: 330px; position: relative; }
+.input { position: absolute; left: 16px; top: 16px; width: 586px; height: 34px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px;
+  background: var(--field); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.panel { position: absolute; left: 0; right: 0; top: 124px; bottom: 0; background: #15171d; box-shadow: inset 0 1px 0 var(--line); }
+.k { position: absolute; height: 44px; border-radius: 7px; background: #2a2f3a; box-shadow: 0 1px 0 rgba(0,0,0,.55);
+  display: grid; place-items: center; font-size: 19px; }
+.k.fn { background: #1f232b; color: var(--ink-2); }
+.k.sm { font-size: 13px; font-weight: 500; }
+.k.go { background: var(--accent); color: #fff; }
+.k.on { background: var(--ink); color: #15171d; }
+.k.held { background: #3b4252; }
+.k svg { width: 18px; height: 18px; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:650px;height:386px"><div class="cap">Letters, a key held</div>
+  <div class="w kbw"><div class="input"><span class="caret"></span><span class="ph" style="margin-left:2px">Message</span></div><div class="panel"></div>
+<div class="k" style="left:6.0px;top:130.0px;width:55.2px">q</div>
+<div class="k" style="left:67.2px;top:130.0px;width:55.2px">w</div>
+<div class="k" style="left:128.4px;top:130.0px;width:55.2px">e</div>
+<div class="k" style="left:189.6px;top:130.0px;width:55.2px">r</div>
+<div class="k" style="left:250.8px;top:130.0px;width:55.2px">t</div>
+<div class="k" style="left:312.0px;top:130.0px;width:55.2px">y</div>
+<div class="k" style="left:373.2px;top:130.0px;width:55.2px">u</div>
+<div class="k" style="left:434.4px;top:130.0px;width:55.2px">i</div>
+<div class="k" style="left:495.6px;top:130.0px;width:55.2px">o</div>
+<div class="k" style="left:556.8px;top:130.0px;width:55.2px">p</div>
+<div class="k held" style="left:36.6px;top:180.0px;width:55.2px">a</div>
+<div class="k" style="left:97.8px;top:180.0px;width:55.2px">s</div>
+<div class="k" style="left:159.0px;top:180.0px;width:55.2px">d</div>
+<div class="k" style="left:220.2px;top:180.0px;width:55.2px">f</div>
+<div class="k" style="left:281.4px;top:180.0px;width:55.2px">g</div>
+<div class="k" style="left:342.6px;top:180.0px;width:55.2px">h</div>
+<div class="k" style="left:403.8px;top:180.0px;width:55.2px">j</div>
+<div class="k" style="left:465.0px;top:180.0px;width:55.2px">k</div>
+<div class="k" style="left:526.2px;top:180.0px;width:55.2px">l</div>
+<div class="k fn" style="left:6.0px;top:230.0px;width:85.8px"><svg class="i" data-i="arrow-big-up"></svg></div>
+<div class="k" style="left:97.8px;top:230.0px;width:55.2px">z</div>
+<div class="k" style="left:159.0px;top:230.0px;width:55.2px">x</div>
+<div class="k" style="left:220.2px;top:230.0px;width:55.2px">c</div>
+<div class="k" style="left:281.4px;top:230.0px;width:55.2px">v</div>
+<div class="k" style="left:342.6px;top:230.0px;width:55.2px">b</div>
+<div class="k" style="left:403.8px;top:230.0px;width:55.2px">n</div>
+<div class="k" style="left:465.0px;top:230.0px;width:55.2px">m</div>
+<div class="k fn" style="left:526.2px;top:230.0px;width:85.8px"><svg class="i" data-i="delete"></svg></div>
+<div class="k fn sm" style="left:6.0px;top:280.0px;width:85.8px">123</div>
+<div class="k fn" style="left:97.8px;top:280.0px;width:55.2px"><svg class="i" data-i="chevron-down"></svg></div>
+<div class="k" style="left:159.0px;top:280.0px;width:55.2px">,</div>
+<div class="k" style="left:220.2px;top:280.0px;width:238.8px"></div>
+<div class="k" style="left:465.0px;top:280.0px;width:55.2px">.</div>
+<div class="k go" style="left:526.2px;top:280.0px;width:85.8px"><svg class="i" data-i="corner-down-left"></svg></div>
+  </div></div>
+<div class="cell" style="left:650px;top:0;width:650px;height:386px"><div class="cap">Shift on</div>
+  <div class="w kbw"><div class="input"><span class="caret"></span><span class="ph" style="margin-left:2px">Message</span></div><div class="panel"></div>
+<div class="k" style="left:6.0px;top:130.0px;width:55.2px">Q</div>
+<div class="k" style="left:67.2px;top:130.0px;width:55.2px">W</div>
+<div class="k" style="left:128.4px;top:130.0px;width:55.2px">E</div>
+<div class="k" style="left:189.6px;top:130.0px;width:55.2px">R</div>
+<div class="k" style="left:250.8px;top:130.0px;width:55.2px">T</div>
+<div class="k" style="left:312.0px;top:130.0px;width:55.2px">Y</div>
+<div class="k" style="left:373.2px;top:130.0px;width:55.2px">U</div>
+<div class="k" style="left:434.4px;top:130.0px;width:55.2px">I</div>
+<div class="k" style="left:495.6px;top:130.0px;width:55.2px">O</div>
+<div class="k" style="left:556.8px;top:130.0px;width:55.2px">P</div>
+<div class="k" style="left:36.6px;top:180.0px;width:55.2px">A</div>
+<div class="k" style="left:97.8px;top:180.0px;width:55.2px">S</div>
+<div class="k" style="left:159.0px;top:180.0px;width:55.2px">D</div>
+<div class="k" style="left:220.2px;top:180.0px;width:55.2px">F</div>
+<div class="k" style="left:281.4px;top:180.0px;width:55.2px">G</div>
+<div class="k" style="left:342.6px;top:180.0px;width:55.2px">H</div>
+<div class="k" style="left:403.8px;top:180.0px;width:55.2px">J</div>
+<div class="k" style="left:465.0px;top:180.0px;width:55.2px">K</div>
+<div class="k" style="left:526.2px;top:180.0px;width:55.2px">L</div>
+<div class="k fn on" style="left:6.0px;top:230.0px;width:85.8px"><svg class="i" data-i="arrow-big-up"></svg></div>
+<div class="k" style="left:97.8px;top:230.0px;width:55.2px">Z</div>
+<div class="k" style="left:159.0px;top:230.0px;width:55.2px">X</div>
+<div class="k" style="left:220.2px;top:230.0px;width:55.2px">C</div>
+<div class="k" style="left:281.4px;top:230.0px;width:55.2px">V</div>
+<div class="k" style="left:342.6px;top:230.0px;width:55.2px">B</div>
+<div class="k" style="left:403.8px;top:230.0px;width:55.2px">N</div>
+<div class="k" style="left:465.0px;top:230.0px;width:55.2px">M</div>
+<div class="k fn" style="left:526.2px;top:230.0px;width:85.8px"><svg class="i" data-i="delete"></svg></div>
+<div class="k fn sm" style="left:6.0px;top:280.0px;width:85.8px">123</div>
+<div class="k fn" style="left:97.8px;top:280.0px;width:55.2px"><svg class="i" data-i="chevron-down"></svg></div>
+<div class="k" style="left:159.0px;top:280.0px;width:55.2px">,</div>
+<div class="k" style="left:220.2px;top:280.0px;width:238.8px"></div>
+<div class="k" style="left:465.0px;top:280.0px;width:55.2px">.</div>
+<div class="k go" style="left:526.2px;top:280.0px;width:85.8px"><svg class="i" data-i="corner-down-left"></svg></div>
+  </div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

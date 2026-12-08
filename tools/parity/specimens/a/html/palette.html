@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Palette</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1280px; height: 470px; }
+.btn { height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 8px; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 600; white-space: nowrap; }
+.btn .i { color: var(--ink-2); }
+.pal { position: absolute; left: -200px; top: 44px; width: 560px; border-radius: 12px; background: var(--menu);
+  box-shadow: 0 0 0 1px var(--menu-line), 0 16px 40px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4); overflow: hidden; }
+.q { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.q > .i { color: var(--ink-3); }
+.q .esc { margin-left: auto; }
+.pl { padding: 6px; }
+.pi { height: 36px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border-radius: 7px; white-space: nowrap; }
+.pi > .i { color: var(--ink-2); }
+.pi.hot { background: var(--accent-soft); }
+.pi.hot > .i { color: var(--accent-ink); }
+.pi .t b { font-weight: 600; color: var(--accent-ink); }
+.pi .det { color: var(--ink-3); font-size: 12px; }
+.pi .end { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.pi .chk { color: var(--accent-ink); margin-right: 8px; }
+kbd { font-family: InterLocal; font-size: 11px; line-height: 18px; min-width: 20px; text-align: center; padding: 0 5px; border-radius: 4px;
+  color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:640px;height:470px"><div class="cap">Open</div>
+  <div class="w" style="left:220px"><div class="btn"><svg class="i" data-i="command"></svg>Commands</div><div class="pal"><div class="q"><svg class="i" data-i="search"></svg><span class="caret"></span><span class="ph">Type a command</span><span class="esc"><kbd>Esc</kbd></span></div><div class="pl"><div class="pi hot"><svg class="i" data-i="file-text"></svg><span class="t">Open file…</span><span class="end"><kbd>Ctrl</kbd><kbd>O</kbd></span></div><div class="pi"><svg class="i" data-i="share-2"></svg><span class="t">New share</span><span class="end"><kbd>Ctrl</kbd><kbd>N</kbd></span></div><div class="pi"><svg class="i" data-i="link"></svg><span class="t">Copy invite link</span><span class="end"><kbd>Ctrl</kbd><kbd>L</kbd></span></div><div class="pi"><svg class="i" data-i="panel-left"></svg><span class="t">Show sidebar</span><span class="end"><svg class="i chk" data-i="check"></svg><kbd>Ctrl</kbd><kbd>B</kbd></span></div><div class="pi"><svg class="i" data-i="settings"></svg><span class="t">Settings</span><span class="end"><kbd>Ctrl</kbd><kbd>,</kbd></span></div><div class="pi"><svg class="i" data-i="server"></svg><span class="t">Set up a relay</span><span class="det">Sharing</span><span class="end"></span></div><div class="pi"><svg class="i" data-i="sun"></svg><span class="t">Switch to the light theme</span><span class="end"></span></div><div class="pi"><svg class="i" data-i="log-out"></svg><span class="t">Sign out</span><span class="end"></span></div></div></div></div></div>
+<div class="cell" style="left:640px;top:0;width:640px;height:470px"><div class="cap">Typed “set”</div>
+  <div class="w" style="left:220px"><div class="btn"><svg class="i" data-i="command"></svg>Commands</div><div class="pal"><div class="q"><svg class="i" data-i="search"></svg><span>set<span class="caret"></span></span><span class="esc"><kbd>Esc</kbd></span></div><div class="pl"><div class="pi hot"><svg class="i" data-i="server"></svg><span class="t"><b>Set</b> up a relay</span><span class="det">Sharing</span><span class="end"></span></div><div class="pi"><svg class="i" data-i="settings"></svg><span class="t"><b>Set</b>tings</span><span class="end"><kbd>Ctrl</kbd><kbd>,</kbd></span></div><div class="pi"><svg class="i" data-i="sun"></svg><span class="t"><b>S</b>witch to th<b>e</b> lig<b>ht</b> theme</span><span class="end"></span></div></div></div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

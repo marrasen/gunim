@@ -1,0 +1,81 @@
+/* The specimens' shared look: the parity mockup's colours and type (tools/parity/mockup/index.html). */
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Medium.ttf); font-weight: 500; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: "MonoLocal"; src: url(../../../../../text/fonts/DejaVuSansMono.ttf); }
+
+:root {
+  --win: #111318;
+  --side: #15171d;
+  --panel: #1a1d24;
+  --raised: #20242d;
+  --hover: #262a34;
+  --field: #0f1115;
+  --line: #262a33;
+  --line-strong: #323844;
+  --line-hover: #434a58;
+  --ink: #e8eaef;
+  --ink-2: #a2a8b5;
+  --ink-3: #7b8291;
+  --accent: #5b8cff;
+  --accent-ink: #9dbbff;
+  --accent-soft: rgba(91, 140, 255, 0.14);
+  --accent-ring: rgba(91, 140, 255, 0.28);
+  --sel: rgba(91, 140, 255, 0.35);
+  --green: #3fbf7f;
+  --red: #ef5b52;
+  --red-soft: rgba(239, 91, 82, 0.12);
+  --red-ring: rgba(239, 91, 82, 0.25);
+  --menu: #252a34;
+  --menu-line: #3a404d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--win); }
+body {
+  position: relative; overflow: hidden;
+  font-family: InterLocal; font-size: 13px; line-height: 18px; color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s14 { width: 14px; height: 14px; }
+svg.i.s20 { width: 20px; height: 20px; }
+
+/* A cell: a caption, and the widget 40 px down and 16 px in. */
+.cell { position: absolute; }
+.cap { position: absolute; left: 16px; top: 16px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.w { position: absolute; left: 16px; top: 40px; }
+
+.msg { font-size: 12px; line-height: 16px; margin-top: 6px; color: var(--ink-3); }
+.msg.err { color: var(--red); }
+.caret { display: inline-block; width: 1.5px; height: 16px; margin: 0 -0.75px; background: var(--accent); vertical-align: -3px; border-radius: 1px; }
+.sel { background: var(--sel); border-radius: 2px; }
+.ph { color: var(--ink-3); }
+.dim { opacity: 0.45; }
+
+/* Part C's shared parts. */
+:root { --menu: #252a34; --menu-line: #3a404d; --dialog: #1c1f27; --amber: #e5a54b; --scrim: rgba(0, 0, 0, 0.5); }
+.focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.off { opacity: 0.45; }
+.btn { height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px;
+  border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-weight: 600; white-space: nowrap; }
+.btn .i { color: var(--ink-2); }
+.btn.primary { background: var(--accent); box-shadow: none; color: #fff; }
+.btn.danger { background: #d9483f; box-shadow: none; color: #fff; }
+.btn.primary .i, .btn.danger .i { color: #fff; }
+.ibtn { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--ink-3); }
+.scrimmed { position: absolute; inset: 0; background: var(--win); overflow: hidden; }
+.scrimmed::after { content: ""; position: absolute; inset: 0; background: var(--scrim); }
+.page { padding: 16px; display: flex; flex-direction: column; gap: 8px; color: var(--ink-2); }
+.page b { color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 600; }
+.menu { position: absolute; background: var(--menu); border-radius: 10px; padding: 5px; min-width: 220px;
+  box-shadow: inset 0 0 0 1px var(--menu-line), 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3); }
+.mi { height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: 6px; white-space: nowrap; }
+.mi .i { color: var(--ink-2); }
+.mi .k { margin-left: auto; padding-left: 24px; color: var(--ink-3); font-size: 12px; }
+.mi .chev { margin-left: auto; color: var(--ink-3); }
+.mi.hot { background: var(--accent-soft); }
+.mi.open { background: rgba(255, 255, 255, 0.06); }
+.mi.red { color: var(--red); }
+.mi .tick { width: 16px; color: var(--accent-ink); }
+.msep { height: 1px; background: var(--menu-line); margin: 5px -5px; }
