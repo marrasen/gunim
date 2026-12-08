@@ -8,6 +8,7 @@ import (
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
@@ -123,19 +124,39 @@ var (
 	// DialogBorderLines is how many lines the rule round a dialog has:
 	// 2 draws a double rule, as a text screen's double-line box does.
 	DialogBorderLines = theme.Number("dialog.border.lines", 1)
-	DialogShadow      = theme.Color("dialog.shadow", color.NRGBA{A: 0x80})
-	Scrim             = theme.Color("dialog.scrim", color.NRGBA{A: 0x66})
+	// DialogShadow is the colour of the shadow a floating part casts, such as a toast or a row lifted to move.
+	DialogShadow = theme.Color("dialog.shadow", color.NRGBA{A: 0x80})
+	// DialogShadows are the shadows a dialog casts, the first on top, as CSS lists them: a tight one that sets
+	// the panel's edge off, and a wide soft one that lifts it off the page. A theme sets none for a flat look.
+	// Where a theme sets DialogShadow and leaves DialogShadows, a dialog casts these in DialogShadow's colour,
+	// each as much fainter as that colour is than its default. They glide on a theme switch, as [ToastShadows] do.
+	DialogShadows = theme.Blended("dialog.shadows", []paint.Shadow{
+		{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x4d}},
+		{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x80}},
+	}, mixShadows)
+	Scrim = theme.Color("dialog.scrim", color.NRGBA{A: 0x66})
 	// DialogProblem colours what stands in the way of confirming a dialog.
 	DialogProblem = theme.Color("dialog.problem", color.NRGBA{R: 0xff, G: 0x8a, B: 0x80, A: 0xff})
-	// DialogDangerInk colours the icon of a danger dialog.
-	DialogDangerInk = theme.Color("dialog.danger", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0xff})
-	DialogRadius    = theme.Length("dialog.radius", 14)
-	DialogPadding   = theme.Length("dialog.padding", 20)
-	// DialogTitleSize was the size of the heading a dialog drew its
-	// title in. A dialog now shows its title in a title bar, in
-	// [TextSize], and nothing in gunim reads this.
-	DialogTitleSize = theme.FontSize("dialog.title.size", 17)
-	DialogWidth     = theme.Length("dialog.width", 420)
+	// DialogDangerInk colours the icon of a danger dialog, and DialogDangerTint the tile it stands on,
+	// DialogMarkSize wide and high with DialogMarkRadius corners. Where a theme leaves DialogDangerTint unset, it is
+	// DialogDangerInk, faint.
+	DialogDangerInk  = theme.Color("dialog.danger", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0xff})
+	DialogDangerTint = theme.Color("dialog.danger.tint", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0x24})
+	DialogMarkSize   = theme.Length("dialog.mark.size", 28)
+	DialogMarkRadius = theme.Length("dialog.mark.radius", 8)
+	DialogRadius     = theme.Length("dialog.radius", 14)
+	DialogPadding    = theme.Length("dialog.padding", 20)
+	// DialogTitleFont and DialogTitleSize set the title in a dialog's header. Unset, the font is [BoldFont], or
+	// [Font] where a theme sets Font and leaves BoldFont.
+	DialogTitleFont = theme.Choice[*text.Face]("dialog.title.font", nil)
+	DialogTitleSize = theme.FontSize("dialog.title.size", 15)
+	// DialogBodyGap is the room between a dialog's header and its body.
+	DialogBodyGap = theme.Length("dialog.body.gap", 6)
+	// DialogProblemIcon is the size of the alert icon before what stands in the way of confirming a dialog.
+	DialogProblemIcon = theme.Length("dialog.problem.icon", 14)
+	// DialogGrow is the scale a dialog grows from as it arrives, and shrinks to as it goes.
+	DialogGrow  = theme.Number("dialog.grow", 0.94)
+	DialogWidth = theme.Length("dialog.width", 420)
 	// DialogHeight is a dialog's height until its first layout, which
 	// sizes it to its title bar, body and buttons.
 	DialogHeight = theme.Length("dialog.height", 200)
@@ -218,6 +239,10 @@ func Light() theme.Theme {
 		theme.Set(DialogFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(DialogBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(DialogShadow, color.NRGBA{A: 0x40}),
+		theme.Set(DialogShadows, []paint.Shadow{
+			{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x1f}},
+			{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x33}},
+		}),
 		theme.Set(PanelFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(PanelBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(DividerInk, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),

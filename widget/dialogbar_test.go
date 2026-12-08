@@ -65,8 +65,8 @@ func textsIn(ops []paint.Op, top, bottom float32) int {
 	return n
 }
 
-func TestADialogShowsItsTitleInATitleBar(t *testing.T) {
-	body, panel, ops := barStage(t, "Rename the file", func(*Dialog) {})
+func TestAStripDialogShowsItsTitleInATitleBar(t *testing.T) {
+	body, panel, ops := barStage(t, "Rename the file", func(d *Dialog) { d.Strip = true })
 	bar, pad := max(TitleBarCompactHeight.Default(), 0.8*ButtonHeight.Default()), DialogPadding.Default()
 	fills := barFills(ops)
 	if len(fills) == 0 || near(fills[0].Min.Y, panel.Min.Y) != nil || fills[0].Min.X != panel.Min.X || fills[0].Max.X != panel.Max.X {
@@ -90,25 +90,27 @@ func TestADialogWithoutATitleHasNoTitleBar(t *testing.T) {
 	}
 }
 
-func TestADialogsHostCanLeaveTheTitleBarOut(t *testing.T) {
-	body, panel, ops := barStage(t, "me@server asks", func(d *Dialog) { d.NoTitleBar, d.Icon = true, icon.LogIn })
-	if fills := barFills(ops); len(fills) != 0 {
-		t.Fatalf("with NoTitleBar, the dialog painted a title bar at %v", fills)
-	}
-	if n := textsIn(ops, panel.Min.Y, body.at.Y); n != 0 {
-		t.Fatalf("with NoTitleBar, the dialog drew %d texts above its body, want no title", n)
-	}
-	if len(maskOps(opList(ops))) != 0 {
-		t.Fatalf("with NoTitleBar, the dialog drew %d icons", len(maskOps(opList(ops))))
-	}
-	if err := near(body.at.Y, panel.Min.Y+DialogPadding.Default()); err != nil {
-		t.Fatalf("the body starts at %v, want at the top of the panel: %v", body.at.Y, err)
+func TestADialogsHostCanLeaveTheHeaderOut(t *testing.T) {
+	for _, strip := range []bool{false, true} {
+		body, panel, ops := barStage(t, "me@server asks", func(d *Dialog) { d.NoHeader, d.Icon, d.Strip = true, icon.LogIn, strip })
+		if fills := barFills(ops); len(fills) != 0 {
+			t.Fatalf("with NoHeader, the dialog painted a title bar at %v", fills)
+		}
+		if n := textsIn(ops, panel.Min.Y, body.at.Y); n != 0 {
+			t.Fatalf("with NoHeader, the dialog drew %d texts above its body, want no title", n)
+		}
+		if len(maskOps(opList(ops))) != 0 {
+			t.Fatalf("with NoHeader, the dialog drew %d icons", len(maskOps(opList(ops))))
+		}
+		if err := near(body.at.Y, panel.Min.Y+DialogPadding.Default()); err != nil {
+			t.Fatalf("the body starts at %v, want at the top of the panel: %v", body.at.Y, err)
+		}
 	}
 }
 
 // A dialog's title can change after it opens, and the bar shows the new one; set to nothing, the bar goes.
 func TestADialogsTitleBarFollowsSetTitle(t *testing.T) {
-	d, body, w := barWindow(t, "One", func(*Dialog) {})
+	d, body, w := barWindow(t, "One", func(d *Dialog) { d.Strip = true })
 	set := func(title string) {
 		if err := w.Client().Update("dialog", title); err != nil {
 			t.Fatal(err)
@@ -200,7 +202,7 @@ func TestADialogsTitleBarMatchesACompactWindowTitleBar(t *testing.T) {
 	ops, windowBar := compactTitleBar(t, "Rename the file")
 	win := titleOp(t, ops, 0, windowBar)
 
-	_, panel, dops := barStage(t, "Rename the file", func(*Dialog) {})
+	_, panel, dops := barStage(t, "Rename the file", func(d *Dialog) { d.Strip = true })
 	fills := barFills(dops)
 	if len(fills) == 0 {
 		t.Fatal("the dialog painted no title bar")

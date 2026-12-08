@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -9,6 +10,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -20,13 +22,30 @@ var (
 	SheetTop   = theme.Length("sheet.top", 24)
 	// SheetHalf is the share of the window's height a sheet stands at when half open.
 	SheetHalf = theme.Number("sheet.half", 0.5)
-	// SheetPadding is the room round the handle, the title and the body.
+	// SheetPadding is the room before the title and under the body.
 	SheetPadding = theme.Length("sheet.padding", 16)
-	// SheetHandleWidth and SheetHandleHeight size the handle along the top.
-	SheetHandleWidth  = theme.Length("sheet.handle.width", 32)
+	// SheetBodyPadding is the room round the body, inside the panel: at its sides as much as before the title, so
+	// the body's rows line up with it.
+	SheetBodyPadding = theme.Insets("sheet.body.padding", geom.Insets{Top: 8, Left: 16, Right: 16})
+	// SheetHandleWidth and SheetHandleHeight size the handle along the top, in SheetHandle, or [Placeholder] where
+	// a theme leaves SheetHandle unset, and SheetHandleTop is
+	// the room above it, and between it and the title's row.
+	SheetHandleWidth  = theme.Length("sheet.handle.width", 36)
 	SheetHandleHeight = theme.Length("sheet.handle.height", 4)
-	// SheetTitleSize is the title's text.
-	SheetTitleSize = theme.FontSize("sheet.title.size", 17)
+	SheetHandleTop    = theme.Length("sheet.handle.top", 8)
+	SheetHandle       = theme.Color("sheet.handle", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	// SheetTitleFont and SheetTitleSize set the title. Unset, the font is [BoldFont], or [Font] where a theme sets
+	// Font and leaves BoldFont.
+	SheetTitleFont = theme.Choice[*text.Face]("sheet.title.font", nil)
+	SheetTitleSize = theme.FontSize("sheet.title.size", 15)
+	// SheetFill fills the sheet, SheetEdge draws a hairline along its top, and SheetShadow is the shadow it casts
+	// up over the page. SheetRadius rounds its top corners. Where a theme leaves them unset, the fill and the edge
+	// are [DialogFill] and [DialogBorder], and the shadow is cast in [DialogShadow]'s colour, as much fainter as that
+	// is than its default.
+	SheetFill   = theme.Color("sheet.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
+	SheetEdge   = theme.Color("sheet.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	SheetShadow = theme.Choice("sheet.shadow", paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: color.NRGBA{A: 0x66}})
+	SheetRadius = theme.Length("sheet.radius", 14)
 	// SheetExpand and SheetCollapse name a screen reader's actions that open a sheet full and take it back to half.
 	SheetExpand   = theme.Choice("sheet.expand", "Expand")
 	SheetCollapse = theme.Choice("sheet.collapse", "Collapse")
@@ -35,14 +54,15 @@ var (
 // sheetFling is the speed, in logical pixels a second, past which a sheet let go goes on the way it was flung.
 const sheetFling = 600
 
-// BottomSheet is a modal panel that slides up over the page from the bottom of the window, with a handle and a
-// title along its top and a body under them that scrolls. It stands half open, or full where its body is taller
+// BottomSheet is a modal panel that slides up over the page from the bottom of the window, with a handle along its
+// top, a header under it with the title at the start and a close button at the end, and a body under a rule that
+// scrolls. It stands half open, or full where its body is taller
 // than that, and as tall as its body where that is shorter. In a window wider than SheetWidth it stands centred.
 //
 // A drag on the handle or the title moves the sheet with the finger or the mouse, and it springs on, as it is let
 // go, to the nearer of half and full, or on the way it was flung. A drag up on the body of a sheet below full opens
 // the sheet full first, and the body scrolls with the rest. A drag down scrolls the body back to its top first, and
-// the rest takes the sheet down. A fling down closes it from half, and so does a tap on the page above it, Escape and a phone's Back. The
+// the rest takes the sheet down. A fling down closes it from half, and so do the close button, a tap on the page above it, Escape and a phone's Back. The
 // sheet keeps itself and the field being typed in above the keyboard on the screen.
 //
 // Mounted, as with [gunim.UI.Insert] over the window's root, it slides up, takes the keyboard and holds it until it
@@ -50,8 +70,11 @@ const sheetFling = 600
 // half. Tab goes into the body.
 type BottomSheet struct {
 	anim.Group
-	// Title shows along the top, under the handle, and names the sheet for a screen reader.
+	// Title shows in the header, under the handle, with a close button at its end, and names the sheet for a
+	// screen reader. A sheet without a title has the handle alone along its top.
 	Title string
+	// NoClose leaves the close button out of the header.
+	NoClose bool
 	// OnDismiss runs on the UI goroutine as the user closes the sheet; a non-nil result is sent to the application
 	// as the sheet's intent. The sheet closes itself.
 	OnDismiss func(u *gunim.UI) gunim.Intent
@@ -81,12 +104,12 @@ type BottomSheet struct {
 		lift bool
 	}
 	// place is where the sheet stood in the window as it was last painted: the shade covers the whole window.
-	place   windowPlace
-	outside Clicker
-	ring    *anim.Float
-	titled  shapedText
-	ell     shapedText
-	line    shapedText
+	place windowPlace
+	// closeRoom is the room the close button took from the end of the title's row at the last layout.
+	closeRoom float32
+	outside   Clicker
+	ring      *anim.Float
+	head      panelHead
 	// live is the window's live theme, kept from Layout for Access, which has no frame.
 	live *theme.Live
 }
@@ -99,6 +122,10 @@ func (s *BottomSheet) th() *theme.Live { return s.live }
 func NewBottomSheet(title string, body gunim.Node) *BottomSheet {
 	s := &BottomSheet{Title: title, body: body, pos: anim.NewFloat(0), ring: anim.NewFloat(0)}
 	s.Add(s.pos, s.ring)
+	s.head = newPanelHead(func(u *gunim.UI) gunim.Intent {
+		s.dismiss(u)
+		return nil
+	})
 	return s
 }
 
@@ -164,12 +191,30 @@ func (s *BottomSheet) held() gunim.Node {
 	return s.scroll
 }
 
-// Children implements [gunim.Composite]: the body.
+// Children implements [gunim.Composite]: the body, and the close button.
 func (s *BottomSheet) Children() []gunim.Node {
-	if s.body == nil {
-		return nil
+	var out []gunim.Node
+	if s.body != nil {
+		out = append(out, s.held())
 	}
-	return []gunim.Node{s.held()}
+	return append(out, s.head.kids(s.closes())...)
+}
+
+// closes reports whether the header shows a close button.
+func (s *BottomSheet) closes() bool { return s.Title != "" && !s.NoClose }
+
+// bodyKid returns the body among kids, or false without one.
+func (s *BottomSheet) bodyKid(kids gunim.Children) (gunim.Child, bool) {
+	if s.body == nil {
+		return gunim.Child{}, false
+	}
+	held := s.held()
+	for k := range kids.All {
+		if k.Node() == held {
+			return k, true
+		}
+	}
+	return gunim.Child{}, false
 }
 
 // Modal implements [gunim.Modal].
@@ -382,14 +427,20 @@ func (s *BottomSheet) letGo(t time.Time, off bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// headerHeight is the height of the handle and the title.
+// headerHeight is the height of the handle, and of the title's row and the rule under it where the sheet has a
+// title.
 func (s *BottomSheet) headerHeight(th *theme.Live) float32 {
-	pad := SheetPadding.Get(th)
-	h := pad + SheetHandleHeight.Get(th) + pad
+	gap := SheetHandleTop.Get(th)
+	h := gap + SheetHandleHeight.Get(th)
 	if s.Title != "" {
-		h += s.line.shape(faceIn(BoldFont, th), "Ag", SheetTitleSize.Get(th)).Height() + pad
+		h += gap + s.rowHeight(th) + gap + 1
 	}
 	return h
+}
+
+// rowHeight is the height of the title's row.
+func (s *BottomSheet) rowHeight(th *theme.Live) float32 {
+	return s.head.rowHeight(th, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th))
 }
 
 // Layout implements [gunim.Node]: the sheet fills the room it is given, for the shade over the page, and stands its
@@ -409,9 +460,13 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	if kb <= 0 {
 		s.pad += safe
 	}
+	s.head.keep(s.closes(), s, f, kids)
+	in := SheetBodyPadding.Get(th)
+	bodyW := max(w-in.Left-in.Right, 0)
+	body, hasBody := s.bodyKid(kids)
 	var natural float32
-	if kids.Len() > 0 {
-		natural = kids.At(0).Layout(gunim.Constraints{Max: geom.Sz(w, 0)}).H
+	if hasBody {
+		natural = body.Layout(gunim.Constraints{Max: geom.Sz(bodyW, 0)}).H + in.Top + in.Bottom
 	}
 	natural += s.header + s.pad
 	s.top = max(min(natural, room-SheetTop.Get(th)), min(natural, s.header))
@@ -431,12 +486,15 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	s.laid = true
 	h := max(s.pos.Value(), 0)
 	s.panel = geom.Rc(x, room-h, w, h+(size.H-room))
-	if kids.Len() > 0 {
-		view := max(max(h, rest)-s.header-s.pad, 0)
-		body := kids.At(0)
-		body.Layout(gunim.Tight(geom.Sz(w, view)))
-		body.Place(geom.Pt(x, room-h+s.header))
+	if hasBody {
+		view := max(max(h, rest)-s.header-s.pad-in.Top-in.Bottom, 0)
+		body.Layout(gunim.Tight(geom.Sz(bodyW, view)))
+		body.Place(geom.Pt(x+in.Left, room-h+s.header+in.Top))
 	}
+	// The close button at the end of the title's row.
+	gap := SheetHandleTop.Get(th)
+	rowTop := room - h + gap + SheetHandleHeight.Get(th) + gap
+	s.closeRoom = s.head.placeClose(kids, th, x+w-DialogCloseInset.Get(th), rowTop, s.rowHeight(th))
 	return size
 }
 
@@ -452,29 +510,53 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 	dim := Scrim.Get(th)
 	// The shade covers the system's bars too, which the root keeps the sheet clear of.
 	p.RRect(geom.Rect{Max: box.Point()}.Union(s.place.window(box)), 0, paint.Solid(paint.Faded(dim, shade)))
-	radius := DialogRadius.Get(th)
+	radius := SheetRadius.Get(th)
 	panel := s.panel
-	// The ground runs on under the system's bars and past the window's edge, so only the top corners round.
+	// The ground runs on under the system's bars and past the window's edge, so only the top corners round. It
+	// casts its shadow up over the page, and a hairline runs along its top, round the corners.
 	ground := panel
 	ground.Max.Y = box.H + s.place.runsUnder(f) + radius
-	p.RRect(ground, radius, paint.Solid(DialogFill.Get(th)))
-	p.RRectStroke(ground, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: DialogBorder.Get(th)})
-	pad := SheetPadding.Get(th)
+	op := paint.RRectOp{Rect: ground, Radius: radius, Fill: paint.Solid(colorOr(SheetFill, DialogFill, th)), Shadow: sheetShadow(th)}
+	if edge := colorOr(SheetEdge, DialogBorder, th); edge.A > 0 {
+		op.Inset[0] = paint.Shadow{Offset: geom.Pt(0, devicePixels(p, 1)), Color: edge}
+	}
+	p.DrawRRect(op)
+	gap := SheetHandleTop.Get(th)
 	hw, hh := SheetHandleWidth.Get(th), SheetHandleHeight.Get(th)
-	handle := geom.Rc(panel.Min.X+(panel.Size().W-hw)/2, panel.Min.Y+pad, hw, hh)
-	p.RRect(handle, hh/2, paint.Solid(Placeholder.Get(th)))
+	handle := geom.Rc(panel.Min.X+(panel.Size().W-hw)/2, panel.Min.Y+gap, hw, hh)
+	p.RRect(handle, hh/2, paint.Solid(colorOr(SheetHandle, Placeholder, th)))
 	FocusRing(p, handle.Inset(geom.Uniform(-4)), hh/2+4, s.ring.Value(), th)
 	if s.Title != "" {
-		run := s.titled.shape(faceIn(BoldFont, th), s.Title, SheetTitleSize.Get(th))
-		room := panel.Size().W - 2*pad
-		if room > 0 {
-			run = fitRun(run, &s.ell, room)
-			run.Paint(p, geom.Pt(panel.Min.X+pad, handle.Max.Y+pad), Ink.Get(th))
+		pad := SheetPadding.Get(th)
+		top, rowH := handle.Max.Y+gap, s.rowHeight(th)
+		end := panel.Max.X - pad
+		if s.closeRoom > 0 {
+			end = panel.Max.X - DialogCloseInset.Get(th) - s.closeRoom
+		}
+		x := panel.Min.X + pad
+		s.head.paintTitle(p, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th), x, top, rowH, end-x, Ink.Get(th))
+		// The rule under the header, across the panel.
+		rule := top + rowH + gap
+		p.RRect(geom.Rc(panel.Min.X, rule, panel.Size().W, devicePixels(p, 1)), 0, paint.Solid(DividerInk.Get(th)))
+	}
+	for k := range kids.All {
+		if !s.head.is(k) || s.head.in {
+			k.Paint(p)
 		}
 	}
-	if kids.Len() > 0 {
-		kids.At(0).Paint(p)
+}
+
+// sheetShadow is the shadow a sheet casts: [SheetShadow], or where the theme sets [DialogShadow] alone, its default
+// in that colour, so a theme that clears DialogShadow draws a flat sheet.
+func sheetShadow(th *theme.Live) paint.Shadow {
+	sh := SheetShadow.Get(th)
+	if th.Sets(SheetShadow.Key()) || !th.Sets(DialogShadow.Key()) {
+		return sh
 	}
+	c := DialogShadow.Get(th)
+	a := float32(sh.Color.A) * float32(c.A) / float32(max(DialogShadow.Default().A, 1))
+	sh.Color = color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(min(a, 255))}
+	return sh
 }
 
 // Access implements [gunim.Accessible]: a modal dialog named by its title, expanded while full.
