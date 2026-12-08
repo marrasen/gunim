@@ -1,0 +1,49 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TypeAhead</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 900px; height: 300px; }
+.tbl { position: relative; width: 400px; height: 236px; border-radius: 10px; background: var(--win); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.tbl.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.tr { display: grid; grid-template-columns: 1fr 70px 110px; align-items: center; height: 32px; padding: 0 12px; white-space: nowrap; }
+.tr + .tr { border-top: 1px solid var(--line); }
+.th { height: 32px; background: var(--panel); color: var(--ink-3); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.nm { display: flex; align-items: center; gap: 10px; }
+.nm .i { color: var(--ink-3); }
+.mut { color: var(--ink-2); }
+.tr.sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.tr.sel .nm .i { color: var(--accent-ink); }
+.hit { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.find { position: absolute; right: 10px; bottom: 10px; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
+  border-radius: 7px; background: var(--menu); box-shadow: 0 0 0 1px var(--menu-line), 0 6px 16px rgba(0,0,0,.45); color: var(--ink-2); font-size: 12px; }
+.find b { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:450px;height:300px"><div class="cap">Focused</div>
+  <div class="w"><div class="tbl focus">
+    <div class="tr th"><span>Name</span><span>Size</span><span>Modified</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Activity log.txt</span><span class="mut">18 KB</span><span class="mut">Today 09:12</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Notes.md</span><span class="mut">4 KB</span><span class="mut">Yesterday</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Pair work.md</span><span class="mut">12 KB</span><span class="mut">Today 15:23</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Pairing setup.md</span><span class="mut">6 KB</span><span class="mut">Mon 11:40</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="folder"></svg>Photos</span><span class="mut">—</span><span class="mut">Sun 18:02</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Relays.json</span><span class="mut">1 KB</span><span class="mut">Dec 2</span></div>
+  </div></div></div>
+<div class="cell" style="left:450px;top:0;width:450px;height:300px"><div class="cap">Typed “pa”</div>
+  <div class="w"><div class="tbl focus">
+    <div class="tr th"><span>Name</span><span>Size</span><span>Modified</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Activity log.txt</span><span class="mut">18 KB</span><span class="mut">Today 09:12</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Notes.md</span><span class="mut">4 KB</span><span class="mut">Yesterday</span></div>
+    <div class="tr sel"><span class="nm"><svg class="i" data-i="file-text"></svg><span><span class="hit">Pa</span>ir work.md</span></span><span class="mut">12 KB</span><span class="mut">Today 15:23</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Pairing setup.md</span><span class="mut">6 KB</span><span class="mut">Mon 11:40</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="folder"></svg>Photos</span><span class="mut">—</span><span class="mut">Sun 18:02</span></div>
+    <div class="tr"><span class="nm"><svg class="i" data-i="file-text"></svg>Relays.json</span><span class="mut">1 KB</span><span class="mut">Dec 2</span></div>
+    <div class="find"><svg class="i s14" data-i="search"></svg>Find <b>pa</b></div>
+  </div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

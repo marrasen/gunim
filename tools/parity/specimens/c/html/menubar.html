@@ -1,0 +1,53 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Menu bar</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1040px; height: 390px; }
+.mb { width: 488px; height: 30px; display: flex; align-items: center; padding: 0 4px; background: var(--side); border-bottom: 1px solid var(--line); position: relative; }
+.mt { height: 24px; display: flex; align-items: center; padding: 0 9px; border-radius: 6px; color: var(--ink-2); }
+.mt.hot { background: rgba(255, 255, 255, 0.07); color: var(--ink); }
+.mt.open { background: rgba(255, 255, 255, 0.09); color: var(--ink); }
+.mb .app { position: absolute; left: 0; right: 0; text-align: center; color: var(--ink-3); pointer-events: none; }
+.menu { z-index: 2; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:520px;height:90px"><div class="cap">Rest</div><div class="w">
+  <div class="mb"><span class="mt">File</span><span class="mt">Edit</span><span class="mt">View</span><span class="mt">Window</span><span class="mt">Help</span></div>
+</div></div>
+<div class="cell" style="left:520px;top:0;width:520px;height:90px"><div class="cap">Hover on Edit</div><div class="w">
+  <div class="mb"><span class="mt">File</span><span class="mt hot">Edit</span><span class="mt">View</span><span class="mt">Window</span><span class="mt">Help</span></div>
+</div></div>
+<div class="cell" style="left:0;top:90px;width:520px;height:300px"><div class="cap">File open</div><div class="w">
+  <div class="mb"><span class="mt open">File</span><span class="mt">Edit</span><span class="mt">View</span><span class="mt">Window</span><span class="mt">Help</span></div>
+  <div class="menu" style="left:4px;top:34px;width:228px">
+    <div class="mi"><svg class="i" data-i="plus"></svg>New share<span class="k">Ctrl+N</span></div>
+    <div class="mi"><svg class="i" data-i="folder"></svg>Open…<span class="k">Ctrl+O</span></div>
+    <div class="mi"><span style="width:16px"></span>Open recent<svg class="i s14 chev" data-i="chevron-right"></svg></div>
+    <div class="msep"></div>
+    <div class="mi red"><span style="width:16px"></span>Leave session<span class="k">Ctrl+W</span></div>
+  </div>
+</div></div>
+<div class="cell" style="left:520px;top:90px;width:520px;height:300px"><div class="cap">Submenu open</div><div class="w">
+  <div class="mb"><span class="mt open">File</span><span class="mt">Edit</span><span class="mt">View</span><span class="mt">Window</span><span class="mt">Help</span></div>
+  <div class="menu" style="left:4px;top:34px;width:228px">
+    <div class="mi"><svg class="i" data-i="plus"></svg>New share<span class="k">Ctrl+N</span></div>
+    <div class="mi"><svg class="i" data-i="folder"></svg>Open…<span class="k">Ctrl+O</span></div>
+    <div class="mi hot"><span style="width:16px"></span>Open recent<svg class="i s14 chev" data-i="chevron-right" style="color:var(--ink-2)"></svg></div>
+    <div class="msep"></div>
+    <div class="mi red"><span style="width:16px"></span>Leave session<span class="k">Ctrl+W</span></div>
+  </div>
+  <div class="menu" style="left:228px;top:99px;min-width:168px">
+    <div class="mi">pairing-anna</div>
+    <div class="mi">design-review</div>
+    <div class="mi">relay-test</div>
+    <div class="msep"></div>
+    <div class="mi" style="color:var(--ink-2)">Clear list</div>
+  </div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

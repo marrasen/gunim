@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Toast</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1140px; height: 400px; }
+.t { width: 340px; display: flex; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 10px; background: #20242d;
+  box-shadow: inset 0 0 0 1px var(--menu-line), 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25); }
+.t.hover { background: #252a34; }
+.t > .i { margin-top: 1px; }
+.tx { flex: 1; min-width: 0; }
+.tt { font-weight: 600; }
+.tb { margin-top: 2px; color: var(--ink-2); font-size: 12.5px; line-height: 17px; }
+.act { color: var(--accent-ink); font-weight: 600; align-self: flex-start; padding: 0 2px; }
+.t .ibtn { width: 22px; height: 22px; margin: -2px -4px 0 0; }
+.btns { display: flex; gap: 8px; margin-top: 10px; }
+.btns .btn { height: 28px; padding: 0 10px; border-radius: 7px; }
+.blue { color: var(--accent); } .green { color: var(--green); } .amber { color: var(--amber); } .red { color: var(--red); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:380px;height:200px"><div class="cap">Info, with an action</div><div class="w">
+  <div class="t"><svg class="i blue" data-i="info"></svg><div class="tx"><div class="tt">Link copied</div><div class="tb">Anyone with the link can join until 18:00.</div></div><span class="act">Undo</span></div>
+</div></div>
+<div class="cell" style="left:380px;top:0;width:380px;height:200px"><div class="cap">Success</div><div class="w">
+  <div class="t"><svg class="i green" data-i="circle-check"></svg><div class="tx"><div class="tt">Anna joined</div><div class="tb">She can see every shared window.</div></div></div>
+</div></div>
+<div class="cell" style="left:760px;top:0;width:380px;height:200px"><div class="cap">Warning</div><div class="w">
+  <div class="t"><svg class="i amber" data-i="triangle-alert"></svg><div class="tx"><div class="tt">The relay is slow</div><div class="tb">Frames take 240 ms to arrive. Sharing goes on.</div></div></div>
+</div></div>
+<div class="cell" style="left:0;top:200px;width:380px;height:200px"><div class="cap">Error, stays until closed</div><div class="w">
+  <div class="t"><svg class="i red" data-i="circle-alert"></svg><div class="tx"><div class="tt">Couldn't reach the relay</div><div class="tb">relay.example.com refused the connection.</div></div><span class="ibtn"><svg class="i s14" data-i="x"></svg></span></div>
+</div></div>
+<div class="cell" style="left:380px;top:200px;width:380px;height:200px"><div class="cap">Asks, with buttons</div><div class="w">
+  <div class="t"><svg class="i" data-i="monitor" style="color:var(--ink-2)"></svg><div class="tx"><div class="tt">Anna asks to control your screen</div>
+    <div class="btns"><span class="btn primary">Allow</span><span class="btn">Deny</span></div></div><span class="ibtn"><svg class="i s14" data-i="x"></svg></span></div>
+</div></div>
+<div class="cell" style="left:760px;top:200px;width:380px;height:200px"><div class="cap">Hover</div><div class="w">
+  <div class="t hover"><svg class="i blue" data-i="info"></svg><div class="tx"><div class="tt">Link copied</div><div class="tb">Anyone with the link can join until 18:00.</div></div><span class="act">Undo</span></div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

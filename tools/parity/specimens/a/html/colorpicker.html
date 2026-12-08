@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ColorPicker</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1040px; height: 350px; }
+.pk { width: 200px; position: relative; }
+.sv { position: relative; width: 200px; height: 200px; border-radius: 8px;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(222, 100%, 50%));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.knob { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #5b8cff;
+  box-shadow: 0 0 0 2px #fff, 0 1px 4px 2px rgba(0,0,0,.45); }
+.strip { position: relative; height: 12px; border-radius: 6px; margin-top: 12px; }
+.strip .knob { top: 6px; }
+.hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.hue .knob { background: hsl(222, 100%, 50%); }
+.alpha { margin-top: 10px; background: linear-gradient(to right, rgba(91,140,255,0), #5b8cff), repeating-conic-gradient(#3a3f4b 0 25%, #262a33 0 50%) 0 0 / 8px 8px; }
+.bottom { display: flex; gap: 8px; margin-top: 12px; }
+.sw { width: 32px; height: 32px; border-radius: 8px; background: #5b8cff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); flex: none; }
+.input { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 10px; border-radius: 8px; background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-strong); flex: 1; }
+.input.pct { flex: none; width: 58px; justify-content: flex-end; }
+.mono { font-family: MonoLocal; font-size: 12px; }
+.hov .hue .knob { width: 16px; height: 16px; margin: -8px 0 0 -8px; box-shadow: 0 0 0 2px #fff, 0 0 0 6px rgba(255,255,255,.14), 0 1px 4px 2px rgba(0,0,0,.45); }
+.foc .sv { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cb { width: 44px; height: 34px; border-radius: 8px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); display: grid; place-items: center; }
+.cb span { width: 30px; height: 22px; border-radius: 5px; background: #5b8cff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.hexrow { margin-top: 16px; width: 200px; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: 8px; }
+.hexrow .chip { width: 28px; height: 20px; border-radius: 5px; background: #3fbf7f; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.hexrow .mono { color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:260px;height:350px"><div class="cap">Rest</div><div class="w"><div class="pk ">
+      <div class="sv"><span class="knob" style="left:128.6px;top:0"></span></div>
+      <div class="strip hue"><span class="knob" style="left:123.3px"></span></div>
+      <div class="strip alpha"><span class="knob" style="left:200px"></span></div>
+      <div class="bottom"><span class="sw"></span><span class="input mono"><span class="ph">#</span>5B8CFF</span><span class="input mono pct">100<span class="ph">%</span></span></div>
+    </div></div></div>
+<div class="cell" style="left:260px;top:0;width:260px;height:350px"><div class="cap">Pointer on the hue</div><div class="w"><div class="pk hov">
+      <div class="sv"><span class="knob" style="left:128.6px;top:0"></span></div>
+      <div class="strip hue"><span class="knob" style="left:123.3px"></span></div>
+      <div class="strip alpha"><span class="knob" style="left:200px"></span></div>
+      <div class="bottom"><span class="sw"></span><span class="input mono"><span class="ph">#</span>5B8CFF</span><span class="input mono pct">100<span class="ph">%</span></span></div>
+    </div></div></div>
+<div class="cell" style="left:520px;top:0;width:260px;height:350px"><div class="cap">Square focused</div><div class="w"><div class="pk foc">
+      <div class="sv"><span class="knob" style="left:128.6px;top:0"></span></div>
+      <div class="strip hue"><span class="knob" style="left:123.3px"></span></div>
+      <div class="strip alpha"><span class="knob" style="left:200px"></span></div>
+      <div class="bottom"><span class="sw"></span><span class="input mono"><span class="ph">#</span>5B8CFF</span><span class="input mono pct">100<span class="ph">%</span></span></div>
+    </div></div></div>
+<div class="cell" style="left:780px;top:0;width:260px;height:350px"><div class="cap">Colour buttons</div>
+  <div class="w"><div class="cb"><span></span></div><div class="hexrow"><span class="chip"></span><span class="mono">#3FBF7F</span></div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>
