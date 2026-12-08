@@ -26,6 +26,8 @@ var bothThemes = map[string]bool{
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true,
+	// A link's inks, which follow LinkInk unless a theme sets them.
+	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
@@ -46,6 +48,9 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
+	// theme sets it.
+	"histogram.edge": true, "progress.fill": true,
 	// A scroll bar hidden at rest, unless a theme shows a quiet thumb.
 	"scroll.bar.rest": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
