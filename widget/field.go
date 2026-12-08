@@ -600,13 +600,20 @@ func (t *TextField) run(th *theme.Live) *longLine {
 		t.wasSecret = masked
 		head, tail, was, changed = 0, 0, t.line.end(), true
 	}
+	size := TextSize.Get(th)
 	if masked {
 		for len(t.dots) < len(shown) {
 			t.dots = append(t.dots, '•')
 		}
 		shown = t.dots[:len(shown)]
+		// The dots are set larger and apart, centred on the text's line.
+		dots := FieldSecretSize.GetOr(th, size*15/13)
+		t.line.look(FieldSecretSpacing.Get(th)/max(dots, 1), size)
+		size = dots
+	} else {
+		t.line.look(0, 0)
 	}
-	t.line.update(faceIn(t.Face, th), TextSize.Get(th), shown, head, tail, was, changed)
+	t.line.update(faceIn(t.Face, th), size, shown, head, tail, was, changed)
 	return &t.line
 }
 
@@ -764,13 +771,15 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 
 	if len(t.text) == 0 && len(t.preedit) == 0 {
 		ink := Placeholder.Get(th)
+		aside := placeholderAside(th, t.Align, focus)
 		if a := t.phSwap.wasShown(); a > 0 {
 			ph := t.phWas.shape(faceIn(t.Face, th), t.phSwap.was, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, a))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance)+aside, y), faded(ink, a))
 		}
 		if t.Placeholder != "" {
 			ph := t.phRun.shape(faceIn(t.Face, th), t.Placeholder, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, t.phSwap.nowShown()))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance)+aside, y),
+				faded(ink, t.phSwap.nowShown()))
 		}
 	}
 
@@ -797,6 +806,20 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		w := FieldCaretWidth.Get(th)
 		p.RRect(geom.Rc(x+t.caretAt.Value()-w/2, y, w, run.Height()), w/2, paint.Solid(c))
 	}
+}
+
+// placeholderAside is how far a placeholder stands aside from the caret of an empty field set as align, focus of the
+// way to having the keyboard: the caret's half width and [FieldPlaceholderGap], after the caret at the start and
+// before it at the end. A placeholder in the middle has the caret in its middle and keeps its place.
+func placeholderAside(th *theme.Live, align text.Align, focus float32) float32 {
+	if align == text.AlignCenter {
+		return 0
+	}
+	aside := (FieldCaretWidth.Get(th)/2 + FieldPlaceholderGap.Get(th)) * min(max(focus, 0), 1)
+	if align == text.AlignEnd {
+		return -aside
+	}
+	return aside
 }
 
 // hintGone is how faint the key hint is when it counts as gone: it draws no more and lets its room go.

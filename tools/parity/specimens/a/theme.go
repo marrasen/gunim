@@ -82,6 +82,7 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuCaptionFont, text.Inter(text.SemiBold, false)),
 		theme.Set(widget.MenuCaptionTracking, 0.04),
 		theme.Set(widget.MenuCaptionUpper, true),
+		theme.Set(widget.CompleteTriggerInk, cAccentInk),
 		theme.Set(widget.PaletteHint, cInk3),
 		theme.Set(widget.PaletteRowHeight, 36),
 		theme.Set(widget.PaletteQueryHeight, 48),

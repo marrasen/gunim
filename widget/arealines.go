@@ -218,15 +218,42 @@ func (t *areaText) Index(pt geom.Point) int {
 
 // Paint draws the lines p shows, with the text's top-left at topLeft.
 func (t *areaText) Paint(p *paint.Painter, topLeft geom.Point, c color.NRGBA) {
+	t.PaintMarked(p, topLeft, c, 0, 0, c)
+}
+
+// PaintMarked draws the lines p shows as Paint does, with runes start to end in mark.
+func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, start, end int, mark color.NRGBA) {
 	seen, cull := p.Visible()
 	from, to := t.shown(p, topLeft)
 	for n := from; n < to; n++ {
-		run, _, at := t.line(n)
+		run, base, at := t.line(n)
 		at = topLeft.Add(at)
 		if h := run.Height(); cull && (at.Y+2*h < seen.Min.Y || at.Y-h > seen.Max.Y) {
 			continue
 		}
-		run.Paint(p, at, c)
+		s0, s1 := max(start, run.Start+base), min(end, run.End+base)
+		if s0 >= s1 {
+			run.Paint(p, at, c)
+			continue
+		}
+		x0, x1 := run.CaretX(s0-base), run.CaretX(s1-base)
+		paintSplit(p, run, at, c, mark, min(x0, x1), max(x0, x1))
+	}
+}
+
+// paintSplit draws run with the top-left of its box at at, the glyphs that start from x0 to x1 in mark and the rest
+// in c. The glyphs run left to right on screen, so those are one stretch of them.
+func paintSplit(p *paint.Painter, run text.Run, at geom.Point, c, mark color.NRGBA, x0, x1 float32) {
+	const eps = 0.01
+	gs := run.Glyphs
+	lo := sort.Search(len(gs), func(g int) bool { return gs[g].At.X >= x0-eps })
+	hi := sort.Search(len(gs), func(g int) bool { return gs[g].At.X >= x1-eps })
+	for _, part := range []struct {
+		gs  []paint.Glyph
+		ink color.NRGBA
+	}{{gs[:lo], c}, {gs[lo:hi], mark}, {gs[hi:], c}} {
+		run.Glyphs = part.gs
+		run.Paint(p, at, part.ink)
 	}
 }
 
