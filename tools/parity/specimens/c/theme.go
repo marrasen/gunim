@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
@@ -91,6 +92,8 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuRowHeight, 32),
 		theme.Set(widget.MenuRowPadding, 10),
 		theme.Set(widget.MenuDanger, cRed),
+		theme.Set(widget.MenuCheckInk, cAccentInk),
+		theme.Set(widget.ButtonChevron, cInk3),
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),
@@ -141,6 +144,16 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ToastSuccessInk, cGreen),
 		theme.Set(widget.ToastWarningInk, cAmber),
 		theme.Set(widget.ToastErrorInk, cRed),
+		theme.Set(widget.ToastFill, cRaised),
+		theme.Set(widget.ToastHover, cMenu),
+		theme.Set(widget.ToastEdge, cMenuLine),
+		theme.Set(widget.ToastBodyInk, cInk2),
+		theme.Set(widget.ToastBodySize, 12.5),
+		theme.Set(widget.ToastCloseInk, cInk3),
+		theme.Set(widget.ToastShadows, []paint.Shadow{
+			{Offset: geom.Pt(0, 10), Blur: 28, Color: rgba(0, 0, 0, 0.45)},
+			{Offset: geom.Pt(0, 2), Blur: 6, Color: rgba(0, 0, 0, 0.25)},
+		}),
 		theme.Set(widget.CardPadding, geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}),
 		theme.Set(widget.SliderRowInk, cInk2),
 		theme.Set(widget.SliderRowActive, cAccentSoft),

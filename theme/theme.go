@@ -218,6 +218,14 @@ func LazyChoice[T any](key string, def func() T) Token[T] {
 	return t
 }
 
+// Blended declares a token for a value no codec holds, such as a list of shadows: through a switch, blend draws it
+// from the old value and the new, p running from 0 to 1. blend(from, to, 1) must be to. Its kind is [KindOther].
+func Blended[T any](key string, def T, blend func(from, to T, p float32) T) Token[T] {
+	t := declare(key, def, anim.Codec[T]{}, KindOther)
+	t.blend = blend
+	return t
+}
+
 // halfway is a choice's blend: a switch changes it whole, halfway through.
 func halfway[T any](from, to T, p float32) T {
 	if p < 0.5 {

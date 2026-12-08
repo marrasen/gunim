@@ -25,7 +25,7 @@ var bothThemes = map[string]bool{
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
-	"button.ink": true, "menu.hot.ink": true,
+	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
@@ -65,6 +65,10 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
+	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
+	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
 	// The focus rings' inks, which follow Accent unless a theme sets them.
 	"focus.ink": true, "focus.group.ink": true,
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.

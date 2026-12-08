@@ -2638,6 +2638,8 @@ type UI struct {
 	// last time it was published.
 	aids  uint64
 	byAID map[*state]map[uint64]*state
+	// aFocus is the node the tree being gathered says has the focus; see accessFocus.
+	aFocus *state
 	// focusMoved is set when focus moves, until the tree has told
 	// assistive technology.
 	focusMoved bool
@@ -4249,6 +4251,7 @@ func (u *UI) reap(s *state) {
 	for _, k := range s.kids {
 		if k.presence == Exiting && k.settled {
 			u.forget(k)
+			s.lost = u.seq
 			continue
 		}
 		u.reap(k)

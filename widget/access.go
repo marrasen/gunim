@@ -33,6 +33,10 @@ func (b *Button) Access() access.Info {
 // state is the button's state: active, disabled, both or neither.
 func (b *Button) state() access.State {
 	st := activeState(b.Active) | b.accessState()
+	if b.Chevron {
+		// The chevron says the button opens a menu or a list.
+		st |= access.StateExpandable | access.StateHasPopup
+	}
 	if b.opened {
 		// What the button opened shows.
 		st |= access.StateHasPopup | access.StateExpanded
