@@ -57,6 +57,7 @@ func appTheme() theme.Theme {
 		theme.Set(theme.Scale, 0),
 		theme.Set(widget.Background, cWin),
 		theme.Set(widget.Ink, cInk),
+		theme.Set(widget.SectionChevronInk, cInk3),
 		theme.Set(widget.Accent, cAccent),
 		theme.Set(widget.TextSize, 13),
 		theme.Set(widget.IconStroke, 1.75),

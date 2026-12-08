@@ -26,12 +26,20 @@ var bothThemes = map[string]bool{
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
+	"form.label.ink": true,
+	"chip.ink":       true, "chip.cross.hover": true,
+	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
+	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
+	// A grid's mark line follows Accent, and its fill is clear, unless a theme sets them.
+	"grid.mark.fill": true,
+	// The type-ahead chip's colours, which follow MenuFill, MenuBorder, MenuHint and Ink unless a theme sets them.
+	"typeahead.fill": true, "typeahead.edge": true, "typeahead.hint": true, "typeahead.ink": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.
@@ -50,6 +58,12 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A list's selection and a tile grid's hover, selection, cursor, ring and check, which follow the row tokens,
+	// Accent and CheckMark unless a theme sets them.
+	"list.selected": true, "tiles.hover": true, "tiles.selected": true, "tiles.cursor": true, "tiles.ring": true,
+	"tiles.check": true, "tiles.check.ink": true,
+	// A lifted row's fill, edge and landing mark, made from Background and Ink unless a theme sets them.
+	"reorder.lift": true, "reorder.lift.edge": true, "reorder.slot": true,
 	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
 	// theme sets it.
 	"histogram.edge": true, "progress.fill": true,
@@ -85,6 +99,8 @@ var bothThemes = map[string]bool{
 	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
 	"window.close.pressed": true, "window.close.hot.ink": true, "titlebar.title.ink": true, "titlebar.rule": true,
 	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
+	// A section header's chevron and fills, which follow Ink unless a theme sets them.
+	"section.chevron.ink": true, "section.hover": true, "section.press": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
 	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's

@@ -106,6 +106,10 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ColorPickerCheckLight, hex("#3a3f4b")),
 		theme.Set(widget.ColorPickerCheckDark, hex("#262a33")),
 		theme.Set(widget.PinDotEdge, cLineStrong),
+		theme.Set(widget.FormLabelInk, cInk2),
+		theme.Set(widget.FormLabelFont, text.Inter(text.Medium, false)),
+		theme.Set(widget.FormRowGap, 14),
+		theme.Set(widget.FormLabelGap, 16),
 	)
 }
 

@@ -89,8 +89,8 @@ func wholeRect(r geom.Rect) bool {
 
 // tickPopup has p's window report its last frame shown, so it takes the next, as a window on a display does.
 func tickPopup(p *gunim.Popup) {
-	if p != nil && p.Offscreen() != nil {
-		p.Offscreen().Tick()
+	if p != nil {
+		p.Tick()
 	}
 }
 
