@@ -85,7 +85,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// Grounds.
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
-			ColorPickerCheckLight, KeyboardFill),
+			ColorPickerCheckLight, KeyboardFill, DropZoneFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		set(c.ButtonText, ButtonInk),
 		// Text, lines and status.
@@ -98,10 +98,11 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
-		set(c.GrayText, Placeholder),
+		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
 		// Edges ring every control that has one, so each shows where it is.
-		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge),
+		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
+			DropZoneEdge),
 		set(c.WindowText, ButtonQuietInk),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
