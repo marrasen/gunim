@@ -26,6 +26,8 @@ var bothThemes = map[string]bool{
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true,
+	// A link's inks, which follow LinkInk unless a theme sets them.
+	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
@@ -57,6 +59,11 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// The focus rings' inks, which follow Accent unless a theme sets them.
+	"focus.ink": true, "focus.group.ink": true,
+	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
+	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
+	"field.disabled.edge": true, "number.step.line": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

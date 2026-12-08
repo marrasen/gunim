@@ -76,14 +76,14 @@ func (t *TextField) Access() access.Info {
 		value = t.Text()
 	}
 	return t.accessHeld(access.Info{Role: access.RoleTextField, Name: t.accessName(t.Placeholder), Hint: true, Value: value,
-		State: access.StateEditable | t.accessState()})
+		Description: t.Problem, State: access.StateEditable | t.accessState()})
 }
 
 // Access implements [gunim.Accessible].
 func (a *TextArea) Access() access.Info {
 	return a.accessHeld(access.Info{
 		Role: access.RoleTextField, Name: a.accessName(a.Placeholder), Hint: true, Value: a.textString(),
-		State: access.StateEditable | access.StateMultiline | a.accessState(),
+		Description: a.Problem, State: access.StateEditable | access.StateMultiline | a.accessState(),
 	})
 }
 

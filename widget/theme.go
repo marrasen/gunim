@@ -7,6 +7,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
@@ -32,7 +33,16 @@ var (
 	MonoFont       = theme.LazyChoice("text.font.mono", text.DejaVuSansMono)
 	// CodeFill is the fill behind code in text, and QuoteBar the bar beside a quote.
 	CodeFill = theme.Color("text.code.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
-	QuoteBar = theme.Color("text.quote.bar", color.NRGBA{R: 0x4a, G: 0x50, B: 0x60, A: 0xff})
+	// InlineCodeEdge is the line inside the chip behind inline code, InlineCodeEdgeWidth wide, and InlineCodeRadius rounds the
+	// chip. InlineCodePadding's Left and Right are room beside the code, in its line; its Top and Bottom are how far
+	// the chip reaches past the code's letters, taking no room. InlineCodeScale sizes inline code against the text
+	// round it, for a monospace face that looks larger than the text's at one size.
+	InlineCodeEdge      = theme.Color("text.code.edge", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
+	InlineCodeEdgeWidth = theme.Length("text.code.edge.width", 1)
+	InlineCodeRadius    = theme.Length("text.code.radius", 4)
+	InlineCodePadding   = theme.Insets("text.code.padding", geom.Insets{Top: 1, Right: 5, Bottom: 1, Left: 5})
+	InlineCodeScale     = theme.Number("text.code.scale", 0.92)
+	QuoteBar            = theme.Color("text.quote.bar", color.NRGBA{R: 0x4a, G: 0x50, B: 0x60, A: 0xff})
 
 	// Quick is the motion for direct feedback: hover, press, focus.
 	Quick = theme.Spring("motion.quick", anim.Snappy)
@@ -234,7 +244,9 @@ func Light() theme.Theme {
 		theme.Set(Gap, 12),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FieldFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
-		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x1c}),
+		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x0c}),
+		theme.Set(FieldError, color.NRGBA{R: 0xd0, G: 0x3a, B: 0x35, A: 0xff}),
+		theme.Set(FieldErrorInk, color.NRGBA{R: 0xc0, G: 0x30, B: 0x2a, A: 0xff}),
 		theme.Set(SegmentedTrack, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(FieldBorder, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(TabCountFill, color.NRGBA{A: 0x0f}),
@@ -273,6 +285,7 @@ func Light() theme.Theme {
 		theme.Set(ToolbarBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ToolbarShadow, color.NRGBA{A: 0x28}),
 		theme.Set(CodeFill, color.NRGBA{A: 0x0b}),
+		theme.Set(InlineCodeEdge, color.NRGBA{A: 0x14}),
 		theme.Set(QuoteBar, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		// The window's chrome.
 		theme.Set(MenubarFill, color.NRGBA{R: 0xe1, G: 0xe5, B: 0xec, A: 0xff}),
@@ -409,18 +422,50 @@ var (
 
 // Text field tokens.
 var (
-	FieldFill    = theme.Color("field.fill", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
-	FieldBorder  = theme.Color("field.border", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
-	Selection    = theme.Color("field.selection", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x55})
-	Placeholder  = theme.Foreground("field.placeholder", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
-	FieldHeight  = theme.TextRow("field.height", 36)
-	FieldWidth   = theme.Length("field.width", 240)
-	FieldPadding = theme.Length("field.padding", 10)
-	FieldRadius  = theme.Length("field.radius", 8)
+	FieldFill   = theme.Color("field.fill", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
+	FieldBorder = theme.Color("field.border", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	Selection   = theme.Color("field.selection", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x55})
+	// SelectionRadius rounds a selection's two ends; where it runs on to another line its corners are square.
+	SelectionRadius = theme.Length("field.selection.radius", 2)
+	Placeholder     = theme.Foreground("field.placeholder", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	FieldHeight     = theme.TextRow("field.height", 36)
+	FieldWidth      = theme.Length("field.width", 240)
+	FieldPadding    = theme.Length("field.padding", 10)
+	FieldRadius     = theme.Length("field.radius", 8)
+	// FieldBorderWidth is how wide the field's edge is, drawn inside it. FieldBorderHover is the edge's colour while
+	// the pointer is over the field. Unset, it is [FieldBorder] an eighth of the way to [Ink].
+	FieldBorderWidth = theme.Length("field.border.width", 1)
+	FieldBorderHover = theme.Color("field.border.hover", color.NRGBA{R: 0x4c, G: 0x53, B: 0x64, A: 0xff})
+	// FieldFocusHalo is the soft band round a field that has the keyboard, FieldFocusWidth wide, outside its
+	// edge, as CSS's box-shadow: 0 0 0 3px. The edge turns [Accent] under it. Unset, it is the accent at 28%.
+	FieldFocusHalo  = theme.Color("field.focus.halo", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x47})
+	FieldFocusWidth = theme.Length("field.focus.width", 3)
+	// FieldError is the edge of a field with a Problem, FieldErrorHalo its halo while it has the keyboard (unset,
+	// FieldError at 25%), and
+	// FieldErrorInk the colour of the problem's words and icon under and in the field. FieldErrorSize is the size of
+	// those words, and FieldErrorGap the room above them.
+	FieldError     = theme.Color("field.error", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	FieldErrorHalo = theme.Color("field.error.halo", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x40})
+	FieldErrorInk  = theme.Foreground("field.error.ink", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	FieldErrorSize = theme.FontSize("field.error.size", 12)
+	FieldErrorGap  = theme.Length("field.error.gap", 6)
+	// FieldErrorIcon is the alert a field with a Problem shows at its end. Nil shows none.
+	FieldErrorIcon = theme.Choice("field.error.icon", icon.CircleAlert)
+	// FieldDisabledFill and FieldDisabledEdge are the fill and the edge of a disabled field, which stay whole while
+	// what it holds fades faint. Unset, the fill is [FieldFill] a little toward [Ink], and the edge [FieldBorder]
+	// part way to FieldFill, quieter than an enabled field's.
+	FieldDisabledFill = theme.Color("field.disabled.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
+	FieldDisabledEdge = theme.Color("field.disabled.edge", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
+	// FieldCaretWidth is how wide the caret is.
+	FieldCaretWidth = theme.Length("field.caret.width", 1.5)
+	// FieldLine is the distance from one line's top to the next's in a text area, as CSS's line-height in px. Zero
+	// keeps the face's own spacing. A [TextArea]'s LineHeight wins over it.
+	FieldLine = theme.Length("field.line", 0)
 	// FieldPressed tints a number field while it is pressed or dragged
-	// to change its value. It is laid over the field's fill, so a
-	// see-through colour keeps the fill showing through.
-	FieldPressed = theme.Color("field.pressed", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x30})
+	// to change its value, as its edge turns [Accent]. It is laid over
+	// the field's fill, so a see-through colour keeps the fill showing
+	// through.
+	FieldPressed = theme.Color("field.pressed", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x10})
 	// Caret is the motion the caret and the selection glide with.
 	// Make it very stiff for a caret that jumps.
 	Caret = theme.Spring("motion.caret", anim.Spring{Response: 0.09, Damping: 1})
@@ -587,6 +632,24 @@ var (
 	// FocusRadius rounds the focus ring round a control with no corners of its own, such as a link or a tab's
 	// title.
 	FocusRadius = theme.Length("focus.radius", 5)
+	// FocusInk colours the focus ring round a control, and the fainter ring round a group that has the keyboard.
+	// Unset, it is [Accent].
+	FocusInk = theme.Color("focus.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// FocusWidth is how wide the focus ring is, and FocusGap how far it stands out from the control's edge, as CSS's
+	// outline-width and outline-offset.
+	FocusWidth = theme.Length("focus.width", 2)
+	FocusGap   = theme.Length("focus.gap", 2)
+	// FocusPad is how far the ring stands out from text that has no box round it, such as a link, on top of
+	// FocusGap.
+	FocusPad = theme.Length("focus.pad", 2)
+	// FocusGroupInk colours the ring round a group or a view with a cursor of its own that has the keyboard
+	// ([GroupRing]). Unset, it is [FocusInk] at 40%, so it stays quieter than the ring of the control inside it.
+	// FocusGroupWidth is how wide that ring is, and FocusGroupGap how far inside the view's edge it stands.
+	// FocusGroupRadius rounds it where the view gives no radius of its own, as a table or a grid does.
+	FocusGroupInk    = theme.Color("focus.group.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x66})
+	FocusGroupWidth  = theme.Length("focus.group.width", 1)
+	FocusGroupGap    = theme.Length("focus.group.gap", 0)
+	FocusGroupRadius = theme.Length("focus.group.radius", 0)
 )
 
 // HeroMotion is the motion a [Hero] flies with.

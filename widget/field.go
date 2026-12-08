@@ -21,7 +21,10 @@ import (
 // in text that mixes directions the caret moves the way the key points.
 // The caret and the selection glide to where they go with the theme's
 // [Caret] motion, the text slides sideways to keep the caret in view,
-// and focus grows a ring around the field.
+// and focus lights the field's edge in the accent colour with a soft
+// halo round it. The edge lights as the pointer comes over the field,
+// and turns red, with the words of Problem under the field, while it
+// has a problem.
 //
 // While the field has focus, keys pressed without Ctrl, Alt or Super
 // stop at it, so typing never sets off a window's shortcuts. The
@@ -90,6 +93,11 @@ type TextField struct {
 	// column of numbers lines up on the right. Text longer than the
 	// field scrolls as it always does.
 	Align text.Align
+	// Problem, when set, says what is wrong with the text, such as "Enter a whole address.": the field's edge turns
+	// [FieldError], an alert shows at its end, and the words show under the field in [FieldErrorInk], where its
+	// height leaves room. The field grows to hold them, and shrinks back as Problem is cleared. A screen reader reads
+	// them as the field's description.
+	Problem string
 
 	editor
 
@@ -110,15 +118,32 @@ type TextField struct {
 	// the caret meanwhile. A number field's drag sets them.
 	pressed   *anim.Float
 	caretless bool
+	// unit is written after the text in the placeholder's colour, apart from what is typed, as a number's unit.
+	// steps, when set, are a number field's steppers at the end of the field.
+	unit  string
+	steps *numberSteps
 	// phSwap fades the placeholder from the words before to new ones,
 	// and phWas is the one before, shaped.
 	phSwap *textSwap
 	phWas  shapedText
 
-	// size is the field's size at its last layout, lead and trail the room before and after the text, and shift
-	// how far Align moves text shorter than the field from its start.
-	size               geom.Size
-	lead, trail, shift float32
+	// trouble is the Problem shown, and below the room its words take under the field at the last layout.
+	trouble fieldProblem
+	below   float32
+	// stepsW, alertW and unitW are the room the steppers, the alert and the unit take at the last layout.
+	stepsW, alertW, unitW float32
+	// caretW is the caret's width at the last layout.
+	caretW float32
+	// phRun, ghostRun and unitRun are the placeholder, the ghost and the unit, shaped once.
+	phRun, ghostRun, unitRun shapedText
+
+	// size is the field's size at its last layout, and lead and trail the room before and after the text. trailAt
+	// glides to trail, so text that Align puts against the end or in the middle glides as parts after it, such as
+	// a problem's alert, come and go; trailSet says it has been put there once.
+	size        geom.Size
+	lead, trail float32
+	trailAt     *anim.Float
+	trailSet    bool
 	// line is the text as shaped, kept up as it changes; dots are the
 	// dots a secret shows in its place, and wasSecret whether the line
 	// holds them.
@@ -148,8 +173,10 @@ func NewTextField() *TextField {
 		flash:    anim.NewFloat(0),
 		clearOn:  anim.NewFloat(0),
 		clearHot: anim.NewFloat(0),
-
-		phSwap: newTextSwap(),
+		trailAt:  anim.NewFloat(0),
+		trouble:  newFieldProblem(),
+		caretW:   FieldCaretWidth.Default(),
+		phSwap:   newTextSwap(),
 	}
 	t.changed = func(u *gunim.UI) {
 		if t.OnChange != nil {
@@ -167,19 +194,25 @@ func (t *TextField) TakesText() bool { return true }
 func (t *TextField) TextCaret() geom.Rect {
 	h := t.line.Height()
 	y := (t.size.H - h) / 2
-	return geom.Rc(t.origin()+t.caretAt.Value(), y, 1.5, h)
+	return geom.Rc(t.origin()+t.caretAt.Value(), y, t.caretW, h)
 }
 
 // caretRect returns where a caret before rune i would stand, in the
 // field's space.
 func (t *TextField) caretRect(i int) geom.Rect {
 	h := t.line.Height()
-	return geom.Rc(t.origin()+t.line.CaretX(i), (t.size.H-h)/2, 1.5, h)
+	return geom.Rc(t.origin()+t.line.CaretX(i), (t.size.H-h)/2, t.caretW, h)
 }
 
 // origin returns where the text starts, in the field's space: after
 // the room before it, moved by Align and by the scroll.
-func (t *TextField) origin() float32 { return t.lead + t.shift - t.scroll.Value() }
+func (t *TextField) origin() float32 { return t.lead + t.shift() - t.scroll.Value() }
+
+// shift returns how far Align moves text shorter than the field from its start, in the room after the text as it
+// glides.
+func (t *TextField) shift() float32 {
+	return alignShift(t.Align, t.size.W-t.lead-t.trailAt.Value()-t.line.Advance)
+}
 
 // hostIndex returns the rune a press at p in the field's space is before.
 func (t *TextField) hostIndex(p geom.Point, u *gunim.UI) int { return t.indexAt(p, u) }
@@ -224,7 +257,8 @@ const flashTime = 700 * time.Millisecond
 // Step implements [gunim.Animator].
 func (t *TextField) Step(dt time.Duration) bool {
 	moving := false
-	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot} {
+	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot,
+		t.trailAt} {
 		if a.Step(dt) {
 			moving = true
 		}
@@ -234,8 +268,14 @@ func (t *TextField) Step(dt time.Duration) bool {
 	if t.phSwap.Step(dt) || c {
 		moving = true
 	}
+	if t.trouble.step(dt) {
+		moving = true
+	}
 	return t.blink.step(dt) || moving
 }
+
+// SizeMoved implements [gunim.SizeMover]: the field grows and shrinks as the words of a problem come and go.
+func (t *TextField) SizeMoved() geom.Size { return geom.Sz(0, t.trouble.grew) }
 
 // Handle implements [gunim.Handler].
 func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
@@ -309,8 +349,12 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		t.set(t.indexAt(e.Pos, u), true)
+	case input.PointerEnter:
+		t.hover.Animate(1, Quick.Get(u.Theme()))
+		return false
 	case input.PointerLeave:
 		t.clearHot.Animate(0, Settle.Get(u.Theme()))
+		t.hover.Animate(0, Settle.Get(u.Theme()))
 		return false
 	case input.PointerUp:
 		t.held = false
@@ -388,9 +432,17 @@ func (t *TextField) clearable() bool {
 // TakesEscape implements [gunim.EscapeTaker]: while Escape clears the text.
 func (t *TextField) TakesEscape(*gunim.UI) bool { return t.clearable() }
 
-// overClear reports whether p, in the field's space, is on the X, which stands before the eye where there is one.
+// overClear reports whether p, in the field's space, is on the X, which stands after the alert and before the eye
+// where there are those.
 func (t *TextField) overClear(p geom.Point) bool {
-	return t.clearable() && t.fits.clear && p.X >= t.size.W-t.trail && (!t.eyeOn || p.X < t.eyeX)
+	if !t.clearable() || !t.fits.clear || p.Y > t.size.H {
+		return false
+	}
+	end := t.size.W - t.stepsW
+	if t.eyeOn {
+		end = t.eyeX
+	}
+	return p.X >= t.size.W-t.trail+t.unitW+t.alertW && p.X < end
 }
 
 // clear empties the field as typing would, sending OnChange.
@@ -400,23 +452,28 @@ func (t *TextField) clear(u *gunim.UI) {
 }
 
 // fieldFits says which of the parts round the text fit in the field.
-type fieldFits struct{ icon, clear, eye bool }
+type fieldFits struct{ icon, clear, eye, alert, steps bool }
 
 // fit picks the parts round the text that fit in width w, so each stays inside the field and leaves the text room
-// for an icon's width. A narrow field drops the X first, then the leading icon, then the eye.
+// for an icon's width. A narrow field drops the X first, then the problem's alert, the leading icon, the eye and the
+// steppers.
 func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
-	fits := fieldFits{icon: t.Icon != nil, clear: t.Clearable, eye: t.wantsEye()}
+	fits := fieldFits{icon: t.Icon != nil, clear: t.Clearable, eye: t.wantsEye(), steps: t.steps != nil,
+		alert: t.trouble.words != "" && t.steps == nil && FieldErrorIcon.Get(th) != nil}
 	need := func() float32 {
-		n := 2*pad + IconSize.Get(th)
-		for _, on := range []bool{fits.icon, fits.clear, fits.eye} {
+		n := 2*pad + IconSize.Get(th) + t.unitWidth(th)
+		for _, on := range []bool{fits.icon, fits.clear, fits.eye, fits.alert} {
 			if on {
 				n += part
 			}
 		}
+		if fits.steps {
+			n += NumberStepWidth.Get(th)
+		}
 		return n
 	}
-	for _, drop := range []*bool{&fits.clear, &fits.icon, &fits.eye} {
+	for _, drop := range []*bool{&fits.clear, &fits.alert, &fits.icon, &fits.eye, &fits.steps} {
 		if need() <= w {
 			break
 		}
@@ -425,20 +482,31 @@ func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 	return fits
 }
 
-// room returns the room before the text, for the icon, and after it, for the X and the eye, as fit chose them.
+// room returns the room before the text, for the icon, and after it, for the unit, the alert, the X, the eye and the
+// steppers, as fit chose them.
 func (t *TextField) room(th *theme.Live) (lead, trail float32) {
-	pad := FieldPadding.Get(th)
-	lead, trail = pad, pad
+	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
+	lead, trail = pad, pad+t.unitWidth(th)
 	if t.fits.icon {
-		lead += IconSize.Get(th) + IconGap.Get(th)
+		lead += part
 	}
-	if t.fits.clear {
-		trail += IconSize.Get(th) + IconGap.Get(th)
+	for _, on := range []bool{t.fits.alert, t.fits.clear, t.fits.eye} {
+		if on {
+			trail += part
+		}
 	}
-	if t.fits.eye {
-		trail += IconSize.Get(th) + IconGap.Get(th)
+	if t.fits.steps {
+		trail += NumberStepWidth.Get(th)
 	}
 	return lead, trail
+}
+
+// unitWidth is how wide the unit is, written after the text.
+func (t *TextField) unitWidth(th *theme.Live) float32 {
+	if t.unit == "" {
+		return 0
+	}
+	return t.unitRun.shape(faceIn(t.Face, th), t.unit, TextSize.Get(th)).Advance
 }
 
 // fieldNav navigates a field's one line.
@@ -491,16 +559,35 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if t.Height.Key() != "" {
 		h = t.Height.Get(th)
 	}
-	own := c.Constrain(geom.Sz(w, h))
-	t.size = own
+	t.trouble.follow(t.Problem, t.laid, th)
 	t.follow(th)
+	whole := c.Constrain(geom.Sz(w, h+t.trouble.below()))
+	// The words of a problem take the room under the field that the constraints leave.
+	t.below = min(t.trouble.below(), max(whole.H-h, 0))
+	own := geom.Sz(whole.W, whole.H-t.below)
+	t.size = own
+	t.caretW = FieldCaretWidth.Get(th)
 	t.fits = t.fit(th, own.W)
+	t.stepsW, t.alertW, t.unitW = 0, 0, t.unitWidth(th)
+	if t.fits.steps {
+		t.stepsW = NumberStepWidth.Get(th)
+	}
+	if t.fits.alert {
+		t.alertW = IconSize.Get(th) + IconGap.Get(th)
+	}
 	t.layEye(kids, f, own, th)
 	t.phSwap.set(t.Placeholder, "", geom.Size{}, th, false)
 
 	// Aim the caret, the selection and the scroll. Each glides there.
 	run := t.run(th)
 	t.lead, t.trail = t.room(th)
+	switch {
+	case !t.trailSet:
+		t.trailAt.Jump(t.trail)
+		t.trailSet = true
+	case t.trailAt.Target() != t.trail:
+		t.trailAt.Animate(t.trail, Quick.Get(th))
+	}
 	inner := own.W - t.lead - t.trail
 	if on := anim.OnOff(t.clearable() && t.fits.clear); on != t.clearOn.Target() {
 		if on == 1 {
@@ -529,70 +616,78 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	scroll = max(0, min(scroll, run.Advance-inner))
 	t.aim(t.scroll, scroll, motion)
-	t.shift = alignShift(t.Align, inner-run.Advance)
 	t.edited = false
 	t.placeHandles(t)
-	return own
+	return whole
 }
 
 // Paint implements [gunim.Node].
 func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	defer t.faint(p, box)()
 	th := f.Theme
 	focus := t.focus.Value()
-	r := geom.Rect{Max: box.Point()}
-	radius := FieldRadius.Get(th)
-	border := anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Accent.Get(th), min(focus, 1))
-	fill := FieldFill.Get(th)
+	field := geom.Sz(box.W, max(box.H-t.below, 0))
+	look := fieldLook{hover: t.hover.Value(), focus: focus, problem: t.trouble.shown(), dim: t.dim.Value(),
+		flash: t.flash.Value()}
 	if t.pressed != nil {
-		if lit := min(max(t.pressed.Value(), 0), 1); lit > 0 {
-			tint := FieldPressed.Get(th)
-			a := float32(tint.A) / 0xff
-			tint.A = 0xff
-			fill = anim.Mix(anim.ColorCodec, fill, tint, a*lit)
-			border = anim.Mix(anim.ColorCodec, border, Accent.Get(th), lit)
-		}
+		look.pressed = t.pressed.Value()
 	}
-	if lit := min(max(t.flash.Value(), 0), 1); lit > 0 {
-		fill = anim.Mix(anim.ColorCodec, fill, Accent.Get(th), 0.35*lit)
-		border = anim.Mix(anim.ColorCodec, border, Accent.Get(th), lit)
-	}
-	p.RRectStroke(r, radius, paint.Solid(fill), paint.Stroke{Width: 1 + focus, Color: border})
+	paintFieldBox(p, th, geom.Rect{Max: field.Point()}, look)
+	defer t.faint(p, box)()
+	t.trouble.paint(p, th, field.H, box.W, box)
 
 	pad := FieldPadding.Get(th)
 	lead, trail := t.room(th)
 	s := IconSize.Get(th)
 	if t.fits.icon {
-		drawIcon(p, th, t.Icon, geom.Rc(pad, (box.H-s)/2, s, s), Placeholder.Get(th), 1)
+		drawIcon(p, th, t.Icon, geom.Rc(pad, (field.H-s)/2, s, s), Placeholder.Get(th), 1)
 	}
-	t.paintClear(p, th, box)
+	if t.fits.alert {
+		t.trouble.paintIcon(p, th, geom.Rc(field.W-trail+t.unitWidth(th)+IconGap.Get(th), (field.H-s)/2, s, s))
+	}
+	t.paintClear(p, th, field)
 	t.paintEye(p, kids)
-	inner := geom.Rect{Min: geom.Pt(lead-pad/2, 0), Max: geom.Pt(box.W-trail+pad/2, box.H)}
-	defer p.Layer(paint.LayerOpts{Bounds: inner, Opacity: 1, Clip: true})()
+	if t.steps != nil && t.fits.steps {
+		t.steps.paint(p, th, geom.Rect{Min: geom.Pt(field.W-t.stepsW, 0), Max: field.Point()})
+	}
 
 	run := t.run(th)
-	x := lead + t.shift - t.scroll.Value()
-	y := (box.H - run.Height()) / 2
+	x := lead + t.shift() - t.scroll.Value()
+	// The text and the unit keep to the room after them as it glides.
+	trail = max(t.trailAt.Value(), 0)
+	y := (field.H - run.Height()) / 2
+	if t.unit != "" {
+		// The unit follows the number, apart from it: in the placeholder's ink, and out of the caret's reach.
+		end := field.W - trail
+		u := t.unitRun.shape(faceIn(t.Face, th), t.unit, TextSize.Get(th))
+		u.Paint(p, geom.Pt(min(x+run.Advance, end), y), Placeholder.Get(th))
+	}
+	inner := geom.Rect{Min: geom.Pt(lead-pad/2, 0), Max: geom.Pt(field.W-trail+pad/2, field.H)}
+	if t.unit != "" {
+		// The text keeps clear of the unit.
+		inner.Max.X = field.W - trail + 0.5
+	}
+	defer p.Layer(paint.LayerOpts{Bounds: inner, Opacity: 1, Clip: true})()
+
 	if len(t.text) == 0 && len(t.preedit) == 0 {
 		ink := Placeholder.Get(th)
 		if a := t.phSwap.wasShown(); a > 0 {
 			ph := t.phWas.shape(faceIn(t.Face, th), t.phSwap.was, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, box.W-lead-trail-ph.Advance), y), faded(ink, a))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, a))
 		}
 		if t.Placeholder != "" {
-			ph := faceIn(t.Face, th).Shape(t.Placeholder, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, box.W-lead-trail-ph.Advance), y), faded(ink, t.phSwap.nowShown()))
+			ph := t.phRun.shape(faceIn(t.Face, th), t.Placeholder, TextSize.Get(th))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, t.phSwap.nowShown()))
 		}
 	}
 
 	if a, b := t.selA.Value(), t.selB.Value(); b-a > 0.5 && focus > 0 {
 		sel := Selection.Get(th)
 		sel.A = uint8(float32(sel.A) * min(focus, 1))
-		p.RRect(geom.Rc(x+a, y, b-a, run.Height()), 3, paint.Solid(sel))
+		p.RRect(geom.Rc(x+a, y, b-a, run.Height()), SelectionRadius.Get(th), paint.Solid(sel))
 	}
 	run.Paint(p, geom.Pt(x, y), Ink.Get(th), inner.Min.X-x, inner.Max.X-x)
 	if t.Ghost != "" && focus > 0.01 && t.atEnd() && !t.Secret {
-		ghost := faceIn(t.Face, th).Shape(t.Ghost, TextSize.Get(th))
+		ghost := t.ghostRun.shape(faceIn(t.Face, th), t.Ghost, TextSize.Get(th))
 		ghost.Paint(p, geom.Pt(x+run.Advance, y), Placeholder.Get(th))
 	}
 	if len(t.preedit) > 0 {
@@ -605,7 +700,8 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if focus > 0.01 && !t.caretless {
 		c := Accent.Get(th)
 		c.A = uint8(float32(c.A) * min(focus, 1) * t.blink.value())
-		p.RRect(geom.Rc(x+t.caretAt.Value()-0.75, y, 1.5, run.Height()), 0.75, paint.Solid(c))
+		w := FieldCaretWidth.Get(th)
+		p.RRect(geom.Rc(x+t.caretAt.Value()-w/2, y, w, run.Height()), w/2, paint.Solid(c))
 	}
 }
 
@@ -616,7 +712,7 @@ func (t *TextField) paintClear(p *paint.Painter, th *theme.Live, box geom.Size) 
 		return
 	}
 	s := IconSize.Get(th)
-	r := geom.Rc(box.W-t.trail+IconGap.Get(th), (box.H-s)/2, s, s)
+	r := geom.Rc(box.W-t.trail+t.unitWidth(th)+t.alertW+IconGap.Get(th), (box.H-s)/2, s, s)
 	ink := anim.Mix(anim.ColorCodec, Placeholder.Get(th), Ink.Get(th), min(max(t.clearHot.Value(), 0), 1))
 	ink.A = uint8(float32(ink.A) * min(on, 1))
 	defer p.Push(paint.Scale(0.5+0.5*on, r.Center()))()
