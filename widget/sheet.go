@@ -22,7 +22,9 @@ var (
 	SheetTop   = theme.Length("sheet.top", 24)
 	// SheetHalf is the share of the window's height a sheet stands at when half open.
 	SheetHalf = theme.Number("sheet.half", 0.5)
-	// SheetPadding is the room before the title and under the body.
+	// SheetPadding is the room before the title and under the body. Under a body the sheet holds in a scroll of its
+	// own, the room is in the scroll, after the last row: a body taller than the sheet is cut at the panel's edge,
+	// and scrolled to its end shows the room under it. A body that scrolls itself keeps the room outside it.
 	SheetPadding = theme.Length("sheet.padding", 16)
 	// SheetBodyPadding is the room round the body, inside the panel: at its sides as much as before the title, so
 	// the body's rows line up with it.
@@ -465,11 +467,20 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	in := SheetBodyPadding.Get(th)
 	bodyW := max(w-in.Left-in.Right, 0)
 	body, hasBody := s.bodyKid(kids)
-	var natural float32
-	if hasBody {
-		natural = body.Layout(gunim.Constraints{Max: geom.Sz(bodyW, 0)}).H + in.Top + in.Bottom
+	// The room under the body: inside the sheet's own scroll, which then runs to the panel's edge, and outside a
+	// body that scrolls itself.
+	under := in.Bottom + s.pad
+	inside := hasBody && s.scroll != nil && s.held() == s.scroll
+	if inside {
+		if room := (geom.Insets{Bottom: under}); s.scroll.Padding.Key() == "" || s.scroll.Padding.Default() != room {
+			s.scroll.Padding = theme.Fixed(room)
+		}
+		under = 0
 	}
-	natural += s.header + s.pad
+	natural := s.header + s.pad
+	if hasBody {
+		natural = s.header + body.Layout(gunim.Constraints{Max: geom.Sz(bodyW, 0)}).H + in.Top + under
+	}
 	s.top = max(min(natural, room-SheetTop.Get(th)), min(natural, s.header))
 	s.half = min(s.top, max(room*SheetHalf.Get(th), s.header))
 	rest := s.rest()
@@ -488,7 +499,7 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	h := max(s.pos.Value(), 0)
 	s.panel = geom.Rc(x, room-h, w, h+(size.H-room))
 	if hasBody {
-		view := max(max(h, rest)-s.header-s.pad-in.Top-in.Bottom, 0)
+		view := max(max(h, rest)-s.header-in.Top-under, 0)
 		body.Layout(gunim.Tight(geom.Sz(bodyW, view)))
 		body.Place(geom.Pt(x+in.Left, room-h+s.header+in.Top))
 	}

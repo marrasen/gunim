@@ -134,8 +134,7 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 		if e.Key != input.KeySpace || u.Focused() != n {
 			return false
 		}
-		t.squash.Retarget(1, Quick.Get(th))
-		t.squash.Animate(0, Bounce.Get(th))
+		t.keyPress(u, Bounce)
 		t.flip(n, u)
 	default:
 		return t.ringFollows(e, th)

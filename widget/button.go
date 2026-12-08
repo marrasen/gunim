@@ -57,7 +57,9 @@ type Button struct {
 	// button's fill and edge to [ButtonActiveFill] and [ButtonActiveEdge], [ButtonActiveHover] under the pointer. The
 	// look fades in and out with the theme's Quick motion.
 	Active bool
-	// Ghost leaves the fill clear until the pointer is over the button.
+	// Ghost leaves the fill clear until the pointer is over the button. A danger button with Ghost and a label takes
+	// [ButtonQuietDanger]'s colours, its red words on the ground and its faint red under the pointer, so its words
+	// read on a clear fill.
 	Ghost bool
 	// Chevron draws a chevron at the button's end, after the label, in [ButtonChevron], for a button that opens a
 	// menu or a list, as a [MenuButton] does. It turns over while the button holds its open look (SetOpen), and a
@@ -198,8 +200,7 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		// Keyboard activation runs the same squash, so the button
 		// looks pressed however it was reached.
-		b.squash.Retarget(1, Quick.Get(th))
-		b.squash.Animate(0, Bounce.Get(th))
+		b.keyPress(u, Bounce)
 		b.fire(u)
 	case input.FocusGained:
 		// In a group, the button with the keyboard is the one the group
@@ -354,8 +355,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		b.paintRing(p, r, radius, th)
 	}
 
-	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was)
-	rest, hover, ink, edgeTok := kindColours(b.is)
+	fromRest, fromHover, fromInk, fromEdge := kindColours(b.look(b.was))
+	rest, hover, ink, edgeTok := kindColours(b.look(b.is))
 	t := min(max(b.tone.Value(), 0), 1)
 	mix := func(from, to theme.Token[color.NRGBA]) color.NRGBA {
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)
@@ -666,6 +667,15 @@ func (b *Button) content(th *theme.Live) float32 {
 
 // toneTime is how long a button takes to fade into a new kind's colours.
 const toneTime = 350 * time.Millisecond
+
+// look is the kind whose colours a button of kind k takes: a danger button with Ghost and a label takes the quiet
+// danger colours, as the strong ink a danger button's fill carries would sit on the ground under its clear fill.
+func (b *Button) look(k ButtonKind) ButtonKind {
+	if k == ButtonDanger && b.Ghost && b.Label != "" {
+		return ButtonQuietDanger
+	}
+	return k
+}
 
 // kindColours returns the rest fill, hover fill, ink and edge of a kind.
 func kindColours(k ButtonKind) (rest, hover, ink, edge theme.Token[color.NRGBA]) {
