@@ -214,6 +214,12 @@ func (t *Table) RowRect(key Key) (geom.Rect, bool) {
 // Header returns the height of the column titles, as last laid out.
 func (t *Table) Header() float32 { return t.headH }
 
+// HeightFor returns how tall the table is in th to show that many rows whole under its titles, for a view that sizes
+// it to its rows.
+func (t *Table) HeightFor(rows int, th *theme.Live) float32 {
+	return TableHeaderHeight.Get(th) + float32(max(rows, 0))*TableRowHeight.Get(th)
+}
+
 // NewTable returns an empty table of columns.
 func NewTable(columns ...TableColumn) *Table {
 	t := &Table{Columns: columns, index: map[Key]int{}, marked: map[Key]bool{}, sorted: -1}

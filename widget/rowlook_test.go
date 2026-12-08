@@ -380,11 +380,11 @@ func TestRowInksComeFromALightThemesOwnColours(t *testing.T) {
 		what      string
 		got, want color.NRGBA
 	}{
-		{"hover", RowInk(RowHover, th), alpha(ink, 0x0f)},
+		{"hover", RowInk(RowHover, th), alpha(ink, 0x0d)},
 		{"selection", RowInk(RowSelect, th), alpha(accent, 0x24)},
-		{"selection without the keyboard", RowInk(RowSelectIdle, th), alpha(ink, 0x14)},
+		{"selection without the keyboard", RowInk(RowSelectIdle, th), alpha(ink, 0x24)},
 		{"cursor", RowInk(RowCursor, th), accent},
-		{"tree hover", fieldColor(TreeHover, th, rowHoverInk), alpha(ink, 0x0f)},
+		{"tree hover", fieldColor(TreeHover, th, rowHoverInk), alpha(ink, 0x0d)},
 		{"branch icon", colorOr(TreeBranch, Accent, th), accent},
 		{"header fill", headerLookIn(th).fill, alpha(ink, 0x08)},
 		{"header rule", headerLookIn(th).rule, alpha(ink, 0x17)},
@@ -411,7 +411,7 @@ func TestRowInksComeFromALightThemesOwnColours(t *testing.T) {
 	r.focus.Jump(1)
 	r.hot.Jump(1)
 	r.ring.Jump(1)
-	want := map[color.NRGBA]bool{alpha(ink, 0x0f): true, alpha(accent, 0x24): true, accent: true}
+	want := map[color.NRGBA]bool{alpha(ink, 0x0d): true, alpha(accent, 0x24): true, accent: true}
 	for _, op := range rrects(paintedIn(r, geom.Sz(400, 26), th)) {
 		c := op.Fill.Solid
 		if op.Stroke.Width > 0 {
@@ -527,5 +527,83 @@ func TestTheEmptyNodeFadesWithTheRows(t *testing.T) {
 	run(3)
 	if len(tr.Children()) != 2 || tr.blank.in.Value() != 1 {
 		t.Fatal("an empty tree shows no Empty node")
+	}
+}
+
+// A row's hover, its selection without the keyboard and its selection with it read apart in every theme, so a
+// window that lost the keyboard keeps its selection plain and the pointer's light never passes for it.
+func TestARowsHoverAndSelectionsReadApart(t *testing.T) {
+	ground := color.NRGBA{R: 0xfa, G: 0xf8, B: 0xf0, A: 0xff}
+	paper := theme.Make("paper",
+		theme.Set(Background, ground),
+		theme.Set(Ink, color.NRGBA{R: 0x20, G: 0x24, B: 0x30, A: 0xff}),
+		theme.Set(Accent, color.NRGBA{R: 0x00, G: 0x6e, B: 0x3c, A: 0xff}))
+	for name, th := range map[string]theme.Theme{"dark": Dark(), "light": Light(), "only base colours": paper} {
+		live := theme.NewLive(th)
+		bg := Background.Get(live)
+		hover := onGround(RowInk(RowHover, live), bg)
+		idle := onGround(RowInk(RowSelectIdle, live), bg)
+		sel := onGround(RowInk(RowSelect, live), bg)
+		for _, c := range []struct {
+			what string
+			a, b color.NRGBA
+			min  float64
+		}{
+			{"the hover and the ground", hover, bg, 1.04},
+			{"the selection without the keyboard and the hover", idle, hover, 1.15},
+			{"the selection and the hover", sel, hover, 1.06},
+		} {
+			if r := ratio(c.a, c.b); r < c.min {
+				t.Errorf("%s: %s are %.3f:1 apart, want %.2f:1 or more", name, c.what, r, c.min)
+			}
+		}
+	}
+}
+
+// A contrast theme fills a selected row with a tint of its highlight, the ring of the row the keys are on with the
+// highlight, and a row under the pointer with half that tint, so the selection reads above the hover.
+func TestAContrastThemeKeepsRowSelection(t *testing.T) {
+	for name, th := range contrastThemes() {
+		live := theme.NewLive(th)
+		c := blackContrast
+		if name == "Desert" {
+			c = desertContrast
+		}
+		for _, tok := range []theme.Token[color.NRGBA]{RowSelect, RowSelectIdle} {
+			under := onGround(RowInk(tok, live), c.Window)
+			if r := ratio(under, c.Window); r < 1.3 {
+				t.Errorf("%s: %s is %.2f:1 from the window, want 1.3:1 or more", name, tok.Key(), r)
+			}
+			for _, hover := range []color.NRGBA{RowInk(RowHover, live), fieldColor(TreeHover, live, rowHoverInk)} {
+				lit := onGround(hover, c.Window)
+				if ratio(under, c.Window) <= ratio(lit, c.Window) {
+					t.Errorf("%s: the hover %v reads as strong as %s %v", name, hover, tok.Key(), RowInk(tok, live))
+				}
+			}
+		}
+		if got := RowInk(RowCursor, live); got != c.Highlight {
+			t.Errorf("%s: the cursor is %v, want the highlight %v", name, got, c.Highlight)
+		}
+		if got := headerLookIn(live).rule; got != c.WindowText {
+			t.Errorf("%s: the title rule is %v, want the window text %v", name, got, c.WindowText)
+		}
+		if got := headerLookIn(live).fill; got.A != 0 {
+			t.Errorf("%s: the titles are filled with %v, want nothing", name, got)
+		}
+	}
+}
+
+// HeightFor is the height a table lays out to show that many rows under its titles.
+func TestATablesHeightForFitsItsRows(t *testing.T) {
+	var calls int
+	tb := rowTable(5, &calls)
+	th := theme.NewLive(Dark())
+	if got := tb.HeightFor(-1, th); got != TableHeaderHeight.Get(th) {
+		t.Errorf("HeightFor(-1) = %v, want the titles' height", got)
+	}
+	_, run := stageLook(t, tb, Dark(), 1)
+	run(2)
+	if got, want := tb.HeightFor(5, th), tb.Header()+5*tb.rowH; got != want {
+		t.Fatalf("HeightFor(5) = %v, want the %v the table lays its titles and 5 rows out in", got, want)
 	}
 }

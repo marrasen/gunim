@@ -22,8 +22,8 @@ var (
 	TreeRowHeight = theme.TextRow("tree.row", 26)
 	// TreeIndent is how far each level sits in from the one above it.
 	TreeIndent = theme.Length("tree.indent", 16)
-	// TreeHover lights the row under the pointer. Unset, it is [RowHover].
-	TreeHover = theme.Color("tree.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0f})
+	// TreeHover lights the row under the pointer. Unset, it is [RowHover], as [RowInk] makes it.
+	TreeHover = theme.Color("tree.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0d})
 	// TreeGuide draws the lines that run down beside each open branch's rows.
 	TreeGuide = theme.Color("tree.guide", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
 	// TreeBranch colours a branch's icon, as a folder's. Unset, it is [Accent].
