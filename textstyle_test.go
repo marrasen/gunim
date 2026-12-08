@@ -14,7 +14,8 @@ import (
 // sets a text.Style out by hand, where a missed Scale would step its lines unlike every other widget's. The
 // functions in shapeOnly build a style only to shape one line, which the scale leaves as it is, and have no frame.
 func TestTextStylesStartFromTheFrame(t *testing.T) {
-	shapeOnly := map[string]bool{"widget/textcache.go shape": true, "widget/menu.go captionLookIn": true}
+	shapeOnly := map[string]bool{"widget/textcache.go shape": true, "widget/textcache.go lineStyle": true,
+		"widget/menu.go captionLookIn": true}
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

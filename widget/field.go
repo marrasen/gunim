@@ -163,6 +163,10 @@ type TextField struct {
 	// keysAsked says a number field built on the field has asked Keys about the key it handles now.
 	keysAsked bool
 
+	// aside runs from 0 to 1 as the placeholder slides clear of the caret: while the field has the keyboard and the
+	// caret shows.
+	aside *anim.Float
+
 	// size is the field's size at its last layout, and lead and trail the room before and after the text. trailAt
 	// glides to trail, so text that Align puts against the end or in the middle glides as parts after it, such as
 	// a problem's alert, come and go; trailSet says it has been put there once.
@@ -201,6 +205,7 @@ func NewTextField() *TextField {
 		clearHot: anim.NewFloat(0),
 		hintOn:   anim.NewFloat(0),
 		trailAt:  anim.NewFloat(0),
+		aside:    anim.NewFloat(0),
 		trouble:  newFieldProblem(),
 		caretW:   FieldCaretWidth.Default(),
 		phSwap:   newTextSwap(),
@@ -285,7 +290,7 @@ const flashTime = 700 * time.Millisecond
 func (t *TextField) Step(dt time.Duration) bool {
 	moving := false
 	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot,
-		t.trailAt, t.hintOn} {
+		t.trailAt, t.hintOn, t.aside} {
 		if a.Step(dt) {
 			moving = true
 		}
@@ -600,13 +605,23 @@ func (t *TextField) run(th *theme.Live) *longLine {
 		t.wasSecret = masked
 		head, tail, was, changed = 0, 0, t.line.end(), true
 	}
+	size := TextSize.Get(th)
 	if masked {
 		for len(t.dots) < len(shown) {
 			t.dots = append(t.dots, '•')
 		}
 		shown = t.dots[:len(shown)]
+		// The dots are set larger and apart, centred on the text's line.
+		dots := FieldSecretSize.GetOr(th, 0)
+		if dots <= 0 {
+			dots = size * 15 / 13
+		}
+		t.line.look(FieldSecretSpacing.Get(th)/max(dots, 1), size)
+		size = dots
+	} else {
+		t.line.look(0, 0)
 	}
-	t.line.update(faceIn(t.Face, th), TextSize.Get(th), shown, head, tail, was, changed)
+	t.line.update(faceIn(t.Face, th), size, shown, head, tail, was, changed)
 	return &t.line
 }
 
@@ -651,6 +666,15 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		} else {
 			t.hintOn.Animate(on, Quick.Get(th))
 		}
+	}
+	// The placeholder slides aside while the caret shows, and keeps its place while a press hides the caret.
+	switch on := anim.OnOff(t.laidFocus() && !t.caretless); {
+	case first:
+		t.aside.Jump(on)
+	case on == 1 && t.aside.Target() != 1:
+		t.aside.Animate(1, Quick.Get(th))
+	case on == 0 && t.aside.Target() != 0:
+		t.aside.Animate(0, Settle.Get(th))
 	}
 	t.layEye(kids, f, own, th)
 	t.phSwap.set(t.Placeholder, "", geom.Size{}, th, false)
@@ -764,13 +788,15 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 
 	if len(t.text) == 0 && len(t.preedit) == 0 {
 		ink := Placeholder.Get(th)
+		aside := placeholderAside(th, t.Align, t.aside.Value())
 		if a := t.phSwap.wasShown(); a > 0 {
 			ph := t.phWas.shape(faceIn(t.Face, th), t.phSwap.was, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, a))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance)+aside, y), faded(ink, a))
 		}
 		if t.Placeholder != "" {
 			ph := t.phRun.shape(faceIn(t.Face, th), t.Placeholder, TextSize.Get(th))
-			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, t.phSwap.nowShown()))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance)+aside, y),
+				faded(ink, t.phSwap.nowShown()))
 		}
 	}
 
@@ -797,6 +823,20 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		w := FieldCaretWidth.Get(th)
 		p.RRect(geom.Rc(x+t.caretAt.Value()-w/2, y, w, run.Height()), w/2, paint.Solid(c))
 	}
+}
+
+// placeholderAside is how far a placeholder stands aside from the caret of an empty field set as align, focus of the
+// way to having the keyboard: the caret's half width and [FieldPlaceholderGap], after the caret at the start and
+// before it at the end. A placeholder in the middle has the caret in its middle and keeps its place.
+func placeholderAside(th *theme.Live, align text.Align, focus float32) float32 {
+	if align == text.AlignCenter {
+		return 0
+	}
+	aside := (FieldCaretWidth.Get(th)/2 + FieldPlaceholderGap.Get(th)) * min(max(focus, 0), 1)
+	if align == text.AlignEnd {
+		return -aside
+	}
+	return aside
 }
 
 // hintGone is how faint the key hint is when it counts as gone: it draws no more and lets its room go.

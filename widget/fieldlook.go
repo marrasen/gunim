@@ -18,8 +18,8 @@ type fieldLook struct {
 }
 
 // paintFieldBox draws a text field's box over r in one op: its fill, its edge inside it, and while it has the keyboard
-// a halo outside it, as CSS's box-shadow: inset 0 0 0 1px, 0 0 0 3px. The states only fade the colours, so the box stays
-// on whole pixels throughout.
+// and no press holds it a halo outside it, as CSS's box-shadow: inset 0 0 0 1px, 0 0 0 3px. The states only fade the
+// colours, so the box stays on whole pixels throughout.
 func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
 	unit := func(v float32) float32 { return min(max(v, 0), 1) }
 	mix := func(a, b color.NRGBA, t float32) color.NRGBA { return anim.Mix(anim.ColorCodec, a, b, unit(t)) }
@@ -45,7 +45,8 @@ func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
 		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
 	}
 	halo := mix(fieldColor(FieldFocusHalo, th, focusHalo), fieldColor(FieldErrorHalo, th, errorHalo), l.problem)
-	halo.A = uint8(float32(halo.A)*unit(l.focus)*(1-unit(l.dim)) + 0.5)
+	// A press to drag holds the halo back, so it reads apart from focus, and the halo comes in as the press ends.
+	halo.A = uint8(float32(halo.A)*unit(l.focus)*(1-unit(l.pressed))*(1-unit(l.dim)) + 0.5)
 	if w := FieldFocusWidth.Get(th); w > 0 && halo.A > 0 {
 		op.Shadow = paint.Shadow{Spread: w, Color: halo, Outside: true}
 	}

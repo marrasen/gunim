@@ -42,6 +42,10 @@ var (
 	// mark's size at rest.
 	SliderRowResetSize = theme.Length("sliderrow.reset.size", 24)
 	SliderRowResetIcon = theme.Length("sliderrow.reset.icon", 14)
+	// SliderRowResetHover fills the reset mark's box under the pointer, rounded by SliderRowResetRadius, so the
+	// mark reads as a button there. Unset, it is [Ink] at 7%.
+	SliderRowResetHover  = theme.Color("sliderrow.reset.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x12})
+	SliderRowResetRadius = theme.Length("sliderrow.reset.radius", 6)
 	// SliderRowActive fills the row the keys act on, and its bar marks it.
 	SliderRowActive = theme.Color("sliderrow.active", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x22})
 	// SliderRowActivePadding is how far the fill reaches past the row,
@@ -137,8 +141,9 @@ func relLuminance(c color.NRGBA) float64 {
 // SliderRow is a labelled slider among others in a panel, as a photo
 // editor lists its adjustments: the label, the slider, its value, and a
 // mark that resets it. The readout counts along with the knob as it
-// glides, and the mark fades in while the value is off the slider's Rest
-// and grows and turns a little as the pointer comes over it. The label
+// glides, and the mark fades in while the value is off the slider's Rest.
+// Under the pointer its box lights behind it, and it turns back a little
+// and returns upright as the pointer comes and goes. The label
 // brightens while the row is the one the keys act on, and the whole row
 // fades with its slider as the slider is disabled.
 //
@@ -229,6 +234,10 @@ func paintActiveFaded(p *paint.Painter, th *theme.Live, box geom.Size, k, opacit
 	h, bw := r.Size().H*SliderRowActiveBarHeight.Get(th)*k, SliderRowActiveBar.Get(th)
 	p.RRect(geom.Rc(r.Min.X+SliderRowActiveBarInset.Get(th), r.Center().Y-h/2, bw, h), bw/2, paint.Solid(bar))
 }
+
+// resetHover is the reset mark's backdrop under the pointer where the theme leaves [SliderRowResetHover] unset: [Ink]
+// at 7% of its own alpha, so it fades through clear with Ink as the theme switches.
+func resetHover(th *theme.Live) color.NRGBA { return fadedBy(Ink.Get(th), 0x12/255.0) }
 
 // format writes v for the readout.
 func (r *SliderRow) format(v float32) string {
@@ -340,13 +349,25 @@ func (r *SliderRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if off < 0.01 {
 		return
 	}
-	// The mark grows in as the value leaves rest, and grows a little more
-	// and turns back under the pointer, as a reset does, inside its box.
+	// The mark grows in as the value leaves rest. As the pointer comes over
+	// it and leaves, it turns back a little and returns upright, as a reset
+	// does, and its box lights behind it.
 	c := r.reset.Center()
 	hot := min(max(r.hot.Value(), 0), 1)
-	d := min(SliderRowResetIcon.Get(th)*(0.6+0.4*off)*(1+0.15*hot), r.reset.Size().W)
+	if lit := hot * min(off, 1); lit > 0 {
+		// Under the pointer the box lights behind the mark, as a button's does. It only fades, so it keeps to whole
+		// pixels.
+		back := fadedBy(fieldColor(SliderRowResetHover, th, resetHover), lit)
+		func() {
+			defer p.Still()()
+			p.RRect(r.reset, min(SliderRowResetRadius.Get(th), r.reset.Size().W/2), paint.Solid(back))
+		}()
+	}
+	d := min(SliderRowResetIcon.Get(th)*(0.6+0.4*off), r.reset.Size().W)
 	ink := anim.Mix(anim.ColorCodec, r.readout(th), Ink.Get(th), hot)
 	ink.A = uint8(float32(ink.A) * min(off, 1))
-	defer p.Push(paint.Rotate(-0.6*hot, c))()
+	if turn := float32(math.Sin(math.Pi * float64(hot))); turn > 0.001 {
+		defer p.Push(paint.Rotate(-0.6*turn, c))()
+	}
 	paintSmallIcon(p, th, icon.RotateCcw, geom.Rc(c.X-d/2, c.Y-d/2, d, d), ink)
 }

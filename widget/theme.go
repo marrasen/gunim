@@ -108,6 +108,25 @@ var (
 	// sets it. Unset, the chevron takes the label's ink 40% of the way to the button's fill: quieter than the words,
 	// so they lead, and readable on any theme's colours.
 	ButtonChevron = theme.Foreground("button.chevron", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// ButtonChevronGap is the room between a button's label and its chevron's slot.
+	ButtonChevronGap = theme.Length("button.chevron.gap", 10)
+	// ButtonIconInk colours the icon of a plain button that shows an icon alone and no fill at rest, as an
+	// [IconButton], a toolbar's button and a [MenuButton] with an icon alone do, while it rests. Unset, it is the
+	// button's ink at 70% of its strength, so the icon brightens as the pointer comes over it.
+	ButtonIconInk = theme.Foreground("button.icon.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb3})
+	// ButtonIconHover colours a plain button's icon under the pointer, held, or while its menu shows. Unset, it is
+	// the label's ink.
+	ButtonIconHover = theme.Foreground("button.icon.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// ButtonActiveInk colours the label, the icon and the chevron of a button with Active set. Unset, it is [Accent]
+	// taken toward [Ink] as little as reads at 4.5:1 on the active fill and its hover, over the window's, a card's, a
+	// toolbar's, a panel's and a dialog's fill. The default is what the dark theme draws so.
+	ButtonActiveInk = theme.Foreground("button.active.ink", color.NRGBA{R: 0x88, G: 0xb6, B: 0xfe, A: 0xff})
+	// ButtonActiveFill and ButtonActiveHover fill a plain button with Active set, at rest and under the pointer, and
+	// ButtonActiveEdge rings it inside its edge. Unset, they are [Accent] at 14%, 22% and 55%. A toolbar's button
+	// lights by its fill alone, on as at rest.
+	ButtonActiveFill  = theme.Color("button.active", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
+	ButtonActiveHover = theme.Color("button.active.hover", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x38})
+	ButtonActiveEdge  = theme.Color("button.active.edge", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x8c})
 	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
 	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
 	// more under the pointer.
@@ -535,13 +554,23 @@ var (
 	FieldDisabledEdge = theme.Color("field.disabled.edge", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
 	// FieldCaretWidth is how wide the caret is.
 	FieldCaretWidth = theme.Length("field.caret.width", 1.5)
+	// FieldPlaceholderGap is the room between the caret's edge and the placeholder of an empty field that has the
+	// keyboard, so the caret stands clear of its first letter. The placeholder slides aside by it as the field takes
+	// the keyboard, and back as it leaves. At the default caret the placeholder starts 2 px after the caret's middle.
+	FieldPlaceholderGap = theme.Length("field.placeholder.gap", 1.25)
+	// FieldSecretSize is how large a Secret field's dots are set, and FieldSecretSpacing the room after each dot, as
+	// CSS's letter-spacing. The dots sit centred on the text's line, which keeps its height. Zero, as unset, follows
+	// the text: [TextSize] times 15/13, so 13 px text gets 15 px dots.
+	FieldSecretSize    = theme.FontSize("field.secret.size", 0)
+	FieldSecretSpacing = theme.Length("field.secret.spacing", 2)
 	// FieldLine is the distance from one line's top to the next's in a text area, as CSS's line-height in px. Zero
 	// keeps the face's own spacing. A [TextArea]'s LineHeight wins over it.
 	FieldLine = theme.Length("field.line", 0)
 	// FieldPressed tints a number field while it is pressed or dragged
 	// to change its value, as its edge turns [Accent]. It is laid over
 	// the field's fill, so a see-through colour keeps the fill showing
-	// through.
+	// through. The focus halo waits while the press holds, so a press
+	// reads apart from focus, and comes in as the press ends.
 	FieldPressed = theme.Color("field.pressed", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x10})
 	// Caret is the motion the caret and the selection glide with.
 	// Make it very stiff for a caret that jumps.
@@ -621,6 +650,11 @@ var (
 	MenuMarkInk  = theme.Foreground("menu.mark.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// MenuLeadSize is the width and height of the room an item's [MenuItem.Lead] is laid out in, such as an avatar.
 	MenuLeadSize = theme.TextRow("menu.lead.size", 20)
+	// CompleteTriggerInk colours the word a [TextArea] completes, its trigger included, while the list of
+	// suggestions is open, so the text shows what the list matches. It fades in and out with the list. Unset, it is
+	// [Accent]. CompleteGap is the room between the word's line and the list, above or below it.
+	CompleteTriggerInk = theme.Foreground("complete.trigger.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	CompleteGap        = theme.Length("complete.gap", 6)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})

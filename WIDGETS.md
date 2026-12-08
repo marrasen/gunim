@@ -232,13 +232,18 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
-toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
-fades the whole control through `Faint`, to the theme's `faint.opacity` (`FaintOpacity`, 0.6 by default). A link has no fill to lighten: its ink glides to `link.ink.hover` under the
-pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
-with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. A button that
+shows an icon alone with no fill at rest rests in the quieter `button.icon.ink`, and its icon brightens to
+`button.icon.hover` under the pointer. A button that is on (`Active`) takes `button.active.ink`, and a plain one also
+a tint of the accent and an edge in it (`button.active`, `button.active.edge`). Disabled fades the whole control
+through `Faint`, to the theme's `faint.opacity` (`FaintOpacity`, 0.6 by default). A link has no fill to lighten: its
+ink glides to `link.ink.hover` under the pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it
+is disabled, as a browser greys a link, with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades.
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. A
+press that drags a number lights the edge over `field.pressed` and holds the halo back until it lets go. As an empty
+field takes the keyboard, its placeholder slides `field.placeholder.gap` clear of the caret.
 
 **Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
 pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides

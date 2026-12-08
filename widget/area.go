@@ -82,6 +82,9 @@ type TextArea struct {
 	// Escape closed it for, or -1.
 	completing  *completing
 	dismissedAt int
+	// marks are the word the list completes, first, kept while its ink fades out after the list closes, and the word
+	// before it, while its ink fades out as a new word's fades in.
+	marks [2]wordMark
 	// shownFrom is when the placeholders started taking turns.
 	shownFrom time.Time
 	// trouble is the Problem shown, and below the room its words take under the area at the last layout.
@@ -112,6 +115,7 @@ func NewTextArea() *TextArea {
 		lines:       anim.NewFloat(0),
 		trouble:     newFieldProblem(),
 		caretW:      FieldCaretWidth.Default(),
+		marks:       [2]wordMark{{on: anim.NewFloat(0)}, {on: anim.NewFloat(0)}},
 	}
 	a.multiline = true
 	a.pasteImage = func(u *gunim.UI) bool {
@@ -177,7 +181,9 @@ func (a *TextArea) Step(dt time.Duration) bool {
 	a.grew = a.lines.Value() - was
 	k := a.Control.Step(dt)
 	pr := a.trouble.step(dt)
-	return f || c || s || b || l || k || pr
+	m0, m1 := a.marks[0].on.Step(dt), a.marks[1].on.Step(dt)
+	m := m0 || m1
+	return f || c || s || b || l || k || pr || m
 }
 
 // SizeMoved implements [gunim.SizeMover]: the area grows and shrinks with
@@ -478,7 +484,8 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	a.followed = caret
 	a.aim(a.scroll, max(0, min(scroll, a.para.Size.H-a.view)), motion)
 	a.edited = false
-	a.followTrigger()
+	a.followTrigger(th)
+	a.markWord(th)
 	a.placeHandles(a)
 	return whole
 }
@@ -556,7 +563,10 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 
 	o := a.origin()
 	if len(a.text) == 0 && len(a.preedit) == 0 {
-		a.paintPlaceholder(p, f, o, box.W-2*pad)
+		// The placeholder slides clear of the caret as the area takes the keyboard. It is laid out at the width it has
+		// once aside, so its lines keep their breaks and its layout stays cached through the slide.
+		full := placeholderAside(th, text.AlignStart, 1)
+		a.paintPlaceholder(p, f, o.Add(geom.Pt(full*min(max(focus, 0), 1), 0)), box.W-2*pad-full)
 	}
 
 	// Only the lines in view take a selection or an underline.
@@ -569,11 +579,21 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		a.para.spans(start, end, from, to, func(r geom.Rect) { shape.Line(r.Add(o)) })
 		shape.Done()
 	}
-	a.para.Paint(p, o, Ink.Get(th))
+	ink := Ink.Get(th)
+	// The word being completed shows in the trigger's ink while its list is open.
+	var inks [2]runeInk
+	marked := 0
+	for i := range a.marks {
+		if start, end, on := a.markedWord(i); on > 0 {
+			mark := anim.Mix(anim.ColorCodec, ink, CompleteTriggerInk.GetOr(th, Accent.Get(th)), on)
+			inks[marked] = runeInk{start: start, end: end, ink: mark}
+			marked++
+		}
+	}
+	a.para.PaintMarked(p, o, ink, inks[:marked])
 	if len(a.preedit) > 0 {
 		// Underline the composition, as input methods expect.
 		_, at := a.shown()
-		ink := Ink.Get(th)
 		a.para.spans(at, at+len(a.preedit), from, to, func(r geom.Rect) {
 			p.RRect(geom.Rc(r.Min.X+o.X, r.Max.Y+o.Y-2, r.Size().W, 1), 0, paint.Solid(ink))
 		})

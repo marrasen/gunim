@@ -30,6 +30,10 @@ var bothThemes = map[string]bool{
 	"chip.ink":       true, "chip.cross.hover": true,
 	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
 	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
+	// A button's icon inks, which follow its ink, and an active button's colours and the reset mark's backdrop,
+	// which follow Accent and Ink, unless a theme sets them.
+	"button.icon.ink": true, "button.icon.hover": true, "button.active.ink": true, "button.active": true,
+	"button.active.hover": true, "button.active.edge": true, "sliderrow.reset.hover": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
@@ -99,6 +103,8 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// The ink of a word being completed, which follows Accent unless a theme sets it.
+	"complete.trigger.ink": true,
 	// A title bar's and a menu bar's inks, rules and held buttons, made from Ink, MenubarFill, DividerInk and the hover
 	// fills unless a theme sets them, and the close glyph, white on red in both.
 	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
