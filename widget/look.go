@@ -87,7 +87,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
-		set(c.ButtonText, ButtonInk),
+		set(c.ButtonText, ButtonInk, ButtonChevron),
 		// Text, lines and status.
 		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,

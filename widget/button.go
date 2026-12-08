@@ -9,6 +9,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -55,6 +56,10 @@ type Button struct {
 	Active bool
 	// Ghost leaves the fill clear until the pointer is over the button.
 	Ghost bool
+	// Chevron draws a chevron at the button's end, after the label, in [ButtonChevron], for a button that opens a
+	// menu or a list, as a [MenuButton] does. It turns over while the button holds its open look (SetOpen), and a
+	// screen reader hears that the button has a popup.
+	Chevron bool
 	// Wrap sets a label too long for the width the button is given on more lines, broken between words and
 	// centred, and the button grows taller to hold them, where it would end the label in "…". A word too wide for
 	// a line of its own is broken between its letters. It is for a page of buttons as wide as the page, on a
@@ -91,6 +96,8 @@ type Button struct {
 	text    shapedText
 	// self is the node the button sends from, when it is part of a larger one.
 	self gunim.Node
+	// bare draws the button as a Ghost, for a menu button with an icon alone.
+	bare bool
 	ell  shapedText
 	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
 	// most lines the last layout had height for, 0 for no limit.
@@ -101,7 +108,14 @@ type Button struct {
 
 // NewButton returns a button showing label.
 func NewButton(label string) *Button {
-	b := &Button{
+	b := &Button{}
+	b.init(label)
+	return b
+}
+
+// init makes b a new button showing label, for a widget that is a button and more, as [MenuButton] is.
+func (b *Button) init(label string) {
+	*b = Button{
 		Control: newControl(),
 		Label:   label,
 		walked:  anim.NewFloat(0),
@@ -112,7 +126,6 @@ func NewButton(label string) *Button {
 		click: Clicker{Repeats: true},
 	}
 	b.Add(b.walked, b.lit, b.open, b.tone)
-	return b
 }
 
 // Sends returns a callback for an OnClick that sends in and does
@@ -244,8 +257,8 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	h := b.height(th)
 	w := h
 	switch {
-	case b.Label != "" || b.Icon == nil:
-		w = b.content(th) + 2*b.padding(th)
+	case b.Label != "" || b.Icon == nil || b.Chevron:
+		w = b.content(th) + 2*b.padding(th) + b.chevronRoom(th)
 		b.wrapped, b.maxLines = false, 0
 		if b.Wrap && b.Label != "" && bounded(c.Max.W) && w > c.Max.W {
 			pad := b.wrapPad(th, h)
@@ -284,7 +297,7 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 // wrap lays the label out on more lines, in a button width wide, with the padding Paint leaves, and no more than
 // maxLines lines.
 func (b *Button) wrap(th *theme.Live, width float32) text.Paragraph {
-	room := width - 2*min(b.padding(th), width/4)
+	room := width - 2*min(b.padding(th), width/4) - b.chevronRoom(th)
 	if b.Icon != nil {
 		room -= b.iconSize(th) + b.gap(th)
 	}
@@ -318,8 +331,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if s := 1 - ButtonSquash.Get(th)*b.squash.Value(); s != 1 {
 		defer p.Push(paint.Scale(s, r.Center()))()
 	}
-	if !b.squash.Active() {
-		// Only colours fade: the button stays on whole pixels.
+	if !b.squash.Active() && (!b.Chevron || !b.open.Active()) {
+		// Only colours fade: the button stays on whole pixels. A turning chevron glides.
 		defer p.Still()()
 	}
 
@@ -333,25 +346,22 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)
 	}
 	restFill, hoverFill := mix(fromRest, rest), mix(fromHover, hover)
-	if b.Ghost {
+	ghost := b.Ghost || b.bare
+	if ghost {
 		restFill = hoverFill
 		restFill.A = 0
 	}
 	open := min(max(b.open.Value(), 0), 1)
 	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
 	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(lit, open))
-	faint := 1 - 0.6*min(max(b.dim.Value(), 0), 1)
-	fill.A = uint8(float32(fill.A) * faint)
 	// While its popup shows, the edge turns to the accent: the button's open look.
 	edge := anim.Mix(anim.ColorCodec, mix(fromEdge, edgeTok), Accent.Get(th), open)
-	if b.Ghost {
+	if ghost {
 		edge = paint.Faded(edge, clamp01(max(lit, open)))
 	}
-	edge = paint.Faded(edge, faint)
-	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !b.Ghost {
+	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !ghost {
 		// Cast down and to the right, and pressed into it while held.
 		off := 4 * (1 - min(max(b.squash.Value(), 0), 1))
-		shadow.A = uint8(float32(shadow.A) * faint)
 		p.RRect(geom.Rect{Min: geom.Pt(r.Min.X+off, r.Min.Y+off), Max: geom.Pt(r.Max.X+off, r.Max.Y+off)}, min(radius, box.H/2), paint.Solid(shadow))
 	}
 	edged(p, r, min(radius, box.H/2), fill, edge, ButtonEdgeWidth.Get(th))
@@ -368,20 +378,29 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		inked = anim.Mix(anim.ColorCodec, inked, Accent.Get(th), min(on, 1))
 		iconInk = anim.Mix(anim.ColorCodec, iconInk, Accent.Get(th), min(on, 1))
 	}
-	inked.A = uint8(float32(inked.A) * faint)
-	iconInk.A = uint8(float32(iconInk.A) * faint)
 	// Squeezed, the icon keeps to the button's left edge, and the label
-	// ends in an ellipsis inside the padding.
+	// ends in an ellipsis inside the padding, before the chevron.
 	pad := min(b.padding(th), box.W/4)
-	if b.Label == "" {
+	if b.Label == "" && !b.Chevron {
 		pad = 0
 	}
-	x := max((box.W-b.content(th))/2, pad)
-	end := box.W - pad
+	chev := b.chevronRoom(th)
+	if chev > 0 {
+		// The chevron keeps to the button's end, and the label and icon centre in the room before it.
+		c := geom.Pt(box.W-pad-chevron/2, box.H/2)
+		ink := anim.Mix(anim.ColorCodec, ButtonChevron.Get(th), Accent.Get(th), min(max(b.lit.Value(), 0), 1))
+		// Drawn last, after the icon and the label.
+		defer func() {
+			defer p.Push(paint.Rotate(math.Pi*open, c))()
+			paintChevron(p, th, c, ink)
+		}()
+	}
+	x := max((box.W-chev-b.content(th))/2, pad)
+	end := box.W - pad - chev
 	if b.Icon != nil {
 		s := b.iconSize(th)
 		if b.Label == "" {
-			x = max((box.W-s)/2, 0)
+			x = max((box.W-chev-s)/2, 0)
 		}
 		drawIcon(p, th, b.Icon, geom.Rc(x, (box.H-s)/2, s, s), iconInk, 1)
 		x += s + b.gap(th)
@@ -389,7 +408,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if b.wrapped && b.Label != "" && x < end {
 		para := b.wrap(th, box.W)
 		if b.Icon == nil {
-			x = (box.W - para.Size.W) / 2
+			x = (box.W - chev - para.Size.W) / 2
 		}
 		para.Paint(p, geom.Pt(x, (box.H-para.Size.H)/2), inked)
 		return
@@ -438,6 +457,14 @@ func (b *Button) gap(th *theme.Live) float32 { return lengthOr(ButtonGap, IconGa
 
 // face is the label's face.
 func (b *Button) face(th *theme.Live) *text.Face { return widgetFace(b.Face, ButtonFont, th) }
+
+// chevronRoom is the room the chevron takes at the button's end, with the gap before it, or 0 without one.
+func (b *Button) chevronRoom(th *theme.Live) float32 {
+	if !b.Chevron {
+		return 0
+	}
+	return chevron + b.gap(th)
+}
 
 // content is the width of the button's icon and label, side by side.
 func (b *Button) content(th *theme.Live) float32 {

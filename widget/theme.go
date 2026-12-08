@@ -93,6 +93,9 @@ var (
 	ButtonSmallPadding = theme.Length("button.small.padding", 10)
 	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
 	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
+	// ButtonChevron colours the chevron at the end of a [Button] with Chevron, as a [MenuButton] has: a quieter ink
+	// than the label's, so the words lead.
+	ButtonChevron = theme.Foreground("button.chevron", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
 	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
 	// more under the pointer.
@@ -274,6 +277,7 @@ func Light() theme.Theme {
 		theme.Set(WindowButtonHot, color.NRGBA{A: 0x14}),
 		// Quiet text: hints, headers, crumbs.
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(ButtonChevron, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
@@ -448,6 +452,12 @@ var (
 	// MenuDanger colours the text and icon of an item that destroys something, as "Delete share" does: a
 	// [MenuItem] with Danger.
 	MenuDanger = theme.Foreground("menu.danger", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	// MenuCheckInk colours the tick of a checked item where a theme sets it, as a design that draws it in the
+	// accent does, and else the tick takes its row's ink.
+	MenuCheckInk = theme.Foreground("menu.check.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenuMinWidth is the narrowest a menu opened from a button gets, as a [MenuButton]'s or one
+	// [ContextMenu.ToggleBy] opens. The menu is at least as wide as the button too, and as wide as its items.
+	MenuMinWidth = theme.Length("menu.min.width", 180)
 	// MenuCaptionSize is the size of a caption over a group of items, in MenuCaptionFont, or the menu's [Font] where
 	// the theme leaves that nil. MenuCaptionTracking spaces its letters, in ems, as CSS's letter-spacing does, and
 	// MenuCaptionUpper shows it in capitals.

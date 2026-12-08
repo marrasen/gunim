@@ -91,6 +91,8 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuRowHeight, 32),
 		theme.Set(widget.MenuRowPadding, 10),
 		theme.Set(widget.MenuDanger, cRed),
+		theme.Set(widget.MenuCheckInk, cAccentInk),
+		theme.Set(widget.ButtonChevron, cInk3),
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),

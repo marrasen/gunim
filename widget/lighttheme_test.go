@@ -25,7 +25,7 @@ var bothThemes = map[string]bool{
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
-	"button.ink": true, "menu.hot.ink": true,
+	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.

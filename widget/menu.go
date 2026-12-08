@@ -122,6 +122,8 @@ type Menu struct {
 	// cover lets the menu cover its anchor, as a context menu covers the point pressed: it slides up the screen to fit,
 	// and keeps to the screen's whole height rather than the taller side of its anchor.
 	cover bool
+	// button says the menu opened from a button: it is at least [MenuMinWidth] wide.
+	button bool
 
 	// sub is the submenu open, or nil. parent is the menu this one is the submenu of, or nil, and side the room the
 	// screen leaves beside the parent's item, from FitPopup.
@@ -875,6 +877,9 @@ func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom
 	words := m.measure(face, TextSize.Get(th), captionLookIn(th, face))
 	// A caption runs from the row's edge, over the room for ticks and icons.
 	w := max(m.MinWidth, max(m.gut+m.iconSpace+words, m.widestHead)+2*MenuRowPadding.Get(th))
+	if m.button {
+		w = max(w, MenuMinWidth.Get(th))
+	}
 	y := m.content()
 	h := y + 2*m.pad
 	limit := c.Max.H
@@ -1080,8 +1085,15 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 			}
 		}
 		if it.Checked {
+			tick := col
+			if th.Sets(MenuCheckInk.Key()) {
+				tick = MenuCheckInk.Get(th)
+				if !m.enabled(i) {
+					tick.A /= 3
+				}
+			}
 			s := IconSize.Get(th)
-			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), col, 1)
+			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), tick, 1)
 		}
 		x := card.Min.X + pad + m.gut
 		if it.Icon != nil {
@@ -1582,9 +1594,12 @@ type ContextMenu struct {
 	size geom.Size
 	// by is the button the menu open was opened from, held in its open look, or nil.
 	by Opener
+	// stay keeps the menu open after a pick, and flips the item's tick, for a [MenuButton] with StayOpen.
+	stay bool
 }
 
-// Opener is a control that holds an open look while a menu it opened shows: [Button] and [IconButton].
+// Opener is a control that holds an open look while a menu it opened shows: [Button], [IconButton] and
+// [MenuButton].
 type Opener interface {
 	gunim.Node
 	SetOpen(on bool, u *gunim.UI)
@@ -1699,6 +1714,7 @@ func (c *ContextMenu) ToggleFrom(anchor geom.Rect, u *gunim.UI) {
 		return
 	}
 	c.show(anchor, u)
+	c.fromButton(anchor)
 }
 
 // ToggleBy closes the menu where o opened it, and otherwise opens it below o, a button inside the context menu, as
@@ -1721,8 +1737,15 @@ func (c *ContextMenu) ToggleBy(o Opener, u *gunim.UI) {
 		return
 	}
 	c.show(anchor, u)
+	c.fromButton(anchor)
 	c.by = o
 	o.SetOpen(true, u)
+}
+
+// fromButton makes the menu open, opened from a button at anchor, at least as wide as the button and as
+// [MenuMinWidth].
+func (c *ContextMenu) fromButton(anchor geom.Rect) {
+	c.menu.MinWidth, c.menu.button = anchor.Size().W, true
 }
 
 func (c *ContextMenu) show(anchor geom.Rect, u *gunim.UI) {
@@ -1731,7 +1754,12 @@ func (c *ContextMenu) show(anchor geom.Rect, u *gunim.UI) {
 	m.setList(c.list)
 	m.cover = true
 	m.OnPick = func(i int, u *gunim.UI) gunim.Intent {
-		c.close(u)
+		if c.stay {
+			c.list.items[i].Checked = !c.list.items[i].Checked
+			c.SetItems(c.list.items)
+		} else {
+			c.close(u)
+		}
 		if c.OnPick != nil {
 			send(u, c, c.OnPick(i, u))
 		}
