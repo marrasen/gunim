@@ -177,7 +177,7 @@ func TestSearchAndFiltersNarrowAllValues(t *testing.T) {
 	if got := e.Listed(); !slices.Equal(sortedOf(got), []string{"accent", "layout.gap"}) {
 		t.Fatalf("Changed lists %v", got)
 	}
-	if got := e.all.filters.Items[FilterChanged]; got != "Changed 2" {
+	if got := labelsOf(e.all.filters)[FilterChanged]; got != "Changed 2" {
 		t.Fatalf("the Changed filter says %q", got)
 	}
 	// A kind lists its own.
@@ -211,8 +211,8 @@ func TestPickingAPresetSetsTheSpringAndPlaysIt(t *testing.T) {
 	e, w, u, run, h := edStage(t, Options{Base: widget.Dark(), Sections: []Section{cursorSection}})
 	ctl := ctlOf[*springControl](t, e.chosen["motion.caret"][0])
 	seg := ctl.presets.seg
-	if seg.Selected() != 0 || !slices.Equal(seg.Items, []string{"Glides", "Jumps"}) {
-		t.Fatalf("the cursor shows %v, item %d, want Glides of Glides and Jumps", seg.Items, seg.Selected())
+	if seg.Selected() != 0 || !slices.Equal(labelsOf(seg), []string{"Glides", "Jumps"}) {
+		t.Fatalf("the cursor shows %v, item %d, want Glides of Glides and Jumps", labelsOf(seg), seg.Selected())
 	}
 	u.Focus(seg)
 	key(w, run, input.KeyRight, 0)
@@ -238,8 +238,8 @@ func TestPickingAPresetSetsTheSpringAndPlaysIt(t *testing.T) {
 	if err := e.Set("motion.caret", anim.Spring{Response: 0.3, Damping: 0.5}, true, u); err != nil {
 		t.Fatal(err)
 	}
-	if !ctl.presets.custom || seg.Selected() != 2 || seg.Items[2] != "Custom" || !ctl.fold.Open() {
-		t.Fatalf("a spring of its own shows %v, item %d, open %v", seg.Items, seg.Selected(), ctl.fold.Open())
+	if !ctl.presets.custom || seg.Selected() != 2 || labelsOf(seg)[2] != "Custom" || !ctl.fold.Open() {
+		t.Fatalf("a spring of its own shows %v, item %d, open %v", labelsOf(seg), seg.Selected(), ctl.fold.Open())
 	}
 	if got := ctl.speed.Value(); got != 0.3 {
 		t.Fatalf("Speed shows %v", got)
@@ -260,7 +260,7 @@ func TestCustomRevealsASpringsSlidersInAllValues(t *testing.T) {
 	r := e.all.rowOf(t, "motion.quick")
 	spring := ctlOf[*springControl](t, r)
 	seg := spring.presets.seg
-	if got := seg.Items; !slices.Equal(got, []string{"Instant", "Snappy", "Gentle", "Bouncy", "Custom"}) {
+	if got := labelsOf(seg); !slices.Equal(got, []string{"Instant", "Snappy", "Gentle", "Bouncy", "Custom"}) {
 		t.Fatalf("a spring offers %v", got)
 	}
 	if seg.Selected() != 1 || spring.fold.Open() {
@@ -918,4 +918,13 @@ func TestThePreviewsWindowTakesTheProgramsName(t *testing.T) {
 			t.Errorf("over %s, the window is called %q, %v wide, want %q", c.what, s.name, s.title.Advance, c.title)
 		}
 	}
+}
+
+// labelsOf returns the labels of seg's options.
+func labelsOf(seg *widget.Segmented) []string {
+	out := make([]string, 0, len(seg.Items()))
+	for _, it := range seg.Items() {
+		out = append(out, it.Label)
+	}
+	return out
 }

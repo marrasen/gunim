@@ -262,3 +262,12 @@ func Kick(a *Float, v float32, sp Spring) {
 	s.From, s.Velocity, s.Elapsed = s.Position, v, 0
 	a.motion, a.active = sp, true
 }
+
+// Carry moves a to at and sends it on toward to under m, its speed times k. It is for a number counted in units that
+// just changed size, as a place among items when some between went: k is how many new units the old one is, so what
+// the number places keeps its pace on the screen, and turns smoothly for where it now heads.
+func Carry(a *Float, at, to, k float32, m Motion) {
+	s := &a.state[0]
+	s.Position, s.Velocity = at, s.Velocity*k
+	a.Retarget(to, m)
+}
