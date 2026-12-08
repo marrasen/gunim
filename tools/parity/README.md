@@ -22,6 +22,9 @@ The files go to `gunim-parity` in the system's temp folder (`$TMPDIR`, or `/tmp`
 commands take `-out <folder>` to write somewhere else. `parity` also takes `-zoom 1` or `-zoom 2` to draw one zoom
 only.
 
+Before each shot, `parity` parks the pointer outside the window. An X server's pointer rests at the screen's centre,
+inside a 2x window, where it would light what it is over and keep the Access page's scroll bar up.
+
 `parity` opens a real window, because an offscreen window's `Pixels()` skips the window's text settings (#549). On
 a Linux box with no desktop, give it a private X server:
 
@@ -95,8 +98,10 @@ As widgets gain options (#554 to #560), the port takes them up and keeps every p
 defaults, Inter and DejaVu Sans Mono, are the mockup's. It sets only the weight the mockup gives buttons, badges and
 the menu's captions, 600, through `button.font`, `badge.font` and `menu.caption.font`.
 
-The open menu and the tooltip over "New link" (a `Tip`) stand in an `Overlay` over the screen, where the mockup
-draws them.
+The open menu and the tooltip over "New link" (a `Tip`) stand in an `Overlay` over the screen. The menu stands where
+the mockup draws it. The tooltip stands over its button as a real tooltip would: once the window has drawn the button,
+an update of the view moves the tooltip there, its card's right edge on the button's and its arrow's point
+`tooltip.gap` over the button's top.
 
 ## Score it blind
 
@@ -116,5 +121,12 @@ Baseline, 2026-12-07, two judges each:
 |---|---|---|
 | HTML mockup in Chrome | 7.5 | 7.5 |
 | gunim, stock widgets | 5.5 | 6 |
+
+After #604, 2026-12-08, three judges, overall:
+
+| Screen | Judge A | Judge B | Judge C |
+|---|---|---|---|
+| HTML mockup in Chrome | 8 | 8 | 8 |
+| gunim, stock widgets | 8.5 | 8 | 8.5 |
 
 The goal of #543 is a stock-widget score at least as high as the HTML's.

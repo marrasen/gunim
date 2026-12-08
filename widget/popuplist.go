@@ -45,15 +45,6 @@ func paintCard(p *paint.Painter, th *theme.Live, card geom.Rect, margin, t float
 	}
 }
 
-// boldIn is the face for text a design sets at weight 600: [BoldFont], or [Font] where the theme sets Font and leaves
-// BoldFont, so a theme that picks another family keeps to it.
-func boldIn(th *theme.Live) *text.Face {
-	if th.Sets(Font.Key()) && !th.Sets(BoldFont.Key()) {
-		return faceIn(Font, th)
-	}
-	return faceIn(BoldFont, th)
-}
-
 // markFace is the face for the letters a query matched: tok where the theme sets it, and else [boldIn].
 func markFace(tok theme.Token[*text.Face], th *theme.Live) *text.Face {
 	if f := tok.Get(th); f != nil {

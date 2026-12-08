@@ -42,6 +42,11 @@ type TextField struct {
 	Icon *icon.Icon
 	// Clearable shows an X at the end while the field has text. Clicking it or pressing Escape empties the field.
 	Clearable bool
+	// KeyHint is the shortcut that brings the keyboard to the field, such as "Ctrl K" on a search field. It shows at
+	// the field's end as a keycap for each key, as a [Palette]'s hints do, in the [PaletteKeyInk] and the other
+	// PaletteKey tokens. It shows while the field is empty and lacks the keyboard, and fades out as the field takes
+	// the keyboard or text. The field only shows the shortcut: the app binds the keys.
+	KeyHint string
 	// Face is the face the text is set in, and the theme's [Font] when unset.
 	Face theme.Token[*text.Face]
 	// Height, when set, is the field's height in place of the theme's [FieldHeight], for a compact field in a dense
@@ -117,6 +122,13 @@ type TextField struct {
 	clearHot *anim.Float
 	// clearing says a primary press on the X is held.
 	clearing bool
+	// hintOn runs from 0 to 1 as the key hint shows, hintKeys are its keys shaped, and hintW the room it takes with
+	// the gap before it, from the last layout: 0 while it is hidden or out of room. hintEnd is where its keys ended
+	// at the last layout that showed it, where it fades out.
+	hintOn   *anim.Float
+	hintKeys keycaps
+	hintW    float32
+	hintEnd  float32
 	// pressed, when set, runs from 0 to 1 as a widget built on the
 	// field is pressed, and tints it [FieldPressed]; caretless hides
 	// the caret meanwhile. A number field's drag sets them.
@@ -177,6 +189,7 @@ func NewTextField() *TextField {
 		flash:    anim.NewFloat(0),
 		clearOn:  anim.NewFloat(0),
 		clearHot: anim.NewFloat(0),
+		hintOn:   anim.NewFloat(0),
 		trailAt:  anim.NewFloat(0),
 		trouble:  newFieldProblem(),
 		caretW:   FieldCaretWidth.Default(),
@@ -262,7 +275,7 @@ const flashTime = 700 * time.Millisecond
 func (t *TextField) Step(dt time.Duration) bool {
 	moving := false
 	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot,
-		t.trailAt} {
+		t.trailAt, t.hintOn} {
 		if a.Step(dt) {
 			moving = true
 		}
@@ -314,8 +327,12 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 	case input.FocusGained:
 		t.focus.Animate(1, Quick.Get(u.Theme()))
 		t.blink.restart(u)
+		if t.KeyHint != "" {
+			// The next layout hides the key hint.
+			u.Invalidate()
+		}
 	case input.FocusLost:
-		if t.showing {
+		if t.showing || t.KeyHint != "" {
 			// The next layout hides the text.
 			u.Invalidate()
 		}
@@ -446,7 +463,7 @@ func (t *TextField) overClear(p geom.Point) bool {
 	if t.eyeOn {
 		end = t.eyeX
 	}
-	return p.X >= t.size.W-t.trail+t.unitW+t.alertW && p.X < end
+	return p.X >= t.size.W-t.trail+t.unitW+t.hintW+t.alertW && p.X < end
 }
 
 // clear empties the field as typing would, sending OnChange.
@@ -456,15 +473,15 @@ func (t *TextField) clear(u *gunim.UI) {
 }
 
 // fieldFits says which of the parts round the text fit in the field.
-type fieldFits struct{ icon, clear, eye, alert, steps bool }
+type fieldFits struct{ icon, clear, eye, alert, steps, hint bool }
 
 // fit picks the parts round the text that fit in width w, so each stays inside the field and leaves the text room
-// for an icon's width. A narrow field drops the X first, then the problem's alert, the leading icon, the eye and the
-// steppers.
+// for an icon's width. A narrow field drops the key hint first, then the X, the problem's alert, the leading icon,
+// the eye and the steppers.
 func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
 	fits := fieldFits{icon: t.Icon != nil, clear: t.Clearable, eye: t.wantsEye(), steps: t.steps != nil,
-		alert: t.trouble.words != "" && t.steps == nil && FieldErrorIcon.Get(th) != nil}
+		alert: t.trouble.words != "" && t.steps == nil && FieldErrorIcon.Get(th) != nil, hint: t.hintShows(t.laidFocus())}
 	need := func() float32 {
 		n := 2*pad + IconSize.Get(th) + t.unitWidth(th)
 		for _, on := range []bool{fits.icon, fits.clear, fits.eye, fits.alert} {
@@ -475,9 +492,12 @@ func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 		if fits.steps {
 			n += NumberStepWidth.Get(th)
 		}
+		if fits.hint {
+			n += t.hintRoom(th)
+		}
 		return n
 	}
-	for _, drop := range []*bool{&fits.clear, &fits.alert, &fits.icon, &fits.eye, &fits.steps} {
+	for _, drop := range []*bool{&fits.hint, &fits.clear, &fits.alert, &fits.icon, &fits.eye, &fits.steps} {
 		if need() <= w {
 			break
 		}
@@ -486,11 +506,29 @@ func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 	return fits
 }
 
-// room returns the room before the text, for the icon, and after it, for the unit, the alert, the X, the eye and the
-// steppers, as fit chose them.
+// laidFocus reports whether the field has the keyboard, or is taking it.
+func (t *TextField) laidFocus() bool { return t.focus.Target() > 0 }
+
+// hintShows reports whether the key hint shows, for a field that has the keyboard where focused says so: while it
+// has a hint, no text and no composition, and lacks the keyboard.
+func (t *TextField) hintShows(focused bool) bool {
+	return t.KeyHint != "" && len(t.text) == 0 && len(t.preedit) == 0 && !focused
+}
+
+// hintRoom is the room the key hint takes, with the gap before it.
+func (t *TextField) hintRoom(th *theme.Live) float32 {
+	keys := t.hintKeys.shape(keycapFace(th), t.KeyHint, PaletteKeySize.Get(th))
+	return keycapsWidth(th, keys) + IconGap.Get(th)
+}
+
+// room returns the room before the text, for the icon, and after it, for the unit, the key hint, the alert, the X,
+// the eye and the steppers, as fit chose them.
 func (t *TextField) room(th *theme.Live) (lead, trail float32) {
 	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
 	lead, trail = pad, pad+t.unitWidth(th)
+	if t.fits.hint {
+		trail += t.hintRoom(th)
+	}
 	if t.fits.icon {
 		lead += part
 	}
@@ -563,6 +601,7 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if t.Height.Key() != "" {
 		h = t.Height.Get(th)
 	}
+	first := !t.laid
 	t.trouble.follow(t.Problem, t.laid, th)
 	t.follow(th)
 	whole := c.Constrain(geom.Sz(w, h+t.trouble.below()))
@@ -579,12 +618,26 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if t.fits.alert {
 		t.alertW = IconSize.Get(th) + IconGap.Get(th)
 	}
+	t.hintW = 0
+	if t.fits.hint {
+		t.hintW = t.hintRoom(th)
+	}
+	if on := anim.OnOff(t.fits.hint); on != t.hintOn.Target() {
+		if first {
+			t.hintOn.Jump(on)
+		} else {
+			t.hintOn.Animate(on, Quick.Get(th))
+		}
+	}
 	t.layEye(kids, f, own, th)
 	t.phSwap.set(t.Placeholder, "", geom.Size{}, th, false)
 
 	// Aim the caret, the selection and the scroll. Each glides there.
 	run := t.run(th)
 	t.lead, t.trail = t.room(th)
+	if t.fits.hint {
+		t.hintEnd = own.W - t.trail + t.unitW + t.hintW
+	}
 	switch {
 	case !t.trailSet:
 		t.trailAt.Jump(t.trail)
@@ -648,8 +701,9 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		drawIcon(p, th, t.Icon, geom.Rc(pad, (field.H-s)/2, s, s), Placeholder.Get(th), 1)
 	}
 	if t.fits.alert {
-		t.trouble.paintIcon(p, th, geom.Rc(field.W-trail+t.unitWidth(th)+IconGap.Get(th), (field.H-s)/2, s, s))
+		t.trouble.paintIcon(p, th, geom.Rc(field.W-trail+t.unitWidth(th)+t.hintW+IconGap.Get(th), (field.H-s)/2, s, s))
 	}
+	t.paintHint(p, th, field)
 	t.paintClear(p, th, field)
 	t.paintEye(p, kids)
 	if t.steps != nil && t.fits.steps {
@@ -711,6 +765,18 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	}
 }
 
+// paintHint draws the key hint after the unit, fading with hintOn. It keeps its place as it fades out: the room it
+// leaves only goes once it is gone.
+func (t *TextField) paintHint(p *paint.Painter, th *theme.Live, field geom.Size) {
+	on := min(max(t.hintOn.Value(), 0), 1)
+	if on <= 0.01 || t.KeyHint == "" {
+		return
+	}
+	keys := t.hintKeys.shape(keycapFace(th), t.KeyHint, PaletteKeySize.Get(th))
+	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: field.Point()}, Opacity: on})()
+	paintKeycaps(p, th, keys, t.hintEnd, field.H/2, PaletteKeyInk.Get(th))
+}
+
 // paintClear draws the X at the end of the field, growing and fading in with clearOn.
 func (t *TextField) paintClear(p *paint.Painter, th *theme.Live, box geom.Size) {
 	on := t.clearOn.Value()
@@ -718,7 +784,7 @@ func (t *TextField) paintClear(p *paint.Painter, th *theme.Live, box geom.Size) 
 		return
 	}
 	s := IconSize.Get(th)
-	r := geom.Rc(box.W-t.trail+t.unitWidth(th)+t.alertW+IconGap.Get(th), (box.H-s)/2, s, s)
+	r := geom.Rc(box.W-t.trail+t.unitWidth(th)+t.hintW+t.alertW+IconGap.Get(th), (box.H-s)/2, s, s)
 	ink := anim.Mix(anim.ColorCodec, Placeholder.Get(th), Ink.Get(th), min(max(t.clearHot.Value(), 0), 1))
 	ink.A = uint8(float32(ink.A) * min(on, 1))
 	defer p.Push(paint.Scale(0.5+0.5*on, r.Center()))()
