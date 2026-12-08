@@ -106,7 +106,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, WindowButtonInk, WindowButtonHotInk, TitleBarTitleInk, MenubarInk, MenubarHotInk,
 			TitleBarRule, MenubarRule),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
-		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
+		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge),

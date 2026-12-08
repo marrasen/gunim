@@ -62,9 +62,9 @@ Checked() bool            SetChecked(on bool, u *gunim.UI)
 - Plain shown text, such as `Button.Label` or `Label.Text`, is an exported field.
 
 **Items as one struct each.** A list of items is a slice of structs, set with `SetItems` and read with `Items()`.
-Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Danger, Break}`; `widget.Labels(...)`
-makes plain ones. Use one struct per item for anything that gives each item several facts; parallel slices of
-different lengths were a source of bugs.
+Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Lead, Checked, Disabled, Caption, Danger, Break}`;
+`widget.Labels(...)` makes plain ones. Use one struct per item for anything that gives each item several facts;
+parallel slices of different lengths were a source of bugs.
 
 **Keys keep state on its item.** Where items can move, give the item struct a `Key`, as `NavItem.Key`. Then, as in
 `NavList`:
@@ -222,7 +222,8 @@ side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight
 page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
-**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
+**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
@@ -409,7 +410,7 @@ The kit's own widgets:
 Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
 
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
-  dot on the icon's corner. A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
+  dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is

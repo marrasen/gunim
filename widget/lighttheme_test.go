@@ -25,7 +25,9 @@ var bothThemes = map[string]bool{
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
-	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true,
+	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
+	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
+	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
@@ -79,6 +81,9 @@ var bothThemes = map[string]bool{
 	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
 	"window.close.pressed": true, "window.close.hot.ink": true, "titlebar.title.ink": true, "titlebar.rule": true,
 	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
+	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
+	// badge, which follows ButtonDangerFill unless a theme sets it.
+	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

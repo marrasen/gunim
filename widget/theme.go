@@ -376,6 +376,8 @@ func Light() theme.Theme {
 		// Quiet text: hints, headers, crumbs.
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(PaletteKeyInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(PaletteKeyEdge, color.NRGBA{R: 0xc8, G: 0xce, B: 0xd8, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
@@ -403,7 +405,7 @@ func Light() theme.Theme {
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
 		theme.Set(GridCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
 		theme.Set(TableCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
-		theme.Set(PaletteMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
+		theme.Set(PaletteMarkInk, color.NRGBA{R: 0x1f, G: 0x5c, B: 0xc8, A: 0xff}),
 		theme.Set(OverviewMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xe6}),
 		theme.Set(OverviewBox, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x22}),
 		theme.Set(OverviewBoxEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x80}),
@@ -613,6 +615,12 @@ var (
 	MenuCaptionFont     = theme.Choice[*text.Face]("menu.caption.font", nil)
 	MenuCaptionTracking = theme.Number("menu.caption.tracking", 0)
 	MenuCaptionUpper    = theme.Choice("menu.caption.upper", false)
+	// MenuMarkFont sets the letters of an item that what was typed matched, as a [Completion]'s At marks them. It
+	// falls back to [BoldFont]. MenuMarkInk colours them where a theme sets it, and else they take the item's ink.
+	MenuMarkFont = theme.Choice[*text.Face]("menu.mark.font", nil)
+	MenuMarkInk  = theme.Foreground("menu.mark.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenuLeadSize is the width and height of the room an item's [MenuItem.Lead] is laid out in, such as an avatar.
+	MenuLeadSize = theme.TextRow("menu.lead.size", 20)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})
