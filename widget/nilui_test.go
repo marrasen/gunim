@@ -7,6 +7,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 )
 
 // Every setter that takes the UI also takes nil, as a view does when it builds a widget before mounting it: the
@@ -30,6 +31,12 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			g.SetSelectedRows([][2]int{{1, 3}}, 1, u)
 		},
 		"Drawer.SetOpen": func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
+		"Button.SetOpen": func() { NewButton("b").SetOpen(true, u) },
+		"IconButton.SetOpen": func() {
+			b := NewIconButton(icon.Ellipsis, "More")
+			b.SetOpen(true, u)
+			b.SetOpen(false, u)
+		},
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},

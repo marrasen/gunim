@@ -155,7 +155,12 @@ func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *
 		}
 		into, under := parent, name
 		if a, ok := k.node.(Accessible); ok {
-			n := u.accessNode(k, called(a.Access(), *name))
+			info := a.Access()
+			if info.Role == access.RoleNone {
+				u.gather(k, parent, ids, name)
+				continue
+			}
+			n := u.accessNode(k, called(info, *name))
 			*name = ""
 			ids[n.ID] = k
 			parent.Children = append(parent.Children, n)

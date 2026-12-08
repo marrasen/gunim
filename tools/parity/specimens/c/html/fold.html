@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Fold</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1000px; height: 220px; }
+.card { width: 440px; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); padding: 0 14px; }
+.hd { height: 44px; display: flex; align-items: center; gap: 8px; }
+.hd .i { color: var(--ink-3); }
+.hd b { font-weight: 600; }
+.hd small { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.bd { padding: 0 0 12px 24px; display: flex; flex-direction: column; gap: 10px; }
+.ck { display: flex; align-items: center; gap: 10px; }
+.box { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); flex: none; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:500px;height:220px"><div class="cap">Open</div><div class="w">
+  <div class="card">
+    <div class="hd"><svg class="i" data-i="chevron-down"></svg><b>Advanced</b><small>3 settings</small></div>
+    <div class="bd">
+      <div class="ck"><span class="box"></span>Send keystrokes as they are typed</div>
+      <div class="ck"><span class="box"></span>Let guests resize my windows</div>
+      <div class="ck"><span class="box"></span>Keep the session after I leave</div>
+    </div>
+  </div>
+</div></div>
+<div class="cell" style="left:500px;top:0;width:500px;height:220px"><div class="cap">Shut</div><div class="w">
+  <div class="card">
+    <div class="hd"><svg class="i" data-i="chevron-right"></svg><b>Advanced</b><small>3 settings</small></div>
+  </div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

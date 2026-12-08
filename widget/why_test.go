@@ -29,7 +29,7 @@ func shownTip(c *Control) string {
 	if c.tip.card == nil {
 		return ""
 	}
-	return c.tip.card.text
+	return c.tip.card.words
 }
 
 // A disabled control with a reason shows the reason alone as its tooltip; with none it shows its tooltip; an

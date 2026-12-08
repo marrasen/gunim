@@ -85,24 +85,32 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// Grounds.
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
-			ColorPickerCheckLight, KeyboardFill),
-		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill),
+			ColorPickerCheckLight, KeyboardFill, DropZoneFill),
+		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		set(c.ButtonText, ButtonInk),
 		// Text, lines and status.
-		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipLead, AddressCrumbInk,
+		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, FieldBorder, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
-			ColorPickerCheckDark,
-			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, DialogProblem, DialogDangerInk,
+			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk,
+			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, DialogProblem, DialogDangerInk, MenuDanger,
 			DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
-		set(c.GrayText, Placeholder),
+		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
+		// Edges ring every control that has one, so each shows where it is.
+		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
+			DropZoneEdge),
+		set(c.WindowText, ButtonQuietInk),
+		// A status dot shows in the window text; the words beside it say the status.
+		set(c.WindowText, StatusOn),
 		set(c.HotLight, LinkInk),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		// A scroll bar's track is the window under the thumb.
+		set(none, ScrollbarTrack),
 		set(scrim, Scrim),
 	} {
 		entries = append(entries, group...)
@@ -114,10 +122,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonPrimaryFill, ButtonPrimaryInk}, {ButtonPrimaryHover, ButtonPrimaryInk},
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 		},
-		tints: []theme.Token[color.NRGBA]{ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
+		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
 			BandFill, TileHover, TileSelected, TreeHover, TreeSelected, CodeLineFill, PressGlow, HoldGlow},
-		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, GridRule, BandEdge,
+		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover, GridRule, BandEdge,
 			TileCursor},
 		entries: entries,
 	}
@@ -145,8 +153,9 @@ func Contrast(c gunim.ContrastColors) []theme.Entry {
 // contrastByKey gives a contrast theme's colours to tokens of this package that may be declared apart, by key.
 func contrastByKey(c gunim.ContrastColors) map[string]color.NRGBA {
 	return map[string]color.NRGBA{
-		"nav.hover":        tint(c.Highlight),
-		"nav.selected":     c.Highlight,
-		"nav.selected.ink": c.HighlightText,
+		"nav.hover":              tint(c.Highlight),
+		"nav.selected":           c.Highlight,
+		"nav.selected.ink":       c.HighlightText,
+		"nav.selected.badge.ink": c.HighlightText,
 	}
 }

@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -73,6 +74,32 @@ var (
 	// ButtonSquash is how far a press shrinks the button, as a fraction
 	// of its size.
 	ButtonSquash = theme.Length("button.squash", 0.035)
+	// ButtonFont is the face of a button's label. Unset, it is [MediumFont], or [Font] where a theme sets Font and
+	// leaves MediumFont, so a theme that picks another family keeps its buttons in it.
+	ButtonFont = theme.Choice[*text.Face]("button.font", nil)
+	// ButtonEdge, ButtonPrimaryEdge and ButtonDangerEdge ring a plain, a primary and a dangerous button inside its
+	// edge, ButtonEdgeWidth wide, as CSS's box-shadow: inset 0 0 0 1px does. They are clear unless a theme sets them.
+	// A ghost button's ring comes and goes with its fill.
+	ButtonEdge        = theme.Color("button.edge", color.NRGBA{})
+	ButtonPrimaryEdge = theme.Color("button.primary.edge", color.NRGBA{})
+	ButtonDangerEdge  = theme.Color("button.danger.edge", color.NRGBA{})
+	ButtonEdgeWidth   = theme.Length("button.edge.width", 1)
+	// ButtonGap is the room between a button's icon and its label. While a theme leaves it unset, it follows
+	// [IconGap], whose default, 6, it shares.
+	ButtonGap = theme.Length("button.gap", 6)
+	// ButtonSmallHeight, ButtonSmallPadding, ButtonSmallRadius and ButtonSmallIcon are the height, the room at the
+	// ends, the corners and the icon's size of a [Button] with Small set.
+	ButtonSmallHeight  = theme.TextRow("button.small.height", 28)
+	ButtonSmallPadding = theme.Length("button.small.padding", 10)
+	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
+	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
+	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
+	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
+	// more under the pointer.
+	ButtonQuietFill  = theme.Color("button.quiet", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x14})
+	ButtonQuietHover = theme.Color("button.quiet.hover", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x30})
+	ButtonQuietInk   = theme.Foreground("button.quiet.ink", color.NRGBA{R: 0xef, G: 0x6b, B: 0x62, A: 0xff})
+	ButtonQuietEdge  = theme.Color("button.quiet.edge", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x59})
 )
 
 // Dialog tokens.
@@ -118,12 +145,24 @@ var (
 	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
 )
 
-// inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
-func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
+// setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
+// from others, such as a pill's colour that is the accent until a theme says otherwise.
+func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 	if th.Sets(t.Key()) {
 		return t.Get(th)
 	}
-	return Ink.Get(th)
+	return v
+}
+
+// inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
+func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
+
+// colorOr returns t in th where th sets it, and else or.
+func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return or.Get(th)
 }
 
 // covered returns how much of a span at top, h tall, a span at at, h2 tall, covers, from 0 to 1.
@@ -155,6 +194,8 @@ func Light() theme.Theme {
 		theme.Set(KeyboardFill, color.NRGBA{R: 0xd5, G: 0xd9, B: 0xe1, A: 0xff}),
 		theme.Set(KeyboardKeyFill, color.NRGBA{R: 0xb8, G: 0xbf, B: 0xcc, A: 0xff}),
 		theme.Set(TextSize, 15),
+		theme.Set(StatusOn, color.NRGBA{R: 0x1f, G: 0x9a, B: 0x5e, A: 0xff}),
+		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb8, G: 0x2e, B: 0x27, A: 0xff}),
 		theme.Set(Quick, anim.Spring{Response: 0.35, Damping: 0.9}),
 		theme.Set(Bounce, anim.Spring{Response: 0.5, Damping: 0.7}),
 		theme.Set(ButtonFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
@@ -184,12 +225,16 @@ func Light() theme.Theme {
 		theme.Set(CardRadius, 16),
 		theme.Set(CardPadding, geom.Insets{Top: 14, Right: 16, Bottom: 14, Left: 20}),
 		theme.Set(ScrollbarColor, color.NRGBA{A: 0x40}),
+		theme.Set(ScrollbarHover, color.NRGBA{A: 0x80}),
+		theme.Set(ScrollbarTrack, color.NRGBA{A: 0x0a}),
 		theme.Set(Gap, 12),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FieldFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x1c}),
 		theme.Set(SegmentedTrack, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(FieldBorder, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
+		theme.Set(TabCountFill, color.NRGBA{A: 0x0f}),
+		theme.Set(TabCountInk, color.NRGBA{R: 0x5b, G: 0x63, B: 0x72, A: 0xff}),
 		theme.Set(Selection, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
 		theme.Set(Placeholder, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		theme.Set(FieldRadius, 12),
@@ -201,8 +246,11 @@ func Light() theme.Theme {
 		theme.Set(MenuRadius, 12),
 		theme.Set(TooltipFill, color.NRGBA{R: 0x1c, G: 0x20, B: 0x28, A: 0xf0}),
 		theme.Set(TooltipInk, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
+		theme.Set(MenuDanger, color.NRGBA{R: 0xc8, G: 0x34, B: 0x2c, A: 0xff}),
 		theme.Set(SwitchOff, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(SliderRestMark, color.NRGBA{R: 0x6a, G: 0x72, B: 0x80, A: 0xc0}),
+		theme.Set(SliderTickMark, color.NRGBA{R: 0xb4, G: 0xbc, B: 0xc8, A: 0xff}),
+		theme.Set(SliderTickInk, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		theme.Set(SliderRowInk, color.NRGBA{R: 0x5b, G: 0x63, B: 0x72, A: 0xff}),
 		theme.Set(SliderRowActive, color.NRGBA{R: 0x3a, G: 0x6f, B: 0xd8, A: 0x1c}),
 		theme.Set(CurveFill, color.NRGBA{R: 0xee, G: 0xf1, B: 0xf5, A: 0xff}),
@@ -230,7 +278,7 @@ func Light() theme.Theme {
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
-		theme.Set(ChipLead, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressChevron, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
 		// Text and marks that say something is wrong.
@@ -242,6 +290,9 @@ func Light() theme.Theme {
 		theme.Set(ChipHover, color.NRGBA{R: 0xd2, G: 0xda, B: 0xe8, A: 0xff}),
 		theme.Set(SplitLine, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressTrack, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
+		theme.Set(ProgressFillDisabled, color.NRGBA{R: 0xa0, G: 0xa7, B: 0xb4, A: 0xff}),
+		theme.Set(DropZoneFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
+		theme.Set(DropZoneEdge, color.NRGBA{R: 0xb8, G: 0xc0, B: 0xcc, A: 0xff}),
 		theme.Set(OverviewFill, color.NRGBA{R: 0xe9, G: 0xec, B: 0xf2, A: 0xff}),
 		theme.Set(OverviewHover, color.NRGBA{A: 0x40}),
 		theme.Set(GridPending, color.NRGBA{A: 0x10}),
@@ -249,6 +300,7 @@ func Light() theme.Theme {
 		theme.Set(LinkInk, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(TableStrong, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(SplitHot, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
+		theme.Set(SplitHandle, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
 		theme.Set(GridCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
 		theme.Set(TableCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
@@ -301,11 +353,26 @@ var (
 
 // Scroll tokens.
 var (
+	// ScrollbarColor is the bar's thumb while it shows: while the content moves, and while the pointer is over the
+	// view.
 	ScrollbarColor = theme.Color("scroll.bar", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x50})
+	// ScrollbarRest is the thumb at rest, ScrollbarWidth wide. Clear, the default, hides the bar at rest, as a phone
+	// does. A quiet colour keeps a thin thumb in view, as a desktop app's list shows that it scrolls.
+	ScrollbarRest = theme.Color("scroll.bar.rest", color.NRGBA{})
+	// ScrollbarHover is the thumb while the pointer is on the bar or drags it.
+	ScrollbarHover = theme.Color("scroll.bar.hover", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xa0})
+	// ScrollbarTrack is the strip under the thumb while the pointer is on the bar: ScrollbarGrabWidth wide, with
+	// ScrollbarInset either side of the thumb, down the view's whole height.
+	ScrollbarTrack = theme.Color("scroll.bar.track", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c})
 	ScrollbarWidth = theme.Length("scroll.bar.width", 6)
 	// ScrollbarGrabWidth is how wide the bar grows while the pointer is
 	// on it.
 	ScrollbarGrabWidth = theme.Length("scroll.bar.grab.width", 10)
+	// ScrollbarInset is the room between the thumb and the view's edge. The strip the pointer takes for the bar is
+	// ScrollbarGrabWidth and this room on both sides of the thumb.
+	ScrollbarInset = theme.Length("scroll.bar.inset", 2)
+	// ScrollbarMinLength is the shortest the thumb gets, however long the content.
+	ScrollbarMinLength = theme.Length("scroll.bar.min.length", 24)
 	// ScrollLine is how far an arrow key scrolls.
 	ScrollLine = theme.Length("scroll.line", 40)
 	// ScrollFade is how far in from its edge what scrolls fades where more of it lies past that edge: a scroll view,
@@ -327,6 +394,11 @@ var (
 	CardFill    = theme.Color("card.fill", color.NRGBA{R: 0x22, G: 0x26, B: 0x30, A: 0xff})
 	CardRadius  = theme.Length("card.radius", 10)
 	CardPadding = theme.Insets("card.padding", geom.Insets{Top: 10, Right: 12, Bottom: 10, Left: 14})
+	// CardEdge is the line drawn inside a card's edge, as a [Box]'s Edge,
+	// CardEdgeWidth wide. It is clear, so a card has none, unless a theme
+	// sets it.
+	CardEdge      = theme.Color("card.edge", color.NRGBA{})
+	CardEdgeWidth = theme.Length("card.edge.width", 1)
 	// HeadingSize is the size of a heading's text.
 	HeadingSize = theme.FontSize("text.heading.size", 22)
 )
@@ -392,9 +464,18 @@ var (
 	MenuPadding    = theme.Length("menu.padding", 4)
 	MenuRowHeight  = theme.TextRow("menu.row.height", 28)
 	MenuRowPadding = theme.Length("menu.row.padding", 12)
-	// MenuMargin is the room a popup leaves around itself for its
-	// shadow.
+	// MenuMargin is the room a menu or a tooltip leaves around its card for its shadow, in a popup and in the tree.
 	MenuMargin = theme.Length("menu.margin", 14)
+	// MenuDanger colours the text and icon of an item that destroys something, as "Delete share" does: a
+	// [MenuItem] with Danger.
+	MenuDanger = theme.Foreground("menu.danger", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	// MenuCaptionSize is the size of a caption over a group of items, in MenuCaptionFont, or the menu's [Font] where
+	// the theme leaves that nil. MenuCaptionTracking spaces its letters, in ems, as CSS's letter-spacing does, and
+	// MenuCaptionUpper shows it in capitals.
+	MenuCaptionSize     = theme.FontSize("menu.caption.size", 12)
+	MenuCaptionFont     = theme.Choice[*text.Face]("menu.caption.font", nil)
+	MenuCaptionTracking = theme.Number("menu.caption.tracking", 0)
+	MenuCaptionUpper    = theme.Choice("menu.caption.upper", false)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})
@@ -403,6 +484,18 @@ var (
 	TooltipPadding = theme.Insets("tooltip.padding", geom.Insets{Top: 4, Right: 8, Bottom: 5, Left: 8})
 	// TooltipMaxWidth is as wide as a tooltip's words run before they wrap.
 	TooltipMaxWidth = theme.Length("tooltip.max.width", 480)
+	// TooltipBorder is a line round a tooltip's card. Its default is clear.
+	TooltipBorder = theme.Color("tooltip.border", color.NRGBA{})
+	// TooltipArrow is how far a tooltip's arrow stands out from its card, pointing at what it is about. Its base is
+	// twice as wide. Zero, the default, draws no arrow.
+	TooltipArrow = theme.Length("tooltip.arrow", 0)
+
+	// DropdownFill fills a closed [Dropdown], and DropdownHover fills it under the pointer, where a theme sets them,
+	// and else [ButtonFill] and [ButtonHover]. DropdownChevron colours its chevron where a theme sets it, and else
+	// [Ink].
+	DropdownFill    = theme.Color("dropdown.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
+	DropdownHover   = theme.Color("dropdown.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
+	DropdownChevron = theme.Foreground("dropdown.chevron", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 )
 
 // Crossfade is the motion an [Image] fades with.
@@ -418,24 +511,69 @@ var (
 	CheckSize   = theme.Length("check.size", 18)
 	CheckRadius = theme.Length("check.radius", 5)
 	// CheckMark is the colour of a checkbox's tick.
-	CheckMark    = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
-	SwitchWidth  = theme.Length("switch.width", 40)
-	SwitchHeight = theme.Length("switch.height", 22)
+	CheckMark = theme.Color("check.mark", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	// CheckFont is the face of a checkbox's label, and SwitchFont of a switch's. Unset, they are [MediumFont], or
+	// [Font] where a theme sets Font and leaves MediumFont, as a button's label is.
+	CheckFont  = theme.Choice[*text.Face]("check.font", nil)
+	SwitchFont = theme.Choice[*text.Face]("switch.font", nil)
+	// CheckLineHeight is the height of a line of a checkbox's label and detail, as CSS's line-height in px. Zero
+	// sets them at the font's own spacing.
+	CheckLineHeight = theme.TextRow("check.line.height", 0)
+	// CheckDetailScale is the size of a checkbox's detail against [TextSize], CheckDetailGap the room above the
+	// detail, and CheckBelowGap the room above what goes under the label.
+	CheckDetailScale = theme.Number("check.detail.scale", 0.93)
+	CheckDetailGap   = theme.Length("check.detail.gap", 2)
+	CheckBelowGap    = theme.Length("check.below.gap", 8)
+	SwitchWidth      = theme.Length("switch.width", 40)
+	SwitchHeight     = theme.Length("switch.height", 22)
+	// SwitchInset is the room between a switch's track and its knob, which is as tall as the track less twice it.
+	SwitchInset = theme.Length("switch.inset", 3)
 	// SwitchOff is the track of a switch that is off, and of a slider
 	// past its knob.
 	SwitchOff = theme.Color("switch.off", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	// Knob is the colour of a switch's and a slider's knob, and KnobShadow of the shadow it casts.
-	Knob        = theme.Color("knob", color.NRGBA{R: 0xf4, G: 0xf6, B: 0xfa, A: 0xff})
-	KnobShadow  = theme.Color("knob.shadow", color.NRGBA{A: 0x58})
-	KnobSize    = theme.Length("knob.size", 18)
-	SliderTrack = theme.Length("slider.track", 4)
+	Knob       = theme.Color("knob", color.NRGBA{R: 0xf4, G: 0xf6, B: 0xfa, A: 0xff})
+	KnobShadow = theme.Color("knob.shadow", color.NRGBA{A: 0x58})
+	KnobSize   = theme.Length("knob.size", 18)
+	// KnobHalo is how wide a ring of the slider's fill colour lies round its knob, at KnobHaloTint of its strength,
+	// as a design marks the knob a slider is set by. Zero draws none.
+	KnobHalo     = theme.Length("knob.halo", 0)
+	KnobHaloTint = theme.Number("knob.halo.tint", 0.2)
+	SliderTrack  = theme.Length("slider.track", 4)
+	// SliderInset, where a theme sets it, is how far in from each end of a slider its track starts and ends; the
+	// knob's middle runs the track from end to end. Unset, it is half the knob, so the knob stays inside the slider. A
+	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end.
+	SliderInset = theme.Length("slider.inset", 9)
+	// SliderTickMark colours the small mark under the track at each of a slider's ticks, SliderTickLength long, and
+	// SliderTickInk and SliderTickSize colour and size the ticks' labels, which sit SliderTickGap under the slider's
+	// row.
+	SliderTickMark   = theme.Color("slider.tick.mark", color.NRGBA{R: 0x4a, G: 0x51, B: 0x60, A: 0xff})
+	SliderTickLength = theme.Length("slider.tick.length", 6)
+	SliderTickInk    = theme.Foreground("slider.tick.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	SliderTickSize   = theme.FontSize("slider.tick.size", 12)
+	SliderTickGap    = theme.Length("slider.tick.gap", 6)
 	// SliderRestMark marks a slider's resting value on its track.
 	SliderRestMark = theme.Color("slider.rest", color.NRGBA{R: 0xa4, G: 0xab, B: 0xbb, A: 0xc0})
 	TabHeight      = theme.TextRow("tab.height", 38)
-	TabPadding     = theme.Length("tab.padding", 14)
+	// TabPadding is the room round a tab's icon, title and count inside the part a click on it takes: Left and Right
+	// either side, and Top and Bottom above and below, inside [TabHeight]. Two tabs side by side are Right and Left
+	// apart, and the line under the chosen one spans its icon, title and count, without the padding.
+	TabPadding = theme.Insets("tab.padding", geom.Insets{Left: 14, Right: 14})
 	// TabGap is the room between the line under a [Tabs]' titles and its
 	// page.
 	TabGap = theme.Length("tab.gap", 14)
+	// TabRule is the 1 px line along the bottom of the titles where a theme sets it, and else it is [FieldBorder].
+	// TabLine is how thick the accent line under the chosen title is.
+	TabRule = theme.Color("tab.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	TabLine = theme.Length("tab.line", 2)
+	// TabSelectedFont is the face of the chosen tab's title. Unset, it is [MediumFont], or [Font] where a theme sets
+	// Font and leaves MediumFont, as a button's label is. The others are in [Font]. Each title takes the room of the wider of the two, so the titles keep their places as the
+	// choice moves.
+	TabSelectedFont = theme.Choice[*text.Face]("tab.font.selected", nil)
+	// TabCountFill fills the badge a tab's count sits in, and TabCountInk is the count's colour. The badge takes
+	// [BadgeHeight], [BadgePadding] and [BadgeSize].
+	TabCountFill = theme.Color("tab.count.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})
+	TabCountInk  = theme.Foreground("tab.count.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
 	// FocusRadius rounds the focus ring round a control with no corners of its own, such as a link or a tab's
 	// title.
 	FocusRadius = theme.Length("focus.radius", 5)
@@ -443,3 +581,12 @@ var (
 
 // HeroMotion is the motion a [Hero] flies with.
 var HeroMotion = theme.Spring("motion.hero", anim.Spring{Response: 0.42, Damping: 0.86})
+
+// wholePixels returns v rounded to whole device pixels at scale, so an edge v in from a box on whole pixels lands on
+// whole pixels too.
+func wholePixels(v, scale float32) float32 {
+	if scale <= 0 {
+		return v
+	}
+	return float32(math.Round(float64(v*scale))) / scale
+}

@@ -340,7 +340,7 @@ func (e *Editor) build(o Options) {
 		}
 		e.tabs = widget.NewTabs([]string{title, "All values"}, widget.NewScroll(&page{child: e.buildChosen()}), e.all)
 	}
-	e.tabs.Inset = TabInset
+	e.tabs.Inset, e.tabs.RuleInset = TabInset, TabInset
 	e.frame = &frame{header: header, tabs: e.tabs, preview: e.preview}
 	e.themed = widget.NewThemed(e.frame, e.pinned(e.base))
 	e.showCount(nil)

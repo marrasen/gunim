@@ -9,6 +9,7 @@ import (
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -22,6 +23,15 @@ var (
 	BadgeSize = theme.FontSize("badge.size", 12)
 	// BadgeTint is how much of a badge's colour fills it, from 0 to 1.
 	BadgeTint = theme.Length("badge.tint", 0.17)
+	// BadgeFont is the face of a badge's words. Unset, it is [MediumFont], or [Font] where a theme sets Font and
+	// leaves MediumFont.
+	BadgeFont = theme.Choice[*text.Face]("badge.font", nil)
+	// BadgeEdge rings a badge inside its edge, BadgeEdgeWidth wide. It is clear unless a theme sets it.
+	BadgeEdge      = theme.Color("badge.edge", color.NRGBA{})
+	BadgeEdgeWidth = theme.Length("badge.edge.width", 1)
+	// BadgeDot is the size of the dot before a badge's words where Dot is set, and BadgeDotGap the room after it.
+	BadgeDot    = theme.Length("badge.dot", 6)
+	BadgeDotGap = theme.Length("badge.dot.gap", 5)
 )
 
 // Badge is a small rounded label in a colour of its own, as a count of
@@ -42,6 +52,12 @@ type Badge struct {
 	// that stands over text or a picture, which shows through the tint
 	// otherwise. It fades in and out with the rest of the badge.
 	Back theme.Token[color.NRGBA]
+	// Fill, when set, fills the badge in place of its ink at [BadgeTint], as a muted badge on a faint white.
+	Fill theme.Token[color.NRGBA]
+	// Face, when set, is its words' face in place of [BadgeFont].
+	Face theme.Token[*text.Face]
+	// Dot draws a dot in the ink before the words, as a status that is live.
+	Dot bool
 
 	// hidden says it is hidden, or on its way out; shown is how far it
 	// has grown in.
@@ -58,9 +74,9 @@ type Badge struct {
 	grew   float32
 }
 
-// NewBadge returns a badge saying text, shown.
-func NewBadge(text string) *Badge {
-	b := &Badge{Text: text, shown: anim.NewFloat(0), swap: newTextSwap()}
+// NewBadge returns a badge saying words, shown.
+func NewBadge(words string) *Badge {
+	b := &Badge{Text: words, shown: anim.NewFloat(0), swap: newTextSwap()}
 	b.Add(b.shown, b.swap)
 	return b
 }
@@ -126,10 +142,10 @@ func (b *Badge) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 	if b.said == "" {
 		return geom.Size{}
 	}
-	run := b.shaped.shape(faceIn(Font, th), b.said, BadgeSize.Get(th))
+	run := b.shaped.shape(b.face(th), b.said, BadgeSize.Get(th))
 	h := BadgeHeight.Get(th)
 	// Hidden, it takes its new words at once, and grows in with them.
-	size := b.swap.set(b.said, b.Ink.Key(), geom.Sz(run.Advance+2*BadgePadding.Get(th), h), th, t < 0.001)
+	size := b.swap.set(b.said, b.Ink.Key(), geom.Sz(run.Advance+2*BadgePadding.Get(th)+b.dotRoom(th), h), th, t < 0.001)
 	if t < 0.001 {
 		return geom.Size{}
 	}
@@ -147,18 +163,39 @@ func (b *Badge) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	ink := b.swap.ink(b.ink(th))
 	fill := ink
 	fill.A = uint8(float32(fill.A) * min(max(BadgeTint.Get(th), 0), 1))
+	if b.Fill.Key() != "" {
+		fill = b.Fill.Get(th)
+	}
+	whole := geom.Rect{Max: box.Point()}
 	if b.Back.Key() != "" {
-		p.RRect(geom.Rect{Max: box.Point()}, box.H/2, paint.Solid(b.Back.Get(th)))
+		p.RRect(whole, box.H/2, paint.Solid(b.Back.Get(th)))
 	}
-	p.RRect(geom.Rect{Max: box.Point()}, box.H/2, paint.Solid(fill))
+	edged(p, whole, box.H/2, fill, BadgeEdge.Get(th), BadgeEdgeWidth.Get(th))
 	pad := BadgePadding.Get(th)
-	room, fade := max(box.W-pad, 0), TextFade.Get(th)
-	if a := b.swap.wasShown(); a > 0 {
-		was := b.wasRun.shape(faceIn(Font, th), b.swap.was, BadgeSize.Get(th))
-		was.PaintFaded(p, geom.Pt(pad, box.H/2-was.Height()/2), faded(ink, a), room, fade)
+	if b.Dot {
+		if d := BadgeDot.Get(th); pad+d <= box.W {
+			p.RRect(geom.Rc(pad, (box.H-d)/2, d, d), d/2, paint.Solid(ink))
+		}
 	}
-	run := b.shaped.shape(faceIn(Font, th), b.swap.now, BadgeSize.Get(th))
-	run.PaintFaded(p, geom.Pt(pad, box.H/2-run.Height()/2), faded(ink, b.swap.nowShown()), room, fade)
+	x := pad + b.dotRoom(th)
+	room, fade := max(box.W-x, 0), TextFade.Get(th)
+	if a := b.swap.wasShown(); a > 0 {
+		was := b.wasRun.shape(b.face(th), b.swap.was, BadgeSize.Get(th))
+		was.PaintFaded(p, geom.Pt(x, box.H/2-was.Height()/2), faded(ink, a), room, fade)
+	}
+	run := b.shaped.shape(b.face(th), b.swap.now, BadgeSize.Get(th))
+	run.PaintFaded(p, geom.Pt(x, box.H/2-run.Height()/2), faded(ink, b.swap.nowShown()), room, fade)
+}
+
+// face is the face of the badge's words.
+func (b *Badge) face(th *theme.Live) *text.Face { return widgetFace(b.Face, BadgeFont, th) }
+
+// dotRoom is the room the dot and the gap after it take, or 0 without a dot.
+func (b *Badge) dotRoom(th *theme.Live) float32 {
+	if !b.Dot {
+		return 0
+	}
+	return BadgeDot.Get(th) + BadgeDotGap.Get(th)
 }
 
 // Shown implements [Partial]: how far the badge has grown in, from 0 to

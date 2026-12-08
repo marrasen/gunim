@@ -62,9 +62,9 @@ Checked() bool            SetChecked(on bool, u *gunim.UI)
 - Plain shown text, such as `Button.Label` or `Label.Text`, is an exported field.
 
 **Items as one struct each.** A list of items is a slice of structs, set with `SetItems` and read with `Items()`.
-Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Break}`; `widget.Labels(...)` makes plain
-ones. Use one struct per item for anything that gives each item several facts; parallel slices of different lengths
-were a source of bugs.
+Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Danger, Break}`; `widget.Labels(...)`
+makes plain ones. Use one struct per item for anything that gives each item several facts; parallel slices of
+different lengths were a source of bugs.
 
 **Keys keep state on its item.** Where items can move, give the item struct a `Key`, as `NavItem.Key`. Then, as in
 `NavList`:
@@ -197,8 +197,27 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
   differs on purpose.
 - **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
   that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
+  An unset token reads as the zero value.
 - **Another package's light values** go in an exported `Light []theme.Entry`, added as
   `widget.Light().With(calendar.Light...)`. `calendar` and `audioui` do this.
+
+**Boxes.** `widget.Box` is the CSS `div`: padding, a fill or a top-to-bottom gradient, a radius, an edge drawn inside
+it, drop shadows, a fixed or least size, and the child aligned in the room left. `Card` is a `Box` with the card's
+tokens. `widget.Overlay` lays children over a base, each at an `Align` of it plus an offset, as `position: absolute`
+does. Build a design's boxes from these, not from a node of your own.
+
+```go
+code := widget.NewBox(label)
+code.Fill, code.Radius = widget.FieldFill, theme.Fixed[float32](8)
+code.Edge = theme.Fixed(line)                 // 1 px, inside the box, round its corners
+code.Height, code.Align = 28, widget.AtLeft   // the label centred down the left
+code.Padding = theme.Fixed(geom.Insets{Left: 10, Right: 10})
+
+side := widget.NewBox(nav)
+side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight  // a line down its right side
+
+page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
+```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
 fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
@@ -212,9 +231,19 @@ snapped. While a node's own springs move, the node stays on whole pixels and eve
 fraction, so whatever they slide, scale or place glides. A part they only fade, such as a hover fill or a focus ring that
 neither moves nor grows, goes in `p.Still()`, so it stays on whole pixels through the fade: Button, Chip, the rows of
 NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a part a spring moves or scales under
-`Still`: it would step a whole pixel at a time. Paint a box's fill and ring at the box `Paint` gets. Text needs
+`Still`: it would step a whole pixel at a time. A part a spring slides one way only goes in `p.StillY()`, or
+`p.StillX()` for one that slides up or down: its top and bottom stay on whole pixels and only its ends glide. The line
+under a chosen tab, a segmented control's pill and a slider's track do this. Paint a box's fill and ring at the box `Paint` gets. Text needs
 nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
 screen-reader bounds and popup anchors use the drawn box.
+
+**Edges.** A control's outline is a ring inside its edge, in the same op as its fill (`RRectOp.Inset`, through
+`edged`), as CSS's `box-shadow: inset 0 0 0 1px` draws it. Its tokens are `<widget>.edge` and `<widget>.edge.width`,
+clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one.
+
+**Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
+field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
+MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
 
 **Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
 round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in

@@ -619,12 +619,19 @@ type Frame struct {
 	// windows, it is false, and the popup should fill its whole box.
 	Transparent bool
 
+	// popup says the frame is a popup's; see [Frame.InPopup].
+	popup bool
 	// seq numbers the frame, so the engine can tell which nodes this
 	// frame drew.
 	seq uint64
 	// u is the UI laying out and painting the frame.
 	u *UI
 }
+
+// InPopup reports whether the frame is a popup's, as for a menu or a tooltip opened with [UI.OpenPopup]. A node that
+// draws its own card, as a menu does, fills its whole box in a popup whose window cannot blend, where
+// [Frame.Transparent] is false, and draws round corners and a shadow everywhere else, in the window's tree too.
+func (f Frame) InPopup() bool { return f.popup }
 
 // Measuring reports whether the node is laid out only to be measured, by
 // [Child.Measure]: the Layout that follows lays it out to be shown. A node

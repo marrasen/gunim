@@ -43,6 +43,14 @@ type Button struct {
 	IconSize theme.Token[float32]
 	// Ink, when set, colours the label and the icon in place of the kind's ink.
 	Ink theme.Token[color.NRGBA]
+	// IconInk, when set, colours the icon in place of the label's ink, for a design that dims it.
+	IconInk theme.Token[color.NRGBA]
+	// Face, when set, is the label's face in place of [ButtonFont], as a ghost button in regular weight beside
+	// buttons in medium.
+	Face theme.Token[*text.Face]
+	// Small draws the button at the small size: [ButtonSmallHeight] high, with [ButtonSmallPadding] at its ends,
+	// [ButtonSmallRadius] corners and a [ButtonSmallIcon] icon.
+	Small bool
 	// Active shows the ink in [Accent], as a toggle that is on does, fading between the two.
 	Active bool
 	// Ghost leaves the fill clear until the pointer is over the button.
@@ -72,6 +80,9 @@ type Button struct {
 	walked *anim.Float
 	// lit runs from 0 to 1 as Active turns on.
 	lit *anim.Float
+	// opened says the button holds its open look, as SetOpen sets it, and open glides the look in and out.
+	opened bool
+	open   *anim.Float
 	// tone fades the colours from kind was to kind is, so a primary or
 	// danger button comes up from the plain button's colours.
 	tone    *anim.Float
@@ -95,11 +106,12 @@ func NewButton(label string) *Button {
 		Label:   label,
 		walked:  anim.NewFloat(0),
 		lit:     anim.NewFloat(0),
+		open:    anim.NewFloat(0),
 		tone:    anim.NewFloat(1),
 		// Every click counts, the fast second of a double click too, as for a + pressed again and again.
 		click: Clicker{Repeats: true},
 	}
-	b.Add(b.walked, b.lit, b.tone)
+	b.Add(b.walked, b.lit, b.open, b.tone)
 	return b
 }
 
@@ -195,6 +207,26 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 	return true
 }
 
+// SetOpen holds the button in its open look while on, for as long as a menu or a list it opened shows: lit as under
+// the pointer, with a line in [Accent] round its inside edge. [ContextMenu.ToggleBy] sets it as the menu it opens from
+// the button opens and closes. Once the button is laid out, the look glides in and out with the theme's Quick motion;
+// before, or with a nil u, it jumps.
+func (b *Button) SetOpen(on bool, u *gunim.UI) {
+	if on == b.opened {
+		return
+	}
+	b.opened = on
+	if !b.laid || u == nil {
+		b.open.Jump(anim.OnOff(on))
+		return
+	}
+	b.open.Animate(anim.OnOff(on), Quick.Get(u.Theme()))
+	u.Invalidate()
+}
+
+// Open reports whether the button holds its open look.
+func (b *Button) Open() bool { return b.opened }
+
 // fire runs OnClick, which acts in the window first, and sends its
 // intent second.
 //
@@ -209,11 +241,11 @@ func (b *Button) fire(u *gunim.UI) {
 // Layout implements [gunim.Node].
 func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
-	h := ButtonHeight.Get(th)
+	h := b.height(th)
 	w := h
 	switch {
 	case b.Label != "" || b.Icon == nil:
-		w = b.content(th) + 2*ButtonPadding.Get(th)
+		w = b.content(th) + 2*b.padding(th)
 		b.wrapped, b.maxLines = false, 0
 		if b.Wrap && b.Label != "" && bounded(c.Max.W) && w > c.Max.W {
 			pad := b.wrapPad(th, h)
@@ -252,16 +284,16 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 // wrap lays the label out on more lines, in a button width wide, with the padding Paint leaves, and no more than
 // maxLines lines.
 func (b *Button) wrap(th *theme.Live, width float32) text.Paragraph {
-	room := width - 2*min(ButtonPadding.Get(th), width/4)
+	room := width - 2*min(b.padding(th), width/4)
 	if b.Icon != nil {
-		room -= b.iconSize(th) + IconGap.Get(th)
+		room -= b.iconSize(th) + b.gap(th)
 	}
-	return b.lines.layout(faceIn(Font, th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter, MaxLines: b.maxLines}, max(room, 1))
+	return b.lines.layout(b.face(th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter, MaxLines: b.maxLines}, max(room, 1))
 }
 
 // wrapPad is the room above and below a wrapped label: what a button of one line h high leaves round its line.
 func (b *Button) wrapPad(th *theme.Live, h float32) float32 {
-	line := b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)).Height()
+	line := b.text.shape(b.face(th), b.Label, TextSize.Get(th)).Height()
 	return max((h-line)/2, 4)
 }
 
@@ -279,7 +311,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	defer b.faint(p, box)()
 	th := f.Theme
 	r := geom.Rect{Max: box.Point()}
-	radius := ButtonRadius.Get(th)
+	radius := b.radius(th)
 
 	// Squash toward the centre while held. Scaling about the middle is
 	// what makes it read as a press.
@@ -294,8 +326,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	// The focus ring grows outward from the button's edge.
 	b.paintRing(p, r, radius, th)
 
-	fromRest, fromHover, fromInk := kindColours(b.was, th)
-	rest, hover, ink := kindColours(b.is, th)
+	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was, th)
+	rest, hover, ink, edgeTok := kindColours(b.is, th)
 	t := min(max(b.tone.Value(), 0), 1)
 	mix := func(from, to theme.Token[color.NRGBA]) color.NRGBA {
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)
@@ -305,28 +337,42 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		restFill = hoverFill
 		restFill.A = 0
 	}
-	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(b.hover.Value(), min(b.walked.Value(), 1)))
+	open := min(max(b.open.Value(), 0), 1)
+	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
+	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(lit, open))
 	faint := 1 - 0.6*min(max(b.dim.Value(), 0), 1)
 	fill.A = uint8(float32(fill.A) * faint)
+	// While its popup shows, the edge turns to the accent: the button's open look.
+	edge := anim.Mix(anim.ColorCodec, mix(fromEdge, edgeTok), Accent.Get(th), open)
+	if b.Ghost {
+		edge = paint.Faded(edge, clamp01(max(lit, open)))
+	}
+	edge = paint.Faded(edge, faint)
 	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !b.Ghost {
 		// Cast down and to the right, and pressed into it while held.
 		off := 4 * (1 - min(max(b.squash.Value(), 0), 1))
 		shadow.A = uint8(float32(shadow.A) * faint)
 		p.RRect(geom.Rect{Min: geom.Pt(r.Min.X+off, r.Min.Y+off), Max: geom.Pt(r.Max.X+off, r.Max.Y+off)}, min(radius, box.H/2), paint.Solid(shadow))
 	}
-	p.RRect(r, min(radius, box.H/2), paint.Solid(fill))
+	edged(p, r, min(radius, box.H/2), fill, edge, ButtonEdgeWidth.Get(th))
 	b.paintGlow(p, r, min(radius, box.H/2), th)
 	inked := mix(fromInk, ink)
 	if b.Ink.Key() != "" {
 		inked = b.Ink.Get(th)
 	}
-	if lit := b.lit.Value(); lit > 0 {
-		inked = anim.Mix(anim.ColorCodec, inked, Accent.Get(th), min(lit, 1))
+	iconInk := inked
+	if b.IconInk.Key() != "" {
+		iconInk = b.IconInk.Get(th)
+	}
+	if on := b.lit.Value(); on > 0 {
+		inked = anim.Mix(anim.ColorCodec, inked, Accent.Get(th), min(on, 1))
+		iconInk = anim.Mix(anim.ColorCodec, iconInk, Accent.Get(th), min(on, 1))
 	}
 	inked.A = uint8(float32(inked.A) * faint)
+	iconInk.A = uint8(float32(iconInk.A) * faint)
 	// Squeezed, the icon keeps to the button's left edge, and the label
 	// ends in an ellipsis inside the padding.
-	pad := min(ButtonPadding.Get(th), box.W/4)
+	pad := min(b.padding(th), box.W/4)
 	if b.Label == "" {
 		pad = 0
 	}
@@ -337,8 +383,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		if b.Label == "" {
 			x = max((box.W-s)/2, 0)
 		}
-		drawIcon(p, th, b.Icon, geom.Rc(x, (box.H-s)/2, s, s), inked, 1)
-		x += s + IconGap.Get(th)
+		drawIcon(p, th, b.Icon, geom.Rc(x, (box.H-s)/2, s, s), iconInk, 1)
+		x += s + b.gap(th)
 	}
 	if b.wrapped && b.Label != "" && x < end {
 		para := b.wrap(th, box.W)
@@ -349,29 +395,60 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return
 	}
 	if b.Label != "" && x < end {
-		run := fitRun(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), &b.ell, end-x)
+		run := fitRun(b.text.shape(b.face(th), b.Label, TextSize.Get(th)), &b.ell, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), inked)
 	}
 }
 
 // iconSize is the size the button draws its icon at.
 func (b *Button) iconSize(th *theme.Live) float32 {
-	if b.IconSize.Key() != "" {
+	switch {
+	case b.IconSize.Key() != "":
 		return b.IconSize.Get(th)
+	case b.Small:
+		return ButtonSmallIcon.Get(th)
 	}
 	return IconSize.Get(th)
 }
+
+// height, padding and radius are the button's height, the room at its ends and its corners, at its size.
+func (b *Button) height(th *theme.Live) float32 {
+	if b.Small {
+		return ButtonSmallHeight.Get(th)
+	}
+	return ButtonHeight.Get(th)
+}
+
+func (b *Button) padding(th *theme.Live) float32 {
+	if b.Small {
+		return ButtonSmallPadding.Get(th)
+	}
+	return ButtonPadding.Get(th)
+}
+
+func (b *Button) radius(th *theme.Live) float32 {
+	if b.Small {
+		return ButtonSmallRadius.Get(th)
+	}
+	return ButtonRadius.Get(th)
+}
+
+// gap is the room between the icon and the label.
+func (b *Button) gap(th *theme.Live) float32 { return lengthOr(ButtonGap, IconGap, th) }
+
+// face is the label's face.
+func (b *Button) face(th *theme.Live) *text.Face { return widgetFace(b.Face, ButtonFont, th) }
 
 // content is the width of the button's icon and label, side by side.
 func (b *Button) content(th *theme.Live) float32 {
 	w := float32(0)
 	if b.Label != "" || b.Icon == nil {
-		w = b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)).Advance
+		w = b.text.shape(b.face(th), b.Label, TextSize.Get(th)).Advance
 	}
 	if b.Icon != nil {
 		w += b.iconSize(th)
 		if b.Label != "" {
-			w += IconGap.Get(th)
+			w += b.gap(th)
 		}
 	}
 	return w
@@ -380,24 +457,26 @@ func (b *Button) content(th *theme.Live) float32 {
 // toneTime is how long a button takes to fade into a new kind's colours.
 const toneTime = 350 * time.Millisecond
 
-// kindColours returns the rest fill, hover fill and ink of a kind.
-func kindColours(k ButtonKind, th *theme.Live) (rest, hover, ink theme.Token[color.NRGBA]) {
+// kindColours returns the rest fill, hover fill, ink and edge of a kind.
+func kindColours(k ButtonKind, th *theme.Live) (rest, hover, ink, edge theme.Token[color.NRGBA]) {
 	switch k {
 	case ButtonPrimary:
 		// Its own ink where the theme sets one, and the strong ink a
 		// theme may have set for both before there was one.
 		if th.Sets(ButtonPrimaryInk.Key()) {
-			return ButtonPrimaryFill, ButtonPrimaryHover, ButtonPrimaryInk
+			return ButtonPrimaryFill, ButtonPrimaryHover, ButtonPrimaryInk, ButtonPrimaryEdge
 		}
-		return ButtonPrimaryFill, ButtonPrimaryHover, ButtonStrongInk
+		return ButtonPrimaryFill, ButtonPrimaryHover, ButtonStrongInk, ButtonPrimaryEdge
 	case ButtonDanger:
-		return ButtonDangerFill, ButtonDangerHover, ButtonStrongInk
+		return ButtonDangerFill, ButtonDangerHover, ButtonStrongInk, ButtonDangerEdge
+	case ButtonQuietDanger:
+		return ButtonQuietFill, ButtonQuietHover, ButtonQuietInk, ButtonQuietEdge
 	case ButtonPlain:
 	}
 	if th.Sets(ButtonInk.Key()) {
-		return ButtonFill, ButtonHover, ButtonInk
+		return ButtonFill, ButtonHover, ButtonInk, ButtonEdge
 	}
-	return ButtonFill, ButtonHover, Ink
+	return ButtonFill, ButtonHover, Ink, ButtonEdge
 }
 
 // ButtonKind says how much a [Button] stands out.
@@ -411,4 +490,7 @@ const (
 	ButtonPrimary
 	// ButtonDanger is an action that destroys, such as Delete, in red.
 	ButtonDanger
+	// ButtonQuietDanger is an action that destroys but stands back, such as one at the foot of a sidebar: red words
+	// and a red ring on a faint red, which fills in more under the pointer.
+	ButtonQuietDanger
 )

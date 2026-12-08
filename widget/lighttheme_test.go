@@ -16,7 +16,14 @@ var bothThemes = map[string]bool{
 	"button.primary": true, "button.primary.hover": true, "button.danger": true, "button.danger.hover": true,
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
 	// None, unless a theme casts one.
-	"button.shadow": true,
+	"button.shadow": true, "card.edge": true,
+	// Deep fills with white initials on them, which read on either ground.
+	"avatar.fill.1": true, "avatar.fill.2": true, "avatar.fill.3": true, "avatar.fill.4": true,
+	"avatar.fill.5": true, "avatar.fill.6": true, "avatar.fill.7": true, "avatar.fill.8": true, "avatar.ink": true,
+	// Tints of red, which read on either ground.
+	"button.quiet": true, "button.quiet.hover": true, "button.quiet.edge": true,
+	// No edge, unless a theme draws one.
+	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true,
 	// Tints over content, the same on dark and light.
@@ -27,8 +34,29 @@ var bothThemes = map[string]bool{
 	"livegraph.head": true,
 	// Rings drawn on the desktop around the window, not on the window's background.
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
-	// The chosen row's ink of a navigation list, which follows Ink unless a theme sets it.
-	"nav.selected.ink": true,
+	// A navigation list's inks, which follow Ink, Placeholder or the label's ink unless a theme sets them.
+	"nav.selected.ink": true, "nav.ink": true, "nav.icon.ink": true, "nav.selected.icon.ink": true,
+	"nav.selected.badge.ink": true,
+	"nav.caption.ink":        true,
+	// A radio card's fill, clear unless a theme sets it, and its edge and its icon's tile and inks, which follow
+	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
+	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
+	"radio.tile.ink.chosen": true,
+	// A drop-down's fill and chevron, which follow ButtonFill, ButtonHover and Ink unless a theme sets them.
+	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
+	// None, unless a theme draws one.
+	"tooltip.border": true,
+	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
+	// theme sets it.
+	"histogram.edge": true, "progress.fill": true,
+	// A scroll bar hidden at rest, unless a theme shows a quiet thumb.
+	"scroll.bar.rest": true,
+	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
+	// them, and its rings and shadow, which are clear unless a theme sets them.
+	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
+	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
+	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
+	"tab.rule": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

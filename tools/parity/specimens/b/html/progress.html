@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Progress specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 600px; height: 336px; }
+.pc { width: 560px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.p .l { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.p .l span { color: var(--ink-3); font-size: 12px; }
+.tr { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; position: relative; }
+.f { height: 100%; border-radius: 3px; background: var(--accent); }
+.p.done .f { background: var(--green); }
+.p.off { opacity: 0.5; }
+.p.off .f { background: var(--ink-3); }
+.ind { position: absolute; top: 0; height: 100%; width: 30%; left: 28%; border-radius: 3px; background: linear-gradient(90deg, rgba(91,140,255,0), var(--accent) 40%, var(--accent) 60%, rgba(91,140,255,0)); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Empty · part · done · indeterminate · disabled</div>
+    <div class="card pc">
+      <div class="p"><div class="l">Waiting to upload<span>0%</span></div><div class="tr"><div class="f" style="width:0"></div></div></div>
+      <div class="p"><div class="l">Uploading 12 photos<span>40%</span></div><div class="tr"><div class="f" style="width:40%"></div></div></div>
+      <div class="p done"><div class="l">Backup finished<span>100%</span></div><div class="tr"><div class="f" style="width:100%"></div></div></div>
+      <div class="p"><div class="l">Scanning library<span>…</span></div><div class="tr"><div class="ind"></div></div></div>
+      <div class="p off"><div class="l">Paused<span>65%</span></div><div class="tr"><div class="f" style="width:65%"></div></div></div>
+    </div>
+  </div>
+</div>
+</body></html>
