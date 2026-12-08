@@ -33,9 +33,9 @@ var (
 	ToastTitleFont = theme.Choice[*text.Face]("toast.title.font", nil)
 	// ToastActionFont is the face of a toast's action, such as Undo. Unset, it is the title's.
 	ToastActionFont = theme.Choice[*text.Face]("toast.action.font", nil)
-	// ToastBodySize is the size of a toast's body, which designs often set a little under the title. Unset, it is
-	// [TextSize].
-	ToastBodySize = theme.FontSize("toast.body.size", 13)
+	// ToastBodySize is the size of a toast's body, which designs often set a little under the title. Zero, the
+	// default, is [TextSize].
+	ToastBodySize = theme.FontSize("toast.body.size", 0)
 	// ToastBodyInk colours a toast's body. Unset, it is [Ink] a third of the way to the toast's fill, so it reads
 	// as second to the title on any theme.
 	ToastBodyInk = theme.Foreground("toast.body.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
@@ -58,11 +58,15 @@ var (
 	// ToastButtonGap is the room between a toast's buttons, and ToastButtonsTop the room over them under the words.
 	ToastButtonGap  = theme.Length("toast.button.gap", 8)
 	ToastButtonsTop = theme.Length("toast.buttons.top", 10)
+	// ToastButtonsSmall draws a toast's buttons at the small size, [ButtonSmallHeight] high. The touch kit turns it
+	// off, so each button is a full [ButtonHeight] target.
+	ToastButtonsSmall = theme.Choice("toast.buttons.small", true)
 	// ToastCloseSize is the size of the cross on a toast's close button, and ToastCloseBox the size of the button,
-	// which stands on the title's first line. ToastCloseInk colours the cross; unset, it is [Ink] half way to the
-	// toast's fill, quieter than the title and the toast's icon.
+	// which stands on the title's first line: 24, the least target WCAG 2.2 asks for, and 48 in the touch kit. The
+	// card grows to hold it. ToastCloseInk colours the cross; unset, it is [Ink] half way to the toast's fill,
+	// quieter than the title and the toast's icon.
 	ToastCloseSize = theme.Length("toast.close.size", 14)
-	ToastCloseBox  = theme.Length("toast.close.box", 22)
+	ToastCloseBox  = theme.Length("toast.close.box", 24)
 	ToastCloseInk  = theme.Foreground("toast.close.ink", color.NRGBA{R: 0x7b, G: 0x82, B: 0x91, A: 0xff})
 )
 
@@ -1059,7 +1063,6 @@ func (fc *toastFace) ask(to Toast) {
 	kids := make([]gunim.Node, 0, len(to.Buttons))
 	for i, tb := range to.Buttons {
 		b := NewButton(tb.Label)
-		b.Small = true
 		b.KeepFocus = true
 		// A label wider than the card still cuts, and this shows the whole of it.
 		b.Tooltip = tb.Label
@@ -1203,9 +1206,18 @@ func (fc *toastFace) natural(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	fill := colorOr(ToastFill, DialogFill, th)
 	fc.title.Face = toastFaceIn(ToastTitleFont, th)
 	fc.body.Color = fc.bodyInk.in(th, fill)
+	// ScaleText scales the body's own size with the rest, and a zero stays zero.
 	fc.body.Size = TextSize
-	if th.Sets(ToastBodySize.Key()) {
+	if ToastBodySize.Get(th) > 0 {
 		fc.body.Size = ToastBodySize
+	}
+	if fc.buttons != nil {
+		small := ToastButtonsSmall.Get(th)
+		for _, b := range fc.buttons.Children() {
+			if b, ok := b.(*Button); ok {
+				b.Small = small
+			}
+		}
 	}
 	if fc.action != nil {
 		fc.action.Face = toastFaceIn(ToastActionFont, th)
@@ -1302,7 +1314,8 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		if k.Node() == gunim.Node(fc.close) {
 			box := ToastCloseBox.Get(th)
 			s = k.Layout(gunim.Tight(geom.Sz(box, box)))
-			out := max(0, (box-ToastCloseSize.Get(th))/2)
+			// It stands out past the padding no further than the card's edge.
+			out := min(max(0, (box-ToastCloseSize.Get(th))/2), pad.Right)
 			x += out
 			act += s.W - out
 		} else {
@@ -1322,7 +1335,7 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	place := func(titleRoom float32) (foot float32) {
 		line := fc.title.paragraph(f, max(0, titleRoom)).LineHeight
 		for _, c := range corner[:n] {
-			top := pad.Top + (line-c.h)/2
+			top := max(0, pad.Top+(line-c.h)/2)
 			if c.k.Node() == gunim.Node(fc.close) {
 				foot = top + c.h
 			} else {
@@ -1332,9 +1345,18 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 		return foot
 	}
+	// holds makes the face tall enough to hold the close button, which ends foot down it: a touch target may be
+	// taller than the words beside it.
+	holds := func(size geom.Size, foot float32) geom.Size {
+		if size.W > 0 && foot > size.H {
+			size.H = foot
+			fc.size = size
+		}
+		return size
+	}
 	if where == toastUnder {
-		place(room - taken)
-		return fc.words(f, kids, w, left, room, room-taken, room, geom.Size{}, 0)
+		foot := place(room - taken)
+		return holds(fc.words(f, kids, w, left, room, room-taken, room, geom.Size{}, 0), foot)
 	}
 	var buttons geom.Size
 	for k := range kids.All {
@@ -1363,15 +1385,15 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			return geom.Size{}
 		}
 		foot := place(r)
-		return fc.words(f, kids, w, left, room, r, r, buttons, foot+toastColumnGap)
+		return holds(fc.words(f, kids, w, left, room, r, r, buttons, foot+toastColumnGap), foot)
 	}
 	// Left of the corner, at the words' middle.
 	r := room - taken - buttons.W - gap
 	if r < toastSideText {
 		return geom.Size{}
 	}
-	place(r)
-	return fc.words(f, kids, w, left, room, r, r, buttons, 0)
+	foot := place(r)
+	return holds(fc.words(f, kids, w, left, room, r, r, buttons, 0), foot)
 }
 
 // words places the title in titleRoom and the rest in bodyRoom, from left, and the icon before the title. With

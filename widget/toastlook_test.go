@@ -421,3 +421,75 @@ func TestAToastsActionIsBoldAndItsBodyTakesItsOwnSize(t *testing.T) {
 		}
 	}
 }
+
+// textSizes returns the sizes of the runs of text the frame drew, in order: a toast's title first, then its body.
+func textSizes(ops []paint.Op) []float32 {
+	var out []float32
+	for _, op := range ops {
+		if o, ok := op.(*paint.TextOp); ok {
+			out = append(out, o.Size)
+		}
+	}
+	return out
+}
+
+// The body follows the app's text size through the system's text scale, as the title does, and a body size of its
+// own is scaled with it.
+func TestAToastsBodyFollowsTheTextScale(t *testing.T) {
+	for name, c := range map[string]struct {
+		th         theme.Theme
+		title, too float32
+	}{
+		"text size": {theme.ScaleText(Dark().With(theme.Set(TextSize, 17)), 1.25), 21.25, 21.25},
+		"own size":  {theme.ScaleText(Dark().With(theme.Set(TextSize, 17), theme.Set(ToastBodySize, 12.5)), 1.25), 21.25, 15.625},
+		"unscaled":  {Dark(), TextSize.Default(), TextSize.Default()},
+	} {
+		ts := &Toasts{Life: time.Minute}
+		w, on, run := themedToasts(t, ts, c.th, 1)
+		on(func(u *gunim.UI) { ts.Show(Toast{Title: "Saved", Body: "To the folder you chose."}, u) })
+		run(30)
+		sizes := textSizes(w.Offscreen().Ops())
+		if len(sizes) < 2 {
+			t.Fatalf("%s: the toast drew %d runs of text", name, len(sizes))
+		}
+		if title, body := sizes[0], sizes[len(sizes)-1]; title != c.title || body != c.too {
+			t.Errorf("%s: the title is %v and the body %v, want %v and %v", name, title, body, c.title, c.too)
+		}
+	}
+}
+
+// Every target on a toast is at least 24 px both ways on a desktop, and 48 in the touch kit, its buttons full
+// height there.
+func TestAToastsTargetsAreLargeEnough(t *testing.T) {
+	for name, c := range map[string]struct {
+		th            theme.Theme
+		close, button float32
+	}{
+		"desktop": {Dark(), 24, ButtonSmallHeight.Default()},
+		"touch":   {Dark().With(Touch()...), 48, 48},
+	} {
+		for _, zoom := range []float32{1, 1.5} {
+			ts := &Toasts{Life: time.Minute}
+			_, on, run := themedToasts(t, ts, c.th, zoom)
+			on(func(u *gunim.UI) {
+				ts.Show(Toast{Title: "Anna asks to control your screen", Buttons: []ToastButton{{Label: "Allow"}, {Label: "Deny"}}}, u)
+			})
+			run(60)
+			card := ts.cards[0]
+			fc := card.face
+			r := boundsOf(on, card, fc.close, fc.buttons.Children()[0], fc.buttons.Children()[1])
+			box, closeAt := r[0], r[1]
+			if s := closeAt.Size(); s.W < c.close-0.01 || s.H < c.close-0.01 {
+				t.Errorf("%s, zoom %v: the close button is %v, want at least %v square", name, zoom, s, c.close)
+			}
+			if closeAt.Min.X < box.Min.X || closeAt.Max.X > box.Max.X+0.01 || closeAt.Min.Y < box.Min.Y || closeAt.Max.Y > box.Max.Y+0.01 {
+				t.Errorf("%s, zoom %v: the close button at %v leaves the card at %v", name, zoom, closeAt, box)
+			}
+			for _, b := range r[2:] {
+				if h := b.Size().H; h < c.button-0.01 || h > c.button+0.01 {
+					t.Errorf("%s, zoom %v: a button is %v tall, want %v", name, zoom, h, c.button)
+				}
+			}
+		}
+	}
+}
