@@ -478,21 +478,24 @@ func TestADropdownsListGlidesInAndOutAndRestsCrisp(t *testing.T) {
 	}
 }
 
-// edgeOf returns the alpha of the accent line a button draws inside its edge, or 0 where it draws none.
+// edgeOf returns the alpha of the ring a button draws inside its edge, where it is the accent's colour or on its
+// way to it from none, or 0 where it draws none: the button's open look.
 func edgeOf(ops []paint.Op, accent color.NRGBA) uint8 {
 	for _, op := range ops {
-		if r, ok := op.(*paint.RRectOp); ok && r.Stroke.Width > 0 {
-			c := r.Stroke.Color
-			if c.R == accent.R && c.G == accent.G && c.B == accent.B {
-				return c.A
+		if r, ok := op.(*paint.RRectOp); ok && r.Inset[0].Spread > 0 {
+			c := r.Inset[0].Color
+			if c.A == accent.A && (c.R != accent.R || c.G != accent.G || c.B != accent.B) {
+				// A full ring of a colour other than the accent's
+				return 0
 			}
+			return c.A
 		}
 	}
 	return 0
 }
 
-// An IconButton set open before its first layout shows its open look on its first frame: lit, with an accent line
-// round its inside edge, and a screen reader hears it expanded.
+// An IconButton set open before its first layout shows its open look on its first frame: lit, with its edge in the
+// accent, and a screen reader hears it expanded.
 func TestAButtonSetOpenEarlyShowsOpenAtOnce(t *testing.T) {
 	b := NewIconButton(icon.Ellipsis, "More")
 	b.SetOpen(true, nil)

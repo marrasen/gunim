@@ -14,7 +14,6 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
-	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
@@ -34,13 +33,13 @@ var (
 	cInk2       = hex("#a2a8b5")
 	cInk3       = hex("#7b8291")
 	cAccent     = hex("#5b8cff")
+	cAccentInk  = hex("#9dbbff")
 	cAccentSoft = rgba(91, 140, 255, 0.14)
 	cGreen      = hex("#3fbf7f")
-	cGreenSoft  = rgba(63, 191, 127, 0.13)
 	cAmber      = hex("#e5a54b")
-	cRed        = hex("#ef5b52")
 	cWhite      = hex("#ffffff")
 	cAvatar     = hex("#b4588c")
+	cRed        = hex("#ef5b52")
 )
 
 // The app's own tokens: inks for text that is quieter than [widget.Ink], and the sidebar's fill.
@@ -69,6 +68,13 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ButtonPadding, 12),
 		theme.Set(widget.ButtonHeight, 32),
 		theme.Set(widget.ButtonPrimaryFill, cAccent),
+		theme.Set(widget.ButtonEdge, cLineStrong),
+		theme.Set(widget.ButtonFont, text.Inter(text.SemiBold, false)),
+		theme.Set(widget.ButtonGap, 7),
+		theme.Set(widget.ButtonQuietFill, color.NRGBA{}),
+		theme.Set(widget.ButtonQuietHover, rgba(239, 91, 82, 0.12)),
+		theme.Set(widget.ButtonQuietInk, cRed),
+		theme.Set(widget.ButtonQuietEdge, hex("#4a2e30")),
 		theme.Set(widget.FieldFill, cField),
 		theme.Set(widget.FieldBorder, cLineStrong),
 		theme.Set(widget.FieldRadius, 8),
@@ -89,6 +95,22 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuDanger, cRed),
 		theme.Set(widget.CheckSize, 16),
 		theme.Set(widget.CheckRadius, 4),
+		theme.Set(widget.CheckFont, widget.BoldFont.Default()),
+		theme.Set(widget.CheckLineHeight, 18),
+		theme.Set(widget.CheckDetailScale, 1),
+		theme.Set(widget.CheckBelowGap, 10),
+		theme.Set(widget.RadioSide, widget.SideRight),
+		theme.Set(widget.RadioSize, 16),
+		theme.Set(widget.RadioGap, 12),
+		theme.Set(widget.RadioPadding, geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14}),
+		theme.Set(widget.RadioTint, 0.14),
+		theme.Set(widget.RadioFill, cPanel),
+		theme.Set(widget.RadioEdge, cLine),
+		theme.Set(widget.RadioEdgeChosen, 1.5),
+		theme.Set(widget.RadioDetailScale, 12.0/13),
+		theme.Set(widget.RadioLineHeight, 17),
+		theme.Set(widget.RadioTileInk, cInk2),
+		theme.Set(widget.RadioTileChosen, cAccentInk),
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),
@@ -96,6 +118,10 @@ func appTheme() theme.Theme {
 		theme.Set(widget.KnobSize, 18),
 		theme.Set(widget.ChipFill, cRaised),
 		theme.Set(widget.ChipHeight, 28),
+		theme.Set(widget.ChipSize, 13),
+		theme.Set(widget.ChipGap, 7),
+		theme.Set(widget.ChipPadding, 10),
+		theme.Set(widget.ChipEdge, cLine),
 		theme.Set(widget.SegmentedTrack, cField),
 		theme.Set(widget.SegmentedHeight, 32),
 		theme.Set(widget.NavRowHeight, 32),
@@ -103,6 +129,20 @@ func appTheme() theme.Theme {
 		theme.Set(widget.NavPadding, 8),
 		theme.Set(widget.NavRadius, 7),
 		theme.Set(widget.NavSelected, cAccentSoft),
+		theme.Set(widget.NavMarkWidth, 0),
+		theme.Set(widget.NavSelectedBold, false),
+		theme.Set(widget.NavInk, cInk2),
+		theme.Set(widget.NavIconInk, cInk3),
+		theme.Set(widget.NavSelectedInk, cInk),
+		theme.Set(widget.NavSelectedIconInk, cAccentInk),
+		theme.Set(widget.NavCaptionHeight, 28),
+		theme.Set(widget.NavCaptionGap, 10),
+		theme.Set(widget.NavCaptionSize, 11),
+		theme.Set(widget.NavCaptionTracking, 0.06),
+		theme.Set(widget.NavCaptionIcon, 14),
+		theme.Set(widget.NavCaptionInk, cInk3),
+		theme.Set(widget.NavBadgeDot, 7),
+		theme.Set(widget.NavBadgeDotGap, 5),
 		theme.Set(widget.TooltipFill, hex("#2e3440")),
 		theme.Set(widget.TooltipInk, cInk),
 		theme.Set(widget.TooltipBorder, hex("#3d4452")),
@@ -118,6 +158,13 @@ func appTheme() theme.Theme {
 		theme.Set(widget.BadgeHeight, 20),
 		theme.Set(widget.BadgeSize, 11),
 		theme.Set(widget.BadgeTint, 0.14),
+		theme.Set(widget.BadgeFont, text.Inter(text.SemiBold, false)),
+		theme.Set(widget.BadgeDot, 7),
+		theme.Set(widget.AvatarSize, 20),
+		theme.Set(widget.AvatarText, 0.5),
+		theme.Set(widget.StatusDotSize, 7),
+		theme.Set(widget.StatusHaloTint, 0.13),
+		theme.Set(widget.StatusOn, cGreen),
 		theme.Set(widget.TabHeight, 38),
 		theme.Set(widget.DividerInk, cLine),
 	)
@@ -190,23 +237,23 @@ func ruled(child gunim.Node, in geom.Insets, sides widget.Sides) *widget.Box {
 	return b
 }
 
-// dot is a round dot d px wide, with a halo ring px wide round it where halo is set.
-func dot(d float32, c color.NRGBA, halo float32, haloC color.NRGBA) *widget.Box {
-	b := widget.NewBox(nil)
-	b.Width, b.Height = d, d
-	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed(d/2)
-	if halo > 0 {
-		b.Shadows = []theme.Token[paint.Shadow]{theme.Fixed(paint.Shadow{Spread: halo, Color: haloC})}
-	}
-	return b
+// dot is a status dot in ink, with a halo where halo is set.
+func dot(ink theme.Token[color.NRGBA], halo bool) *widget.StatusDot {
+	d := widget.NewStatusDot(ink)
+	d.Halo = halo
+	return d
 }
 
-// avatar is a round badge 20 px wide with initials on it.
-func avatar(initials string, c color.NRGBA) gunim.Node {
-	b := widget.NewBox(sized(strong(initials, inkWhite), 10))
-	b.Width, b.Height, b.Align = 20, 20, widget.AtCenter
-	b.Fill, b.Radius = theme.Fixed(c), theme.Fixed[float32](10)
-	return b
+// avatar is a person's round with their initials, in the colour the mockup gives them.
+func avatar(name string, fill color.NRGBA) *widget.Avatar {
+	a := widget.NewAvatar(name)
+	a.Fill = theme.Fixed(fill)
+	return a
+}
+
+// scoped gives child a theme of its own over the app's, for a part the mockup styles apart from the rest.
+func scoped(child gunim.Node, name string, entries ...theme.Entry) gunim.Node {
+	return widget.NewThemed(child, theme.Make(name, entries...))
 }
 
 // label is a line of text in ink, at the theme's text size.
@@ -250,7 +297,8 @@ func rgba(r, g, b uint8, a float64) color.NRGBA {
 // ---- title bar --------------------------------------------------------------
 
 // titleBar is the window's top row: a menu button, two window tabs, and the sharing state at the right. The
-// mockup's window tabs are raised boxes with a ring; stock Chips are the closest part.
+// mockup's window tabs are boxes with a 7 px radius, the open one raised with a ring; stock Chips, which are pills,
+// are the closest part.
 func titleBar() gunim.Node {
 	menu := widget.NewIconButton(icon.SquareTerminal, "Menu")
 	menu.Ink = inkSoft
@@ -266,10 +314,18 @@ func titleBar() gunim.Node {
 	remote.Icon = icon.RadioTower
 	remote.SetCross(false, nil)
 	live := widget.NewBadge("Sharing · 1 on")
-	live.Ink = inkGreen
+	live.Ink, live.Dot, live.Face = inkGreen, true, widget.Font
 
 	sp := widget.NewSpacer()
-	bar := fill(row(6, menu, term, share, add, sp, remote, live), sp)
+	bar := fill(row(6, menu,
+		scoped(term, "sharing.tab", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, color.NRGBA{})),
+		scoped(share, "sharing.tab.on", theme.Set(widget.ChipEdge, cLineStrong)),
+		add, sp,
+		scoped(remote, "sharing.pill", theme.Set(widget.ChipFill, cPanel), theme.Set(widget.ChipHeight, 24),
+			theme.Set(widget.ChipSize, 12), theme.Set(widget.ChipGap, 6)),
+		// The live pill matches the pill beside it: 24 px high, 10 px at its ends, 12 px words.
+		scoped(live, "sharing.pill.live", theme.Set(widget.BadgeHeight, 24), theme.Set(widget.BadgePadding, 10),
+			theme.Set(widget.BadgeSize, 12), theme.Set(widget.BadgeDotGap, 6))), sp)
 	bar.Cross = widget.CrossCenter
 	b := ruled(bar, geom.Insets{Right: 10, Left: 8}, widget.EdgeBottom)
 	b.Height = 40
@@ -278,23 +334,14 @@ func titleBar() gunim.Node {
 
 // ---- sidebar ----------------------------------------------------------------
 
-// groupHead is an upper-case heading over a group of rows, with an add button when plus is set. Its letters are
-// spaced by 0.06 em, as the mockup's.
-func groupHead(s string, plus bool) gunim.Node {
-	sp := widget.NewSpacer()
-	head := sized(strong(s, inkQuiet), 11)
-	head.Upper, head.Tracking = true, 0.06
-	kids := []gunim.Node{head, sp}
-	if plus {
-		kids = append(kids, glyph(icon.Plus, 14, inkQuiet))
-	}
-	return tall(pad(fill(row(0, kids...), sp), 0, 8, 0, 8), 28)
-}
-
-// person is the row under a share for someone in it now: a round avatar with their initials, and their name.
+// person is the row under a share for someone in it now: a round avatar with their initials, their name, and since
+// when and how.
 func person() gunim.Node {
-	who := col(0, label("Anna Berg", inkSoft), sized(label("since 15:23 · via relay", inkQuiet), 12))
-	r := row(10, avatar("AB", cAvatar), who)
+	name := label("Anna Berg", inkSoft)
+	name.LineHeight = 16
+	since := sized(label("since 15:23 · via relay", inkQuiet), 12)
+	since.LineHeight = 14
+	r := row(10, avatar("Anna Berg", cAvatar), col(0, name, since))
 	r.Cross = widget.CrossCenter
 	return pad(r, 4, 8, 4, 34)
 }
@@ -311,46 +358,39 @@ func sidebar() gunim.Node {
 	search := widget.NewTextField()
 	search.Placeholder, search.Icon = "Search shares", icon.Search
 
-	shares := widget.NewNavList(
-		widget.NavItem{Label: "Everything", Icon: icon.Monitor, CountLabel: "1 in", CountInk: inkGreen},
-		widget.NavItem{Label: "Pair work", Icon: icon.Share2, CountLabel: "Anna in", CountInk: inkAmber},
-	)
-	shares.SetSelected(1, nil)
-	more := widget.NewNavList(
-		widget.NavItem{Label: "Demo for Kim", Icon: icon.Share2, CountLabel: "Off", CountInk: inkQuiet},
+	// One list holds every group, so one row is chosen. Captions head the groups, with the room the mockup's .gap
+	// gives above them, and the row about Anna is a caption drawn by a node of its own.
+	nav := widget.NewNavList(
+		widget.NavItem{Label: "Shares", Caption: true, Trail: icon.Plus},
+		widget.NavItem{Label: "Everything", Icon: icon.Monitor, Badge: "1 in", BadgeDot: true, BadgeInk: inkGreen,
+			BadgeFace: widget.BoldFont},
+		widget.NavItem{Label: "Pair work", Icon: icon.Share2, Badge: "Anna in", BadgeInk: inkAmber,
+			BadgeFace: widget.BoldFont},
+		widget.NavItem{Label: "Anna Berg, since 15:23 via relay", Caption: true, Node: person()},
+		widget.NavItem{Label: "Demo for Kim", Icon: icon.Share2, Badge: "Off", BadgeInk: inkQuiet},
 		widget.NavItem{Label: "Window links", Icon: icon.Globe},
 		widget.NavItem{Label: "Share with an agent", Icon: icon.Bot},
-	)
-	more.SetSelected(-1, nil)
-	people := widget.NewNavList(
+		widget.NavItem{Label: "People", Caption: true, Trail: icon.Plus},
 		widget.NavItem{Label: "marcus@laptop", Icon: icon.KeyRound},
 		widget.NavItem{Label: "Anna Berg", Icon: icon.User},
-	)
-	people.SetSelected(-1, nil)
-	setUp := widget.NewNavList(
-		widget.NavItem{Label: "Relays", Icon: icon.Server, Count: 2, CountInk: inkSoft},
+		widget.NavItem{Label: "Set up", Caption: true},
+		widget.NavItem{Label: "Relays", Icon: icon.Server, Count: 2, BadgeInk: inkSoft},
 		widget.NavItem{Label: "Tunnels with ssh", Icon: icon.Network},
 	)
-	setUp.SetSelected(-1, nil)
+	nav.Label = "Shares"
+	nav.SetSelected(2, nil)
 
+	// The mockup's stop is a quiet danger button: red words and a dark red ring on no fill, 34 px high.
 	stop := widget.NewButton("Stop all sharing")
-	stop.Icon, stop.Kind = icon.Power, widget.ButtonDanger
+	stop.Icon, stop.Kind = icon.Power, widget.ButtonQuietDanger
+	stopped := scoped(stop, "sharing.stop", theme.Set(widget.ButtonHeight, 34))
 
 	sp := widget.NewSpacer()
-	body := fill(col(0,
-		brand, pad(search, 0, 2, 14, 2),
-		groupHead("Shares", true), shares, person(), more,
-		tall(sp0(), 10), groupHead("People", true), people,
-		tall(sp0(), 10), groupHead("Set up", false), setUp,
-		sp, stop,
-	), sp)
+	body := fill(col(0, brand, pad(search, 0, 2, 14, 2), nav, sp, stopped), sp)
 	side := panel(body, geom.Insets{Top: 14, Right: 10, Bottom: 12, Left: 10}, widget.EdgeRight)
 	side.Width = 252
 	return side
 }
-
-// sp0 is a spacer that does not grow, for a fixed gap held by [tall].
-func sp0() gunim.Node { return widget.NewSpacer() }
 
 // ---- header and tabs ----------------------------------------------------------
 
@@ -358,16 +398,19 @@ func header() gunim.Node {
 	title := sized(strong("Pair work", widget.Ink), 20)
 	title.Tracking, title.LineHeight = -0.01, 26
 	live := widget.NewBadge("Live")
-	live.Ink = inkGreen
+	live.Ink, live.Dot = inkGreen, true
 	on := widget.NewSwitch("")
 	on.SetChecked(true, nil)
+	// The ··· button's menu is open: it holds its open look, as ContextMenu.ToggleBy holds it in an app, which rings it
+	// in the accent as the mockup does.
 	more := widget.NewIconButton(icon.Ellipsis, "More")
-	// Its menu shows open, so it holds its open look, as ContextMenu.ToggleBy holds it in an app.
+	more.Ghost = false
 	more.SetOpen(true, nil)
 
 	sp := widget.NewSpacer()
-	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on, more), sp)
-	status := row(8, dot(7, cGreen, 3, cGreenSoft), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
+	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on,
+		pad(more, 0, 0, 0, 6)), sp)
+	status := row(8, dot(theme.Token[color.NRGBA]{}, true), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
 		label("·", inkQuiet), label("1 person in", inkSoft), label("·", inkQuiet), label("opened 2 hours ago", inkSoft))
 	status.Cross = widget.CrossCenter
 	return pad(col(4, tall(titleRow, 32), status), 20, 28, 0, 28)
@@ -376,7 +419,9 @@ func header() gunim.Node {
 // page is the Access tab: the four sections, scrolled.
 func page() gunim.Node {
 	sections := col(0, sectionReach(), sectionWho(), sectionLinks(), sectionGet())
-	return widget.NewScroll(pad(sections, 20, 28, 32, 28))
+	// The page's controls stand 12 px from their words; the sidebar's rows keep 10.
+	gap := widget.NewThemed(sections, theme.Make("sharing.page", theme.Set(widget.ControlGap, 12)))
+	return widget.NewScroll(pad(gap, 20, 28, 32, 28))
 }
 
 func tabs() gunim.Node {
@@ -403,82 +448,67 @@ func section(title, desc string, body gunim.Node, last bool) gunim.Node {
 	return pad(ruled(r, geom.Insets{Bottom: 20}, widget.EdgeBottom), 0, 0, 20, 0)
 }
 
-// choice is one of the two ways in, a card with its icon, title and what it means, ringed in the line's colour; the
-// chosen one has the accent's soft fill and a ring 1.5 px wide in the accent. The mockup's cards are a radio group; a
-// stock RadioGroup stacks its cards in a column (#557 adds a row), so these are plain cards side by side.
-func choice(on bool, i *icon.Icon, title, desc string) gunim.Node {
-	words := col(2, strong(title, widget.Ink), sized(label(desc, inkSoft), 12))
-	r := row(12, glyph(i, 18, inkSoft), words).Grow(words, 1)
-	r.Cross = widget.CrossStart
-	c := widget.NewCard(r)
-	c.Radius = theme.Fixed[float32](10)
-	c.Padding = theme.Fixed(geom.Insets{Top: 12, Right: 14, Bottom: 12, Left: 14})
-	c.Edge = line
-	if on {
-		c.Fill = theme.Fixed(rgba(35, 45, 67, 1)) // the accent at 14% over the panel
-		c.Edge, c.EdgeWidth = widget.Accent, theme.Fixed[float32](1.5)
-	}
-	return c
-}
-
 func sectionReach() gunim.Node {
-	// Two cards in equal columns, each as tall as the taller, as the mockup's grid-template-columns: 1fr 1fr.
-	choices := widget.NewGrid([]widget.Track{widget.Fr(1), widget.Fr(1)},
-		choice(true, icon.RadioTower, "Through a relay", "From anywhere. The relay passes bytes along and can't read them."),
-		choice(false, icon.Wifi, "A port on this network", "Same network, or a VPN such as Tailscale."))
-	choices.ColumnGap = length(12)
+	// Two cards side by side in equal widths, each as tall as the taller, as the mockup's grid-template-columns:
+	// 1fr 1fr. The chosen card has an accent ring and the accent's soft fill.
+	choices := widget.NewRadioGroup(
+		widget.RadioItem{Label: "Through a relay", Detail: "From anywhere. The relay passes bytes along and can't read them.",
+			Icon: icon.RadioTower},
+		widget.RadioItem{Label: "A port on this network", Detail: "Same network, or a VPN such as Tailscale.", Icon: icon.Wifi},
+	)
+	choices.Axis = widget.Horizontal
+	choices.Tooltip = "Where they reach it"
 	relay := widget.NewDropdown([]widget.MenuItem{{Label: "relay.example.com", Icon: icon.Server, Hint: "12 ms · Stockholm"}})
 	body := col(0, choices, pad(sized(label("Relay", inkSoft), 12), 14, 0, 6, 0), relay)
 	return section("Where they reach it", "How another kakel finds this one.", body, false)
 }
 
-// option is a checked way in: its checkbox, a line on what it does under it, and what goes with it. Every option
-// but the first has a line over it.
-func option(title, desc string, extra, right gunim.Node, first bool) gunim.Node {
+// option is a checked way in: its checkbox with a line on what it does under the title, what goes with it under
+// that, and what stands at its right. Every option but the first has a line over it.
+func option(title, desc string, below, right gunim.Node, first bool) gunim.Node {
 	c := widget.NewCheckbox(title)
 	c.SetChecked(true, nil)
-	about := label(desc, inkQuiet)
-	about.LineHeight = 18
-	kids := []gunim.Node{c, pad(about, 0, 0, 0, 24)}
-	if extra != nil {
-		kids = append(kids, pad(extra, 6, 0, 0, 24))
-	}
-	var n gunim.Node = col(2, kids...)
+	c.Detail, c.Below = desc, below
+	var n gunim.Node = c
 	if right != nil {
-		// The row's children stand at its top, and what goes with the option in the middle, as the mockup's
-		// .oa { align-self: center }.
-		r := row(12, n, right).Grow(n, 1).Align(right, widget.CrossCenter)
+		// What goes with the option stands in the middle of the row, as the mockup's .oa { align-self: center }.
+		r := row(12, c, right).Grow(c, 1).Align(right, widget.CrossCenter)
 		r.Cross = widget.CrossStart
 		n = r
 	}
-	var sides widget.Sides
+	// The first option has no room over it, as the mockup's style="padding-top:0".
+	in, sides := geom.Insets{Bottom: 10}, widget.Sides(0)
 	if !first {
-		sides = widget.EdgeTop
+		in.Top, sides = 10, widget.EdgeTop
 	}
-	return ruled(n, geom.Insets{Top: 10, Bottom: 10}, sides)
+	return ruled(n, in, sides)
 }
 
 func smallButton(i *icon.Icon, s string) gunim.Node {
 	b := widget.NewButton(s)
-	b.Icon = i
+	b.Icon, b.IconInk, b.Small = i, inkSoft, true
 	return b
 }
 
 func sectionWho() gunim.Node {
-	anna := widget.NewChip("AB", "Anna Berg")
+	anna := widget.NewChip("", "Anna Berg")
+	anna.Lead = avatar("Anna Berg", cAvatar)
 	add := widget.NewChip("", "Add a person")
 	add.Icon = icon.Plus
 	add.SetCross(false, nil)
+	// The mockup's add chip is a ring on no fill.
+	adding := scoped(add, "sharing.add", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, cLineStrong),
+		theme.Set(widget.ChipPadding, 8))
 
-	digits := sized(label("QW7P-3XKD", widget.Ink), 15)
-	digits.Face = widget.MonoFont
-	code := widget.NewBox(digits)
+	words := sized(label("QW7P-3XKD", widget.Ink), 15)
+	words.Face = widget.MonoFont
+	code := widget.NewBox(words)
 	code.Fill, code.Edge, code.Radius = widget.FieldFill, line, theme.Fixed[float32](8)
 	code.Padding = theme.Fixed(geom.Insets{Left: 10, Right: 10})
 	code.Height, code.Align = 28, widget.AtLeft
 
 	body := col(0,
-		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, add), nil, true),
+		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, adding), nil, true),
 		option("A code", "Typed into Connect to Another kakel. Lasts until you make a new one.",
 			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil, false),
 		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link"), false),
@@ -512,11 +542,11 @@ func sectionGet() gunim.Node {
 
 func footer() gunim.Node {
 	discard := widget.NewButton("Discard")
-	discard.Ghost = true
+	discard.Ghost, discard.Face, discard.Ink = true, widget.Font, inkSoft
 	save := widget.NewButton("Save changes")
 	save.Kind = widget.ButtonPrimary
 	sp := widget.NewSpacer()
-	note := row(8, dot(7, cAmber, 0, color.NRGBA{}), label("You changed 2 things", inkSoft))
+	note := row(8, dot(inkAmber, false), label("You changed 2 things", inkSoft))
 	note.Cross = widget.CrossCenter
 	r := fill(row(10, note, sp, discard, save), sp)
 	r.Cross = widget.CrossCenter

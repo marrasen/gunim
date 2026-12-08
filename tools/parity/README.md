@@ -68,17 +68,17 @@ Inter Medium (#551), greyscale Chrome, `-weight 500`: 0.993 dark, 0.994 muted an
 
 The port is the screen an app author would build today. It uses stock widgets only, styled through theme tokens.
 `TestScreenIsStock` walks the tree and fails on any node from outside package `widget`. Where the mockup has a part
-no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Parts out now:
+no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Every part of the
+mockup is in the port now.
 
-- the round avatars with initials,
-- the status dots before "On through" and "You changed 2 things",
-- the coloured words in the sidebar's badges ("1 in", "Anna in", "Off"): a `NavItem` shows a number only.
+The round avatars and the status dots are `widget.Box`es.
 
-Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
+The sidebar is one `NavList`: captions head its groups, a caption row drawn by a node holds the line about Anna,
+and its rows carry badges of words in their tones (#556).
 
-As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font family:
-gunim's defaults, Inter and DejaVu Sans Mono, are the mockup's. The menu's caption is set in Inter SemiBold, the
-mockup's weight 600.
+As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no family: gunim's
+defaults, Inter and DejaVu Sans Mono, are the mockup's. It sets only the weight the mockup gives buttons, badges and
+the menu's captions, 600, through `button.font`, `badge.font` and `menu.caption.font`.
 
 The open menu and the tooltip over "New link" (a `Tip`) stand in an `Overlay` over the screen, where the mockup
 draws them.
