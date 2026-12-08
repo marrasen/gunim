@@ -46,6 +46,8 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A scroll bar hidden at rest, unless a theme shows a quiet thumb.
+	"scroll.bar.rest": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,

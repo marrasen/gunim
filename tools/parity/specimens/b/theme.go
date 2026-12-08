@@ -115,15 +115,21 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ProgressTrack, rgba(255, 255, 255, 0.08)),
 		theme.Set(widget.ProgressHeight, 6),
 
-		// Scroll: the HTML fades nothing at the edges.
+		// Scroll: the HTML fades nothing at the edges, keeps a quiet thumb at rest 3 px in from the edge, and lights
+		// it over a faint 14 px track under the pointer.
 		theme.Set(widget.ScrollbarWidth, 6),
 		theme.Set(widget.ScrollbarGrabWidth, 8),
+		theme.Set(widget.ScrollbarInset, 3),
+		theme.Set(widget.ScrollbarRest, rgba(255, 255, 255, 0.16)),
+		theme.Set(widget.ScrollbarHover, rgba(255, 255, 255, 0.34)),
+		theme.Set(widget.ScrollbarTrack, rgba(255, 255, 255, 0.03)),
 		theme.Set(widget.ScrollFade, 0),
 
-		// Split: the panes meet at a 1 px line, as the HTML's do.
+		// Split: the panes meet at a 1 px line, as the HTML's do, with a 5 by 28 grip in the accent.
 		theme.Set(widget.SplitGap, 1),
 		theme.Set(widget.SplitLine, cLineStrong),
 		theme.Set(widget.SplitHot, cAccent),
+		theme.Set(widget.SplitHandle, cAccent),
 	)
 }
 
