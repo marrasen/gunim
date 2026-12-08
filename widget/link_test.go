@@ -46,8 +46,8 @@ func TestALinkSqueezedEndsInAnEllipsis(t *testing.T) {
 	l := NewLink("Show in system file manager")
 	var p paint.Painter
 	f := gunim.Frame{Scale: 1}
-	full := l.run(f.Theme)
-	box := geom.Sz(full.Advance/2, full.Box().H)
+	full := l.line(f).Lines[0].Run
+	box := geom.Sz(full.Advance/2, l.line(f).Size.H)
 	l.Paint(&p, f, box, gunim.Children{})
 	var glyphs []paint.Glyph
 	for _, op := range p.Ops() {

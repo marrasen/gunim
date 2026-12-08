@@ -720,7 +720,7 @@ func TestACompactMenubarCutsItsSubtitleShortAtTheBarsEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("the subtitle is not cut short")
 	}
-	if room := 300 - MenuRowPadding.Default(); end > room {
+	if room := 300 - MenubarPadding.Default(); end > room {
 		t.Fatalf("the subtitle runs to %v, past %v", end, room)
 	}
 }

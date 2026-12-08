@@ -40,6 +40,9 @@ type toggle struct {
 	// bare says the control has neither detail nor anything under its label, so it centres in its box.
 	row, wordsH, head float32
 	bare              bool
+	// end is the room what stands at the head's end takes, with its gap:
+	// the label fades out and the detail wraps short of it.
+	end float32
 	// checked is the state: ticked, or on.
 	checked bool
 }
@@ -120,7 +123,7 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 		}
 		t.held = false
 		t.squash.Animate(0, Bounce.Get(th))
-		if t.click.Release(e, over(e.Pos, geom.Sz(t.size.W, t.head))) {
+		if t.click.Release(e, over(e.Pos, geom.Sz(t.size.W-t.end, t.head))) {
 			t.flip(n, u)
 		}
 	case input.KeyPress:
@@ -138,8 +141,9 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 	return true
 }
 
-// inHead reports whether pos is on the rows a click flips the control in: the mark, the label and the detail.
-func (t *toggle) inHead(pos geom.Point) bool { return over(pos, geom.Sz(t.size.W, t.head)) == 0 }
+// inHead reports whether pos is on the rows a click flips the control in: the mark, the label and the detail, and
+// not what stands at their end.
+func (t *toggle) inHead(pos geom.Point) bool { return over(pos, geom.Sz(t.size.W-t.end, t.head)) == 0 }
 
 // lightAt lights the control while the pointer, at pos, is on its head, and lets it go out elsewhere, as over
 // what goes below the label. A held control squashes again as the pointer comes back.
@@ -163,8 +167,11 @@ func (t *toggle) lightAt(pos geom.Point, th *theme.Live) {
 // for zero. A detail goes under the label in smaller text, wrapped to the room, and below under both. The mark
 // stands beside the label's first line. A bare control, with neither, is at least [ControlHeight] high and centres
 // in it, so a row of them lines up with buttons and fields.
+//
+// end, where there is one, stands at the end of the label and the detail, at its own size, from the top: they wrap
+// and fade short of it, and what goes below has the whole width under them.
 func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face *text.Face, lh float32, detail string,
-	below *gunim.Child) geom.Size {
+	below, end *gunim.Child) geom.Size {
 	if !t.laid {
 		t.lit.Jump(anim.OnOff(t.checked))
 	}
@@ -175,24 +182,39 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 	w, row, wordsH := mark.W, mark.H, mark.H
 	if t.Label != "" {
 		// Each line of the label stays whole; a line break starts a line of its own.
-		p := t.words.layout(face, t.Label, text.Style{Size: size, Scale: f.Scale, LineHeight: lh}, 0)
+		st := f.TextStyle(size)
+		st.LineHeight = lh
+		p := t.words.layout(face, t.Label, st, 0)
 		w = x + p.Size.W
 		row = max(row, p.LineHeight)
 		wordsH = max(row, (row-p.LineHeight)/2+p.Size.H)
 	}
-	t.full, t.row, t.wordsH = w, row, wordsH
 	// The room the detail and what goes below have, or none for unbounded.
 	room := float32(0)
 	if c.Max.W > 0 {
 		room = max(1, c.Max.W-x)
 	}
+	t.end = 0
+	var es geom.Size
+	if end != nil {
+		es = end.Layout(gunim.Constraints{Max: geom.Sz(c.Max.W, 0)})
+		t.end = es.W + CheckEndGap.Get(th)
+		w += t.end
+	}
+	t.full, t.row, t.wordsH = w, row, wordsH
 	h := wordsH
 	if detail != "" {
-		st := text.Style{Size: size * CheckDetailScale.Get(th), Scale: f.Scale, LineHeight: lh}
-		p := t.detail.layout(faceIn(Font, th), detail, st, room)
+		st := f.TextStyle(size * CheckDetailScale.Get(th))
+		st.LineHeight = lh
+		dr := room
+		if room > 0 {
+			dr = max(1, room-t.end)
+		}
+		p := t.detail.layout(faceIn(Font, th), detail, st, dr)
 		h += CheckDetailGap.Get(th) + p.Size.H
-		w = max(w, x+p.Size.W)
+		w = max(w, x+p.Size.W+t.end)
 	}
+	h = max(h, es.H)
 	t.head = h
 	if below != nil {
 		h += CheckBelowGap.Get(th)
@@ -201,7 +223,7 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		h += s.H
 		w = max(w, x+s.W)
 	}
-	t.bare = detail == "" && below == nil
+	t.bare = detail == "" && below == nil && end == nil
 	if t.bare {
 		h = max(h, ControlHeight.Get(th))
 	}
@@ -210,6 +232,9 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		t.head = t.size.H
 	}
 	t.head = min(t.head, t.size.H)
+	if end != nil {
+		end.Place(geom.Pt(t.size.W-es.W, 0))
+	}
 	return t.size
 }
 
@@ -229,14 +254,14 @@ func (t *toggle) markAt(box geom.Size, h float32) float32 { return t.top(box) + 
 func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string) {
 	th := f.Theme
 	x := mark + ControlGap.Get(th)
-	if x >= box.W {
+	if x >= box.W-t.end {
 		return
 	}
 	top := t.top(box)
 	if lp := t.words.p; t.Label != "" {
 		y := top + (t.row-lp.LineHeight)/2
 		for _, l := range lp.Lines {
-			l.Run.PaintFaded(p, geom.Pt(x, y+l.At.Y), Ink.Get(th), box.W-x, TextFade.Get(th))
+			l.Run.PaintFaded(p, geom.Pt(x, y+l.At.Y), Ink.Get(th), box.W-t.end-x, TextFade.Get(th))
 		}
 	}
 	if detail != "" {
@@ -261,43 +286,52 @@ type Checkbox struct {
 	// with the choice. It may be set or changed at any time; the checkbox puts it in the tree as it lays out. It
 	// keeps its own look and input while the checkbox is disabled: disable its controls too where they go with it.
 	Below gunim.Node
+	// End stands at the end of the label and its detail, from the top, as a button that goes with the choice: the
+	// label fades out and the detail wraps short of it, and Below has the whole width under them. A press on it is
+	// its own. It may be set or changed at any time, and keeps its own look and input while the checkbox is disabled,
+	// as Below does.
+	End gunim.Node
 
-	// built is the node of Below's in the tree.
-	built gunim.Node
+	// built and builtEnd are the nodes of Below's and End's in the tree.
+	built, builtEnd gunim.Node
 }
 
 // NewCheckbox returns an unticked checkbox.
 func NewCheckbox(label string) *Checkbox { return &Checkbox{toggle: newToggle(label)} }
 
-// Children implements [gunim.Composite]: what goes below the label.
+// Children implements [gunim.Composite]: what goes below the label, and what stands at its end.
 func (c *Checkbox) Children() []gunim.Node {
-	c.built = c.Below
-	if c.Below == nil {
-		return nil
+	c.built, c.builtEnd = c.Below, c.End
+	var kids []gunim.Node
+	for _, n := range []gunim.Node{c.Below, c.End} {
+		if n != nil {
+			kids = append(kids, n)
+		}
 	}
-	return []gunim.Node{c.Below}
+	return kids
 }
 
-// below returns Below's child, putting it in the tree, and taking the one it replaces out, where Below changed.
-func (c *Checkbox) below(kids gunim.Children, f gunim.Frame) (gunim.Child, bool) {
-	if c.built != c.Below && f.UI() != nil {
-		if c.built != nil {
-			kids.Drop(c.built)
+// slot returns the child of want, Below or End, and the node now in the tree for it: where want is not built, the
+// one it replaces, put there before, goes, and want is put in its place.
+func slot(kids gunim.Children, f gunim.Frame, built, want gunim.Node) (gunim.Child, bool, gunim.Node) {
+	if built != want && f.UI() != nil {
+		if built != nil {
+			kids.Drop(built)
 		}
-		c.built = c.Below
-		if c.Below != nil {
-			return kids.Build(c.Below), true
+		if want != nil {
+			return kids.Build(want), true, want
 		}
+		return gunim.Child{}, false, nil
 	}
-	if c.Below == nil {
-		return gunim.Child{}, false
+	if want == nil {
+		return gunim.Child{}, false, built
 	}
 	for k := range kids.All {
-		if k.Node() == c.Below {
-			return k, true
+		if k.Node() == want {
+			return k, true, built
 		}
 	}
-	return gunim.Child{}, false
+	return gunim.Child{}, false, built
 }
 
 // Handle implements [gunim.Handler].
@@ -306,22 +340,27 @@ func (c *Checkbox) Handle(e input.Event, u *gunim.UI) bool { return c.handle(c, 
 // Layout implements [gunim.Node].
 func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	s := CheckSize.Get(f.Theme)
-	var below *gunim.Child
-	if k, ok := c.below(kids, f); ok {
-		below = &k
+	var below, end *gunim.Child
+	bk, ok, built := slot(kids, f, c.built, c.Below)
+	c.built = built
+	if ok {
+		below = &bk
 	}
-	return c.layout(cs, f, geom.Sz(s, s), widgetFace(noFace, CheckFont, f.Theme), CheckLineHeight.Get(f.Theme), c.Detail, below)
+	ek, ok, built := slot(kids, f, c.builtEnd, c.End)
+	c.builtEnd = built
+	if ok {
+		end = &ek
+	}
+	return c.layout(cs, f, geom.Sz(s, s), widgetFace(noFace, CheckFont, f.Theme), CheckLineHeight.Get(f.Theme), c.Detail, below, end)
 }
 
-// Paint implements [gunim.Node]: the box, the label and the detail, faint while disabled, and what goes below as it
-// draws itself.
+// Paint implements [gunim.Node]: the box, the label and the detail, faint while disabled, and what goes below and
+// at the end as they draw themselves.
 func (c *Checkbox) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	c.paintOwn(p, f, box)
-	if c.Below != nil {
-		for k := range kids.All {
-			if k.Node() == c.Below {
-				k.Paint(p)
-			}
+	for k := range kids.All {
+		if n := k.Node(); n != nil && (n == c.Below || n == c.End) {
+			k.Paint(p)
 		}
 	}
 }
@@ -392,7 +431,7 @@ func (s *Switch) Handle(e input.Event, u *gunim.UI) bool { return s.handle(s, e,
 // Layout implements [gunim.Node].
 func (s *Switch) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	return s.layout(cs, f, geom.Sz(SwitchWidth.Get(f.Theme), SwitchHeight.Get(f.Theme)), widgetFace(noFace, SwitchFont, f.Theme), 0,
-		"", nil)
+		"", nil, nil)
 }
 
 // Paint implements [gunim.Node].

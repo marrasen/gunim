@@ -134,7 +134,9 @@ func (r *RichText) paragraph(f gunim.Frame, width float32) text.SpanParagraph {
 		}
 	}
 	r.next = spans
-	st := text.Style{Align: r.Align, LineHeight: r.LineHeight, LineScale: r.LineScale, Scale: f.Scale}
+	// The spans carry their own sizes; the style holds the lines' spacing and the frame's scale.
+	st := f.TextStyle(0)
+	st.Align, st.LineHeight, st.LineScale = r.Align, r.LineHeight, r.LineScale
 	if r.fonts.Moved() || !slices.Equal(spans, r.key) || st != r.style || width != r.width {
 		r.key, r.next, r.style, r.width = spans, r.key, st, width
 		r.laid = text.LayoutSpans(spans, st, width)

@@ -181,7 +181,7 @@ func (v *View) lay(f gunim.Frame, w float32) {
 	}
 	v.laidFor.width, v.laidFor.size, v.laidFor.scale, v.laidFor.pad, v.laidFor.parsed = w, size, f.Scale, pad, v.parsed
 	v.paras, v.marks, v.plain, v.codes = v.paras[:0], v.marks[:0], v.plain[:0], 0
-	l := layout{v: v, th: th, size: size, scale: f.Scale}
+	l := layout{v: v, th: th, size: size, style: f.TextStyle(size)}
 	h := l.blocks(v.blocks, 0, 0, w)
 	v.size = geom.Sz(w, h)
 	v.scrolls = v.scrolls[:min(len(v.scrolls), v.codes)]
@@ -241,8 +241,8 @@ type layout struct {
 	v    *View
 	th   *theme.Live
 	size float32
-	// scale is the device's pixels to a logical pixel, which lines round to.
-	scale float32
+	// style is the style the paragraphs are set in, at the frame's scale.
+	style text.Style
 }
 
 // gap is the room between blocks.
@@ -340,7 +340,7 @@ func (l layout) table(b block, x, y, w float32) float32 {
 	for r, row := range b.rows {
 		for c, cell := range row {
 			_, ts := l.spans(cell, l.size, header(r))
-			widths[c] = max(widths[c], text.LayoutSpans(ts, text.Style{Scale: l.scale}, 0).Size.W+2*pad)
+			widths[c] = max(widths[c], text.LayoutSpans(ts, l.style, 0).Size.W+2*pad)
 		}
 	}
 	widths = fitColumns(widths, w, 4*pad)
@@ -454,7 +454,7 @@ func (l layout) spans(spans []span, size float32, extra style) ([]span, []text.S
 // top of each span's own. In the view's text, sep comes before it: a line break, or a tab between table cells.
 func (l layout) para(spans []span, x, y, w, size float32, extra style, sep rune) float32 {
 	laid, ts := l.spans(spans, size, extra)
-	p := text.LayoutSpans(ts, text.Style{Scale: l.scale}, w)
+	p := text.LayoutSpans(ts, l.style, w)
 	v := l.v
 	base := len(v.plain)
 	if len(v.paras) > 0 {

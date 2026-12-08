@@ -144,6 +144,11 @@ type Dialog struct {
 	// is set once the keyboard has gone to the body's first field.
 	height  float32
 	focused bool
+	// lent says the dialog showed the focus rings itself, for Cancel,
+	// where they were not showing: it hides them as it closes, so they
+	// do not go round what takes the keyboard back, unless the keys
+	// moved among its buttons since.
+	lent bool
 	// top is where the panel's top stands in a window of size topIn, with GrowDown, once it has been laid out.
 	top   float32
 	topIn geom.Size
@@ -450,6 +455,10 @@ func (d *Dialog) held() gunim.Node {
 // The intent goes out behind it, and the application reads it whenever
 // it is ready.
 func (d *Dialog) finish(u *gunim.UI, what gunim.Intent) {
+	if d.lent {
+		d.lent = false
+		u.HideFocusRing()
+	}
 	u.Remove(d)
 	if what != nil {
 		u.Send(d, what)
@@ -504,6 +513,7 @@ func (d *Dialog) Handle(e input.Event, u *gunim.UI) bool {
 			for _, b := range []*Button{d.cancel, d.ok} {
 				if d.shows(b) {
 					u.Focus(b)
+					d.lent = !u.FocusRingShown()
 					u.ShowFocusRing()
 					break
 				}
@@ -643,12 +653,14 @@ func (d *Dialog) step(u *gunim.UI, forward bool) bool {
 	}
 	u.Focus(row[next])
 	u.ShowFocusRing()
+	d.lent = false
 	return true
 }
 
 // cycle moves focus to the next of the dialog's buttons, or the
 // previous, wrapping around.
 func (d *Dialog) cycle(u *gunim.UI, forward bool) {
+	d.lent = false
 	kids := d.focusables()
 	if len(kids) == 0 {
 		return
@@ -890,7 +902,7 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	}
 	p.ShadowRRect(panel, radius, paint.Solid(DialogFill.Get(th)), top)
 	if d.Strip {
-		d.paintBar(p, th, panel, radius)
+		d.paintBar(p, f, panel, radius)
 	} else {
 		d.paintHead(p, th, panel)
 	}
@@ -1092,9 +1104,11 @@ func (d *Dialog) paintHead(p *paint.Painter, th *theme.Live, panel geom.Rect) {
 
 // title lays the title out on one line, for a panel width wide, after
 // the icon: the text a window's title bar shows, in its size.
-func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
-	style := text.Style{Size: TextSize.Get(th), MaxLines: 1}
-	return d.titleText.layout(faceIn(Font, th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
+func (d *Dialog) title(f gunim.Frame, width float32) text.Paragraph {
+	th := f.Theme
+	style := f.TextStyle(titleSize(th))
+	style.MaxLines = 1
+	return d.titleText.layout(titleFace(th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
 }
 
 // paintBar paints the strip across the top of panel, whose corners
@@ -1102,7 +1116,8 @@ func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
 // title bar, cut to the panel's round top corners, and the icon and
 // title centred in it. No line sets it off: its fill, darker than the
 // panel's, does.
-func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, radius float32) {
+func (d *Dialog) paintBar(p *paint.Painter, f gunim.Frame, panel geom.Rect, radius float32) {
+	th := f.Theme
 	if !d.hasBar() {
 		return
 	}
@@ -1124,7 +1139,7 @@ func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, rad
 			p.RRect(strip, 0, paint.Solid(MenubarFill.Get(th)))
 		}()
 	}
-	title := d.title(th, panel.Size().W)
+	title := d.title(f, panel.Size().W)
 	room := d.iconRoom(th)
 	x := float32(math.Round(float64(strip.Min.X + (strip.Size().W-room-title.Size.W)/2)))
 	y := float32(math.Round(float64(strip.Min.Y + (h-title.Size.H)/2)))
@@ -1132,7 +1147,7 @@ func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, rad
 		s := IconSize.Get(th)
 		drawIcon(p, th, ic, geom.Rc(x, strip.Min.Y+(h-s)/2, s, s), ink.Get(th), 1)
 	}
-	title.Paint(p, geom.Pt(x+room, y), Ink.Get(th))
+	title.Paint(p, geom.Pt(x+room, y), fieldColor(TitleBarTitleInk, th, titleInk))
 }
 
 // dialogButton holds one of a dialog's buttons. It grows the button in as it

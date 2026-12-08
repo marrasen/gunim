@@ -4,7 +4,10 @@ import (
 	"image"
 	"testing"
 
+	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -140,5 +143,22 @@ func TestMessagesThatComeWhileScrolledUpWaitBelow(t *testing.T) {
 	h.publish()
 	if got := h.v.catchUp.count; got != 1 {
 		t.Fatalf("the pill counts %d, want the message that came", got)
+	}
+}
+
+// The mark by a continued message that is still sending sits centred on the body's first line, as the body steps it
+// at the frame's scale.
+func TestTheStatusMarkSitsOnTheBodysFirstLine(t *testing.T) {
+	th := theme.NewLive(theme.Make("test", theme.Set(widget.TextSize, float32(13))))
+	for _, scale := range []float32{1, 1.5, 2} {
+		f := gunim.Frame{Scale: scale, Theme: th}
+		it := Item{Key: "m1", Message: Message{ID: "m1", Author: "Erik Lund", Body: "Shipped", State: Pending, Continued: true}}
+		r := newMsgRow(it, nil, nil, nil, nil, nil)
+		r.lay(f, 600)
+		line := r.body.Layout(gunim.Constraints{Max: geom.Sz(textWidth(600), 1000)}, f, gunim.Children{}).H
+		if mid := r.statusBox.Min.Y + r.statusBox.Size().H/2; mid != r.bodyAt+line/2 {
+			t.Errorf("at scale %v the mark's middle is at %v, want the middle of the body's %v px line, %v", scale, mid,
+				line, r.bodyAt+line/2)
+		}
 	}
 }

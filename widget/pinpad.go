@@ -14,6 +14,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -34,8 +35,24 @@ var (
 	PinShake = theme.Length("pinpad.shake", 12)
 	// PinRing is the width of the ring that drains through a wait.
 	PinRing = theme.Length("pinpad.ring", 3)
-	// PinDotEdge is the ring of a dot for a digit not yet typed.
-	PinDotEdge = theme.Color("pinpad.dot.edge", color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff})
+	// PinDotEdge is the ring of a dot for a digit not yet typed, PinDotEdgeWidth wide.
+	PinDotEdge      = theme.Color("pinpad.dot.edge", color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff})
+	PinDotEdgeWidth = theme.Length("pinpad.dot.edge.width", 1.5)
+	// PinKeyPressed fills a key while it is held. Unset, it is [ButtonFill] a tenth of the way to [Ink], well
+	// apart from the key at rest in any theme. The key that hands the PIN over deepens to [ButtonPrimaryHover].
+	PinKeyPressed = theme.Color("pinpad.key.pressed", color.NRGBA{R: 0x3c, G: 0x40, B: 0x4a, A: 0xff})
+	// PinKeyFont is the face of the digits. Unset, it is [MediumFont], or [Font] where a theme sets Font and leaves
+	// MediumFont. [PinPad.Face] wins over it.
+	PinKeyFont = theme.Choice[*text.Face]("pinpad.key.font", nil)
+	// PinKeyEdge rings each digit's key inside its edge, [ButtonEdgeWidth] wide. Unset, it follows [ButtonEdge].
+	PinKeyEdge = theme.Color("pinpad.key.edge", color.NRGBA{})
+	// PinDeleteFill fills the delete key at rest: clear, so it stands as a plain icon beside the digits, and
+	// fills with [PinKeyPressed] as it is held. PinDeleteInk is its icon: unset, [Ink] at 70%.
+	PinDeleteFill = theme.Color("pinpad.delete.fill", color.NRGBA{})
+	PinDeleteInk  = theme.Foreground("pinpad.delete.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb2})
+	// PinWaitInk is the ring and the words of a wait after a wrong PIN. Unset, it is the red of an error,
+	// [ToastErrorInk].
+	PinWaitInk = theme.Foreground("pinpad.wait.ink", color.NRGBA{R: 0xff, G: 0x6b, B: 0x66, A: 0xff})
 	// PinDelete is the delete key's name for a screen reader.
 	PinDelete = theme.Choice("pinpad.delete", "Delete")
 	// PinWaitWords say why the pad waits, and for how long: %d is the seconds left.
@@ -53,10 +70,11 @@ const (
 // PinPad takes a PIN: the digits 0 to 9, delete, and a key that hands the PIN over, in a 3 by 4 grid of large keys.
 // Typed digits show as dots, never as digits, and never reach a screen reader.
 //
-// A dot fills with a small bounce for each digit, and empties as one is deleted. A key lights and glows under the
-// finger; inside something that scrolls, it waits to light as every control does. [PinPad.SetWaiting] shakes the row
-// of dots, for a wrong PIN, and shows the wait in their place: a ring that drains, and [PinWaitWords], "Wrong PIN.
-// Try again in 3 s", counting down. The pad takes no digits until the wait is over.
+// A dot fills with a small bounce for each digit, and empties as one is deleted. A key held glides to
+// [PinKeyPressed] and glows under the finger; inside something that scrolls, it waits to light as every control
+// does. The delete key is a plain icon until it is held. [PinPad.SetWaiting] shakes the row of dots, for a wrong
+// PIN, and shows the wait in their place in the red of an error, [PinWaitInk]: a ring that drains, and
+// [PinWaitWords], "Wrong PIN. Try again in 3 s", counting down. The pad takes no digits until the wait is over.
 //
 // The digits live in one array as long as the PIN, made once, and are wiped in place as they are deleted, cleared
 // or handed over, so no copy of them is left behind in memory the pad let go of.
@@ -71,8 +89,11 @@ type PinPad struct {
 	// Length is the most digits a PIN has, and the number of dots shown. Set shorter than the digits typed, it
 	// drops those past it.
 	Length int
-	// Enter is the word on the key that hands the PIN over, which says what the PIN is for, as "Unlock".
+	// Enter is the word on the key that hands the PIN over, which says what the PIN is for, as "Unlock". It is set
+	// in a button's face, [ButtonFont].
 	Enter string
+	// Face is the face of the digits, and wins over [PinKeyFont].
+	Face theme.Token[*text.Face]
 	// OnCommit runs as the commit key or Enter hands over the digits typed, with them as ASCII digits. The pad has
 	// cleared its own by then. pin is a slice of its own for each call, and the pad wipes it as OnCommit returns,
 	// or panics: check the PIN inside OnCommit, and keep no reference to pin, in the intent or elsewhere. A
@@ -435,9 +456,8 @@ func (p *PinPad) paintDots(pt *paint.Painter, th *theme.Live) {
 		// A ring that drains, and the words of the wait beside it, the two centred together.
 		d := r.Size().H * 0.6
 		width, gap := PinRing.Get(th), IconGap.Get(th)
-		col := Ink.Get(th)
-		col.A = uint8(float32(col.A) * min(max(p.dim.Value(), 0), 1))
-		run := p.waitText.shape(faceIn(Font, th), p.waitWords(th), TextSize.Get(th))
+		col := fadedBy(colorOr(PinWaitInk, ToastErrorInk, th), p.dim.Value())
+		run := p.waitText.shape(mediumIn(th), p.waitWords(th), TextSize.Get(th))
 		run = fitRun(run, &p.waitText, max(r.Size().W-d-gap, 0))
 		x := c.X - (d+gap+run.Advance)/2
 		p.ring = arc(p.ring[:0], geom.Pt(x+d/2, c.Y), d/2-width/2, width, w, col)
@@ -451,7 +471,7 @@ func (p *PinPad) paintDots(pt *paint.Painter, th *theme.Live) {
 	ink, edge := Ink.Get(th), PinDotEdge.Get(th)
 	for i := range n {
 		at := geom.Rc(x+float32(i)*(size+gap), c.Y-size/2, size, size)
-		pt.RRectStroke(at, size/2, paint.Solid(FieldFill.Get(th)), paint.Stroke{Width: 1.5, Color: edge})
+		pt.RRectStroke(at, size/2, paint.Solid(FieldFill.Get(th)), paint.Stroke{Width: PinDotEdgeWidth.Get(th), Color: edge})
 		if i < len(p.dots) {
 			if t := p.dots[i].Value(); t > 0.01 {
 				s := size * t
@@ -461,37 +481,68 @@ func (p *PinPad) paintDots(pt *paint.Painter, th *theme.Live) {
 	}
 }
 
-// paintKey draws key i in r: its fill, lit while pressed, the glow of a finger on it, and its digit, icon or word.
+// paintKey draws key i in r: its fill, which glides to the pressed fill while it is held, its edge, the glow of a
+// finger on it, and its digit, icon or word.
 func (p *PinPad) paintKey(pt *paint.Painter, th *theme.Live, i int, r geom.Rect, radius float32) {
-	lit := min(max(p.lit[i].Value(), 0), 1)
-	rest, hover, ink := ButtonFill, ButtonHover, Ink
-	if i == pinEnter {
-		rest, hover, ink = ButtonPrimaryFill, ButtonPrimaryHover, ButtonPrimaryInk
+	lit := clamp01(p.lit[i].Value())
+	rest, pressed, ink := ButtonFill.Get(th), pinPressed(th), Ink.Get(th)
+	edge := colorOr(PinKeyEdge, ButtonEdge, th)
+	switch i {
+	case pinEnter:
+		rest, pressed, ink, edge = ButtonPrimaryFill.Get(th), ButtonPrimaryHover.Get(th), ButtonPrimaryInk.Get(th),
+			ButtonPrimaryEdge.Get(th)
+	case pinDelete:
+		rest, ink, edge = PinDeleteFill.Get(th), quietOr(PinDeleteInk, th, Ink.Get(th), iconQuiet), color.NRGBA{}
 	}
 	if lit > 0.001 {
 		s := 1 - 2*ButtonSquash.Get(th)*lit
 		defer pt.Push(paint.Scale(s, r.Center()))()
 	}
-	pt.RRect(r, radius, paint.Solid(anim.Mix(anim.ColorCodec, rest.Get(th), hover.Get(th), lit)))
+	// A ghost key at rest draws nothing under its icon.
+	if fill := pressMix(rest, pressed, lit); fill.A > 0 || edge.A > 0 {
+		edged(pt, r, radius, fill, edge, ButtonEdgeWidth.Get(th))
+	}
 	if i == p.pressed || p.touch.shine.Value() > 0.01 && r.Contains(p.touch.at) {
 		p.paintGlow(pt, r, radius, th)
 	}
-	col := ink.Get(th)
 	if i == pinDelete {
 		s := IconSize.Get(th)
-		drawIcon(pt, th, icon.Delete, geom.Rc(r.Center().X-s/2, r.Center().Y-s/2, s, s), col, 1)
+		drawIcon(pt, th, icon.Delete, geom.Rc(r.Center().X-s/2, r.Center().Y-s/2, s, s), ink, 1)
 		return
 	}
-	label, face, size := strconv.Itoa((i+1)%10), faceIn(BoldFont, th), PinKeyText.Get(th)
+	label, face, size := strconv.Itoa((i+1)%10), widgetFace(p.Face, PinKeyFont, th), PinKeyText.Get(th)
 	if i == pinZero {
 		label = "0"
 	}
 	if i == pinEnter {
-		label, face, size = p.Enter, faceIn(BoldFont, th), TextSize.Get(th)
+		label, face, size = p.Enter, widgetFace(theme.Token[*text.Face]{}, ButtonFont, th), TextSize.Get(th)
 	}
 	run := p.texts[i].shape(face, label, size)
 	run = fitRun(run, &p.texts[i], r.Size().W-8)
-	run.Paint(pt, geom.Pt(r.Center().X-run.Advance/2, r.Center().Y-run.Height()/2), col)
+	run.Paint(pt, geom.Pt(r.Center().X-run.Advance/2, r.Center().Y-run.Height()/2), ink)
+}
+
+// pinPressed is [PinKeyPressed], or [ButtonFill] a tenth of the way to [Ink].
+func pinPressed(th *theme.Live) color.NRGBA {
+	return fieldColor(PinKeyPressed, th, func(th *theme.Live) color.NRGBA { return keyPressed(ButtonFill.Get(th), th) })
+}
+
+// keyPress is how far a key's fill goes toward [Ink] as it is held, where a theme gives no pressed fill: far enough
+// to read at a glance in a theme whose hover is a shade off its rest.
+const keyPress = 0.1
+
+// keyPressed is rest a [keyPress] of the way to [Ink]: a key's fill held down, where a theme gives none.
+func keyPressed(rest color.NRGBA, th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, rest, Ink.Get(th), keyPress)
+}
+
+// pressMix is a key's fill lit of the way from rest to pressed. A clear rest takes pressed's colour at no strength,
+// so the fill fades in with no dark fringe on the way.
+func pressMix(rest, pressed color.NRGBA, lit float32) color.NRGBA {
+	if rest.A == 0 {
+		rest = alpha(pressed, 0)
+	}
+	return anim.Mix(anim.ColorCodec, rest, pressed, lit)
 }
 
 // waitWords are the words of the wait, in th's language, or the last layout's with a nil th, with the seconds left.

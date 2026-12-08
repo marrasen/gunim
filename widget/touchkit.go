@@ -46,13 +46,14 @@ func fillOr(c gunim.Constraints, want geom.Size) geom.Size {
 //
 //   - Every target is at least 48 logical pixels both ways, and spacing is on a grid of 8.
 //   - Text is set in Inter: 17 for body text, 24 for titles, 40 for one big figure, and 14 for captions. Titles and
-//     figures are semibold.
+//     figures are semibold, and the words a design sets at weight 500, as a PIN's digits, medium.
 //   - Cards are rounded by 16 and buttons by 12.
 //   - Tooltips are off. A finger never hovers, so nothing lights as it passes.
 func Touch() []theme.Entry {
 	return []theme.Entry{
 		theme.Set(Font, text.InterRegular()),
 		theme.Set(BoldFont, text.InterSemiBold()),
+		theme.Set(MediumFont, text.InterMedium()),
 		theme.Set(TextSize, 17),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FigureSize, 40),

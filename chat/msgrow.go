@@ -64,8 +64,8 @@ type msgRow struct {
 
 	// laidFor is what the texts below were laid out for.
 	laidFor struct {
-		item        Item
-		width, size float32
+		item               Item
+		width, size, scale float32
 	}
 	name, time, foot, quote, initials text.Run
 	// status says how far one of the user's own messages got, after the time, or as a mark in the gutter when the
@@ -174,16 +174,15 @@ func (r *msgRow) showsTools() bool { return r.tools != nil && !r.item.Withdrawn 
 
 // Layout implements [gunim.Node].
 func (r *msgRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
-	th := f.Theme
 	w := c.Max.W
 	if r.item.heading() {
-		r.lay(th, w)
+		r.lay(f, w)
 		if r.item.New {
 			return geom.Sz(w, newH)
 		}
 		return geom.Sz(w, dayH)
 	}
-	r.lay(th, w)
+	r.lay(f, w)
 	body, tools := kids.At(0), kids.At(kids.Len()-1)
 	textW := textWidth(w)
 	bs := body.Layout(gunim.Constraints{Min: geom.Sz(textW, 0), Max: geom.Sz(textW, 0)})
@@ -231,12 +230,13 @@ const blockGap = 6
 func textWidth(w float32) float32 { return max(w-gutter-24, 40) }
 
 // lay lays the row's texts out for a row w wide, unless they already are.
-func (r *msgRow) lay(th *theme.Live, w float32) {
+func (r *msgRow) lay(f gunim.Frame, w float32) {
+	th := f.Theme
 	size := widget.TextSize.Get(th)
-	if same(r.laidFor.item, r.item) && r.laidFor.width == w && r.laidFor.size == size {
+	if same(r.laidFor.item, r.item) && r.laidFor.width == w && r.laidFor.size == size && r.laidFor.scale == f.Scale {
 		return
 	}
-	r.laidFor.item, r.laidFor.width, r.laidFor.size = r.item, w, size
+	r.laidFor.item, r.laidFor.width, r.laidFor.size, r.laidFor.scale = r.item, w, size, f.Scale
 	small := SmallText.Get(th)
 	regular, bold := widget.Font.Get(th), widget.BoldFont.Get(th)
 	switch {
@@ -267,8 +267,8 @@ func (r *msgRow) lay(th *theme.Live, w float32) {
 		y += quoteH + 4
 	}
 	r.bodyAt = y
-	ascent, descent, gap := regular.Metrics(size)
-	line := ascent + descent + gap
+	// The body's first line, as the markdown view steps it.
+	line := regular.LineStep(f.TextStyle(size))
 	r.statusBox = geom.Rect{}
 	if status := statusText(m); status != "" {
 		if m.Continued {

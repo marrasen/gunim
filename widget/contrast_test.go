@@ -220,3 +220,15 @@ func TestRowsGrowWithTheTextUpToTheLargestSize(t *testing.T) {
 		}
 	}
 }
+
+// A disabled control's label, its ink drawn at faintOpacity over the window's ground, still reads at 4.2:1 or more,
+// in the dark theme and in the light one: a choice that does not apply now is greyed, not hidden.
+func TestADisabledLabelReadsAtFourPointTwoToOne(t *testing.T) {
+	for name, th := range map[string]theme.Theme{"dark": Dark(), "light": Light()} {
+		ink, ground := Ink.In(th), Background.In(th)
+		ink.A = uint8(math.Round(float64(ink.A) * faintOpacity))
+		if r := ratio(onGround(ink, ground), ground); r < 4.2 {
+			t.Errorf("%s: a disabled label reads at %.2f:1 on the window's ground, want 4.2:1 or more", name, r)
+		}
+	}
+}

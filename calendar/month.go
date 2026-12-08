@@ -618,18 +618,19 @@ func (m *Month) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	moving(p, box, m.slide.Value(), func() {
 		for _, k := range m.order {
 			if s := m.sprites[k]; s != nil {
-				m.paintSprite(p, th, s)
+				m.paintSprite(p, f, s)
 			}
 		}
 		for _, ch := range m.more {
-			m.paintChip(p, th, ch)
+			m.paintChip(p, f, ch)
 		}
 	})
 	f.RedrawAt(AddDays(Day(now), 1))
 }
 
 // paintChip draws how many more a day has.
-func (m *Month) paintChip(p *paint.Painter, th *theme.Live, ch chip) {
+func (m *Month) paintChip(p *paint.Painter, f gunim.Frame, ch chip) {
+	th := f.Theme
 	size := EventText.Get(th)
 	r := ch.box
 	label := strconv.Itoa(ch.more) + " more"
@@ -637,13 +638,14 @@ func (m *Month) paintChip(p *paint.Painter, th *theme.Live, ch chip) {
 		// On the line of the day's number.
 		label = "+" + strconv.Itoa(ch.more)
 	}
-	t := m.paragraph(th, label, r.Size().W-8, true, size)
+	t := m.paragraph(f, label, r.Size().W-8, true, size)
 	t.Paint(p, geom.Pt(r.Min.X+6, r.Center().Y-t.Size.H/2), widget.PaletteHint.Get(th))
 }
 
 // paintSprite draws an event as it moves: a bar filled with its colour, or a line with a dot of it and its time,
 // faded while it comes in or goes out, and lifted under the pointer, while dragged, or chosen.
-func (m *Month) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
+func (m *Month) paintSprite(p *paint.Painter, f gunim.Frame, s *sprite) {
+	th := f.Theme
 	in := min(max(s.in.Value(), 0), 1)
 	if in <= 0.01 {
 		return
@@ -667,7 +669,7 @@ func (m *Month) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
 		if wait > 0.01 {
 			stripes(p, r, round, bar, wait)
 		}
-		t := m.paragraph(th, e.Title, r.Size().W-12, true, size)
+		t := m.paragraph(f, e.Title, r.Size().W-12, true, size)
 		t.Paint(p, geom.Pt(r.Min.X+7, r.Center().Y-t.Size.H/2), ink)
 	} else {
 		if lift > 0.01 {
@@ -681,7 +683,7 @@ func (m *Month) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
 		solid := bar
 		solid.A = uint8(float32(solid.A) * (1 - wait))
 		p.RRectStroke(dot, 4, paint.Solid(solid), paint.Stroke{Width: 1.5, Color: bar})
-		t := m.paragraph(th, clock(e.Start.Hour(), e.Start.Minute())+" "+e.Title, r.Size().W-20, false, size)
+		t := m.paragraph(f, clock(e.Start.Hour(), e.Start.Minute())+" "+e.Title, r.Size().W-20, false, size)
 		t.Paint(p, geom.Pt(r.Min.X+18, r.Center().Y-t.Size.H/2), ink)
 	}
 	if e.ID == m.selected {
@@ -690,8 +692,9 @@ func (m *Month) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
 }
 
 // paragraph lays s out on one line w wide, keeping it for the next frame.
-func (m *Month) paragraph(th *theme.Live, s string, w float32, bold bool, size float32) text.Paragraph {
-	k := textKey{s: s, w: w, lines: 1, bold: bold, fontSize: size}
+func (m *Month) paragraph(f gunim.Frame, s string, w float32, bold bool, size float32) text.Paragraph {
+	th := f.Theme
+	k := textKey{s: s, w: w, lines: 1, bold: bold, fontSize: size, scale: f.Scale}
 	if m.textsFrom.Moved() {
 		clear(m.texts)
 	}
@@ -702,7 +705,9 @@ func (m *Month) paragraph(th *theme.Live, s string, w float32, bold bool, size f
 	if bold {
 		face = widget.BoldFont.Get(th)
 	}
-	t := face.Layout(s, text.Style{Size: size, MaxLines: 1}, max(w, 1))
+	st := f.TextStyle(size)
+	st.MaxLines = 1
+	t := face.Layout(s, st, max(w, 1))
 	if m.texts == nil {
 		m.texts = map[textKey]text.Paragraph{}
 	}

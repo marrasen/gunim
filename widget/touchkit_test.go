@@ -62,7 +62,8 @@ func touchUp(w *gunim.Window, p geom.Point) {
 // The touch theme sets text in Inter, makes the targets at least 48 tall and turns tooltips off.
 func TestTheTouchThemeFollowsTheDesignLanguage(t *testing.T) {
 	th := theme.NewLive(Dark().With(Touch()...))
-	if Font.Get(th) != text.Inter(text.Regular, false) || BoldFont.Get(th) != text.Inter(text.SemiBold, false) {
+	if Font.Get(th) != text.Inter(text.Regular, false) || BoldFont.Get(th) != text.Inter(text.SemiBold, false) ||
+		MediumFont.Get(th) != text.Inter(text.Medium, false) {
 		t.Fatal("the touch theme sets text in another face than Inter")
 	}
 	for _, tok := range []theme.Token[float32]{ButtonHeight, FieldHeight, ControlHeight, MenuRowHeight, TabHeight,

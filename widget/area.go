@@ -72,8 +72,10 @@ type TextArea struct {
 	// at, pad the room round it, and view how tall its window is, for navigating.
 	para  areaText
 	paraW float32
-	pad   float32
-	view  float32
+	// laidStyle is the style the last layout set the text in.
+	laidStyle text.Style
+	pad       float32
+	view      float32
 	// followed is the caret the view last scrolled to keep in sight.
 	followed int
 	// completing is the list of suggestions open at the caret, and dismissedAt where the trigger was of the word
@@ -394,19 +396,22 @@ func (n areaNav) page() int {
 }
 
 // reflow brings the paragraph up to the text, breaking lines at width.
+// It sets the text in the style the last layout found.
 func (a *TextArea) reflow(th *theme.Live, width float32) {
 	shown, _ := a.shown()
 	head, tail, was, changed := a.shownChange()
-	a.para.update(faceIn(a.Face, th), a.style(th), width, shown, head, tail, was, changed)
+	a.para.update(faceIn(a.Face, th), a.laidStyle, width, shown, head, tail, was, changed)
 }
 
-// style is how the area sets its text: at the theme's text size, its lines LineHeight apart.
-func (a *TextArea) style(th *theme.Live) text.Style {
+// style is how the area sets its text in f: at the theme's text size, its lines LineHeight apart.
+func (a *TextArea) style(f gunim.Frame) text.Style {
 	lh := a.LineHeight
 	if lh <= 0 {
-		lh = FieldLine.Get(th)
+		lh = FieldLine.Get(f.Theme)
 	}
-	return text.Style{Size: TextSize.Get(th), LineHeight: max(lh, 0)}
+	st := f.TextStyle(TextSize.Get(f.Theme))
+	st.LineHeight = max(lh, 0)
+	return st
 }
 
 // Layout implements [gunim.Node]. The area fills the width it is given,
@@ -423,6 +428,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		w = AreaWidth.Get(th)
 	}
 	a.paraW = w - 2*pad
+	a.laidStyle = a.style(f)
 	a.reflow(th, a.paraW)
 	rows := float32(max(a.Rows, 1))
 	if a.MaxRows > a.Rows {
@@ -496,7 +502,7 @@ func (a *TextArea) paintPlaceholder(p *paint.Painter, f gunim.Frame, o geom.Poin
 		}
 		c := Placeholder.Get(th)
 		c.A = uint8(float32(c.A)*alpha + 0.5)
-		a.phLaid[i].layout(faceIn(a.Face, th), s, a.style(th), width).Paint(p, at, c)
+		a.phLaid[i].layout(faceIn(a.Face, th), s, a.style(f), width).Paint(p, at, c)
 	}
 	hold := time.Duration(PlaceholderHold.Get(th) * float32(time.Second))
 	switch {
