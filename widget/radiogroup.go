@@ -461,14 +461,6 @@ func (g *RadioGroup) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	g.paintRing(p, geom.Rc(g.ringX.Value(), g.ringTop.Value(), g.ringW.Value(), g.ringH.Value()), radius, th)
 }
 
-// orSet returns token's value where th sets it, and else.
-func orSet(th *theme.Live, token, or theme.Token[color.NRGBA]) color.NRGBA {
-	if th.Sets(token.Key()) {
-		return token.Get(th)
-	}
-	return or.Get(th)
-}
-
 // paintCard paints choice i's card.
 func (g *RadioGroup) paintCard(p *paint.Painter, th *theme.Live, i int) {
 	it := g.items[i]
@@ -494,7 +486,7 @@ func (g *RadioGroup) paintCard(p *paint.Painter, th *theme.Live, i int) {
 	if lit > 0.01 {
 		fill = anim.Mix(anim.ColorCodec, fill, ButtonHover.Get(th), min(lit, 1)*(1-chosen)*RadioHover.Get(th))
 	}
-	border := anim.Mix(anim.ColorCodec, orSet(th, RadioEdge, FieldBorder), accent, chosen)
+	border := anim.Mix(anim.ColorCodec, colorOr(RadioEdge, FieldBorder, th), accent, chosen)
 	// The edge runs inside the card, as a Box's does: whole device pixels at rest, and the chosen card's ring as wide
 	// as it is asked for, as CSS's inset ring is.
 	edge := devicePixels(p, RadioEdgeWidth.Get(th))
@@ -529,9 +521,9 @@ func (g *RadioGroup) paintCard(p *paint.Painter, th *theme.Live, i int) {
 	if it.Icon != nil {
 		tile := geom.Rc(x, in.Min.Y, l.tile, l.tile)
 		tint := min(max(RadioTileTint.Get(th), 0), 1) * chosen
-		p.RRect(tile, RadioTileRadius.Get(th), paint.Solid(anim.Mix(anim.ColorCodec, orSet(th, RadioTileFill, ButtonFill),
+		p.RRect(tile, RadioTileRadius.Get(th), paint.Solid(anim.Mix(anim.ColorCodec, colorOr(RadioTileFill, ButtonFill, th),
 			accent, tint)))
-		ink := anim.Mix(anim.ColorCodec, orSet(th, RadioTileInk, Placeholder), orSet(th, RadioTileChosen, Accent), chosen)
+		ink := anim.Mix(anim.ColorCodec, colorOr(RadioTileInk, Placeholder, th), colorOr(RadioTileChosen, Accent, th), chosen)
 		s := IconSize.Get(th)
 		c := tile.Center()
 		PaintIcon(p, th, it.Icon, geom.Rc(c.X-s/2, c.Y-s/2, s, s), ink)

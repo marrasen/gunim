@@ -255,8 +255,8 @@ func (b *HoldButton) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 		defer p.Push(paint.Scale(s, r.Center()))()
 	}
 	b.paintRing(p, r, radius, th)
-	plainRest, plainHover, plainInk, plainEdge := kindColours(ButtonPlain, th)
-	rest, hover, ink, edge := kindColours(b.Kind, th)
+	plainRest, plainHover, plainInk, plainEdge := kindColours(ButtonPlain)
+	rest, hover, ink, edge := kindColours(b.Kind)
 	lit := min(max(b.hover.Value(), 0), 1)
 	edgeW := ButtonEdgeWidth.Get(th)
 	edged(p, r, radius, anim.Mix(anim.ColorCodec, plainRest.Get(th), plainHover.Get(th), lit), plainEdge.Get(th), edgeW)

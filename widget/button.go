@@ -346,8 +346,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		b.paintRing(p, r, radius, th)
 	}
 
-	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was, th)
-	rest, hover, ink, edgeTok := kindColours(b.is, th)
+	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was)
+	rest, hover, ink, edgeTok := kindColours(b.is)
 	t := min(max(b.tone.Value(), 0), 1)
 	mix := func(from, to theme.Token[color.NRGBA]) color.NRGBA {
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)
@@ -394,16 +394,17 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if b.Ink.Key() != "" {
 		inked = b.Ink.Get(th)
 	}
-	chevInk := ButtonChevron.Get(th)
-	if !th.Sets(ButtonChevron.Key()) {
+	var quiet color.NRGBA
+	if ButtonChevron.Share(th) < 1 {
 		// The label's ink, taken part way to the fill under it, so the chevron is quieter on any theme's colours.
 		ground := mix(fromRest, rest)
 		if ground.A < 0x80 {
 			ground = Background.Get(th)
 		}
 		ground.A = 0xff
-		chevInk = anim.Mix(anim.ColorCodec, inked, ground, chevronQuiet)
+		quiet = anim.Mix(anim.ColorCodec, inked, ground, chevronQuiet)
 	}
+	chevInk := ButtonChevron.GetOr(th, quiet)
 	iconInk := inked
 	if b.IconInk.Key() != "" {
 		iconInk = b.IconInk.Get(th)
@@ -526,26 +527,26 @@ func (b *Button) content(th *theme.Live) float32 {
 const toneTime = 350 * time.Millisecond
 
 // kindColours returns the rest fill, hover fill, ink and edge of a kind.
-func kindColours(k ButtonKind, th *theme.Live) (rest, hover, ink, edge theme.Token[color.NRGBA]) {
+func kindColours(k ButtonKind) (rest, hover, ink, edge theme.Token[color.NRGBA]) {
 	switch k {
 	case ButtonPrimary:
-		// Its own ink where the theme sets one, and the strong ink a
-		// theme may have set for both before there was one.
-		if th.Sets(ButtonPrimaryInk.Key()) {
-			return ButtonPrimaryFill, ButtonPrimaryHover, ButtonPrimaryInk, ButtonPrimaryEdge
-		}
-		return ButtonPrimaryFill, ButtonPrimaryHover, ButtonStrongInk, ButtonPrimaryEdge
+		return ButtonPrimaryFill, ButtonPrimaryHover, buttonPrimaryInk, ButtonPrimaryEdge
 	case ButtonDanger:
 		return ButtonDangerFill, ButtonDangerHover, ButtonStrongInk, ButtonDangerEdge
 	case ButtonQuietDanger:
 		return ButtonQuietFill, ButtonQuietHover, ButtonQuietInk, ButtonQuietEdge
 	case ButtonPlain:
 	}
-	if th.Sets(ButtonInk.Key()) {
-		return ButtonFill, ButtonHover, ButtonInk, ButtonEdge
-	}
-	return ButtonFill, ButtonHover, Ink, ButtonEdge
+	return ButtonFill, ButtonHover, buttonInk, ButtonEdge
 }
+
+var (
+	// buttonPrimaryInk is a primary button's ink: its own where the theme sets one, and else the strong ink a theme
+	// may have set for both before there was one.
+	buttonPrimaryInk = ButtonPrimaryInk.Or(ButtonStrongInk)
+	// buttonInk is a plain button's ink: its own where the theme sets one, and else [Ink].
+	buttonInk = ButtonInk.Or(Ink)
+)
 
 // ButtonKind says how much a [Button] stands out.
 type ButtonKind uint8

@@ -915,11 +915,15 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 }
 
 // shadows are the shadows the panel casts: [DialogShadows], or where the
-// theme sets [DialogShadow] alone, their default in its colour.
+// theme leaves them, their default in [DialogShadow]'s colour, which is
+// their default where the theme leaves that too.
 func (d *Dialog) shadows(th *theme.Live) []paint.Shadow {
-	if th.Sets(DialogShadows.Key()) || !th.Sets(DialogShadow.Key()) {
-		return DialogShadows.Get(th)
-	}
+	return DialogShadows.GetOr(th, d.recast(th))
+}
+
+// recast is the default of [DialogShadows] in [DialogShadow]'s colour, each as much fainter as that colour is than
+// its default, made in d.cast.
+func (d *Dialog) recast(th *theme.Live) []paint.Shadow {
 	c, was := DialogShadow.Get(th), DialogShadow.Default().A
 	out := d.cast[:0]
 	for _, sh := range DialogShadows.Default() {
@@ -984,12 +988,9 @@ func (d *Dialog) iconRoom(th *theme.Live) float32 {
 // dangerTint is the danger mark's tile: [DialogDangerTint], or where the
 // theme leaves it unset, [DialogDangerInk] at that tint's alpha.
 func dangerTint(th *theme.Live) color.NRGBA {
-	if th.Sets(DialogDangerTint.Key()) {
-		return DialogDangerTint.Get(th)
-	}
 	c := DialogDangerInk.Get(th)
 	c.A = uint8(uint16(c.A) * uint16(DialogDangerTint.Default().A) / 0xff)
-	return c
+	return DialogDangerTint.GetOr(th, c)
 }
 
 // tiled reports whether the header shows its mark on a tile: a danger

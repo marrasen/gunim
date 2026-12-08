@@ -198,6 +198,13 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 - **Reuse before declaring.** `Ink`, `Accent`, `TextSize`, `Font`, `MonoFont`, `FocusRadius`, `KnobShadow`,
   `ScrollFade` and the fills of buttons, fields, menus and cards cover most needs. A new token is for a look that
   differs on purpose.
+- **A token that follows another until a theme sets it** reads as `t.GetOr(th, fallback)`, or through a token made
+  by `t.Or(fallback)` for a field that takes a token: `ChipInk.GetOr(th, Ink.Get(th))`, `ToastBodySize.Or(TextSize)`.
+  Through a switch between a theme that sets t and one that leaves it, the value glides between what each theme
+  resolves to. Where the fallback is no value of t's type, mix by `t.Share(th)`, which glides from 0 to 1 with the
+  switch. Never choose by whether the theme a switch heads for sets a token: that choice flips on the switch's first
+  frame. `TestNoCodeChoosesByTheThemeASwitchHeadsFor` fails on one. `theme.ScaleText` sets only `text.scale`, so a
+  size a theme leaves out stays unset and keeps following its fallback.
 - **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
   that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
   An unset token reads as the zero value.

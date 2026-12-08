@@ -862,8 +862,8 @@ func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		}
 		if v := r.sel.at(); v > 0.01 {
 			fill := selectInk(r.focus.at(), th)
-			if t.marked[r.key] && th.Sets(TableMark.Key()) {
-				fill = TableMark.Get(th)
+			if t.marked[r.key] {
+				fill = TableMark.GetOr(th, fill)
 			}
 			p.RRect(band, radius, paint.Solid(paint.Faded(fill, v)))
 		}
