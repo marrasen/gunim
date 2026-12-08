@@ -1,8 +1,10 @@
 package widget
 
 import (
+	"cmp"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -506,6 +508,12 @@ type Slider struct {
 	// Ticks marks values along the track: a short mark under the track at each tick between its ends, and the
 	// tick's label, where it has one, under the slider's row, centred on the tick and kept inside the slider. A
 	// fader shows them to the right of its track. A tick outside the range is left out.
+	//
+	// Labels keep [SliderTickGap] apart. Where the slider is too short for them all, every second label shows,
+	// counted from Min, or every fourth, eighth and so on: the fewest skipped that keep the labels shown apart. The
+	// label at Max shows too, and the one before it gives way where they would touch. Where even the labels at the
+	// two ends would touch, the one at Min shows alone. A label that loses its room hides at once, and one that
+	// gains it fades in, so a slider that widens only adds labels.
 	Ticks []SliderTick
 
 	value float32
@@ -520,8 +528,14 @@ type Slider struct {
 	size geom.Size
 	// row is the label of the row the slider is in, which names it where Label is empty.
 	row string
-	// tickRuns holds each tick's label, shaped.
-	tickRuns []shapedText
+	// tickRuns holds each tick's label, shaped, and tickShown how far each shows: 1 where it has room, and 0
+	// where it would touch a label kept before it. tickKeep and tickOrder are scratch room for choosing them.
+	tickRuns  []shapedText
+	tickShown []*anim.Float
+	tickKeep  []bool
+	tickOrder []int
+	// overhang is how far the knob, as last painted, reaches past each side of the slider's box.
+	overhang geom.Insets
 }
 
 // SliderTick is a value marked on a [Slider]'s track: At, in the slider's units, and the Label shown at it, which may
@@ -646,6 +660,10 @@ func (s *Slider) trackLength(th *theme.Live) float32 {
 	return max(s.size.W-2*s.inset(th), 1)
 }
 
+// Overhang implements [gunim.Overhanger]: the knob reaches past the slider's ends where its track spans the
+// slider, as with [SliderInset] 0, and takes the pointer there.
+func (s *Slider) Overhang() geom.Insets { return s.overhang }
+
 // onKnob reports whether pos is on the knob, with a little room round it.
 func (s *Slider) onKnob(pos geom.Point, th *theme.Live) bool {
 	k := KnobSize.Get(th) / 2
@@ -669,16 +687,18 @@ func (s *Slider) valueAt(pos geom.Point, th *theme.Live) float32 {
 
 // tickRoom returns the room the ticks' labels take beside the slider's row: under it, with the gap, or, on a
 // fader, to its right. It is 0 where no tick has a label.
-func (s *Slider) tickRoom(th *theme.Live) float32 {
+func (s *Slider) tickRoom(f gunim.Frame) float32 {
+	th := f.Theme
 	if len(s.tickRuns) != len(s.Ticks) {
 		s.tickRuns = make([]shapedText, len(s.Ticks))
 	}
 	room := float32(0)
+	st := f.TextStyle(SliderTickSize.Get(th))
 	for i, tk := range s.Ticks {
 		if tk.Label == "" {
 			continue
 		}
-		run := s.tickRuns[i].shape(faceIn(Font, th), tk.Label, SliderTickSize.Get(th))
+		run := s.tickRuns[i].shapeStyle(faceIn(Font, th), tk.Label, st)
 		if s.Axis == Vertical {
 			room = max(room, run.Advance)
 		} else {
@@ -689,6 +709,94 @@ func (s *Slider) tickRoom(th *theme.Live) float32 {
 		return 0
 	}
 	return SliderTickGap.Get(th) + room
+}
+
+// tickSpan returns where tick i's label lies along the slider, in a box the slider's size: from its left to its
+// right, or on a fader from its top to its bottom. It is centred on the tick, and moved inside the slider where it
+// would pass an end.
+func (s *Slider) tickSpan(i int, th *theme.Live) (lo, hi float32) {
+	run := s.tickRuns[i].run
+	e, at := s.inset(th), s.fracOf(s.Ticks[i].At)
+	if s.Axis == Vertical {
+		y := s.size.H - e - (s.size.H-2*e)*at
+		lo = max(0, min(y-run.Height()/2, s.size.H-run.Height()))
+		return lo, lo + run.Height()
+	}
+	x := e + (s.size.W-2*e)*at
+	lo = max(0, min(x-run.Advance/2, s.size.W-run.Advance))
+	return lo, lo + run.Advance
+}
+
+// thinTicks chooses the labels that show, from Layout, once tickRoom has shaped them. In order along the track, it
+// shows every stride-th label from Min, and the last, for the least stride of 1, 2, 4 and on that keeps each label
+// shown [SliderTickGap] clear of the next; the label before the last gives way where those two would touch, and the
+// one at Min shows alone where it would touch the last. Each stride's labels hold the next stride's, so a wider
+// slider only adds labels. One that loses its room hides at once, so no two touch on any frame, and one that gains
+// it fades in. The first layout, and a new set of ticks, shows its labels at once.
+func (s *Slider) thinTicks(th *theme.Live, first bool) {
+	if len(s.tickShown) != len(s.Ticks) {
+		for _, sp := range s.tickShown {
+			s.Remove(sp)
+		}
+		s.tickShown = make([]*anim.Float, len(s.Ticks))
+		for i := range s.tickShown {
+			s.tickShown[i] = anim.NewFloat(0)
+			s.Add(s.tickShown[i])
+		}
+		s.tickKeep = make([]bool, len(s.Ticks))
+		first = true
+	}
+	order := s.tickOrder[:0]
+	for i, tk := range s.Ticks {
+		s.tickKeep[i] = false
+		if tk.Label != "" && s.Max > s.Min && tk.At >= s.Min && tk.At <= s.Max {
+			order = append(order, i)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(s.Ticks[a].At, s.Ticks[b].At) })
+	s.tickOrder = order
+	gap := SliderTickGap.Get(th)
+	apart := func(a, b int) bool {
+		alo, ahi := s.tickSpan(order[a], th)
+		blo, bhi := s.tickSpan(order[b], th)
+		return ahi+gap <= blo || bhi+gap <= alo
+	}
+	if n := len(order); n > 0 {
+		s.tickKeep[order[0]] = true
+		last := n - 1
+		if last > 0 && apart(0, last) {
+			for stride := 1; ; stride *= 2 {
+				// The labels on the stride before the last, each apart from the next.
+				end := (last - 1) / stride * stride
+				fits := true
+				for j := 0; j+stride <= end; j += stride {
+					if !apart(j, j+stride) {
+						fits = false
+						break
+					}
+				}
+				if !fits {
+					continue
+				}
+				for j := stride; j <= end; j += stride {
+					s.tickKeep[order[j]] = true
+				}
+				if end > 0 && !apart(end, last) {
+					s.tickKeep[order[end]] = false
+				}
+				s.tickKeep[order[last]] = true
+				break
+			}
+		}
+	}
+	for i, sp := range s.tickShown {
+		switch {
+		case first || !s.tickKeep[i]:
+			sp.Jump(anim.OnOff(s.tickKeep[i]))
+		case sp.Target() != 1:
+			sp.Animate(1, Quick.Get(th))
+		}
+	}
 }
 
 // DragsTouch implements [gunim.TouchDragger]: a finger on the thumb
@@ -753,7 +861,8 @@ func (s *Slider) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		s.held = false
-		if !(geom.Rect{Max: s.size.Point()}).Contains(e.Pos) {
+		o := s.overhang
+		if !(geom.Rect{Max: s.size.Point()}).Inset(geom.Insets{Top: -o.Top, Right: -o.Right, Bottom: -o.Bottom, Left: -o.Left}).Contains(e.Pos) {
 			s.hover.Animate(0, Settle.Get(th))
 		}
 		if s.value != s.pressed {
@@ -811,22 +920,30 @@ func (s *Slider) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 			s.commit(f.UI())
 		}
 	}
+	first := !s.laid
 	s.follow(f.Theme)
-	ticks := s.tickRoom(f.Theme)
+	ticks := s.tickRoom(f)
+	var size geom.Size
 	if s.Axis == Vertical {
 		h := c.Max.H
 		if h <= 0 {
 			h = FieldWidth.Get(f.Theme)
 		}
-		s.size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme)+ticks, h))
-		return s.size
+		size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme)+ticks, h))
+	} else {
+		w := c.Max.W
+		if w <= 0 {
+			w = FieldWidth.Get(f.Theme)
+		}
+		size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)+ticks))
 	}
-	w := c.Max.W
-	if w <= 0 {
-		w = FieldWidth.Get(f.Theme)
+	// A parent measuring the slider, as a Grid's Auto column does, asks its size alone: the labels follow the size
+	// the slider is laid out at.
+	if !f.Measuring() {
+		s.size = size
+		s.thinTicks(f.Theme, first)
 	}
-	s.size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)+ticks))
-	return s.size
+	return size
 }
 
 // Paint implements [gunim.Node].
@@ -843,7 +960,7 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 
 	var whole, filled geom.Rect
 	var centre geom.Point
-	e, ticks := s.inset(th), s.tickRoom(th)
+	e, ticks := s.inset(th), s.tickRoom(f)
 	// The track and the fill keep their rows, or a fader's their columns, as the knob moves: only the fill's end
 	// glides.
 	unstill := p.StillY()
@@ -906,6 +1023,8 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	grow := 1 + 0.2*max(s.hover.Value(), 0)
 	d := k * grow
 	knob := geom.Rc(centre.X-d/2, centre.Y-d/2, d, d)
+	s.overhang = geom.Insets{Top: max(0, -knob.Min.Y), Right: max(0, knob.Max.X-box.W), Bottom: max(0, knob.Max.Y-box.H),
+		Left: max(0, -knob.Min.X)}
 	if halo := KnobHalo.Get(th); halo > 0 {
 		p.RRect(knob.Inset(geom.Uniform(-halo)), d/2+halo, paint.Solid(fadedBy(accent, KnobHaloTint.Get(th))))
 	}
@@ -914,8 +1033,8 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 }
 
 // paintTicks draws the ticks along the track whole: a mark under the track at each tick between its ends, and the
-// labels, in the room ticks beside the slider's row. A label sits centred on its tick, moved inside the slider where
-// that would put it past an end, so the first and the last line up with the slider's ends.
+// labels thinTicks shows, in the room ticks beside the slider's row. A label sits centred on its tick, moved inside
+// the slider where that would put it past an end, so the first and the last line up with the slider's ends.
 func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ticks float32, th *theme.Live) {
 	// The ticks stand still as the knob moves.
 	defer p.Still()()
@@ -927,17 +1046,22 @@ func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ti
 		}
 		at := s.fracOf(tk.At)
 		var run text.Run
-		if tk.Label != "" && i < len(s.tickRuns) {
-			run = s.tickRuns[i].run
+		var shown float32
+		if tk.Label != "" && i < len(s.tickRuns) && i < len(s.tickShown) {
+			run, shown = s.tickRuns[i].run, s.tickShown[i].Value()
 		}
+		if shown <= 0 {
+			run = text.Run{}
+		}
+		labelInk := fadedBy(ink, shown)
 		if s.Axis == Vertical {
 			y := whole.Max.Y + (whole.Min.Y-whole.Max.Y)*at
 			if at > 0 && at < 1 {
 				p.RRect(geom.Rc(whole.Max.X+track/2, y-track/4, long, track/2), track/4, paint.Solid(mark))
 			}
 			if run.Face != nil {
-				ly := max(0, min(y-run.Height()/2, box.H-run.Height()))
-				run.Paint(p, geom.Pt(box.W-ticks+SliderTickGap.Get(th), ly), ink)
+				ly, _ := s.tickSpan(i, th)
+				run.Paint(p, geom.Pt(box.W-ticks+SliderTickGap.Get(th), ly), labelInk)
 			}
 			continue
 		}
@@ -946,8 +1070,8 @@ func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ti
 			p.RRect(geom.Rc(x-track/4, whole.Max.Y+track/2, track/2, long), track/4, paint.Solid(mark))
 		}
 		if run.Face != nil {
-			lx := max(0, min(x-run.Advance/2, box.W-run.Advance))
-			run.Paint(p, geom.Pt(lx, box.H-ticks+SliderTickGap.Get(th)), ink)
+			lx, _ := s.tickSpan(i, th)
+			run.Paint(p, geom.Pt(lx, box.H-ticks+SliderTickGap.Get(th)), labelInk)
 		}
 	}
 }

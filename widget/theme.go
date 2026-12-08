@@ -702,11 +702,13 @@ var (
 	SliderTrack  = theme.Length("slider.track", 4)
 	// SliderInset, where a theme sets it, is how far in from each end of a slider its track starts and ends; the
 	// knob's middle runs the track from end to end. Unset, it is half the knob, so the knob stays inside the slider. A
-	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end.
+	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end. The knob
+	// takes the pointer there too, where no neighbour's box lies, as in CSS. A clip round the slider, as a Scroll's,
+	// cuts the knob off at its box, so inside one give the slider half the knob of room on each side.
 	SliderInset = theme.Length("slider.inset", 9)
 	// SliderTickMark colours the small mark under the track at each of a slider's ticks, SliderTickLength long, and
 	// SliderTickInk and SliderTickSize colour and size the ticks' labels, which sit SliderTickGap under the slider's
-	// row.
+	// row and keep SliderTickGap apart from each other.
 	SliderTickMark   = theme.Color("slider.tick.mark", color.NRGBA{R: 0x4a, G: 0x51, B: 0x60, A: 0xff})
 	SliderTickLength = theme.Length("slider.tick.length", 6)
 	SliderTickInk    = theme.Foreground("slider.tick.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
