@@ -1321,6 +1321,25 @@ func (u *UI) deliver(s *state, e input.Event) {
 // children. Exiting nodes are skipped, so a click aimed at what lies
 // behind a fading dialog reaches it.
 func (u *UI) hit(s *state, p geom.Point) *state {
+	at := u.hitBox(s, p)
+	if u.overhang <= 0 {
+		return at
+	}
+	from := at
+	if from == nil {
+		from = s
+	}
+	if c, ok := from.node.(PointerClaimer); ok && from != s && c.ClaimsPointer(u.local(from, p)) {
+		return at
+	}
+	if o := u.overhangAt(from, p); o != nil {
+		return o
+	}
+	return at
+}
+
+// hitBox is hit by the nodes' boxes alone.
+func (u *UI) hitBox(s *state, p geom.Point) *state {
 	for _, k := range slices.Backward(s.kids) {
 		if k.presence == Exiting || k.drawn != u.seq {
 			continue
@@ -1339,7 +1358,7 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 		if c, ok := k.node.(PointerClaimer); ok && c.ClaimsPointer(local) {
 			return k
 		}
-		if deep := u.hit(k, p); deep != nil {
+		if deep := u.hitBox(k, p); deep != nil {
 			return deep
 		}
 		return k
@@ -1348,6 +1367,37 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 		return nil
 	}
 	return s
+}
+
+// overhangAt finds the topmost [Overhanger] below s whose overhang holds p, a point in window space, looking only
+// inside the nodes whose box, grown by the most any overhang reaches, holds p. s is the node the boxes alone put
+// under p, so a node it finds lies under no other node's box there.
+func (u *UI) overhangAt(s *state, p geom.Point) *state {
+	for _, k := range slices.Backward(s.kids) {
+		if k.presence == Exiting || k.drawn != u.seq || !k.clip.Contains(p) {
+			continue
+		}
+		local := u.local(k, p)
+		box := geom.Rect{Max: k.drawnSize().Point()}
+		if !box.Inset(geom.Uniform(-u.overhang)).Contains(local) {
+			continue
+		}
+		if deep := u.overhangAt(k, p); deep != nil {
+			return deep
+		}
+		if o, ok := k.node.(Overhanger); ok {
+			in := o.Overhang()
+			if box.Inset(geom.Insets{Top: -in.Top, Right: -in.Right, Bottom: -in.Bottom, Left: -in.Left}).Contains(local) {
+				return k
+			}
+		}
+	}
+	return nil
+}
+
+// noteOverhang widens how far past a box hit testing looks for an [Overhanger] to hold in.
+func (u *UI) noteOverhang(in geom.Insets) {
+	u.overhang = max(u.overhang, in.Top, in.Right, in.Bottom, in.Left)
 }
 
 // local converts a point in window space into s's own space, through

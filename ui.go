@@ -2549,6 +2549,9 @@ type UI struct {
 	// unsnapped counts the nodes drawn where layout put them, off the
 	// pixels, as they moved; see UI.snapPlace.
 	unsnapped int
+	// overhang is the most any [Overhanger] painted in the window has reached past its box, on any side: how far
+	// past a node's box hit testing looks for one.
+	overhang float32
 	// measuring counts the [Child.Measure] calls under way.
 	measuring int
 	// themeMoved is the frame in which the window's theme last moved.
