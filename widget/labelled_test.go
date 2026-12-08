@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/theme"
 )
 
 // A lead with its control beside it stands above the control once the
@@ -125,5 +126,80 @@ func TestLabelledWholeStacksBeforeTheLeadWraps(t *testing.T) {
 	run(60)
 	if l.Stacked() {
 		t.Fatal("room enough again, and still stacked")
+	}
+}
+
+// With LeadWidth, the lead stands LeadWidth wide and the control fills the rest of
+// the row, both from its top; once the control would be narrower than
+// its room, the lead stands above and both take the whole width, gliding
+// there and back on every frame, with no jump in the control's place or
+// width, and what is under it moving with it.
+func TestLabelledLeadFillsTheRest(t *testing.T) {
+	name := NewLabel("Where they reach it")
+	body := newSpot(10, 120)
+	l := NewLabelled(name, body)
+	l.LeadWidth = LabelledLead
+	under := newSpot(50, 10)
+	col := Column(l, under)
+	col.Cross = CrossStretch
+	fr := &frame{child: col, size: geom.Sz(900, 400)}
+	w, run := stage(t, fr)
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	gap := LabelledGap.Get(th)
+	box := func() (lead, ctl geom.Rect) {
+		a, _ := u.Bounds(name)
+		b, _ := u.Bounds(body)
+		return a, b
+	}
+	lead, ctl := box()
+	if l.Stacked() || lead.Size().W != LabelledLead.Get(th) || ctl.Min.X != 220+gap || ctl.Size().W != 900-220-gap || ctl.Min.Y != lead.Min.Y {
+		t.Fatalf("at 900, stacked %v, the lead %v, the control %v", l.Stacked(), lead, ctl)
+	}
+	watch := func(what string, width, toX float32) {
+		t.Helper()
+		run(1)
+		lead, ctl = box()
+		wasX, wasW := ctl.Min.X, ctl.Size().W
+		far := max(abs32(toX-wasX), 1)
+		for i := range 60 {
+			run(1)
+			lead, ctl = box()
+			if abs32(ctl.Min.X-wasX) > 0.25*far+1 || abs32(ctl.Size().W-wasW) > 0.25*width+1 {
+				t.Fatalf("%s, frame %d: the control jumped from %v wide at %v to %v", what, i, wasW, wasX, ctl)
+			}
+			if ctl.Max.X > width+0.5 {
+				t.Fatalf("%s, frame %d: the control %v runs past the row's end %v", what, i, ctl, width)
+			}
+			lb, _ := u.Bounds(l)
+			if abs32(under.at.Y-(lb.Max.Y+Gap.Get(th))) > 0.5 {
+				t.Fatalf("%s, frame %d: what is under starts at %v, not under the end %v", what, i, under.at.Y, lb.Max.Y)
+			}
+			wasX, wasW = ctl.Min.X, ctl.Size().W
+		}
+	}
+	// Narrower than 220, the gap and the body's room: stacked.
+	fr.size = geom.Sz(500, 400)
+	u.Invalidate()
+	watch("stacking", 500, 0)
+	if !l.Stacked() || ctl.Min.X != 0 || ctl.Size().W != 500 || lead.Size().W != 500 || ctl.Min.Y < lead.Max.Y {
+		t.Fatalf("at 500, stacked %v, the lead %v, the control %v, want both 500 wide, the control under", l.Stacked(), lead, ctl)
+	}
+	fr.size = geom.Sz(900, 400)
+	u.Invalidate()
+	watch("going beside", 900, 220+gap)
+	if l.Stacked() || ctl.Min.X != 220+gap || ctl.Size().W != 900-220-gap {
+		t.Fatalf("at 900 again, stacked %v, the control %v", l.Stacked(), ctl)
+	}
+	// Room set, it stacks by that instead.
+	l.Room = theme.Fixed[float32](700)
+	u.Invalidate()
+	run(40)
+	if !l.Stacked() {
+		t.Fatal("with the body's room 700 at 900 wide, not stacked")
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
 	}
 }
