@@ -236,6 +236,10 @@ func (c *WindowControls) Handle(e input.Event, u *gunim.UI) bool {
 		at := c.buttonAt(e.Pos, size)
 		c.down = noButton
 		c.held(u)
+		if e.Touch {
+			// A finger lifted has left: no leave follows it, so the light goes with it.
+			c.light(noButton, u)
+		}
 		if at != noButton && c.click.Release(e, int(at)) {
 			c.act(at, u)
 		}
@@ -388,10 +392,6 @@ func NewWindowTitle(text string) *WindowTitle {
 	return &WindowTitle{Text: text, label: l}
 }
 
-// Label is the label showing the title, to style. Its Face, Size and Color follow [TitleBarTitleFont],
-// [TitleBarTitleSize] and [TitleBarTitleInk], set on each layout.
-func (t *WindowTitle) Label() *Label { return t.label }
-
 // style gives the label the title's face, size and ink in th.
 func (t *WindowTitle) style(th *theme.Live) {
 	l := t.label
@@ -399,10 +399,7 @@ func (t *WindowTitle) style(th *theme.Live) {
 	if TitleBarTitleFont.Get(th) != nil {
 		l.Face = TitleBarTitleFont
 	}
-	l.Size = TitleBarTitleSize
-	if !th.Sets(TitleBarTitleSize.Key()) {
-		l.Size = t.size.of(titleSize(th))
-	}
+	l.Size = t.size.of(titleSize(th))
 	l.Color = TitleBarTitleInk
 	if !th.Sets(TitleBarTitleInk.Key()) {
 		l.Color = t.ink.of(titleInk(th))

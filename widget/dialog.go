@@ -1093,7 +1093,7 @@ func (d *Dialog) paintHead(p *paint.Painter, th *theme.Live, panel geom.Rect) {
 // title lays the title out on one line, for a panel width wide, after
 // the icon: the text a window's title bar shows, in its size.
 func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
-	style := text.Style{Size: setOr(TitleBarTitleSize, th, titleSize(th)), MaxLines: 1}
+	style := text.Style{Size: titleSize(th), MaxLines: 1}
 	return d.titleText.layout(titleFace(th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
 }
 

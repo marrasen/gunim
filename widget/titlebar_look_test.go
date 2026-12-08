@@ -219,15 +219,14 @@ func TestTheTitleFollowsTheTitleBarsTokens(t *testing.T) {
 	var th *theme.Live
 	on := func(fn func(u *gunim.UI)) {
 		do(t, w, func(u *gunim.UI) { fn(u); th = u.Theme() })
-		run(30)
+		run(60)
 	}
 	on(func(u *gunim.UI) { u.SetTitle("Notes") })
 	title := func() *paint.TextOp {
 		t.Helper()
+		// The application draws no text: the one text is the title.
 		for _, op := range textOps(w.Offscreen().Ops()) {
-			if op.Transform.F < 30 {
-				return op
-			}
+			return op
 		}
 		t.Fatal("the title bar drew no title")
 		return nil
@@ -252,6 +251,23 @@ func TestTheTitleFollowsTheTitleBarsTokens(t *testing.T) {
 	}
 	if got.Glyphs[0].Face == regular {
 		t.Errorf("with the title's face set, the title keeps face %d", regular)
+	}
+	// Switching to a theme that leaves the size at zero, and back, the title glides between its sizes, and never
+	// shrinks past them on the way, on any frame.
+	for _, to := range []theme.Theme{Dark(), Dark().With(theme.Set(TitleBarTitleSize, 15))} {
+		do(t, w, func(u *gunim.UI) { u.UseTheme(to) })
+		for f := range 60 {
+			run(1)
+			if got := title(); got.Size < 13-0.01 || got.Size > 15+0.01 {
+				t.Fatalf("frame %d of a switch, the title is %v, outside 13 to 15", f, got.Size)
+			}
+		}
+	}
+	// The user's text size scales every size of text, the title's zero included, which stays 13/14 of the text.
+	on(func(u *gunim.UI) { u.UseTheme(theme.ScaleText(Dark().With(Touch()...), 1.25)) })
+	got = title()
+	if want := TextSize.Get(th) * 13 / 14; got.Size != want || want <= 17 {
+		t.Errorf("with the touch kit's text at 1.25, the title is %v, want %v", got.Size, want)
 	}
 }
 
@@ -440,5 +456,37 @@ func TestAMenubarsSpacingComesFromItsTokens(t *testing.T) {
 	got := spans(Dark().With(theme.Set(MenubarInset, 9), theme.Set(MenubarPadding, MenubarPadding.Default()+3)))
 	if got[0][0] != 9 || got[0][1]-got[0][0] < base[0][1]-base[0][0]+5 {
 		t.Fatalf("with the inset at 9 and the padding 3 more, the titles span %v, from %v", got, base)
+	}
+}
+
+// A finger has no hover: a tap lights the button it lands on, and as the finger lifts the light fades on every frame
+// until it is gone, with no leave to take it away. At zoom 1 and 1.5.
+func TestATappedWindowButtonLetsItsLightGo(t *testing.T) {
+	for _, zoom := range []float32{1, 1.5} {
+		w, c, r, run := controlsStage(t, zoom)
+		bw := c.laidWidth()
+		// Maximize: a tap on minimize would hide the window, which then draws no more frames to check.
+		at := geom.Pt(r.Min.X+1.5*bw, r.Center().Y)
+		w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: time.Now()})
+		run(10)
+		if light, lit := buttonLight(w.Offscreen().Ops(), r, 1, bw); !lit || light.A == 0 {
+			t.Fatalf("zoom %v: under a finger, the maximize button shows no light", zoom)
+		}
+		w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Touch: true, Time: time.Now()})
+		// The press lets go as the light fades: the light may pass through the hover's, and goes no further.
+		hover := WindowButtonHot.Default().A
+		for f := range 40 {
+			run(1)
+			light, lit := buttonLight(w.Offscreen().Ops(), r, 1, bw)
+			if lit && light.A > hover {
+				t.Fatalf("zoom %v, frame %d after the lift: the light grows to %v, past the hover's", zoom, f, light)
+			}
+			if f >= 25 && lit {
+				t.Fatalf("zoom %v, frame %d after the lift: the maximize button still shows %v", zoom, f, light)
+			}
+		}
+		if c.hot[maximizeButton].Target() != 0 {
+			t.Fatalf("zoom %v: after the lift, the maximize button stays lit", zoom)
+		}
 	}
 }

@@ -277,9 +277,7 @@ type titleBar struct {
 }
 
 func newTitleBar(r *calcRoot) *titleBar {
-	t := &titleBar{r: r, sw: newModeSwitch(), title: widget.NewWindowTitle("Calculator"), controls: widget.NewWindowControls()}
-	t.title.Label().Color = widget.Ink
-	return t
+	return &titleBar{r: r, sw: newModeSwitch(), title: widget.NewWindowTitle("Calculator"), controls: widget.NewWindowControls()}
 }
 
 func (t *titleBar) show(graph bool, u *gunim.UI) {

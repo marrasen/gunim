@@ -905,7 +905,7 @@ func (b *Menubar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 		if n := len(b.spans); n > 0 {
 			end = b.spans[n-1][1] + 2*pad
 		}
-		run := b.titleRun.shape(titleFace(th), b.Title, setOr(TitleBarTitleSize, th, titleSize(th)))
+		run := b.titleRun.shape(titleFace(th), b.Title, titleSize(th))
 		x := (box.W - run.Advance) / 2
 		if x < end {
 			x = end + (box.W-end-run.Advance)/2
@@ -930,7 +930,7 @@ func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size, i
 	pad := MenubarPadding.Get(th)
 	x := s[1] + pad
 	room := box.W - x - pad
-	size, face := setOr(TitleBarTitleSize, th, titleSize(th)), titleFace(th)
+	size, face := titleSize(th), titleFace(th)
 	if b.Title != "" && room > 0 {
 		run := b.titleRun.shape(face, b.Title, size)
 		if run.Advance <= room {
