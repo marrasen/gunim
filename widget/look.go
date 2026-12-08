@@ -105,7 +105,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, ButtonQuietInk),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
-		set(c.HotLight, LinkInk),
+		set(c.HotLight, LinkInk, LinkHover, LinkPress, LinkVisited),
+		set(c.GrayText, LinkDisabled),
+		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
 		set(scrim, Scrim),
