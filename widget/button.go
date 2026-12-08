@@ -80,6 +80,9 @@ type Button struct {
 	walked *anim.Float
 	// lit runs from 0 to 1 as Active turns on.
 	lit *anim.Float
+	// opened says the button holds its open look, as SetOpen sets it, and open glides the look in and out.
+	opened bool
+	open   *anim.Float
 	// tone fades the colours from kind was to kind is, so a primary or
 	// danger button comes up from the plain button's colours.
 	tone    *anim.Float
@@ -103,11 +106,12 @@ func NewButton(label string) *Button {
 		Label:   label,
 		walked:  anim.NewFloat(0),
 		lit:     anim.NewFloat(0),
+		open:    anim.NewFloat(0),
 		tone:    anim.NewFloat(1),
 		// Every click counts, the fast second of a double click too, as for a + pressed again and again.
 		click: Clicker{Repeats: true},
 	}
-	b.Add(b.walked, b.lit, b.tone)
+	b.Add(b.walked, b.lit, b.open, b.tone)
 	return b
 }
 
@@ -202,6 +206,26 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 	}
 	return true
 }
+
+// SetOpen holds the button in its open look while on, for as long as a menu or a list it opened shows: lit as under
+// the pointer, with a line in [Accent] round its inside edge. [ContextMenu.ToggleBy] sets it as the menu it opens from
+// the button opens and closes. Once the button is laid out, the look glides in and out with the theme's Quick motion;
+// before, or with a nil u, it jumps.
+func (b *Button) SetOpen(on bool, u *gunim.UI) {
+	if on == b.opened {
+		return
+	}
+	b.opened = on
+	if !b.laid || u == nil {
+		b.open.Jump(anim.OnOff(on))
+		return
+	}
+	b.open.Animate(anim.OnOff(on), Quick.Get(u.Theme()))
+	u.Invalidate()
+}
+
+// Open reports whether the button holds its open look.
+func (b *Button) Open() bool { return b.opened }
 
 // fire runs OnClick, which acts in the window first, and sends its
 // intent second.
@@ -313,13 +337,15 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		restFill = hoverFill
 		restFill.A = 0
 	}
+	open := min(max(b.open.Value(), 0), 1)
 	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
-	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, lit)
+	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(lit, open))
 	faint := 1 - 0.6*min(max(b.dim.Value(), 0), 1)
 	fill.A = uint8(float32(fill.A) * faint)
-	edge := mix(fromEdge, edgeTok)
+	// While its popup shows, the edge turns to the accent: the button's open look.
+	edge := anim.Mix(anim.ColorCodec, mix(fromEdge, edgeTok), Accent.Get(th), open)
 	if b.Ghost {
-		edge = paint.Faded(edge, clamp01(lit))
+		edge = paint.Faded(edge, clamp01(max(lit, open)))
 	}
 	edge = paint.Faded(edge, faint)
 	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !b.Ghost {

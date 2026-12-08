@@ -158,7 +158,7 @@ func TestATooltipsWordsTurnOverAsTheyChange(t *testing.T) {
 	tip.Text = "At the same time"
 	run(2)
 	c := tip.tip.card
-	if c == nil || c.text != "At the same time" || c.was != "As far through" || c.turn.Value() >= 1 {
+	if c == nil || c.words != "At the same time" || c.was != "As far through" || c.turn.Value() >= 1 {
 		t.Fatal("its text changed, the tooltip's words do not turn over")
 	}
 	run(60)
@@ -314,9 +314,10 @@ func TestAMenuCutsALongHintShortInsideItsCard(t *testing.T) {
 // A shortcut no wider than half the row shows whole beside a label too long for the menu, which is cut short.
 func TestALongLabelLeavesAShortcutWhole(t *testing.T) {
 	m := NewMenu([]MenuItem{{Label: strings.Repeat("Transpose up an octave ", 4), Hint: "Ctrl+Alt+Shift+F12"}})
-	// At 250 the shortcut fits in half the row, but not in what the label leaves.
-	m.Layout(gunim.Loose(geom.Sz(250, 100)), gunim.Frame{Scale: 1}, gunim.Children{})
-	ops := painted(m, geom.Sz(250, 100))
+	// At a card 250 wide the shortcut fits in half the row, but not in what the label leaves.
+	box := geom.Sz(250+2*MenuMargin.Default(), 100)
+	m.Layout(gunim.Loose(box), gunim.Frame{Scale: 1}, gunim.Children{})
+	ops := painted(m, box)
 	hint := faceIn(Font, nil).Shape("Ctrl+Alt+Shift+F12", TextSize.Default()*0.9)
 	h, ok := textAt(ops, hint)
 	if !ok {

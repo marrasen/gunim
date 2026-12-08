@@ -31,7 +31,14 @@ func (b *Button) Access() access.Info {
 }
 
 // state is the button's state: active, disabled, both or neither.
-func (b *Button) state() access.State { return activeState(b.Active) | b.accessState() }
+func (b *Button) state() access.State {
+	st := activeState(b.Active) | b.accessState()
+	if b.opened {
+		// What the button opened shows.
+		st |= access.StateHasPopup | access.StateExpanded
+	}
+	return st
+}
 
 // activeState is the state of a button that is active, as a toggle that is on, or none.
 func activeState(active bool) access.State {
@@ -191,7 +198,8 @@ func (d *Dropdown) Access() access.Info {
 	}
 	items := d.list.items
 	if it := d.chosen(); it != nil {
-		info.Value = it.Label
+		// The hint the closed drop-down shows beside its choice
+		info.Value, info.Description = it.Label, it.Hint
 	}
 	if d.IsOpen() {
 		info.State |= access.StateExpanded
@@ -288,7 +296,7 @@ func (m *Menu) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible].
-func (t *tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.text} }
+func (t *Tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.words} }
 
 // Access implements [gunim.Accessible].
 func (i *Image) Access() access.Info { return access.Info{Role: access.RoleImage, Name: i.Alt} }
