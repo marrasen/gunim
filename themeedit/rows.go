@@ -449,23 +449,23 @@ func newPresets(presets []Preset, label string, always bool, edit editFunc) *pre
 	c.seg.Tooltip, c.seg.Fit = label, true
 	c.seg.OnChange = func(i int, u *gunim.UI) gunim.Intent {
 		if i < len(c.presets) {
-			c.setCustom(false)
+			c.setCustom(false, u)
 			edit(c.presets[i].Value, true, c, u)
 			return nil
 		}
-		c.setCustom(true)
+		c.setCustom(true, u)
 		if c.onCustom != nil {
 			c.onCustom(u)
 		}
 		return nil
 	}
-	c.setCustom(false)
+	c.setCustom(false, nil)
 	return c
 }
 
 // setCustom chooses Custom, or not, and offers it after the presets
-// where it is chosen or always offered.
-func (c *presetControl) setCustom(on bool) {
+// where it is chosen or always offered. Custom grows in and shrinks away.
+func (c *presetControl) setCustom(on bool, u *gunim.UI) {
 	c.custom = on
 	items := make([]string, 0, len(c.presets)+1)
 	for _, p := range c.presets {
@@ -474,7 +474,7 @@ func (c *presetControl) setCustom(on bool) {
 	if on || c.always {
 		items = append(items, "Custom")
 	}
-	c.seg.Items = items
+	c.seg.SetItems(widget.SegmentedLabels(items...), u)
 }
 
 func (c *presetControl) node() gunim.Node    { return c.seg }
@@ -488,7 +488,7 @@ func (c *presetControl) show(v any, u *gunim.UI) {
 	if c.custom && c.always {
 		i = -1
 	}
-	c.setCustom(i < 0)
+	c.setCustom(i < 0, u)
 	if i < 0 {
 		i = len(c.presets)
 	}
