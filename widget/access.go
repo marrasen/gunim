@@ -166,6 +166,9 @@ func (b *tabBar) Access() access.Info {
 		if i == t.selected {
 			part.State = access.StateSelected
 		}
+		if i < len(t.Counts) && t.Counts[i] > 0 {
+			part.Description = strconv.Itoa(t.Counts[i])
+		}
 		if i < len(t.spans) {
 			part.Bounds = geom.Rc(t.spans[i][0], 0, t.spans[i][1]-t.spans[i][0], t.head)
 		}

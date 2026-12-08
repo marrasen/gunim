@@ -231,7 +231,9 @@ snapped. While a node's own springs move, the node stays on whole pixels and eve
 fraction, so whatever they slide, scale or place glides. A part they only fade, such as a hover fill or a focus ring that
 neither moves nor grows, goes in `p.Still()`, so it stays on whole pixels through the fade: Button, Chip, the rows of
 NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a part a spring moves or scales under
-`Still`: it would step a whole pixel at a time. Paint a box's fill and ring at the box `Paint` gets. Text needs
+`Still`: it would step a whole pixel at a time. A part a spring slides one way only goes in `p.StillY()`, or
+`p.StillX()` for one that slides up or down: its top and bottom stay on whole pixels and only its ends glide. The line
+under a chosen tab, a segmented control's pill and a slider's track do this. Paint a box's fill and ring at the box `Paint` gets. Text needs
 nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
 screen-reader bounds and popup anchors use the drawn box.
 

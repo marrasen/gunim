@@ -114,8 +114,16 @@ func appTheme() theme.Theme {
 		theme.Set(widget.SwitchWidth, 36),
 		theme.Set(widget.SwitchHeight, 20),
 		theme.Set(widget.SwitchOff, hex("#3a3f4b")),
+		theme.Set(widget.SwitchInset, 2),
 		theme.Set(widget.Knob, cWhite),
 		theme.Set(widget.KnobSize, 18),
+		theme.Set(widget.KnobHalo, 4),
+		theme.Set(widget.KnobHaloTint, 0.2),
+		theme.Set(widget.SliderInset, 0),
+		theme.Set(widget.SliderTickMark, hex("#4a5160")),
+		theme.Set(widget.SliderTickInk, cInk3),
+		theme.Set(widget.SliderTickSize, 12),
+		theme.Set(widget.SliderTickGap, 6),
 		theme.Set(widget.ChipFill, cRaised),
 		theme.Set(widget.ChipHeight, 28),
 		theme.Set(widget.ChipSize, 13),
@@ -124,6 +132,17 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ChipEdge, cLine),
 		theme.Set(widget.SegmentedTrack, cField),
 		theme.Set(widget.SegmentedHeight, 32),
+		theme.Set(widget.SegmentedPadding, 14),
+		theme.Set(widget.SegmentedInset, 3),
+		theme.Set(widget.SegmentedTrackRadius, 9),
+		theme.Set(widget.SegmentedPillRadius, 6),
+		theme.Set(widget.SegmentedEdge, cLine),
+		theme.Set(widget.SegmentedPill, hex("#343944")),
+		theme.Set(widget.SegmentedPillEdge, hex("#454b58")),
+		theme.Set(widget.SegmentedPillShadow, rgba(0, 0, 0, 0.4)),
+		theme.Set(widget.SegmentedInk, cInk2),
+		theme.Set(widget.SegmentedSelectedInk, hex("#f2f3f5")),
+		theme.Set(widget.SegmentedSelectedFont, widget.BoldFont.Default()),
 		theme.Set(widget.NavRowHeight, 32),
 		theme.Set(widget.NavGap, 0),
 		theme.Set(widget.NavPadding, 8),
@@ -165,7 +184,13 @@ func appTheme() theme.Theme {
 		theme.Set(widget.StatusDotSize, 7),
 		theme.Set(widget.StatusHaloTint, 0.13),
 		theme.Set(widget.StatusOn, cGreen),
-		theme.Set(widget.TabHeight, 38),
+		// The mockup's tabs are 38 px over a 1 px border: 39 in all, the titles centred in the 38 above the rule.
+		theme.Set(widget.TabHeight, 39),
+		theme.Set(widget.TabPadding, geom.Insets{Left: 11, Right: 11, Bottom: 1}),
+		theme.Set(widget.TabRule, cLine),
+		theme.Set(widget.TabSelectedFont, widget.BoldFont.Default()),
+		theme.Set(widget.TabCountFill, rgba(255, 255, 255, 0.06)),
+		theme.Set(widget.TabCountInk, cInk2),
 		theme.Set(widget.DividerInk, cLine),
 	)
 }
@@ -424,12 +449,16 @@ func page() gunim.Node {
 	return widget.NewScroll(pad(gap, 20, 28, 32, 28))
 }
 
+// tabs is the row of tabs over the page, a bar alone, as the page under it is the app's. Its titles are ink-2 and
+// its icons 14 px, 7 px from the words, and People's count sits in an 18 px badge.
 func tabs() gunim.Node {
-	t := widget.NewTabs([]string{"Access", "People", "What they get", "Activity"},
-		page(), label("", inkSoft), label("", inkSoft), label("", inkSoft))
+	t := widget.NewTabBar("Access", "People", "What they get", "Activity")
 	t.Icons = []*icon.Icon{icon.ShieldCheck, icon.Users, icon.Folder, icon.Activity}
+	t.Counts = []int{0, 1}
 	t.Inset = length(28)
-	return t
+	return widget.NewThemed(t, theme.Make("sharing.tabs",
+		theme.Set(widget.Placeholder, cInk2), theme.Set(widget.IconSize, 14), theme.Set(widget.IconGap, 7),
+		theme.Set(widget.BadgeHeight, 18), theme.Set(widget.BadgePadding, 6), theme.Set(widget.BadgeSize, 11)))
 }
 
 // ---- sections -----------------------------------------------------------------
@@ -520,14 +549,19 @@ func sectionWho() gunim.Node {
 func sectionLinks() gunim.Node {
 	s := widget.NewSlider(0, 1)
 	s.SetValue(.34, nil)
+	s.Ticks = []widget.SliderTick{{At: 0, Label: "1 min"}, {At: 0.34, Label: "15 min"}, {At: 0.67, Label: "1 hour"},
+		{At: 1, Label: "1 day"}}
+	// The slider's row is as tall as the 30 px figure beside it, its track the line-strong colour, and its labels
+	// under it.
+	slider := widget.NewThemed(s, theme.Make("sharing.slider",
+		theme.Set(widget.ControlHeight, 30), theme.Set(widget.SwitchOff, cLineStrong)))
 	figure := strong("15 min", widget.Ink)
-	figure.Features = "tnum"
+	figure.Features, figure.LineHeight, figure.Align = "tnum", 30, text.AlignCenter
 	value := widget.NewSized(figure, 60, 0)
-	// The ticks under the slider: a stock slider has no tick labels yet (#559), so they are a row of labels.
-	a, b, c := widget.NewSpacer(), widget.NewSpacer(), widget.NewSpacer()
-	ticks := row(0, sized(label("1 min", inkQuiet), 12), a, sized(label("15 min", inkQuiet), 12), b,
-		sized(label("1 hour", inkQuiet), 12), c, sized(label("1 day", inkQuiet), 12)).Grow(a, 1).Grow(b, 1).Grow(c, 1)
-	body := col(6, row(14, s, value).Grow(s, 1), pad(ticks, 0, 74, 0, 0))
+	// The figure stands beside the slider's row, above its labels.
+	r := row(14, slider, value).Grow(slider, 1).Align(value, widget.CrossStart)
+	r.Cross = widget.CrossStart
+	body := pad(r, 4, 0, 0, 0)
 	return section("Links last", "A link nobody opens stops working after this.", body, false)
 }
 
@@ -574,9 +608,9 @@ func moreMenu() *widget.Menu {
 // "New link" over them where the mockup has them. The menu's card stands 28 px in from the right and 136 px down. A
 // real app opens the menu from its button.
 func screen() gunim.Node {
-	t := tabs()
-	main := col(0, header(), pad(t, 16, 0, 0, 0), footer())
-	main.Grow(t, 1)
+	access := page()
+	main := col(0, header(), pad(tabs(), 16, 0, 0, 0), access, footer())
+	main.Grow(access, 1)
 	body := row(0, sidebar(), main).Grow(main, 1)
 	body.Cross = widget.CrossStretch
 	page := col(0, titleBar(), body)
