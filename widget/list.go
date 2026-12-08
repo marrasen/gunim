@@ -90,6 +90,10 @@ type List struct {
 	// OnSelect, with Multi, runs as the user changes the rows picked, with
 	// them in the order shown.
 	OnSelect func(keys []Key, u *gunim.UI) gunim.Intent
+	// NoHover leaves the hover to rows that light themselves: the list
+	// draws no fill under the row under the pointer. A [RowStater] row is
+	// still told it is Hot.
+	NoHover bool
 
 	rows   map[Key]*row
 	order  []Key
@@ -153,7 +157,9 @@ type RowState struct {
 // layout, before the row's own, as the row's state changes, and once
 // with the state it has as the row first shows. A [TileGrid] does the
 // same for its tiles. A row that glides from one look to the next
-// starts the glide in its own Layout, from what it was told.
+// starts the glide in its own Layout, from what it was told. A row that
+// is [gunim.Steady] puts the state in its SteadyKey, or the engine
+// carries the look it had before.
 type RowStater interface {
 	RowState(s RowState)
 }
@@ -537,7 +543,12 @@ func (l *List) light(r *row, s RowState, f gunim.Frame) {
 			st.RowState(s)
 		}
 	}
-	if s.Hot {
+	if r.hot == nil {
+		// Built for a row of a List only, so a VirtualList's rows, built as it scrolls, go without.
+		r.hot, r.on = anim.NewFloat(0), anim.NewFloat(0)
+		r.Add(r.hot, r.on)
+	}
+	if s.Hot && !l.NoHover {
 		r.hot.Animate(1, Quick.Get(th))
 	} else {
 		r.hot.Animate(0, Settle.Get(th))
@@ -670,16 +681,16 @@ func (l *List) paintHover(p *paint.Painter, box geom.Size, th *theme.Live) {
 	var ink color.NRGBA
 	for _, k := range l.order {
 		r, ok := l.rows[k]
-		if !ok || r.hot.Value() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
+		if !ok || r.hotValue() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
 			continue
 		}
 		if _, laid := l.slots[k]; !laid {
 			continue
 		}
-		t := r.hot.Value()
+		t := r.hotValue()
 		switch {
 		case l.Multi:
-			t *= 1 - r.on.Value()
+			t *= 1 - r.onValue()
 		case k == l.selected:
 			t *= 1 - l.selShown.Value()
 		}
@@ -717,7 +728,7 @@ func (l *List) paintRuns(p *paint.Painter, box geom.Size, th *theme.Live) {
 		if ink.A == 0 {
 			ink = l.selectInk(th)
 		}
-		t := min(r.on.Value(), 1)
+		t := min(r.onValue(), 1)
 		rect, still := listRowRect(r, box.W)
 		if above && bottom < rect.Min.Y {
 			rect.Min.Y = bottom
@@ -725,7 +736,7 @@ func (l *List) paintRuns(p *paint.Painter, box geom.Size, th *theme.Live) {
 		i++
 		for t >= 0.999 && i < len(l.order) {
 			next, ok := l.picks(l.order[i])
-			if !ok || next.on.Value() < 0.999 {
+			if !ok || next.onValue() < 0.999 {
 				break
 			}
 			b, s := listRowRect(next, box.W)
@@ -746,7 +757,7 @@ func (l *List) paintRuns(p *paint.Painter, box geom.Size, th *theme.Live) {
 // picks returns row k when it shows as picked with Multi, at any strength, laid out and in its place.
 func (l *List) picks(k Key) (*row, bool) {
 	r, ok := l.rows[k]
-	if !ok || r.on.Value() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
+	if !ok || r.onValue() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
 		return nil, false
 	}
 	if _, laid := l.slots[k]; !laid {
@@ -1060,7 +1071,8 @@ type row struct {
 	// run is what the item drew in the row's last paint.
 	run paint.Run
 	// over says the pointer is over the row; hot carries the hover a
-	// [List] draws under it, and on the fill of a row picked with Multi.
+	// [List] draws under it, and on the fill of a row picked with Multi,
+	// both built at the row's first layout in a List.
 	// state is what the item was last told, and told says it was.
 	over    bool
 	hot, on *anim.Float
@@ -1076,11 +1088,25 @@ func newRow(key Key, child gunim.Node) *row {
 		height: anim.NewFloat(0),
 		fade:   anim.NewFloat(0),
 		slide:  anim.NewFloat(0),
-		hot:    anim.NewFloat(0),
-		on:     anim.NewFloat(0),
 	}
-	r.Add(r.y, r.height, r.fade, r.slide, r.hot, r.on)
+	r.Add(r.y, r.height, r.fade, r.slide)
 	return r
+}
+
+// hotValue is how far the hover under the row has faded in, and onValue how far its fill as a row picked with
+// Multi: 0 for a row of a [VirtualList], which has neither.
+func (r *row) hotValue() float32 {
+	if r.hot == nil {
+		return 0
+	}
+	return r.hot.Value()
+}
+
+func (r *row) onValue() float32 {
+	if r.on == nil {
+		return 0
+	}
+	return r.on.Value()
 }
 
 // Handle implements [gunim.Handler]: it follows the pointer coming over the row and leaving it, for the list to

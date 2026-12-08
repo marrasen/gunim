@@ -338,7 +338,7 @@ func TestALiftedRowHasABodyAndMarksWhereItLands(t *testing.T) {
 			l.OnReorder = func(keys []Key, u *gunim.UI) gunim.Intent { return reordered{keys} }
 			w, run, _ := llList(t, l, 5, Dark(), z)
 			th := theme.NewLive(Dark())
-			body, slot := groundMix(ReorderLift, th, 0.08), groundMix(ReorderSlot, th, 0.12)
+			body, slot := raisedFill(th), groundMix(ReorderSlot, th, 0.12)
 			lifted := func() *paint.RRectOp {
 				for _, op := range w.Offscreen().Ops() {
 					if r, ok := op.(*paint.RRectOp); ok && r.Shadow.Blur > 0 && llSameRGB(r.Fill.Solid, body) {
@@ -497,13 +497,20 @@ func TestRowsFollowALightThemeThatSetsOnlyItsBaseColours(t *testing.T) {
 		name string
 		got  color.NRGBA
 	}{
-		{"lifted row", groundMix(ReorderLift, th, 0.08)},
 		{"lifted edge", groundMix(ReorderLiftEdge, th, 0.16)},
 		{"landing outline", groundMix(ReorderSlot, th, 0.12)},
 	} {
 		if c.got.R < 0xc0 || c.got.G < 0xc0 || c.got.B < 0xc0 {
 			t.Errorf("the %s is %v, dark on a light ground", c.name, c.got)
 		}
+	}
+
+	// The lifted row stands raised, lighter than the ground, as it is on a dark one.
+	if lift := raisedFill(th); luma(lift) <= luma(ground) {
+		t.Errorf("the lifted row is %v, sunk into the ground %v", lift, ground)
+	}
+	if lift, bg := raisedFill(theme.NewLive(Dark())), Background.Default(); luma(lift) <= luma(bg) {
+		t.Errorf("on the dark theme the lifted row is %v, sunk into the ground %v", lift, bg)
 	}
 
 	l := NewList()
@@ -517,5 +524,70 @@ func TestRowsFollowALightThemeThatSetsOnlyItsBaseColours(t *testing.T) {
 	}
 	if f := llFills(w.Offscreen().Ops(), ink); len(f) != 1 || f[0].Fill.Solid.A != 0x0f {
 		t.Errorf("the list's hover is %v, want the theme's ink at 6%%", f)
+	}
+}
+
+// A lifted row lands in the nearest slot. Carried down or up, it passes its neighbour as its middle passes the
+// middle of the way between its two places: 18 px for rows 30 tall and 36 apart, the same both ways.
+func TestALiftedRowLandsInTheNearestSlot(t *testing.T) {
+	for _, z := range llZooms {
+		t.Run(fmt.Sprint(z), func(t *testing.T) {
+			l := NewList()
+			l.OnReorder = func(keys []Key, u *gunim.UI) gunim.Intent { return reordered{keys} }
+			w, run, _ := llList(t, l, 5, Dark(), z)
+			carry := func(k Key, from float32, dir float32, at func(d float32) int) {
+				t.Helper()
+				w.Input(input.PointerDown{Pos: geom.Pt(100, from), Button: input.ButtonPrimary, Clicks: 1})
+				for d := float32(1); d <= 30; d++ {
+					w.Input(input.PointerMove{Pos: geom.Pt(100, from+dir*d)})
+					run(1)
+					if !l.drag.active {
+						continue
+					}
+					if got, want := slices.Index(l.dropOrder(), k), at(d); got != want {
+						t.Fatalf("row %s carried %v px lands at %d, want %d", k, dir*d, got, want)
+					}
+				}
+				w.Input(input.PointerUp{Pos: geom.Pt(100, from+dir*30), Button: input.ButtonPrimary})
+				run(60)
+			}
+			carry("0", 15, 1, func(d float32) int {
+				if d > 18 {
+					return 1
+				}
+				return 0
+			})
+			if want := []Key{"1", "0", "2", "3", "4"}; !slices.Equal(l.Keys(), want) {
+				t.Fatalf("after the drag down the order is %v, want %v", l.Keys(), want)
+			}
+			carry("3", 3*36+15, -1, func(d float32) int {
+				if d >= 18 {
+					return 2
+				}
+				return 3
+			})
+			if want := []Key{"1", "0", "3", "2", "4"}; !slices.Equal(l.Keys(), want) {
+				t.Fatalf("after the drag up the order is %v, want %v", l.Keys(), want)
+			}
+		})
+	}
+}
+
+// With NoHover the list draws no fill under the row under the pointer, and still tells the row it is hot, so the
+// row lights itself.
+func TestAListWithNoHoverLeavesTheHoverToItsRows(t *testing.T) {
+	l := NewList()
+	l.OnActivate = func(Key, *gunim.UI) gunim.Intent { return nil }
+	l.NoHover = true
+	w, run, rows := llList(t, l, 3, Dark(), 1)
+	w.Input(input.PointerMove{Pos: geom.Pt(100, 15), Time: time.Now()})
+	for f := range 30 {
+		run(1)
+		if h := llFills(w.Offscreen().Ops(), Ink.Default()); len(h) != 0 {
+			t.Fatalf("frame %d: a list with NoHover drew hover fills %v", f, h)
+		}
+	}
+	if !rows["0"].now().Hot {
+		t.Fatal("the row under the pointer was not told it is hot")
 	}
 }

@@ -14,9 +14,9 @@ import (
 
 // The tokens of a row lifted to be dragged in a [List].
 var (
-	// ReorderLift fills the lifted row, so the rows it passes stay hidden under it. Unset, it is a raised surface:
-	// [Background] with 8% of [Ink] mixed in. ReorderLiftEdge is the 1 px line inside its edge; unset, it is
-	// [Background] with 16% of [Ink].
+	// ReorderLift fills the lifted row, so the rows it passes stay hidden under it. Unset, it is a surface raised
+	// from [Background]: with 8% of [Ink] mixed in on a dark ground, and with 70% of white on a light one.
+	// ReorderLiftEdge is the 1 px line inside its edge; unset, it is [Background] with 16% of [Ink].
 	ReorderLift     = theme.Color("reorder.lift", color.NRGBA{R: 0x27, G: 0x29, B: 0x2f, A: 0xff})
 	ReorderLiftEdge = theme.Color("reorder.lift.edge", color.NRGBA{R: 0x38, G: 0x3a, B: 0x40, A: 0xff})
 	// ReorderShadow is the shadow under the lifted row, ReorderShadowBlur wide and ReorderShadowDrop below it.
@@ -27,6 +27,23 @@ var (
 	// [Ink].
 	ReorderSlot = theme.Color("reorder.slot", color.NRGBA{R: 0x30, G: 0x32, B: 0x38, A: 0xff})
 )
+
+// raisedFill is [ReorderLift] where th sets it, and else a surface raised from [Background]: lighter than it on a
+// dark ground and on a light one alike.
+func raisedFill(th *theme.Live) color.NRGBA {
+	return fieldColor(ReorderLift, th, func(th *theme.Live) color.NRGBA {
+		bg := Background.Get(th)
+		if luma(bg) > 0.5 {
+			return anim.Mix(anim.ColorCodec, bg, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: bg.A}, 0.7)
+		}
+		return anim.Mix(anim.ColorCodec, bg, Ink.Get(th), 0.08)
+	})
+}
+
+// luma is how light c is, from 0 for black to 1 for white, by the eye's weights.
+func luma(c color.NRGBA) float32 {
+	return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
+}
 
 // groundMix returns t where th sets it, and else [Background] with share of [Ink] mixed in: a surface or a line made
 // from the theme's own ground and ink.
@@ -247,8 +264,9 @@ func (l *List) dropOrder() []Key {
 			continue
 		}
 		oh := l.slots[o][1]
-		// A row's middle on another's goes before it, so a row carried back to where it began lands there.
-		if !placed && middle <= y+oh/2 {
+		// The row lands in the nearest slot: before o while its middle is nearer where it would be there than
+		// after o.
+		if !placed && middle <= y+h/2+(oh+l.spacing)/2 {
 			out = append(out, k)
 			placed = true
 		}
@@ -273,15 +291,15 @@ func (l *List) paintLifted(p *paint.Painter, f gunim.Frame, _ geom.Size, kid gun
 	r := l.rows[l.drag.key]
 	box := geom.Rc(0, r.y.Value(), kid.Size().W, kid.Size().H)
 	radius := RowRadius.Get(th)
-	op := paint.RRectOp{Rect: box, Radius: radius, Fill: paint.Solid(paint.Faded(groundMix(ReorderLift, th, 0.08), t)),
+	op := paint.RRectOp{Rect: box, Radius: radius, Fill: paint.Solid(paint.Faded(raisedFill(th), t)),
 		Shadow: paint.Shadow{Offset: geom.Pt(0, ReorderShadowDrop.Get(th)*t), Blur: ReorderShadowBlur.Get(th) * t,
 			Color: paint.Faded(ReorderShadow.Get(th), t), Outside: true}}
 	if edge := paint.Faded(groundMix(ReorderLiftEdge, th, 0.16), t); edge.A > 0 {
 		op.Inset[0] = paint.Shadow{Spread: 1, Color: edge}
 	}
 	p.DrawRRect(op)
-	if r.on.Value() > 0.001 {
-		p.RRect(box, radius, paint.Solid(paint.Faded(l.selectInk(th), r.on.Value())))
+	if on := r.onValue(); on > 0.001 {
+		p.RRect(box, radius, paint.Solid(paint.Faded(l.selectInk(th), on)))
 	}
 	kid.Paint(p)
 }
