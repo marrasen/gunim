@@ -32,11 +32,11 @@ func stageRow(t *testing.T, zoom float32, th theme.Theme) (*SliderRow, *gunim.Wi
 }
 
 // rowDrawn is what a slider row drew in a frame: its label's and readout's text, its reset mark, and the slider's
-// knob, each with the opacity of the layers round it.
+// knob, each with the opacity of the layers round it, and the active fill.
 type rowDrawn struct {
 	label, value *paint.TextOp
 	mark         *paint.MaskOp
-	knob         *paint.RRectOp
+	knob, fill   *paint.RRectOp
 	// faint is the opacity round the label, the readout, the mark and the knob.
 	faint [4]float32
 }
@@ -67,6 +67,9 @@ func sliderRowDrawn(t *testing.T, w *gunim.Window) rowDrawn {
 			if op.Shadow.Color.A > 0 {
 				d.knob, d.faint[3] = op, now
 			}
+			if op.Rect.Min.X == -SliderRowActivePadding.Default().Left && op.Radius == SliderRowActiveRadius.Default() {
+				d.fill = op
+			}
 		}
 	}
 	if texts != 2 || d.knob == nil {
@@ -81,15 +84,20 @@ func rgbNear(a, b color.NRGBA) bool {
 	return near(a.R, b.R) && near(a.G, b.G) && near(a.B, b.B) && near(a.A, b.A)
 }
 
-// A row's label rests in the readout's secondary ink and brightens to Ink on every frame as the row is marked
+// A row's label rests in the readout's secondary ink, the ink its tokens declare, and brightens to Ink on every frame as the row is marked
 // active, and dims again as it is let go, at zoom 1 and 1.5. The readout's digits are all one width.
 func TestASliderRowsLabelBrightensWhileActive(t *testing.T) {
 	for _, zoom := range []float32{1, 1.5} {
 		row, w, u, run := stageRow(t, zoom, theme.Theme{})
 		th := u.Theme()
-		soft := fadedBy(Ink.Get(th), sliderRowSoft)
-		if d := sliderRowDrawn(t, w); !rgbNear(d.label.Color, soft) || !rgbNear(d.value.Color, soft) {
+		soft := Ink.Get(th)
+		soft.A = sliderRowSoft
+		if d := sliderRowDrawn(t, w); d.label.Color != soft || d.value.Color != soft {
 			t.Fatalf("zoom %v: the label rests in %v and the readout in %v, want both in %v", zoom, d.label.Color, d.value.Color, soft)
+		}
+		if SliderRowInk.Default() != soft || SliderRowLabelInk.Default() != soft {
+			t.Fatalf("SliderRowInk declares %v and SliderRowLabelInk %v, want what the dark theme draws, %v",
+				SliderRowInk.Default(), SliderRowLabelInk.Default(), soft)
 		}
 		// lights runs frames and checks the label's alpha moves toward want's on each.
 		lights := func(what string, want color.NRGBA) {
@@ -125,12 +133,14 @@ func TestASliderRowsLabelBrightensWhileActive(t *testing.T) {
 	}
 }
 
-// A disabled slider's row fades its label, its readout and its reset mark with the slider, on every frame, and
-// comes back with it. Disabled with the pointer on the reset mark, the mark lets go of its hover. At zoom 1 and
+// A disabled slider's row fades its label, its readout, its reset mark and, while the row is active, its active
+// fill with the slider, on every frame, and comes back with it. Disabled with the pointer on the reset mark, the mark lets go of its hover. At zoom 1 and
 // 1.5, the mark keeps inside its box under the pointer.
 func TestADisabledSliderRowFadesWithItsSlider(t *testing.T) {
 	for _, zoom := range []float32{1, 1.5} {
-		row, w, _, run := stageRow(t, zoom, theme.Theme{})
+		row, w, u, run := stageRow(t, zoom, theme.Theme{})
+		row.SetActive(true, u)
+		run(60)
 		c := row.reset.Center()
 		w.Input(input.PointerMove{Pos: c, Time: time.Now()})
 		run(3)
@@ -149,6 +159,12 @@ func TestADisabledSliderRowFadesWithItsSlider(t *testing.T) {
 				}
 				if m := d.mark.Rect; m.Size().W > row.reset.Size().W || m.Size().H > row.reset.Size().H {
 					t.Fatalf("zoom %v: %s, frame %d: the mark is %v, past its box %v", zoom, what, i, m.Size(), row.reset.Size())
+				}
+				if d.fill == nil {
+					t.Fatalf("zoom %v: %s, frame %d: the active row drew no fill", zoom, what, i)
+				}
+				if got, want := float32(d.fill.Fill.Solid.A), float32(SliderRowActive.Default().A)*d.faint[3]; got < want-1 || got > want+1 {
+					t.Fatalf("zoom %v: %s, frame %d: the active fill's alpha is %v, want %v, faded with the knob", zoom, what, i, got, want)
 				}
 				for k, f := range d.faint {
 					if f != d.faint[3] {
@@ -252,31 +268,44 @@ func TestASliderRowsLooksComeFromTheTheme(t *testing.T) {
 }
 
 // In a light theme of an app's own, which sets only the base colours, the row's label and readout and the status
-// switch's chip follow those colours: the label and readout read on the background, and the chip keeps the
-// state's colour under the pointer.
+// switch's chip follow those colours: the label and readout read at 4.5:1 or more on the background, keeping the
+// secondary ink's 68% where that reads so, and the chip keeps the state's colour under the pointer.
 func TestARowAndAStatusSwitchFollowAnAppsLightTheme(t *testing.T) {
-	ink, ground := color.NRGBA{R: 0x20, G: 0x22, B: 0x2a, A: 0xff}, color.NRGBA{R: 0xfa, G: 0xf8, B: 0xf2, A: 0xff}
-	paper := theme.Make("paper", theme.Set(Ink, ink), theme.Set(Background, ground),
-		theme.Set(Accent, color.NRGBA{R: 0x1a, G: 0x6d, B: 0xc8, A: 0xff}))
-	row, w, u, run := stageRow(t, 1, paper)
-	d := sliderRowDrawn(t, w)
-	for _, part := range []struct {
-		what string
-		c    color.NRGBA
-	}{{"label", d.label.Color}, {"readout", d.value.Color}} {
-		if r := ratio(onGround(part.c, ground), ground); r < 4.5 {
-			t.Errorf("the %s's ink %v reads at %.2f:1 on the background, want 4.5:1 or more", part.what, part.c, r)
+	hex := func(v uint32) color.NRGBA {
+		return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff}
+	}
+	for _, c := range []struct{ ink, ground color.NRGBA }{
+		{hex(0x20222a), hex(0xfaf8f2)},
+		{hex(0x333333), hex(0xf0f0f0)},
+		{hex(0x555555), hex(0xffffff)},
+	} {
+		paper := theme.Make("paper", theme.Set(Ink, c.ink), theme.Set(Background, c.ground),
+			theme.Set(Accent, hex(0x1a6dc8)))
+		row, w, u, run := stageRow(t, 1, paper)
+		d := sliderRowDrawn(t, w)
+		soft := c.ink
+		soft.A = sliderRowSoft
+		for _, part := range []struct {
+			what string
+			c    color.NRGBA
+		}{{"label", d.label.Color}, {"readout", d.value.Color}} {
+			if r := ratio(onGround(part.c, c.ground), c.ground); r < 4.5 {
+				t.Errorf("%v on %v: the %s's ink %v reads at %.2f:1, want 4.5:1 or more", c.ink, c.ground, part.what, part.c, r)
+			}
+			if ratio(onGround(soft, c.ground), c.ground) >= 4.5 && part.c != soft {
+				t.Errorf("%v on %v: the %s's ink is %v, want the secondary ink %v, which reads", c.ink, c.ground, part.what, part.c, soft)
+			}
 		}
-	}
-	row.SetActive(true, u)
-	run(60)
-	if got := sliderRowDrawn(t, w).label.Color; !rgbNear(got, ink) {
-		t.Errorf("the active row's label is %v, want the theme's Ink %v", got, ink)
-	}
-	s, sw, _, srun := stageStatus(t, 1, paper)
-	sw.Input(input.PointerMove{Pos: geom.Pt(s.size.W/2, s.size.H/2), Time: time.Now()})
-	srun(60)
-	if c := chipFill(t, sw, s); c.R != statusGreen.R || c.G != statusGreen.G || c.B != statusGreen.B {
-		t.Errorf("under the pointer the chip is %v, want the state's green", c)
+		row.SetActive(true, u)
+		run(60)
+		if got := sliderRowDrawn(t, w).label.Color; !rgbNear(got, c.ink) {
+			t.Errorf("%v on %v: the active row's label is %v, want the theme's Ink", c.ink, c.ground, got)
+		}
+		s, sw, _, srun := stageStatus(t, 1, paper)
+		sw.Input(input.PointerMove{Pos: geom.Pt(s.size.W/2, s.size.H/2), Time: time.Now()})
+		srun(60)
+		if f := chipFill(t, sw, s); f.R != statusGreen.R || f.G != statusGreen.G || f.B != statusGreen.B {
+			t.Errorf("%v on %v: under the pointer the chip is %v, want the state's green", c.ink, c.ground, f)
+		}
 	}
 }
