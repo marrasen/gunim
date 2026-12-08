@@ -234,6 +234,9 @@ func New(o Options) *Editor {
 	e.defaults = theme.Make("")
 	for _, info := range theme.Tokens() {
 		e.tokens[info.Key] = info
+		if !pins(info) {
+			continue
+		}
 		if over, err := e.defaults.WithValue(info.Key, info.Default); err == nil {
 			e.defaults = over
 		}
@@ -249,9 +252,23 @@ func New(o Options) *Editor {
 	return e
 }
 
+// pins reports whether [Editor.pinned] gives the token info describes its default. It leaves out the text scale, so
+// the parts that wear a pinned theme keep to the user's text size, and a size of text whose default is 0: that zero
+// means unset, a size that follows another, as the toast's body follows the text size, and set to 0 it would draw
+// nothing.
+func pins(info theme.Info) bool {
+	if info.Key == theme.TextScale.Key() {
+		return false
+	}
+	if v, ok := info.Default.(float32); ok && info.Text && v == 0 {
+		return false
+	}
+	return true
+}
+
 // pinned returns th with every token it leaves out at its default, so a
 // part of the window that wears it takes nothing from the theme around
-// it.
+// it, but the user's text size and the sizes [pins] leaves unset.
 func (e *Editor) pinned(th theme.Theme) theme.Theme { return th.Over(e.defaults) }
 
 // baseName returns the base theme's name as the user knows it.

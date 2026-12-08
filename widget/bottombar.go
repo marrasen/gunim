@@ -46,8 +46,8 @@ var (
 	// the icon under them.
 	BarBadgeRing = theme.Length("bar.badge.ring", 2)
 	// BarBadgeFont is the face of the count. Unset, it is [BadgeFont]'s. BarBadgeHeight and BarBadgeSize are the
-	// count's height and its text's size. Zero, the default, follows [BadgeHeight] and [BadgeSize], and the user's
-	// text size with them.
+	// count's height and its text's size. Unset, they follow [BadgeHeight] and [BadgeSize], and the user's text size
+	// with them.
 	BarBadgeFont   = theme.Choice[*text.Face]("bar.badge.font", nil)
 	BarBadgeHeight = theme.TextRow("bar.badge.height", 0)
 	BarBadgeSize   = theme.FontSize("bar.badge.size", 0)
@@ -691,10 +691,7 @@ func (s *barStrip) paintPlace(p *paint.Painter, th *theme.Live, i int) {
 		p.RRect(pill, pill.Size().H/2, paint.Solid(paint.Faded(NavHover.Get(th), min(lit, 1)*(1-on))))
 	}
 	ink := anim.Mix(anim.ColorCodec, CaptionInk.Get(th), Ink.Get(th), on)
-	mark := Accent.Get(th)
-	if th.Sets(NavSelectedInk.Key()) {
-		mark = NavSelectedInk.Get(th)
-	}
+	mark := colorOr(NavSelectedInk, Accent, th)
 	iconInk := anim.Mix(anim.ColorCodec, CaptionInk.Get(th), mark, on)
 	size := min(BarIconSize.Get(th), pill.Size().H)
 	ic := geom.Rc(pill.Min.X+(pill.Size().W-size)/2, pill.Min.Y+(pill.Size().H-size)/2, size, size)
@@ -748,22 +745,13 @@ func (s *barStrip) paintBadge(p *paint.Painter, th *theme.Live, i int, ic geom.R
 	case it.Count > 0:
 		words = strconv.Itoa(it.Count)
 	}
-	run := count.shape(barBadgeFace(th), words, sizeOr(BarBadgeSize, BadgeSize, th))
-	h := sizeOr(BarBadgeHeight, BadgeHeight, th)
+	run := count.shape(barBadgeFace(th), words, lengthOr(BarBadgeSize, BadgeSize, th))
+	h := lengthOr(BarBadgeHeight, BadgeHeight, th)
 	w := max(run.Advance+h/2, h)
 	r := geom.Rc(corner.X-h/2, corner.Y-h/3, w, h)
 	defer p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-ring.Spread)), Opacity: t})()
 	p.DrawRRect(paint.RRectOp{Rect: r, Radius: h / 2, Fill: paint.Solid(fill), Shadow: ring})
 	run.Paint(p, geom.Pt(r.Min.X+(w-run.Advance)/2, r.Min.Y+(h-run.Height())/2), ink)
-}
-
-// sizeOr is t's value in th where it is above zero, and else fallback's. A text size or a text row uses it in place
-// of [lengthOr], since [theme.ScaleText] sets every one in the theme it scales.
-func sizeOr(t, fallback theme.Token[float32], th *theme.Live) float32 {
-	if v := t.Get(th); v > 0 {
-		return v
-	}
-	return fallback.Get(th)
 }
 
 // barBadgeFace is the face of a place's count: [BarBadgeFont] where the theme sets it, and else [BadgeFont]'s.

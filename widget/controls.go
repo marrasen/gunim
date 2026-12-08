@@ -1731,11 +1731,9 @@ func GroupRing(p *paint.Painter, r geom.Rect, radius, t float32, th *theme.Live)
 	if t <= 0.01 {
 		return
 	}
-	c := FocusGroupInk.Get(th)
-	if !th.Sets(FocusGroupInk.Key()) {
-		c = focusInk(th)
-		c.A = uint8(float32(c.A) * 0.4)
-	}
+	c := focusInk(th)
+	c.A = uint8(float32(c.A) * 0.4)
+	c = FocusGroupInk.GetOr(th, c)
 	c.A = uint8(float32(c.A)*min(t, 1) + 0.5)
 	w := FocusGroupWidth.Get(th)
 	if w <= 0 || c.A == 0 {

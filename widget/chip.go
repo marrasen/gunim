@@ -154,10 +154,7 @@ func (c *Chip) Children() []gunim.Node {
 
 // pad is the room at the chip's start, and at its end while the cross is hidden, in a chip h high.
 func (c *Chip) pad(th *theme.Live, h float32) float32 {
-	if th.Sets(ChipPadding.Key()) {
-		return ChipPadding.Get(th)
-	}
-	return h / 2
+	return ChipPadding.GetOr(th, h/2)
 }
 
 // Layout implements [gunim.Node].

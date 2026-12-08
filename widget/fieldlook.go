@@ -56,10 +56,7 @@ func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
 // fieldColor is t where th sets it, and else what derive makes of the theme's own colours, so a field in an app's
 // theme that sets only its fill, edge and accent still matches them.
 func fieldColor(t theme.Token[color.NRGBA], th *theme.Live, derive func(*theme.Live) color.NRGBA) color.NRGBA {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return derive(th)
+	return t.GetOr(th, derive(th))
 }
 
 // alpha is c at alpha a, from 0 to 0xff.
