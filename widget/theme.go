@@ -554,13 +554,23 @@ var (
 	FieldDisabledEdge = theme.Color("field.disabled.edge", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
 	// FieldCaretWidth is how wide the caret is.
 	FieldCaretWidth = theme.Length("field.caret.width", 1.5)
+	// FieldPlaceholderGap is the room between the caret's edge and the placeholder of an empty field that has the
+	// keyboard, so the caret stands clear of its first letter. The placeholder slides aside by it as the field takes
+	// the keyboard, and back as it leaves. At the default caret the placeholder starts 2 px after the caret's middle.
+	FieldPlaceholderGap = theme.Length("field.placeholder.gap", 1.25)
+	// FieldSecretSize is how large a Secret field's dots are set, and FieldSecretSpacing the room after each dot, as
+	// CSS's letter-spacing. The dots sit centred on the text's line, which keeps its height. Zero, as unset, follows
+	// the text: [TextSize] times 15/13, so 13 px text gets 15 px dots.
+	FieldSecretSize    = theme.FontSize("field.secret.size", 0)
+	FieldSecretSpacing = theme.Length("field.secret.spacing", 2)
 	// FieldLine is the distance from one line's top to the next's in a text area, as CSS's line-height in px. Zero
 	// keeps the face's own spacing. A [TextArea]'s LineHeight wins over it.
 	FieldLine = theme.Length("field.line", 0)
 	// FieldPressed tints a number field while it is pressed or dragged
 	// to change its value, as its edge turns [Accent]. It is laid over
 	// the field's fill, so a see-through colour keeps the fill showing
-	// through.
+	// through. The focus halo waits while the press holds, so a press
+	// reads apart from focus, and comes in as the press ends.
 	FieldPressed = theme.Color("field.pressed", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x10})
 	// Caret is the motion the caret and the selection glide with.
 	// Make it very stiff for a caret that jumps.
@@ -640,6 +650,11 @@ var (
 	MenuMarkInk  = theme.Foreground("menu.mark.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// MenuLeadSize is the width and height of the room an item's [MenuItem.Lead] is laid out in, such as an avatar.
 	MenuLeadSize = theme.TextRow("menu.lead.size", 20)
+	// CompleteTriggerInk colours the word a [TextArea] completes, its trigger included, while the list of
+	// suggestions is open, so the text shows what the list matches. It fades in and out with the list. Unset, it is
+	// [Accent]. CompleteGap is the room between the word's line and the list, above or below it.
+	CompleteTriggerInk = theme.Foreground("complete.trigger.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	CompleteGap        = theme.Length("complete.gap", 6)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})

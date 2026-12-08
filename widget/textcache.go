@@ -68,6 +68,10 @@ type shapedText struct {
 	from  text.Stamp
 }
 
+// lineStyle is the style a line is shaped in alone: size logical pixels, and track ems after each character. The
+// device's scale leaves one shaped line as it is.
+func lineStyle(size, track float32) text.Style { return text.Style{Size: size, Tracking: track} }
+
 // shape returns s shaped in face at size logical pixels.
 func (l *shapedText) shape(face *text.Face, s string, size float32) text.Run {
 	return l.shapeStyle(face, s, text.Style{Size: size})

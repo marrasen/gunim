@@ -5,9 +5,11 @@ import (
 	"unicode"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/theme"
 )
 
 // A Completion is a suggestion for the word being typed in a [TextArea]: what it puts in the text in place of the
@@ -112,7 +114,7 @@ func (a *TextArea) complete(u *gunim.UI) {
 			return nil
 		}
 		c.popup = u.OpenPopup(a, c.menu, gunim.PopupOptions{
-			Anchor:  a.triggerBox(start),
+			Anchor:  a.triggerBox(start, u.Theme()),
 			Max:     geom.Sz(360, 320),
 			Above:   a.CompleteAbove,
 			Dismiss: func(*gunim.UI) { a.closeCompletion() },
@@ -126,18 +128,58 @@ func (a *TextArea) complete(u *gunim.UI) {
 }
 
 // triggerBox returns where the trigger at index i is in the area, from the text as last laid out, for the list to
-// hang from.
-func (a *TextArea) triggerBox(i int) geom.Rect {
+// hang from: its line, with [CompleteGap] of room above and below, so the list keeps clear of the line either way.
+func (a *TextArea) triggerBox(i int, th *theme.Live) geom.Rect {
 	_, at := a.para.Caret(i)
 	at = at.Add(a.origin())
-	h := a.para.lineHeight()
-	return geom.Rc(at.X, at.Y, 1, h+2)
+	gap := CompleteGap.Get(th)
+	return geom.Rc(at.X, at.Y-gap, 1, a.para.lineHeight()+2*gap)
+}
+
+// wordMark is the word a text area's list completes, runes start to end, and on, which runs from 0 to 1 as the list
+// opens and back as it closes, fading the word's ink.
+type wordMark struct {
+	start, end int
+	on         *anim.Float
+}
+
+// markGone is how faint a word's mark is when it counts as gone.
+const markGone = 0.01
+
+// markWord follows the open list, from Layout: the word marked runs from the trigger to the caret, and its ink fades
+// in. Once the list closes the word keeps its runes while its ink fades out. A list opened for another word while
+// the last one's ink still shows leaves that word fading out on its own as the new one's fades in.
+func (a *TextArea) markWord(th *theme.Live) {
+	m := &a.marks[0]
+	open := false
+	if c := a.completing; c != nil && c.popup != nil && c.popup.Open() && c.start < a.caret {
+		open = true
+		if c.start != m.start && m.on.Value() > markGone {
+			a.marks[0], a.marks[1] = a.marks[1], a.marks[0]
+			a.marks[1].on.Animate(0, Quick.Get(th))
+			m.on.Jump(0)
+		}
+		m.start, m.end = c.start, a.caret
+	}
+	if to := anim.OnOff(open); m.on.Target() != to {
+		m.on.Animate(to, Quick.Get(th))
+	}
+}
+
+// markedWord returns the runes of mark i, inside the text, and how far its ink shows, from 0 to 1.
+func (a *TextArea) markedWord(i int) (start, end int, on float32) {
+	m := a.marks[i]
+	start, end = min(m.start, len(a.text)), min(m.end, len(a.text))
+	if start >= end {
+		return 0, 0, 0
+	}
+	return start, end, min(max(m.on.Value(), 0), 1)
 }
 
 // followTrigger moves the open list to where its trigger is now, as the text wraps, scrolls or grows.
-func (a *TextArea) followTrigger() {
+func (a *TextArea) followTrigger(th *theme.Live) {
 	if c := a.completing; c != nil && c.popup != nil && c.popup.Open() && c.start <= len(a.text) {
-		c.popup.Move(a.triggerBox(c.start))
+		c.popup.Move(a.triggerBox(c.start, th))
 	}
 }
 
@@ -178,7 +220,10 @@ func (a *TextArea) accept(i int, u *gunim.UI) bool {
 	if start, _, _, ok := a.completionAt(); !ok || start != c.start {
 		return false
 	}
-	a.replace(c.start, a.caret, []rune(c.items[i].Text+" "), u)
+	word := []rune(c.items[i].Text)
+	a.replace(c.start, a.caret, append(word, ' '), u)
+	// The word put in keeps the mark as its ink fades back.
+	a.marks[0].start, a.marks[0].end = c.start, c.start+len(word)
 	u.Focus(a)
 	u.Invalidate()
 	return true

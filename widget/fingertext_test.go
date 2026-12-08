@@ -176,7 +176,8 @@ func TestTheCaretStandsWhereTheTextIsDrawn(t *testing.T) {
 	_, g, run := touchStage(t, a, geom.Sz(300, 80))
 	a.SetText("@a", g.ui)
 	run(60)
-	if got := a.triggerBox(0).Min; got != geom.Pt(16, 16) {
-		t.Errorf("under the touch theme suggestions hang from %v, and the padding is 16", got)
+	th := g.ui.Theme()
+	if got, want := a.triggerBox(0, th).Min, geom.Pt(16, 16-CompleteGap.Get(th)); got != want {
+		t.Errorf("under the touch theme suggestions hang from %v, want %v: the padding is 16", got, want)
 	}
 }

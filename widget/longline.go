@@ -27,6 +27,12 @@ type longLine struct {
 	pieces []linePiece
 	face   *text.Face
 	size   float32
+	// track is the room after each character, in ems. box is the size whose line box the line keeps, with its
+	// glyphs centred in it, or 0 for the line's own; boxRun is a run of no text at that size. styled says track or
+	// box changed since the line was shaped.
+	track, box float32
+	boxRun     text.Run
+	styled     bool
 	// Advance is the line's width.
 	Advance float32
 	// shapes holds pieces shaped lately, by their text.
@@ -55,12 +61,26 @@ const (
 	maxShapes  = 4096
 )
 
+// look sets how the line's glyphs are set besides their face and size: track ems of room after each character, as
+// CSS's letter-spacing, and box, the size whose line box the line keeps, with its glyphs centred in it, as a secret
+// field's larger dots sit on the text's line. A box of 0 keeps the line's own. The next update shapes the line again
+// where either changed.
+func (l *longLine) look(track, box float32) {
+	if track != l.track || box != l.box {
+		l.track, l.box, l.styled = track, box, true
+	}
+}
+
 // update brings the line up to rs, shaped in face at size, after a
 // change that kept head runes at the start and tail at the end of a
 // line was runes long. Changed false says rs is as it was.
 func (l *longLine) update(face *text.Face, size float32, rs []rune, head, tail, was int, changed bool) {
-	if l.from.Moved() || l.face != face || l.size != size || len(l.pieces) == 0 {
-		l.face, l.size = face, size
+	if l.from.Moved() || l.face != face || l.size != size || l.styled || len(l.pieces) == 0 {
+		l.face, l.size, l.styled = face, size, false
+		l.boxRun = text.Run{}
+		if l.box > 0 && l.box != size {
+			l.boxRun = face.ShapeStyle("", lineStyle(l.box, 0))
+		}
 		clear(l.shapes)
 		l.pieces = l.pieces[:0]
 		head, tail, changed = 0, 0, true
@@ -139,7 +159,7 @@ func (l *longLine) piece(rs []rune, start, end int) linePiece {
 		if len(l.shapes) >= maxShapes {
 			clear(l.shapes)
 		}
-		run = l.face.Shape(s, l.size)
+		run = l.face.ShapeStyle(s, lineStyle(l.size, l.track))
 		l.shapes[s] = run
 	}
 	p := linePiece{start: start, end: end, run: run}
@@ -275,20 +295,37 @@ func (l *longLine) end() int {
 	return l.pieces[len(l.pieces)-1].end
 }
 
-// Height returns the line's height, as [text.Run.Height].
+// Height returns the line's height, as [text.Run.Height]: its box's, where look gave it one.
 func (l *longLine) Height() float32 {
-	if len(l.pieces) == 0 {
+	switch {
+	case l.boxed():
+		return l.boxRun.Height()
+	case len(l.pieces) == 0:
 		return 0
 	}
 	return l.pieces[0].run.Height()
 }
 
-// Ascent returns how far the line reaches above its baseline.
+// Ascent returns how far the line reaches above its baseline: its box's, where look gave it one.
 func (l *longLine) Ascent() float32 {
-	if len(l.pieces) == 0 {
+	switch {
+	case l.boxed():
+		return l.boxRun.Ascent
+	case len(l.pieces) == 0:
 		return 0
 	}
 	return l.pieces[0].run.Ascent
+}
+
+// boxed reports whether the line keeps a line box of another size than its glyphs'.
+func (l *longLine) boxed() bool { return l.boxRun.Face != nil }
+
+// drop is how far down the glyphs sit from the line's top, so they are centred in its box.
+func (l *longLine) drop() float32 {
+	if !l.boxed() || len(l.pieces) == 0 {
+		return 0
+	}
+	return (l.boxRun.Height() - l.pieces[0].run.Height()) / 2
 }
 
 // Paint draws the glyphs of the line from x0 to x1, in the line's space,
@@ -297,6 +334,7 @@ func (l *longLine) Paint(p *paint.Painter, topLeft geom.Point, c color.NRGBA, x0
 	// A glyph's ink can reach a little past its pen position either
 	// way.
 	reach := 2 * l.size
+	topLeft.Y += l.drop()
 	for k := l.pieceAtX(x0 - reach); k < len(l.pieces) && l.pieces[k].x <= x1+reach; k++ {
 		piece := l.pieces[k]
 		run := piece.run

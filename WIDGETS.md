@@ -241,7 +241,9 @@ pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is 
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades.
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. A
+press that drags a number lights the edge over `field.pressed` and holds the halo back until it lets go. As an empty
+field takes the keyboard, its placeholder slides `field.placeholder.gap` clear of the caret.
 
 **Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
 pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
