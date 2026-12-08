@@ -4249,6 +4249,7 @@ func (u *UI) reap(s *state) {
 	for _, k := range s.kids {
 		if k.presence == Exiting && k.settled {
 			u.forget(k)
+			s.lost = u.seq
 			continue
 		}
 		u.reap(k)
