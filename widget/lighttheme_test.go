@@ -27,6 +27,9 @@ var bothThemes = map[string]bool{
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
 	"form.label.ink": true,
+	"chip.ink":       true, "chip.cross.hover": true,
+	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
+	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
@@ -51,6 +54,12 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A list's selection and a tile grid's hover, selection, cursor, ring and check, which follow the row tokens,
+	// Accent and CheckMark unless a theme sets them.
+	"list.selected": true, "tiles.hover": true, "tiles.selected": true, "tiles.cursor": true, "tiles.ring": true,
+	"tiles.check": true, "tiles.check.ink": true,
+	// A lifted row's fill, edge and landing mark, made from Background and Ink unless a theme sets them.
+	"reorder.lift": true, "reorder.lift.edge": true, "reorder.slot": true,
 	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
 	// theme sets it.
 	"histogram.edge": true, "progress.fill": true,

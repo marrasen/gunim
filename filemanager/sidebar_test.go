@@ -1,6 +1,7 @@
 package filemanager
 
 import (
+	"image/color"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -446,5 +448,38 @@ func TestALongFavouriteNameIsCutShortAndWholeInItsTip(t *testing.T) {
 	}
 	if tip := row("short").tipText(); tip != "" {
 		t.Fatalf("a name that fits has the tip %q", tip)
+	}
+}
+
+// fillsAt returns the colours of the plain fills drawn over p in the window's last frame.
+func (h *harness) fillsAt(p geom.Point) []color.NRGBA {
+	var out []color.NRGBA
+	for _, op := range h.w.Offscreen().Ops() {
+		r, ok := op.(*paint.RRectOp)
+		if !ok || r.Stroke.Width > 0 || r.Fill.Solid.A == 0 {
+			continue
+		}
+		box := geom.Rect{Min: r.Transform.Apply(r.Rect.Min), Max: r.Transform.Apply(r.Rect.Max)}
+		if box.Contains(p) {
+			out = append(out, r.Fill.Solid)
+		}
+	}
+	return out
+}
+
+// The pointer over a place lights it once, with the place's own hover: neither the list of places nor the list of
+// sections lights a row of its own under it.
+func TestAPlaceUnderThePointerShowsOneFill(t *testing.T) {
+	h := newHarness(t, "a.txt")
+	h.until("the places arrive", func() bool { return len(h.b.side.placeKeys()) == 1 })
+	h.frames(30)
+	at := h.placeAt(h.b.side.placeKeys()[0])
+	before := h.fillsAt(at)
+	h.w.Input(input.PointerMove{Pos: at, Time: time.Now()})
+	h.frames(40)
+	after := h.fillsAt(at)
+	if len(after) != len(before)+1 {
+		t.Fatalf("the pointer over a place added %d fills under it, want one: %v before, %v after",
+			len(after)-len(before), before, after)
 	}
 }
