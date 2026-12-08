@@ -243,6 +243,9 @@ func TestASuggestionLeadsWithItsAvatarAndMarksWhatWasTypedOnEveryFrame(t *testin
 	wr, _ := mentions(t)
 	wr.w.Input(input.TextInput{Text: "Ask @"})
 	bold := faceIndex(BoldFont.Default())
+	// shown is the first op of the frame the list's window shows, and checked counts the frames checked.
+	var shown *paint.Op
+	checked := 0
 	for f := range 40 {
 		if f == 3 {
 			// Erik goes while the list arrives.
@@ -261,6 +264,13 @@ func TestASuggestionLeadsWithItsAvatarAndMarksWhatWasTypedOnEveryFrame(t *testin
 			continue
 		}
 		ops := pw.Ops()
+		// Each frame the window is given is checked against what it was drawn from, in the frame it came. On a tick
+		// with no new frame, the window still shows the one checked before.
+		if len(ops) == 0 || &ops[0] == shown {
+			continue
+		}
+		shown = &ops[0]
+		checked++
 		l := lookOf(ops)
 		if l.card == nil {
 			continue
@@ -292,6 +302,9 @@ func TestASuggestionLeadsWithItsAvatarAndMarksWhatWasTypedOnEveryFrame(t *testin
 				t.Fatalf("frame %d: %d labels mark the A typed, want %d", f, marked, len(c.items))
 			}
 		}
+	}
+	if checked < 15 {
+		t.Fatalf("the list's window was given %d frames in 40, want one at least every other", checked)
 	}
 	if len(wr.area.completing.items) != 2 {
 		t.Fatalf("@a offers %d, want Anna and Anders", len(wr.area.completing.items))
