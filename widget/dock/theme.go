@@ -17,6 +17,14 @@ var (
 	// BarFill is a bar's background, and BarRadius rounds it.
 	BarFill   = theme.Color("dock.bar.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xe6})
 	BarRadius = theme.Length("dock.bar.radius", 10)
+	// BarRule is a line across a bar's bottom edge, widget.DividerWidth
+	// thick, inside the bar, that sets the bar off from the pane under
+	// it, as a desktop app's tab strip is. It runs between the bar's
+	// rounded corners. It is clear by default. A Plain bar, which stands
+	// in a title bar, draws none: the title bar draws its own rule
+	// (widget.TitleBarRule, or widget.PaintTitleRule in an app's own
+	// title bar) under the whole row, under the window's buttons too.
+	BarRule = theme.Color("dock.bar.rule", color.NRGBA{})
 	// TabText is the size of a tab's title, and TabBold draws it in
 	// package widget's BoldFont, rather than its Font.
 	TabText = theme.Length("dock.tab.text", 12.5)

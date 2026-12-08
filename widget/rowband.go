@@ -27,11 +27,57 @@ func RowInk(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	return t.Get(th)
 }
 
-// rowBand is the band a row of a view w wide draws its hover, selection and cursor in, from top, h tall: [RowInset]
-// in from either side.
-func rowBand(w, top, h float32, th *theme.Live) geom.Rect {
+// RowBand is the band a row of a view w wide draws its hover, selection and cursor in, from top, h tall: [RowInset]
+// in from either side. [PaintRow] draws a row's states in it.
+func RowBand(w, top, h float32, th *theme.Live) geom.Rect {
 	in := RowInset.Get(th)
 	return geom.Rc(in, top, max(0, w-2*in), h)
+}
+
+// RowLook is how far a row shows each of its states, each from 0, off, to 1, on, so an app can glide them on its own
+// springs. [PaintRow] draws it.
+type RowLook struct {
+	// Hover lights the row under the pointer, in [RowHover].
+	Hover float32
+	// Select fills a selected row. Focus glides that fill from [RowSelectIdle], the view without the keyboard, at 0,
+	// to [RowSelect], with it, at 1.
+	Select, Focus float32
+	// Cursor is the ring inside the band of the row the keys are on, [FocusWidth] wide in [RowCursor].
+	Cursor float32
+	// Bar is the accent mark that grows from the middle of the band's left side, [NavMark] tall and [NavMarkWidth]
+	// wide, as a sidebar marks its chosen row.
+	Bar float32
+	// HoverFill and SelectFill take the place of the hover's and the selection's fills where a theme sets them, as a
+	// Tree's rows take [TreeHover] and a Table's marked rows [TableMark]. Left zero, the row tokens fill.
+	HoverFill, SelectFill theme.Token[color.NRGBA]
+}
+
+// PaintRow draws a row's states in band, as List, Table and Tree draw theirs: the hover, the selection, the cursor's
+// ring and the bar, in that order, each faded by its strength in l and rounded by [RowRadius]. The colours are those
+// [RowInk] gives, so an app's own rows, which hold widgets of their own, look as gunim's rows do in every theme.
+// [RowBand] makes the band. Draw the row's parts over it. A row whose springs only fade its states draws it under
+// [paint.Painter.Still], so the band stays on whole pixels. Each state that shows is one quad.
+func PaintRow(p *paint.Painter, band geom.Rect, l RowLook, th *theme.Live) {
+	if band.Size().H <= 0 || band.Size().W <= 0 {
+		return
+	}
+	radius := RowRadius.Get(th)
+	if v := min(l.Hover, 1); v > 0.01 {
+		p.RRect(band, radius, paint.Solid(paint.Faded(l.HoverFill.GetOr(th, rowHoverInk(th)), v)))
+	}
+	if v := min(l.Select, 1); v > 0.01 {
+		p.RRect(band, radius, paint.Solid(paint.Faded(l.SelectFill.GetOr(th, selectInk(l.Focus, th)), v)))
+	}
+	paintRowCursor(p, band, radius, l.Cursor, th)
+	if v := min(l.Bar, 1); v > 0.01 {
+		w := NavMarkWidth.Get(th)
+		if w <= 0 {
+			return
+		}
+		h := band.Size().H
+		edge := min(NavMark.Get(th), h) * v
+		p.RRect(geom.Rc(band.Min.X, band.Min.Y+h/2-edge/2, w, edge), w/2, paint.Solid(paint.Faded(Accent.Get(th), v)))
+	}
 }
 
 // selectInk is the selection's fill at focus from 0, the view without the keyboard, to 1, with it.
@@ -47,7 +93,7 @@ func paintRowCursor(p *paint.Painter, band geom.Rect, radius, t float32, th *the
 	}
 	w := FocusWidth.Get(th)
 	c := paint.Faded(rowCursorInk(th), min(t, 1))
-	if w <= 0 || c.A == 0 {
+	if w <= 0 || c.A == 0 || band.Size().H < w || band.Size().W < w {
 		return
 	}
 	p.RRectStroke(band.Inset(geom.Uniform(w/2)), max(radius-w/2, 0), paint.Fill{}, paint.Stroke{Width: w, Color: c})

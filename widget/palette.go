@@ -34,6 +34,10 @@ var (
 	// PaletteMark fills behind the letters a query matched, for a theme that wants them on a mark. It is clear by
 	// default.
 	PaletteMark = theme.Color("palette.mark", color.NRGBA{})
+	// PaletteIconInk colours an item's icon where a theme sets it, as an icon quieter than its title. Unset, the icon
+	// takes its row's ink. On the hot row it glides to [MenuHotInk] where a theme sets that, as the hint and the
+	// keycaps do. A problem item's icon keeps [DialogProblem].
+	PaletteIconInk = theme.Foreground("palette.icon.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// PaletteHint colours an item's detail, and the line under the query.
 	PaletteHint = theme.Foreground("palette.hint", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// The keycaps a hint such as "Ctrl O" shows as, one for each word: their words' ink and size, their height,
@@ -806,19 +810,22 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	lit := min(max(r.hot.Value(), 0), 1)
 	ink := anim.Mix(anim.ColorCodec, Ink.Get(th), inkOr(MenuHotInk, th), lit)
 	quiet, keyInk, markInk := PaletteHint.Get(th), PaletteKeyInk.Get(th), PaletteMarkInk.Get(th)
+	// Unset, the icon's ink is the row's: Ink, gliding to MenuHotInk on the hot row.
+	iconInk := PaletteIconInk.GetOr(th, Ink.Get(th))
 	if lit > 0 {
 		// On a hot fill of the theme's own, as a contrast theme's highlight, all the row's text takes its ink.
 		quiet = anim.Mix(anim.ColorCodec, quiet, MenuHotInk.GetOr(th, quiet), lit)
 		keyInk = anim.Mix(anim.ColorCodec, keyInk, MenuHotInk.GetOr(th, keyInk), lit)
 		markInk = anim.Mix(anim.ColorCodec, markInk, MenuHotInk.GetOr(th, markInk), lit)
+		iconInk = anim.Mix(anim.ColorCodec, iconInk, MenuHotInk.GetOr(th, iconInk), lit)
 	}
 	if item.Problem {
 		ink = DialogProblem.Get(th)
-		markInk = ink
+		markInk, iconInk = ink, ink
 	}
 	if item.Icon != nil {
 		s := IconSize.Get(th)
-		drawIcon(p, th, item.Icon, geom.Rc(pad, (box.H-s)/2, s, s), ink, 1)
+		drawIcon(p, th, item.Icon, geom.Rc(pad, (box.H-s)/2, s, s), iconInk, 1)
 	}
 	drawn := r.title.paint(p, geom.Pt(lead, top), end-lead, ink, markInk, PaletteMark.Get(th))
 	if len(keys) > 0 {

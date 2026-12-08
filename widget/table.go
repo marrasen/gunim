@@ -865,22 +865,14 @@ func (r *tableRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	t := r.t
 	th := f.Theme
-	band := rowBand(box.W, 0, box.H, th)
-	radius := RowRadius.Get(th)
+	look := RowLook{Hover: r.hot.at(), Select: r.sel.at(), Focus: r.focus.at(), Cursor: r.ring.at()}
+	if t.marked[r.key] {
+		look.SelectFill = TableMark
+	}
 	// Its springs only fade the band, so it stays on whole pixels.
 	func() {
 		defer p.Still()()
-		if v := r.hot.at(); v > 0.01 {
-			p.RRect(band, radius, paint.Solid(paint.Faded(rowHoverInk(th), v)))
-		}
-		if v := r.sel.at(); v > 0.01 {
-			fill := selectInk(r.focus.at(), th)
-			if t.marked[r.key] {
-				fill = TableMark.GetOr(th, fill)
-			}
-			p.RRect(band, radius, paint.Solid(paint.Faded(fill, v)))
-		}
-		paintRowCursor(p, band, radius, r.ring.at(), th)
+		PaintRow(p, RowBand(box.W, 0, box.H, th), look, th)
 	}()
 	if t.Row == nil {
 		return
