@@ -444,10 +444,13 @@ func (r *PullRefresh) paintDisc(p *paint.Painter, th *theme.Live, box geom.Size,
 	p.Ribbon(r.pts)
 }
 
-// Access implements [gunim.Accessible]: a group named by Label, which says when it is refreshing, with a Refresh
-// action.
+// Access implements [gunim.Accessible]: a group named by Label, busy while it refreshes and saying so, with a Refresh
+// action. A screen reader hears a refresh start and end once, in the words it announces then.
 func (r *PullRefresh) Access() access.Info {
 	info := access.Info{Role: access.RoleGroup, Name: r.Label}
+	if r.current > 0 {
+		info.State |= access.StateBusy
+	}
 	if r.th == nil {
 		return info
 	}

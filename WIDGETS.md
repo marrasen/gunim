@@ -392,11 +392,23 @@ of the child beside it where that has none. A name that is only a hint, as a fie
 
 Each thing reads once. A view that reads what it holds as parts, as `Menu` and `Table` do, sets `access.Info.Leaf`, so
 the nodes inside it, such as a menu item's avatar, say nothing again. A view that reads its rows through the rows' own
-nodes, as `Tree` does, gives its `VirtualList` the `listThrough` voice, and each row is an item of the view. A view
-with a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.AccessFocusHolder` for rows that
-are nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the
-others, as Shift's "Caps lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's
-wait, comes as a `RoleAlert` that appears.
+nodes, as `Tree` does, gives its `VirtualList` the `listThrough` voice, and each row is an item of the view. A view with
+a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.AccessFocusHolder` for rows that are
+nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value
+reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the others, as Shift's "Caps
+lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's wait, comes as a
+`RoleAlert` that appears.
+
+A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` with its `Level` from 1, and
+`PosInSet` and `SetSize` among its branch's rows, as "level 2, 3 of 7". A branch has `StateExpandable`, and
+`StateExpanded` while open. It takes `ActionOpen` while shut and `ActionClose` while open, which do what Right and Left
+do on it.
+
+A widget that shows a spinner reads `StateBusy` while it turns: `StatusSwitch` while busy, `PullRefresh` while it
+refreshes, a `ProgressBar` while `Indeterminate` and a named `Icon` that spins. The engine has a screen reader hear the
+change once as it starts and once as it ends, as "Connecting, busy" and "Connected, done" (`gunim.AccessBusy` and
+`gunim.AccessDone`). A widget that says its own words at the change through `UI.Announce`, as `PullRefresh` does, is
+heard in those words alone.
 
 ## Tests
 

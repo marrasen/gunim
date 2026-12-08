@@ -221,7 +221,10 @@ func (a *atspi) publish(aw *atspiWindow, t *access.Tree) {
 			for _, s := range []struct {
 				name  string
 				state access.State
-			}{{"checked", access.StateChecked}, {"selected", access.StateSelected}, {"expanded", access.StateExpanded}} {
+			}{
+				{"checked", access.StateChecked}, {"selected", access.StateSelected}, {"expanded", access.StateExpanded},
+				{"busy", access.StateBusy},
+			} {
 				if was, is := o.State.Has(s.state), n.State.Has(s.state); was != is {
 					a.emit(p, "Object.StateChanged", s.name, boolInt(is), dbus.MakeVariant(int32(0)))
 				}
@@ -241,6 +244,13 @@ func (a *atspi) publish(aw *atspiWindow, t *access.Tree) {
 		}
 	}
 	diff(t.Root)
+}
+
+// announce has a screen reader say text, from the window, through AT-SPI's announcement event, politely: after what it
+// is saying.
+func (a *atspi) announce(aw *atspiWindow, text string) {
+	const politeness = 1 // ATSPI_LIVE_POLITE
+	a.emit(aw.path(0), "Object.Announcement", "", politeness, dbus.MakeVariant(text))
 }
 
 // focused tells screen readers the window took or lost the keyboard.
@@ -587,6 +597,10 @@ func atspiRole(n *access.Node) uint32 {
 		return 2
 	case access.RoleRadioButton:
 		return 44
+	case access.RoleTree:
+		return 65
+	case access.RoleTreeItem:
+		return 91
 	case access.RoleGroup, access.RoleNone:
 	}
 	return 39 // panel
@@ -594,14 +608,22 @@ func atspiRole(n *access.Node) uint32 {
 
 // states are o's AT-SPI states, as two words of bits.
 func (o *object) states() []uint32 {
+	if o.node == nil {
+		return nodeStates(nil, false)
+	}
+	return nodeStates(o.node, o.node.Role == access.RoleWindow && o.aw.win.hasFocus())
+}
+
+// nodeStates are n's AT-SPI states, as two words of bits, with active for a window that has the keyboard. A nil n is
+// the application.
+func nodeStates(n *access.Node, active bool) []uint32 {
 	var bits uint64
 	set := func(b uint) { bits |= 1 << b }
 	set(8)  // enabled
 	set(24) // sensitive
 	set(30) // visible
 	set(25) // showing
-	if o.node != nil {
-		n := o.node
+	if n != nil {
 		s := n.State
 		if s.Has(access.StateDisabled) {
 			bits &^= 1<<8 | 1<<24
@@ -612,8 +634,8 @@ func (o *object) states() []uint32 {
 		if n.Focused {
 			set(12)
 		}
-		if n.Role == access.RoleWindow && o.aw.win.hasFocus() {
-			set(1) // active
+		if active {
+			set(1)
 		}
 		for _, m := range []struct {
 			s   access.State
@@ -622,13 +644,17 @@ func (o *object) states() []uint32 {
 			{access.StateCheckable, 41}, {access.StateChecked, 4}, {access.StateSelected, 23},
 			{access.StateExpandable, 9}, {access.StateExpanded, 10}, {access.StateEditable, 7},
 			{access.StateReadOnly, 43}, {access.StateHasPopup, 42}, {access.StateModal, 16},
+			{access.StateBusy, 3},
 		} {
 			if s.Has(m.s) {
 				set(m.bit)
 			}
 		}
+		if s.Has(access.StateExpandable) && !s.Has(access.StateExpanded) {
+			set(5) // collapsed
+		}
 		switch n.Role {
-		case access.RoleTab, access.RoleMenuItem, access.RoleListItem, access.RoleRow:
+		case access.RoleTab, access.RoleMenuItem, access.RoleListItem, access.RoleRow, access.RoleTreeItem:
 			set(22) // selectable
 		case access.RoleTextField:
 			if s.Has(access.StateMultiline) {
@@ -642,6 +668,23 @@ func (o *object) states() []uint32 {
 		}
 	}
 	return []uint32{uint32(bits), uint32(bits >> 32)}
+}
+
+// attributes are n's AT-SPI attributes: the toolkit, and, as GTK gives them, a tree row's level and where it stands
+// among its branch's rows. A nil n is the application.
+func attributes(n *access.Node) map[string]string {
+	out := map[string]string{"toolkit": "gunim"}
+	if n == nil {
+		return out
+	}
+	if n.Level > 0 {
+		out["level"] = strconv.Itoa(n.Level)
+	}
+	if n.PosInSet > 0 && n.SetSize > 0 {
+		out["posinset"] = strconv.Itoa(n.PosInSet)
+		out["setsize"] = strconv.Itoa(n.SetSize)
+	}
+	return out
 }
 
 func (o *object) interfaces() []string {
@@ -702,7 +745,7 @@ func (o *object) accessible() map[string]*method {
 		"GetRoleName":          do("", func([]any) any { return o.roleName() }),
 		"GetLocalizedRoleName": do("", func([]any) any { return o.roleName() }),
 		"GetState":             do([]uint32{}, func([]any) any { return o.states() }),
-		"GetAttributes":        do(map[string]string{}, func([]any) any { return map[string]string{"toolkit": "gunim"} }),
+		"GetAttributes":        do(map[string]string{}, func([]any) any { return attributes(o.node) }),
 		"GetApplication":       do(ref{}, func([]any) any { return ref{o.a.name, atspiRootPath} }),
 		"GetInterfaces":        do([]string{}, func([]any) any { return o.interfaces() }),
 	}

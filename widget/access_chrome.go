@@ -84,11 +84,12 @@ func (c *WindowControls) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible]: how far the work has got, from 0
-// to 1, or no range while that is unknown, and disabled while Disabled.
+// to 1, or, while that is unknown, no range and busy, and disabled while
+// Disabled.
 func (b *ProgressBar) Access() access.Info {
 	info := access.Info{Role: access.RoleProgressBar, Range: &access.Range{Max: 1, Value: float64(b.value.Target())}}
 	if b.Indeterminate {
-		info = access.Info{Role: access.RoleProgressBar, Value: "working"}
+		info = access.Info{Role: access.RoleProgressBar, Value: "working", State: access.StateBusy}
 	}
 	if b.Disabled {
 		info.State |= access.StateDisabled

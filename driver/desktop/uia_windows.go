@@ -125,6 +125,8 @@ const (
 	propLiveSetting        = 30135
 	propPositionInSet      = 30152
 	propSizeOfSet          = 30153
+	propLevel              = 30154
+	propAriaProperties     = 30102
 	livePolite             = 1
 	liveAssertive          = 2
 	notificationOther      = 4
@@ -171,6 +173,8 @@ const (
 	ctTabItem     = 50019
 	ctText        = 50020
 	ctToolTip     = 50022
+	ctTree        = 50023
+	ctTreeItem    = 50024
 	ctGroup       = 50026
 	ctDataItem    = 50029
 	ctWindow      = 50032
@@ -392,6 +396,10 @@ func (uw *uiaWindow) diff(o, n *access.Node, root bool) {
 	}
 	if live(n) && (o.Name != n.Name || o.Value != n.Value || !live(o)) {
 		uw.liveChanged(id)
+	}
+	if o.State.Has(access.StateBusy) != n.State.Has(access.StateBusy) {
+		was, is := ariaProperties(o), ariaProperties(n)
+		uw.raise(func() { uw.changed(id, propAriaProperties, stringVariant(was), stringVariant(is)) })
 	}
 	if o.State.Has(access.StateExpanded) != n.State.Has(access.StateExpanded) {
 		was, is := expandState(o), expandState(n)
@@ -627,12 +635,21 @@ func (e *element) supports(k int) bool {
 	return false
 }
 
-// selectable reports whether n is one of several a view selects among: a tab, a table's row, or a list's item that
-// offers ActionSelect, as a tree's row does. A list that selects nothing, as a log, has items with no selection to
-// read.
+// selectable reports whether n is one of several a view selects among: a tab, a table's row, or a list's or a tree's
+// item that offers ActionSelect, as a tree's row does. A list that selects nothing, as a log, has items with no
+// selection to read.
 func selectable(n *access.Node) bool {
 	return n.Role == access.RoleTab || n.Role == access.RoleRow ||
-		n.Role == access.RoleListItem && slices.Contains(n.Actions, access.ActionSelect)
+		(n.Role == access.RoleListItem || n.Role == access.RoleTreeItem) && slices.Contains(n.Actions, access.ActionSelect)
+}
+
+// ariaProperties is n's AriaProperties: "busy=true" while it is busy, which is how UI Automation carries ARIA's
+// aria-busy, and else empty.
+func ariaProperties(n *access.Node) string {
+	if n.State.Has(access.StateBusy) {
+		return "busy=true"
+	}
+	return ""
 }
 
 func hasValue(n *access.Node) bool {
@@ -710,6 +727,10 @@ func controlType(n *access.Node) int32 {
 		return ctText
 	case access.RoleRadioButton:
 		return ctRadioButton
+	case access.RoleTree:
+		return ctTree
+	case access.RoleTreeItem:
+		return ctTreeItem
 	case access.RoleGroup, access.RoleNone:
 		return ctGroup
 	}
@@ -812,22 +833,28 @@ func (e *element) property(id int32) variant {
 			return boolVariant(isSelected(n))
 		}
 	case propPositionInSet, propSizeOfSet:
-		if n.Role != access.RoleRadioButton {
-			break
+		pos, size := n.PosInSet, n.SetSize
+		if pos == 0 && n.Role == access.RoleRadioButton {
+			t, _ := e.node()
+			if parents := e.w.parents.Load(); t != nil && parents != nil {
+				pos, size = radioPlace(t.Find((*parents)[n.ID]), n.ID)
+			}
 		}
-		t, _ := e.node()
-		parents := e.w.parents.Load()
-		if t == nil || parents == nil {
-			break
-		}
-		pos, size := radioPlace(t.Find((*parents)[n.ID]), n.ID)
-		if pos == 0 {
+		if pos == 0 || size == 0 {
 			break
 		}
 		if id == propPositionInSet {
 			return intVariant(int32(pos))
 		}
 		return intVariant(int32(size))
+	case propLevel:
+		if n.Level > 0 {
+			return intVariant(int32(n.Level))
+		}
+	case propAriaProperties:
+		if a := ariaProperties(n); a != "" {
+			return stringVariant(a)
+		}
 	}
 	return variant{}
 }
