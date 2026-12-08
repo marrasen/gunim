@@ -493,7 +493,7 @@ func TestAnAreasLinesStandLineHeightApart(t *testing.T) {
 
 // The caret's width and the selection's corners come from the theme.
 func TestTheCaretAndSelectionTakeTheirTokens(t *testing.T) {
-	th := theme.NewLive(theme.Make("t", theme.Set(FieldCaretWidth, 2.5), theme.Set(FieldSelectionRadius, 1.5)))
+	th := theme.NewLive(theme.Make("t", theme.Set(FieldCaretWidth, 2.5), theme.Set(SelectionRadius, 1.5)))
 	f := NewTextField()
 	f.SetText("Anna Berg", nil)
 	_, run := stage(t, &frame{child: Column(f), size: geom.Sz(300, 200)})

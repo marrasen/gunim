@@ -33,7 +33,16 @@ var (
 	MonoFont       = theme.LazyChoice("text.font.mono", text.DejaVuSansMono)
 	// CodeFill is the fill behind code in text, and QuoteBar the bar beside a quote.
 	CodeFill = theme.Color("text.code.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
-	QuoteBar = theme.Color("text.quote.bar", color.NRGBA{R: 0x4a, G: 0x50, B: 0x60, A: 0xff})
+	// InlineCodeEdge is the line inside the chip behind inline code, InlineCodeEdgeWidth wide, and InlineCodeRadius rounds the
+	// chip. InlineCodePadding's Left and Right are room beside the code, in its line; its Top and Bottom are how far
+	// the chip reaches past the code's letters, taking no room. InlineCodeScale sizes inline code against the text
+	// round it, for a monospace face that looks larger than the text's at one size.
+	InlineCodeEdge      = theme.Color("text.code.edge", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
+	InlineCodeEdgeWidth = theme.Length("text.code.edge.width", 1)
+	InlineCodeRadius    = theme.Length("text.code.radius", 4)
+	InlineCodePadding   = theme.Insets("text.code.padding", geom.Insets{Top: 1, Right: 5, Bottom: 1, Left: 5})
+	InlineCodeScale     = theme.Number("text.code.scale", 0.92)
+	QuoteBar            = theme.Color("text.quote.bar", color.NRGBA{R: 0x4a, G: 0x50, B: 0x60, A: 0xff})
 
 	// Quick is the motion for direct feedback: hover, press, focus.
 	Quick = theme.Spring("motion.quick", anim.Snappy)
@@ -272,6 +281,7 @@ func Light() theme.Theme {
 		theme.Set(ToolbarBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ToolbarShadow, color.NRGBA{A: 0x28}),
 		theme.Set(CodeFill, color.NRGBA{A: 0x0b}),
+		theme.Set(InlineCodeEdge, color.NRGBA{A: 0x14}),
 		theme.Set(QuoteBar, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		// The window's chrome.
 		theme.Set(MenubarFill, color.NRGBA{R: 0xe1, G: 0xe5, B: 0xec, A: 0xff}),
@@ -408,14 +418,16 @@ var (
 
 // Text field tokens.
 var (
-	FieldFill    = theme.Color("field.fill", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
-	FieldBorder  = theme.Color("field.border", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
-	Selection    = theme.Color("field.selection", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x55})
-	Placeholder  = theme.Foreground("field.placeholder", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
-	FieldHeight  = theme.TextRow("field.height", 36)
-	FieldWidth   = theme.Length("field.width", 240)
-	FieldPadding = theme.Length("field.padding", 10)
-	FieldRadius  = theme.Length("field.radius", 8)
+	FieldFill   = theme.Color("field.fill", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
+	FieldBorder = theme.Color("field.border", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	Selection   = theme.Color("field.selection", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x55})
+	// SelectionRadius rounds a selection's two ends; where it runs on to another line its corners are square.
+	SelectionRadius = theme.Length("field.selection.radius", 2)
+	Placeholder     = theme.Foreground("field.placeholder", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	FieldHeight     = theme.TextRow("field.height", 36)
+	FieldWidth      = theme.Length("field.width", 240)
+	FieldPadding    = theme.Length("field.padding", 10)
+	FieldRadius     = theme.Length("field.radius", 8)
 	// FieldBorderWidth is how wide the field's edge is, drawn inside it. FieldBorderHover is the edge's colour while
 	// the pointer is over the field. Unset, it is [FieldBorder] an eighth of the way to [Ink].
 	FieldBorderWidth = theme.Length("field.border.width", 1)
@@ -440,9 +452,8 @@ var (
 	// part way to FieldFill, quieter than an enabled field's.
 	FieldDisabledFill = theme.Color("field.disabled.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
 	FieldDisabledEdge = theme.Color("field.disabled.edge", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
-	// FieldCaretWidth is how wide the caret is, and FieldSelectionRadius how round the corners of a selection are.
-	FieldCaretWidth      = theme.Length("field.caret.width", 1.5)
-	FieldSelectionRadius = theme.Length("field.selection.radius", 3)
+	// FieldCaretWidth is how wide the caret is.
+	FieldCaretWidth = theme.Length("field.caret.width", 1.5)
 	// FieldLine is the distance from one line's top to the next's in a text area, as CSS's line-height in px. Zero
 	// keeps the face's own spacing. A [TextArea]'s LineHeight wins over it.
 	FieldLine = theme.Length("field.line", 0)
