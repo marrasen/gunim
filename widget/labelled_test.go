@@ -191,8 +191,15 @@ func TestLabelledLeadFillsTheRest(t *testing.T) {
 	if l.Stacked() || ctl.Min.X != 220+gap || ctl.Size().W != 900-220-gap {
 		t.Fatalf("at 900 again, stacked %v, the control %v", l.Stacked(), ctl)
 	}
-	// Room set, it stacks by that instead.
+	// Room is the lead's, and has no say with LeadWidth.
 	l.Room = theme.Fixed[float32](700)
+	u.Invalidate()
+	run(40)
+	if l.Stacked() {
+		t.Fatal("with Room 700 at 900 wide, stacked: Room has no say with LeadWidth")
+	}
+	// BodyRoom set, it stacks by that instead.
+	l.BodyRoom = theme.Fixed[float32](700)
 	u.Invalidate()
 	run(40)
 	if !l.Stacked() {
@@ -201,5 +208,17 @@ func TestLabelledLeadFillsTheRest(t *testing.T) {
 	run(30)
 	if !w.Still() {
 		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// A section's lead, and the room its choices need, grow with the text
+// size, so a larger text wraps the lead no more than the usual one.
+func TestLabelledLeadGrowsWithTheText(t *testing.T) {
+	th := theme.ScaleText(Dark(), 1.5)
+	if got := LabelledLead.In(th); got != 1.5*LabelledLead.Default() {
+		t.Errorf("at text size 1.5 the lead is %v wide, want %v", got, 1.5*LabelledLead.Default())
+	}
+	if got := LabelledBody.In(th); got != 1.5*LabelledBody.Default() {
+		t.Errorf("at text size 1.5 the body's room is %v, want %v", got, 1.5*LabelledBody.Default())
 	}
 }

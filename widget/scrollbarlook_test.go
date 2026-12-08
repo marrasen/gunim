@@ -252,3 +252,53 @@ func TestABlendFromClearKeepsTheHue(t *testing.T) {
 		}
 	}
 }
+
+// wideAs is content h tall that keeps the width it is laid out at.
+type wideAs struct {
+	h, w float32
+}
+
+func (b *wideAs) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) geom.Size {
+	b.w = c.Max.W
+	return c.Constrain(geom.Sz(c.Max.W, b.h))
+}
+
+func (b *wideAs) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) {}
+
+// With Gutter, the content stops short of the bar's strip, scrolling or not, and the thumb, thin or grown under the
+// pointer, lies wholly right of it. Without, the content runs under the bar.
+func TestAGutterKeepsTheBarOffTheContent(t *testing.T) {
+	for _, gutter := range []bool{true, false} {
+		for _, tall := range []float32{3000, 100} {
+			t.Run(fmt.Sprint(gutter, tall), func(t *testing.T) {
+				in := &wideAs{h: tall}
+				s := NewScroll(in)
+				s.Gutter = gutter
+				w, run := stageLook(t, s, Dark().With(theme.Set(ScrollbarRest, restBar)), 1)
+				run(2)
+				strip := scrollStrip(nil)
+				want := float32(800)
+				if gutter {
+					want -= strip
+				}
+				if in.w != want {
+					t.Fatalf("the content is laid out %v wide, want %v", in.w, want)
+				}
+				if tall < 600 {
+					return
+				}
+				w.Input(input.PointerMove{Pos: geom.Pt(800-strip/2, 300)})
+				for i := range 30 {
+					run(1)
+					b := barOf(w.Offscreen().Ops())
+					if len(b.thumbs) != 1 {
+						t.Fatalf("frame %d: %d thumbs, want 1", i, len(b.thumbs))
+					}
+					if x := b.thumbs[0].Rect.Min.X; gutter && x < in.w || !gutter && x >= in.w {
+						t.Fatalf("frame %d: the thumb starts at %v, the content ends at %v (gutter %v)", i, x, in.w, gutter)
+					}
+				}
+			})
+		}
+	}
+}

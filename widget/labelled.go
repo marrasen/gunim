@@ -21,12 +21,14 @@ var (
 	LabelledGap   = theme.Length("labelled.gap", 16)
 	LabelledUnder = theme.Length("labelled.under", 6)
 	// LabelledBody is the narrowest a [Labelled]'s control may be beside a
-	// lead of a set width ([Labelled.LeadWidth]). With less room, the lead
-	// stands above the control.
-	LabelledBody = theme.Length("labelled.body", 320)
+	// lead of a set width ([Labelled.LeadWidth]), unless BodyRoom says
+	// otherwise. With less room, the lead stands above the control. It
+	// grows with the text size, as the choices it holds do.
+	LabelledBody = theme.TextRow("labelled.body", 320)
 	// LabelledLead is the usual width for [Labelled.LeadWidth]: a settings
-	// section's title and what it is for, beside its choices.
-	LabelledLead = theme.Length("labelled.lead", 220)
+	// section's title and what it is for, beside its choices. It grows
+	// with the text size, so a larger text wraps the lead no more.
+	LabelledLead = theme.TextRow("labelled.lead", 220)
 )
 
 // Labelled is a lead, as a setting's name and what it does, with its
@@ -43,20 +45,23 @@ var (
 type Labelled struct {
 	anim.Group
 	// Room is the narrowest the lead may be beside the control; unset,
-	// it is [LabelledRoom]. Gap is the room between them side by side,
+	// it is [LabelledRoom]. It has no say with LeadWidth, where the lead
+	// is as wide as that. Gap is the room between them side by side,
 	// and Under the room between them with the lead above; unset, they
 	// are [LabelledGap] and [LabelledUnder].
 	Room, Gap, Under theme.Token[float32]
 	// Whole keeps the lead on one line: it stands above the control as
 	// soon as its own width does not fit beside it, as a code or a word
-	// that must not wrap, Room or not.
+	// that must not wrap, Room or not. It has no say with LeadWidth,
+	// where the lead wraps in the width set.
 	Whole bool
 	// LeadWidth, where set, is how wide the lead stands beside the control.
 	// The control then fills the rest of the row, and the whole width
-	// with the lead above it, both standing from the row's top, and
-	// Room is the narrowest the control may be beside the lead; unset,
-	// [LabelledBody].
+	// with the lead above it, both standing from the row's top.
 	LeadWidth theme.Token[float32]
+	// BodyRoom is the narrowest the control may be beside a lead of
+	// LeadWidth; unset, [LabelledBody]. It has no say without LeadWidth.
+	BodyRoom theme.Token[float32]
 
 	lead, control gunim.Node
 	// stacked is how far the lead has gone to standing above the control,
@@ -164,10 +169,13 @@ func (l *Labelled) layoutLead(c gunim.Constraints, th *theme.Live, lead, ctl gun
 	w := c.Max.W
 	lw := l.LeadWidth.Get(th)
 	if w <= 0 {
-		// Unbounded: the control as wide as it would be, beside.
+		// Unbounded: the control as wide as it would be, beside. It is
+		// laid out again below at the width it takes, so it is laid
+		// out twice in this frame; a page gives a width, so this is
+		// only for a Labelled measured on its own.
 		w = lw + gap + ctl.Layout(gunim.Constraints{}).W
 	}
-	stack := w-lw-gap < tok(l.Room, LabelledBody, th)
+	stack := w-lw-gap < tok(l.BodyRoom, LabelledBody, th)
 	if l.laid {
 		l.stacked.Animate(anim.OnOff(stack), Quick.Get(th))
 	} else {

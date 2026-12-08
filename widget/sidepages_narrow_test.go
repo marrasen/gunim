@@ -140,3 +140,20 @@ func TestSidePagesGoNarrowAndBack(t *testing.T) {
 		t.Fatal("still asking for frames at rest")
 	}
 }
+
+// With PageTitles, the bar over a page opened narrow names the list Back
+// goes to, faint, not the page's own title a second time.
+func TestSidePagesWithPageTitlesNameTheListOverAPage(t *testing.T) {
+	s, _, w, u, run := stageSideAt(t, 480)
+	s.Label, s.PageTitles = "Settings", true
+	s.OnSelect = func(k Key, u *gunim.UI) gunim.Intent {
+		s.Show(newSpot(400, 300), k, u)
+		return nil
+	}
+	c := rowBox(t, s, u, "c")
+	click(w, c.Center().X, c.Center().Y)
+	run(60)
+	if !s.PageOpen() || s.heading.Text != "Settings" || s.heading.Color.Key() != SideFaint.Key() {
+		t.Fatalf("open %v, the bar says %q in %v, want it open saying Settings, faint", s.PageOpen(), s.heading.Text, s.heading.Color.Key())
+	}
+}

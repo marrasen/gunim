@@ -156,6 +156,12 @@ type SidePages struct {
 	anim.Group
 	// Label names the list for a screen reader.
 	Label string
+	// PageTitles says each page shows its own title at its top. Narrow,
+	// the bar over a page then names where Back goes, the list's Label,
+	// faint, rather than say the page's title a second time just above
+	// it; over a page called as the list is, as its head row's, it says
+	// nothing.
+	PageTitles bool
 
 	// OnSelect runs as the user picks a row, by a click, Enter or Space,
 	// once the selection has moved to it. The app shows the row's page
@@ -300,8 +306,15 @@ func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	s.laid = true
 	n, o := clamp01(s.narrow.Value()), s.opened.Value()
-	if it, ok := s.Item(s.shownAt); ok {
-		s.heading.Text = it.Title
+	switch it, ok := s.Item(s.shownAt); {
+	case s.PageTitles:
+		s.heading.Text, s.heading.Face, s.heading.Color = s.Label, Font, SideFaint
+		if ok && it.Title == s.Label {
+			// The page is the list's own, called as the list is.
+			s.heading.Text = ""
+		}
+	case ok:
+		s.heading.Text, s.heading.Face, s.heading.Color = it.Title, BoldFont, theme.Token[color.NRGBA]{}
 	}
 
 	w := min(SideWidth.Get(th), full)

@@ -669,3 +669,48 @@ func TestSidePagesARowWithASubIsTaller(t *testing.T) {
 		t.Fatal("still asking for frames at rest")
 	}
 }
+
+// A row that loses the line under its title shrinks back to a plain
+// row's height on every frame, never jumping or going back, the row under
+// it moving up with it and never back down.
+func TestSidePagesARowLosingItsSubShrinksBack(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	plain := rowBox(t, s, u, "a").Size().H
+	gap := rowBox(t, s, u, "b").Min.Y - rowBox(t, s, u, "a").Max.Y
+	items := s.Items()
+	at := slices.IndexFunc(items, func(it SideItem) bool { return it.Key == "a" })
+	items[at].Sub = "since 09:16 · from relay"
+	s.SetItems(items, u)
+	run(60)
+	if h := rowBox(t, s, u, "a").Size().H; h != SideSubRowHeight.Get(u.Theme()) {
+		t.Fatalf("with its line the row is %v tall, want %v", h, SideSubRowHeight.Get(u.Theme()))
+	}
+	items = s.Items()
+	items[at].Sub = ""
+	s.SetItems(items, u)
+	run(1)
+	was, under := rowBox(t, s, u, "a").Size().H, rowBox(t, s, u, "b").Min.Y
+	if was < SideSubRowHeight.Get(u.Theme())-6 {
+		t.Fatalf("the row jumped to %v tall on the first frame", was)
+	}
+	for i := range 40 {
+		run(1)
+		a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+		h := a.Size().H
+		if h > was+0.01 || was-h > 6 {
+			t.Fatalf("frame %d: the row went from %v to %v tall", i, was, h)
+		}
+		if b.Min.Y > under+0.5 || under-b.Min.Y > 6 {
+			t.Fatalf("frame %d: the row under it went from %v to %v", i, under, b.Min.Y)
+		}
+		was, under = h, b.Min.Y
+	}
+	a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+	if was != plain || abs32(b.Min.Y-a.Max.Y-gap) > 0.5 {
+		t.Fatalf("at rest the row is %v tall, want %v, and the row under starts %v after it, want %v", was, plain, b.Min.Y-a.Max.Y, gap)
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
+	}
+}

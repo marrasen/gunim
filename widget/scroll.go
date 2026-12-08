@@ -21,10 +21,17 @@ import (
 // whatever scrolls outside, so scroll views nest.
 //
 // The child is laid out with unbounded height and the width the Scroll
-// is given.
+// is given, less the bar's strip with Gutter.
 type Scroll struct {
 	scrolling
-	child gunim.Node
+	// Gutter keeps the strip along the right edge that the bar takes
+	// clear of the content, whether it scrolls or not, so the bar never
+	// lies over a control at the content's right edge and the content
+	// never shifts as it comes to scroll. For a page of controls, as a
+	// settings page; a list or a text that runs under the bar leaves it
+	// unset.
+	Gutter bool
+	child  gunim.Node
 }
 
 // NewScroll returns a Scroll showing child.
@@ -63,7 +70,11 @@ func (s *Scroll) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.Po
 func (s *Scroll) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	own := c.Max
 	kid := kids.At(0)
-	size := kid.Layout(gunim.Constraints{Min: geom.Sz(own.W, 0), Max: geom.Sz(own.W, 0)})
+	w := own.W
+	if s.Gutter && w > 0 {
+		w = max(0, w-scrollStrip(f.Theme))
+	}
+	size := kid.Layout(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, 0)})
 	// Asked for no particular height, a scroll is as tall as what it
 	// holds: there is nothing to scroll within. That is what lets a
 	// parent measure the content first and then hand back the room it
