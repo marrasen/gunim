@@ -474,7 +474,7 @@ func (g *DataGrid) paintHover(p *paint.Painter, th *theme.Live, bodyW float32, f
 		if lit.row < first || lit.row >= last || lit.v <= 0.01 {
 			continue
 		}
-		p.RRect(rowBand(bodyW, g.rowY(lit.row), g.rowH, th), radius, paint.Solid(paint.Faded(ink, min(lit.v, 1))))
+		p.RRect(RowBand(bodyW, g.rowY(lit.row), g.rowH, th), radius, paint.Solid(paint.Faded(ink, min(lit.v, 1))))
 	}
 }
 
@@ -1175,7 +1175,7 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 		p.RRect(band, 0, paint.Solid(row.Tint.Get(th)))
 	}
 	if selected {
-		p.RRect(rowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
+		p.RRect(RowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
 	}
 	if row.Rule {
 		p.RRect(geom.Rc(0, y, bodyW, 1), 0, paint.Solid(GridRule.Get(th)))
@@ -2215,7 +2215,7 @@ func (g *DataGrid) paintCursor(p *paint.Painter, th *theme.Live, bodyW float32) 
 		at := int(math.Round(float64(g.curY.Value())))
 		y = g.rowY(at) + (g.curY.Value()-float32(at))*g.rowH
 	}
-	paintRowCursor(p, rowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), in, th)
+	paintRowCursor(p, RowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), in, th)
 }
 
 // paintGlide paints the selection on its way to a row, under the rows.
@@ -2225,7 +2225,7 @@ func (g *DataGrid) paintGlide(p *paint.Painter, th *theme.Live, bodyW float32) {
 	}
 	top := g.rowY(g.glideTo[0]) + float32((g.glideAt[0]-float64(g.glideTo[0]))*float64(g.rowH))
 	end := g.rowY(g.glideTo[1]-1) + g.rowH + float32((g.glideAt[1]-float64(g.glideTo[1]))*float64(g.rowH))
-	band := rowBand(bodyW, top, max(0, end-top), th)
+	band := RowBand(bodyW, top, max(0, end-top), th)
 	p.RRect(band, RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
 }
 

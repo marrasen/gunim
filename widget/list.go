@@ -637,17 +637,12 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		l.paintLifted(p, f, box, lifted)
 	}
 	if _, ok := l.slots[l.cursor]; ok && !l.drag.active {
-		if c := paint.Faded(rowCursorInk(th), l.cursorShown()); c.A > 0 {
-			r := l.mark.Value()
-			still := func() {}
-			if !l.mark.Active() {
-				still = p.Still()
-			}
-			w := FocusWidth.Get(th)
-			p.RRectStroke(r.Inset(geom.Uniform(w/2)), max(RowRadius.Get(th)-w/2, 0), paint.Fill{},
-				paint.Stroke{Width: w, Color: c})
-			still()
+		still := func() {}
+		if !l.mark.Active() {
+			still = p.Still()
 		}
+		paintRowCursor(p, l.mark.Value(), RowRadius.Get(th), l.cursorShown(), th)
+		still()
 	}
 	if l.whole {
 		GroupRing(p, geom.Rect{Max: box.Point()}, RowRadius.Get(th), l.ring.Value()*l.lone.Value(), th)

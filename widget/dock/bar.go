@@ -750,6 +750,7 @@ func (b *Bar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chil
 	if !b.Plain {
 		// A bar in a title bar draws on the title bar's own fill.
 		p.RRect(geom.Rect{Max: box.Point()}, BarRadius.Get(th), paint.Solid(BarFill.Get(th)))
+		paintRule(p, th, box)
 	}
 	for _, g := range b.gone {
 		b.paintTab(p, th, g.tab, g.title, g.more, g.box.Value(), g.open.Value(), tabLook{at: -1, badge: g.badge})
@@ -1344,4 +1345,15 @@ func (t *tabPicture) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	if stop > x {
 		t.title.PaintFaded(p, geom.Pt(x, mid-t.title.Height()/2), ink, stop-x, widget.TextFade.Get(th))
 	}
+}
+
+// paintRule draws BarRule across the bottom of a bar box big, between
+// its rounded corners.
+func paintRule(p *paint.Painter, th *theme.Live, box geom.Size) {
+	c, w := BarRule.Get(th), widget.DividerWidth.Get(th)
+	if c.A == 0 || w <= 0 {
+		return
+	}
+	in := min(BarRadius.Get(th), box.W/2)
+	p.RRect(geom.Rc(in, box.H-w, box.W-2*in, w), 0, paint.Solid(c))
 }
