@@ -1,13 +1,57 @@
 package widget
 
 import (
+	"image/color"
 	"slices"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
+
+// The tokens of a row lifted to be dragged in a [List].
+var (
+	// ReorderLift fills the lifted row, so the rows it passes stay hidden under it. Unset, it is a surface raised
+	// from [Background]: with 8% of [Ink] mixed in on a dark ground, and with 70% of white on a light one.
+	// ReorderLiftEdge is the 1 px line inside its edge; unset, it is [Background] with 16% of [Ink].
+	ReorderLift     = theme.Color("reorder.lift", color.NRGBA{R: 0x27, G: 0x29, B: 0x2f, A: 0xff})
+	ReorderLiftEdge = theme.Color("reorder.lift.edge", color.NRGBA{R: 0x38, G: 0x3a, B: 0x40, A: 0xff})
+	// ReorderShadow is the shadow under the lifted row, ReorderShadowBlur wide and ReorderShadowDrop below it.
+	ReorderShadow     = theme.Color("reorder.shadow", color.NRGBA{A: 0x66})
+	ReorderShadowBlur = theme.Length("reorder.shadow.blur", 20)
+	ReorderShadowDrop = theme.Length("reorder.shadow.drop", 6)
+	// ReorderSlot outlines the place the lifted row lands in, 1 px wide. Unset, it is [Background] with 12% of
+	// [Ink].
+	ReorderSlot = theme.Color("reorder.slot", color.NRGBA{R: 0x30, G: 0x32, B: 0x38, A: 0xff})
+)
+
+// raisedFill is [ReorderLift] where th sets it, and else a surface raised from [Background]: lighter than it on a
+// dark ground and on a light one alike.
+func raisedFill(th *theme.Live) color.NRGBA {
+	return fieldColor(ReorderLift, th, func(th *theme.Live) color.NRGBA {
+		bg := Background.Get(th)
+		if luma(bg) > 0.5 {
+			return anim.Mix(anim.ColorCodec, bg, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: bg.A}, 0.7)
+		}
+		return anim.Mix(anim.ColorCodec, bg, Ink.Get(th), 0.08)
+	})
+}
+
+// luma is how light c is, from 0 for black to 1 for white, by the eye's weights.
+func luma(c color.NRGBA) float32 {
+	return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
+}
+
+// groundMix returns t where th sets it, and else [Background] with share of [Ink] mixed in: a surface or a line made
+// from the theme's own ground and ink.
+func groundMix(t theme.Token[color.NRGBA], th *theme.Live, share float32) color.NRGBA {
+	return fieldColor(t, th, func(th *theme.Live) color.NRGBA {
+		return anim.Mix(anim.ColorCodec, Background.Get(th), Ink.Get(th), share)
+	})
+}
 
 // reorder is a row the pointer holds in a [List].
 type reorder struct {
@@ -19,8 +63,10 @@ type reorder struct {
 	// from is where the press was, grab how far below the row's top,
 	// and y where the row's top is now, all in the list's space.
 	from, grab, y float32
-	// again is set for a press that goes on a double or triple click.
+	// again is set for a press that goes on a double or triple click,
+	// and mods holds the keys held with the press.
 	again bool
+	mods  input.Mods
 }
 
 // pickUp is how far the pointer moves before it picks a row up, so a
@@ -36,7 +82,7 @@ const pickUp = 4
 // ClickOnce is set and the press goes on a double click. A press puts
 // the keys' cursor on its row.
 func (l *List) Handle(e input.Event, u *gunim.UI) bool {
-	if l.OnReorder == nil && l.OnActivate == nil {
+	if l.OnReorder == nil && l.OnActivate == nil && !l.Multi {
 		return false
 	}
 	th := u.Theme()
@@ -44,9 +90,11 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 	case input.KeyPress:
 		return l.key(e, u)
 	case input.FocusGained:
+		l.keyed.Animate(1, Quick.Get(th))
 		l.enter(e, u)
 		return true
 	case input.FocusLost:
+		l.keyed.Animate(0, Quick.Get(th))
 		l.walk.Animate(0, Settle.Get(th))
 		return true
 	case input.FocusRing:
@@ -62,7 +110,7 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		if !ok {
 			return false
 		}
-		l.drag = reorder{key: k, pressed: true, from: e.Pos.Y, grab: e.Pos.Y - top, y: top, again: e.Clicks > 1}
+		l.drag = reorder{key: k, pressed: true, from: e.Pos.Y, grab: e.Pos.Y - top, y: top, again: e.Clicks > 1, mods: e.Mods}
 		l.cursor = k
 		l.walk.Animate(0, Settle.Get(th))
 	case input.PointerMove:
@@ -70,7 +118,7 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		if l.OnReorder != nil && !l.drag.active && abs32(e.Pos.Y-l.drag.from) >= pickUp && l.movable(l.drag.key) {
-			l.drag.active = true
+			l.drag.active, l.landNew = true, true
 			l.lift.Animate(1, Quick.Get(th))
 		}
 		if l.drag.active {
@@ -81,8 +129,14 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		once := l.ClickOnce && l.drag.again
-		if k, _, ok := l.rowAt(e.Pos.Y); ok && !l.drag.active && l.OnActivate != nil && k == l.drag.key && !once {
-			act(u, l, gunim.CuePress, l.OnActivate, k)
+		if k, _, ok := l.rowAt(e.Pos.Y); ok && !l.drag.active && k == l.drag.key {
+			picking := l.drag.mods.Has(input.ModControl) || l.drag.mods.Has(input.ModShift)
+			if l.Multi {
+				l.pick(k, l.drag.mods, u)
+			}
+			if l.OnActivate != nil && !once && (!l.Multi || !picking) {
+				act(u, l, gunim.CuePress, l.OnActivate, k)
+			}
 		}
 		l.drop(u)
 	default:
@@ -106,6 +160,15 @@ func (l *List) drop(u *gunim.UI) {
 			l.arrange(u)
 			send(u, l, l.OnReorder(slices.Clone(next), u))
 		}
+		l.lift.Animate(0, Settle.Get(u.Theme()))
+	}
+	l.drag.pressed, l.drag.active = false, false
+}
+
+// letGo ends the pointer's hold on a row that left the list, with no drop: the order stays as Sync left it, and
+// the row, if lifted, settles as it goes.
+func (l *List) letGo(u *gunim.UI) {
+	if l.drag.active {
 		l.lift.Animate(0, Settle.Get(u.Theme()))
 	}
 	l.drag.pressed, l.drag.active = false, false
@@ -201,7 +264,9 @@ func (l *List) dropOrder() []Key {
 			continue
 		}
 		oh := l.slots[o][1]
-		if !placed && middle < y+oh/2 {
+		// The row lands in the nearest slot: before o while its middle is nearer where it would be there than
+		// after o.
+		if !placed && middle <= y+h/2+(oh+l.spacing)/2 {
 			out = append(out, k)
 			placed = true
 		}
@@ -218,17 +283,34 @@ func (l *List) dropOrder() []Key {
 	return l.keepInGroup(slices.Delete(out, at, at+1), k, at)
 }
 
-// paintLifted draws a lifted row: a little larger, over a shadow that
-// deepens as it rises.
+// paintLifted draws a lifted row on a body of its own, with an edge and a shadow, all faded in as it rises and out
+// as it lands.
 func (l *List) paintLifted(p *paint.Painter, f gunim.Frame, _ geom.Size, kid gunim.Child) {
+	th := f.Theme
 	t := min(max(l.lift.Value(), 0), 1)
 	r := l.rows[l.drag.key]
 	box := geom.Rc(0, r.y.Value(), kid.Size().W, kid.Size().H)
-	defer p.Push(paint.Scale(1+0.02*t, box.Center()))()
-	shadow := DialogShadow.Get(f.Theme)
-	shadow.A = uint8(float32(shadow.A) * t)
-	p.ShadowRRect(box, RowRadius.Get(f.Theme), paint.Fill{}, paint.Shadow{
-		Offset: geom.Pt(0, 6*t), Blur: 18 * t, Color: shadow,
-	})
+	radius := RowRadius.Get(th)
+	op := paint.RRectOp{Rect: box, Radius: radius, Fill: paint.Solid(paint.Faded(raisedFill(th), t)),
+		Shadow: paint.Shadow{Offset: geom.Pt(0, ReorderShadowDrop.Get(th)*t), Blur: ReorderShadowBlur.Get(th) * t,
+			Color: paint.Faded(ReorderShadow.Get(th), t), Outside: true}}
+	if edge := paint.Faded(groundMix(ReorderLiftEdge, th, 0.16), t); edge.A > 0 {
+		op.Inset[0] = paint.Shadow{Spread: 1, Color: edge}
+	}
+	p.DrawRRect(op)
+	if on := r.onValue(); on > 0.001 {
+		p.RRect(box, radius, paint.Solid(paint.Faded(l.selectInk(th), on)))
+	}
 	kid.Paint(p)
+}
+
+// paintSlot outlines the place a lifted row lands in, as it lifts and while it settles there.
+func (l *List) paintSlot(p *paint.Painter, th *theme.Live) {
+	t := min(max(l.lift.Value(), 0), 1)
+	c := paint.Faded(groundMix(ReorderSlot, th, 0.12), t)
+	if c.A == 0 {
+		return
+	}
+	p.RRectStroke(l.land.Value().Inset(geom.Uniform(0.5)), max(RowRadius.Get(th)-0.5, 0), paint.Fill{},
+		paint.Stroke{Width: 1, Color: c})
 }

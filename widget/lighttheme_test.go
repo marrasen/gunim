@@ -50,6 +50,12 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A list's selection and a tile grid's hover, selection, cursor, ring and check, which follow the row tokens,
+	// Accent and CheckMark unless a theme sets them.
+	"list.selected": true, "tiles.hover": true, "tiles.selected": true, "tiles.cursor": true, "tiles.ring": true,
+	"tiles.check": true, "tiles.check.ink": true,
+	// A lifted row's fill, edge and landing mark, made from Background and Ink unless a theme sets them.
+	"reorder.lift": true, "reorder.lift.edge": true, "reorder.slot": true,
 	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
 	// theme sets it.
 	"histogram.edge": true, "progress.fill": true,
@@ -61,6 +67,10 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
+	// which follow RowHover and Accent.
+	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
+	"tree.branch": true,
 	// The header's close button, the danger mark's tile, and a sheet's and a drawer's colours, which follow
 	// Placeholder, DialogDangerInk, DialogFill, DialogBorder, PanelFill, MenuBorder and the tab count's unless a
 	// theme sets them.
@@ -78,6 +88,8 @@ var bothThemes = map[string]bool{
 	"field.disabled.edge": true, "number.step.line": true,
 	// A section header's chevron and fills, which follow Ink unless a theme sets them.
 	"section.chevron.ink": true, "section.hover": true, "section.press": true,
+	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
+	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
 	// badge, which follows ButtonDangerFill unless a theme sets it.
 	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,

@@ -144,6 +144,7 @@ var structs = []any{
 	(*widget.RadioItem)(nil),
 	(*widget.RichSpan)(nil),
 	(*widget.RichText)(nil),
+	(*widget.RowState)(nil),
 	(*widget.Scroll)(nil),
 	(*widget.Section)(nil),
 	(*widget.NavItem)(nil),
