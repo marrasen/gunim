@@ -82,6 +82,9 @@ var bothThemes = map[string]bool{
 	"field.disabled.edge": true, "number.step.line": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
 	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
+	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
+	// badge, which follows ButtonDangerFill unless a theme sets it.
+	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
