@@ -229,7 +229,9 @@ func (t *TextField) Step(dt time.Duration) bool {
 			moving = true
 		}
 	}
-	if t.Control.Step(dt) || t.phSwap.Step(dt) {
+	// Step both every frame: neither may hold the other back.
+	c := t.Control.Step(dt)
+	if t.phSwap.Step(dt) || c {
 		moving = true
 	}
 	return t.blink.step(dt) || moving

@@ -2,6 +2,7 @@ package widget
 
 import (
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
@@ -64,5 +65,30 @@ func TestTextFieldPlaceholderFades(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("with text typed the field paints %d texts, want the text alone", n)
+	}
+}
+
+// The placeholder fade keeps going on frames where the field's own focus
+// ring or hover moves too: one does not hold the other back.
+func TestTextFieldPlaceholderFadesWhileHoverMoves(t *testing.T) {
+	f := NewTextField()
+	f.Placeholder = "Share 1"
+	w, run := stage(t, &frame{child: f, size: geom.Sz(300, 100)})
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	f.Placeholder = "Share 2"
+	u.Invalidate()
+	run(1)
+	if f.phSwap.wasShown() == 0 {
+		t.Fatal("the new placeholder did not start to fade")
+	}
+	// Keep the hover moving on every frame, as a pointer passing over the
+	// field back and forth would.
+	for i := range 120 {
+		f.hover.Animate(float32(i%2), Quick.Get(th))
+		f.Step(16 * time.Millisecond)
+	}
+	if a := f.phSwap.wasShown(); a > 0 {
+		t.Fatalf("with the hover moving the placeholder before is still at %v after two seconds", a)
 	}
 }
