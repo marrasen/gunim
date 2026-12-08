@@ -44,6 +44,9 @@ var bothThemes = map[string]bool{
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.
 	"livegraph.head": true,
+	// A colour picker's edge and its knob's halo, which follow Ink, and the hex beside a colour button's chip, which
+	// follows Placeholder, unless a theme sets them.
+	"colorpicker.edge": true, "colorpicker.knob.halo": true, "colorbutton.hex.ink": true,
 	// Rings drawn on the desktop around the window, not on the window's background.
 	"echo.problem": true, "echo.done": true, "echo.call": true, "echo.wait": true,
 	// A navigation list's inks, which follow Ink, Placeholder or the label's ink unless a theme sets them.
@@ -94,6 +97,11 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// A title bar's and a menu bar's inks, rules and held buttons, made from Ink, MenubarFill, DividerInk and the hover
+	// fills unless a theme sets them, and the close glyph, white on red in both.
+	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
+	"window.close.pressed": true, "window.close.hot.ink": true, "titlebar.title.ink": true, "titlebar.rule": true,
+	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
 	// A section header's chevron and fills, which follow Ink unless a theme sets them.
 	"section.chevron.ink": true, "section.hover": true, "section.press": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.

@@ -148,6 +148,10 @@ func appTheme() theme.Theme {
 		theme.Set(widget.DialogDangerInk, cRed),
 		theme.Set(widget.MenubarFill, cSide),
 		theme.Set(widget.MenubarHot, rgba(255, 255, 255, 0.07)),
+		// The title bar's title is 12.5 px, and a menu's title is padded 9 px each side. The inks are left to
+		// derive from the ink and the bar's fill, as the HTML's --ink-2 is close to.
+		theme.Set(widget.TitleBarTitleSize, 12.5),
+		theme.Set(widget.MenubarPadding, 9),
 		theme.Set(widget.ToolbarFill, cMenu),
 		theme.Set(widget.ToolbarBorder, cMenuLine),
 		theme.Set(widget.ToolbarShadow, rgba(0, 0, 0, 0.45)),

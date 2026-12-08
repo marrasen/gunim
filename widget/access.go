@@ -74,6 +74,9 @@ func (t *TextField) Access() access.Info {
 	value := ""
 	if !t.Secret || t.showing {
 		value = t.Text()
+		if value != "" {
+			value = t.Prefix + value
+		}
 	}
 	return t.accessHeld(access.Info{Role: access.RoleTextField, Name: t.accessName(t.Placeholder), Hint: true, Value: value,
 		Description: t.Problem, State: access.StateEditable | t.accessState()})
