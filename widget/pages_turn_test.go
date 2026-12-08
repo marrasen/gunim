@@ -338,7 +338,7 @@ func TestPagesGoBackToThePageGoing(t *testing.T) {
 }
 
 // At 60 Hz, a change in turn shows at most one frame with neither page
-// a quarter there, and has the new page all but whole in under 170 ms: the
+// a fifth there, and has the new page all but whole in under 170 ms: the
 // page coming does not wait on the page going to vanish.
 func TestPagesInTurnLeaveNoEmptyFrames(t *testing.T) {
 	sheets := newSheets(2)
@@ -348,7 +348,7 @@ func TestPagesInTurnLeaveNoEmptyFrames(t *testing.T) {
 	for i := range 60 {
 		w.Frame(time.Second / 60)
 		a := alphas(w.Offscreen().Ops(), sheets)
-		if max(a[0], a[1]) < 0.25 {
+		if max(a[0], a[1]) < 0.2 {
 			faint++
 		}
 		if a[0] > seen && a[1] > seen && min(a[0], a[1]) > handover {
@@ -360,7 +360,7 @@ func TestPagesInTurnLeaveNoEmptyFrames(t *testing.T) {
 	}
 	t.Logf("at 60 Hz: %d faint frames, the new page whole at frame %d", faint, whole)
 	if faint > 1 {
-		t.Fatalf("%d frames with neither page a quarter there; want at most 1", faint)
+		t.Fatalf("%d frames with neither page a fifth there; want at most 1", faint)
 	}
 	if whole == 0 || time.Duration(whole)*time.Second/60 > 170*time.Millisecond {
 		t.Fatalf("the new page was whole at frame %d at 60 Hz; want by 170 ms", whole)

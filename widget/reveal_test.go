@@ -129,3 +129,60 @@ func TestARowRevealedAsItIsAddedScrollsIntoView(t *testing.T) {
 		})
 	}
 }
+
+// openFold asks the view to open its fold and reveal what it holds.
+type openFold struct{}
+
+// A fold opened at the end of the content and revealed as it opens takes
+// the view down with it from the fold's first frames, following it as it
+// grows, never back up, until all it holds is in view.
+func TestAFoldRevealedAsItOpensIsFollowedDown(t *testing.T) {
+	kids := make([]gunim.Node, 0, 5)
+	for range 4 {
+		kids = append(kids, newSpot(100, 40))
+	}
+	body := newSpot(100, 150)
+	fold := NewFold(body, false)
+	col := Column(append(kids, fold)...)
+	col.Cross = CrossStretch
+	s := NewScroll(col)
+	w := gunimtest.New(t, geom.Sz(300, 200), nil)
+	gunim.RegisterView(w, "p", func(struct{}) gunim.Node { return s }, func(gunim.Node, struct{}, *gunim.UI) {})
+	gunim.RegisterPatch(w, "p", func(_ gunim.Node, _ openFold, u *gunim.UI) {
+		fold.SetOpen(true, u)
+		u.Reveal(body)
+	})
+	if err := w.Client().Mount(gunim.Root, "p", "p", struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(n int) {
+		for range n {
+			w.Frame(time.Second / 60)
+		}
+	}
+	run(10)
+	if err := w.Client().Patch("p", openFold{}); err != nil {
+		t.Fatal(err)
+	}
+	last := s.Offset()
+	for f := range 90 {
+		run(1)
+		now := s.Offset()
+		if f == 4 && now <= 0 {
+			t.Fatalf("frame %d of the fold opening, the view has not started down", f)
+		}
+		if now < last-0.5 {
+			t.Fatalf("frame %d: the view went back up from %.2f to %.2f", f, last, now)
+		}
+		last = now
+	}
+	if !inView(t, w, run, s, body) {
+		t.Fatalf("all opened, what the fold holds is out of view, the offset %.2f", s.Offset())
+	}
+	// Grown no further, the view rests.
+	at := s.Offset()
+	run(30)
+	if s.Offset() != at {
+		t.Fatalf("at rest the view moved from %.2f to %.2f", at, s.Offset())
+	}
+}

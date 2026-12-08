@@ -39,9 +39,11 @@ var (
 // fit beside on one line. With LeadWidth, it is a section of a settings page
 // instead: the lead, as a title and what the part is for, is LeadWidth wide,
 // and the control, as a column of choices, takes the rest of the row,
-// both from its top. Once laid out, it glides from the one layout to the
-// other on [Quick] as its width crosses that mark, and what is under it
-// in a [Flex] moves with it. Laid out where it was not drawn the frame
+// both from its top. Once laid out, it moves from the one layout to the
+// other on [Quick] as its width crosses that mark: the height glides, and
+// what is under it in a [Flex] moves with it, while the control fades out
+// where it stands and back in at its new place, so it never passes over
+// the lead's words on the way. Laid out where it was not drawn the frame
 // before, as a page arriving or a fold opening, it takes the layout its
 // width gives at once, with no glide. It takes no keys of its own.
 type Labelled struct {
@@ -78,6 +80,9 @@ type Labelled struct {
 	// beside and above are the heights of the two layouts at the last
 	// layout, and grew how far the last step took the height.
 	beside, above, grew float32
+	// fade is how much of the control shows this frame: it fades out
+	// over the first half of a move and in over the second.
+	fade float32
 }
 
 // NewLabelled returns lead with control at the end of its row.
@@ -159,18 +164,31 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if stack {
 		lw = w
 	}
+	end := w - cs.W
+	if stack && t <= 0.5 {
+		// On its way above, the lead is already the whole width, and
+		// the control fades out past the lead's words, not over them.
+		end = max(end, min(lead.Layout(gunim.Constraints{}).W, lw)+gap)
+	}
 	ls := lead.Layout(gunim.Constraints{Min: geom.Sz(lw, 0), Max: geom.Sz(lw, c.Max.H)})
 	l.beside, l.above = max(ls.H, cs.H), ls.H+below+cs.H
 	h := lerp(l.beside, l.above, t)
 	lead.Place(geom.Pt(0, lerp((l.beside-ls.H)/2, 0, t)))
-	ctl.Place(geom.Pt(lerp(w-cs.W, 0, t), lerp((l.beside-cs.H)/2, ls.H+below, t)))
+	if t > 0.5 {
+		ctl.Place(geom.Pt(0, ls.H+below))
+	} else {
+		ctl.Place(geom.Pt(end, (l.beside-cs.H)/2))
+	}
+	l.fade = fadeAt(t)
 	return c.Constrain(geom.Sz(w, h))
 }
 
 // layoutLead lays out a Labelled with LeadWidth set: the lead LeadWidth wide and
 // the control taking the rest beside it, or both the whole width with
-// the lead above, both from the top. On the way, the widths glide as the
-// places do.
+// the lead above, both from the top. On the way, the height glides from
+// the one layout's to the other's, and the parts stand in the layout of
+// the half of the way they are in, the control fading out and in so it
+// is out of sight as they change over.
 func (l *Labelled) layoutLead(c gunim.Constraints, f gunim.Frame, lead, ctl gunim.Child, gap, below float32) geom.Size {
 	th := f.Theme
 	w := c.Max.W
@@ -185,15 +203,41 @@ func (l *Labelled) layoutLead(c gunim.Constraints, f gunim.Frame, lead, ctl guni
 	stack := w-lw-gap < tok(l.BodyRoom, LabelledBody, th)
 	l.goTo(stack, f)
 	t := clamp01(l.stacked.Value())
-	leadW := max(lerp(lw, w, t), 0)
-	ctlW := max(lerp(w-lw-gap, w, t), 0)
-	ls := lead.Layout(gunim.Constraints{Min: geom.Sz(leadW, 0), Max: geom.Sz(leadW, c.Max.H)})
-	cs := ctl.Layout(gunim.Constraints{Min: geom.Sz(ctlW, 0), Max: geom.Sz(ctlW, c.Max.H)})
-	l.beside, l.above = max(ls.H, cs.H), ls.H+below+cs.H
-	h := lerp(l.beside, l.above, t)
-	lead.Place(geom.Pt(0, 0))
-	ctl.Place(geom.Pt(lerp(lw+gap, 0, t), lerp(0, ls.H+below, t)))
-	return c.Constrain(geom.Sz(w, h))
+	at := func(n gunim.Child, width float32) geom.Size {
+		width = max(width, 0)
+		return n.Layout(gunim.Constraints{Min: geom.Sz(width, 0), Max: geom.Sz(width, c.Max.H)})
+	}
+	above := t > 0.5
+	if (t > 0 && t < 1) || l.Stacked() != stack {
+		// On the way, the other layout's height too, so the height
+		// glides between the two. The half it is in is laid out last,
+		// as the one drawn.
+		if above {
+			l.beside = max(at(lead, lw).H, at(ctl, w-lw-gap).H)
+		} else {
+			l.above = at(lead, w).H + below + at(ctl, w).H
+		}
+	}
+	if above {
+		ls, cs := at(lead, w), at(ctl, w)
+		l.above = ls.H + below + cs.H
+		lead.Place(geom.Pt(0, 0))
+		ctl.Place(geom.Pt(0, ls.H+below))
+	} else {
+		ls, cs := at(lead, lw), at(ctl, w-lw-gap)
+		l.beside = max(ls.H, cs.H)
+		lead.Place(geom.Pt(0, 0))
+		ctl.Place(geom.Pt(lw+gap, 0))
+	}
+	l.fade = fadeAt(t)
+	return c.Constrain(geom.Sz(w, lerp(l.beside, l.above, t)))
+}
+
+// fadeAt is how much of the control shows at t on the way from beside
+// (0) to above (1): all at either end, none half way.
+func fadeAt(t float32) float32 {
+	d := abs32(2*t - 1)
+	return d * d
 }
 
 // goTo has the lead go to standing above the control, or beside it: a
@@ -218,9 +262,19 @@ func (l *Labelled) goTo(stack bool, f gunim.Frame) {
 }
 
 // Paint implements [gunim.Node], and keeps the frame it was drawn in.
-func (l *Labelled) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
+func (l *Labelled) Paint(p *paint.Painter, f gunim.Frame, size geom.Size, kids gunim.Children) {
 	l.drawn = max(f.Number(), 1)
 	for k := range kids.All {
+		if k.Node() == l.control && l.fade < 1 {
+			// On the way, the control fades, kept to the box, as the
+			// height it stands in is still growing to it.
+			if l.fade > 0 {
+				done := p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: size.Point()}, Opacity: l.fade, Clip: true})
+				k.Paint(p)
+				done()
+			}
+			continue
+		}
 		k.Paint(p)
 	}
 }

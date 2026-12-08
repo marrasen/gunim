@@ -3562,6 +3562,14 @@ func (u *UI) ring() {
 // see, such as a dialog that opens on Cancel.
 func (u *UI) ShowFocusRing() { u.showRings(true) }
 
+// HideFocusRing hides the focus rings, as a click does, until the next
+// Tab: for a widget that showed them with [UI.ShowFocusRing] and is done
+// with them.
+func (u *UI) HideFocusRing() { u.showRings(false) }
+
+// FocusRingShown reports whether the focus rings show, as from Tab.
+func (u *UI) FocusRingShown() bool { return u.keyboardCue }
+
 // showRings says whether the focus rings show: on from Tab, and off from a click.
 func (u *UI) showRings(keyboard bool) {
 	if u.keyboardCue == keyboard {

@@ -58,7 +58,10 @@ func (s *Scroll) Children() []gunim.Node { return []gunim.Node{s.child} }
 func (s *Scroll) Handle(e input.Event, u *gunim.UI) bool { return s.handle(e, u) }
 
 // Reveal implements [gunim.Revealer]: it scrolls just far enough to
-// bring inView fully into view, with a little room around it. inView is
+// bring inView fully into view, with a little room around it. Where that is
+// past the end of the content as it is, as a fold opening at its end, the
+// view follows the content down as it grows, until it gets there, the
+// content stops growing or the user scrolls. inView is
 // in the Scroll's own space: measured from the top of what shows, scrolled
 // already, as [gunim.UI.Bounds] of a node inside less the Scroll's own
 // gives it. For a box in the content, measured from the content's top,

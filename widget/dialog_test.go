@@ -557,3 +557,47 @@ func TestADialogsKeysComeFirst(t *testing.T) {
 		t.Fatalf("the buttons are %v", row)
 	}
 }
+
+// A danger dialog shows the focus ring round Cancel however it opened,
+// and, where the rings were not showing before, hides them again as it
+// closes, so they do not go round what takes the keyboard back; moved
+// among its buttons by Tab, the rings stay, as the keys are in use.
+func TestADangerDialogHidesTheRingItShowed(t *testing.T) {
+	for _, tab := range []bool{false, true} {
+		w := gunimtest.New(t, geom.Sz(800, 600), nil)
+		w.PaintWhenLooked(false)
+		gunim.RegisterView(w, "confirm", func(title string) *Dialog {
+			d := NewDialog(title)
+			d.Danger = true
+			d.Body = NewLabel("It goes for good.")
+			d.OnDismiss = Sends("keep")
+			return d
+		}, nil)
+		c := w.Client()
+		if err := c.Mount(gunim.Root, "confirm", "confirm", "Delete?"); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Focus("confirm"); err != nil {
+			t.Fatal(err)
+		}
+		run := func(n int) {
+			for range n {
+				w.Frame(time.Second / 60)
+			}
+		}
+		run(3)
+		u := viewUI(t, w, "confirm", run)
+		if !u.FocusRingShown() {
+			t.Fatal("a danger dialog opened with no ring round Cancel")
+		}
+		if tab {
+			w.Input(input.KeyPress{Key: input.KeyTab})
+			run(1)
+		}
+		w.Input(input.KeyPress{Key: input.KeyEscape})
+		run(30)
+		if u.FocusRingShown() != tab {
+			t.Fatalf("Tab pressed %v: closed, the rings show %v", tab, u.FocusRingShown())
+		}
+	}
+}

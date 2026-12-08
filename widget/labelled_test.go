@@ -8,9 +8,10 @@ import (
 )
 
 // A lead with its control beside it stands above the control once the
-// row is too narrow for it, gliding there and back on every frame, the
-// lead never set narrower than its room, and what is under it moving
-// with it.
+// row is too narrow for it, and back, on every frame: the lead never set
+// narrower than its room, the control fading out where it stands and in
+// at its new place, never over the lead's words while it shows, and what
+// is under it moving with it.
 func TestLabelledStacksWhenNarrow(t *testing.T) {
 	name := NewLabel("Name of the share")
 	field := newSpot(260, 28)
@@ -22,6 +23,7 @@ func TestLabelledStacksWhenNarrow(t *testing.T) {
 	w, run := stage(t, fr)
 	u := stageUI(t, w, run)
 	th := u.Theme()
+	words := ownWidth(t, name.Text)
 	box := func() (lead, ctl geom.Rect) {
 		a, _ := u.Bounds(name)
 		b, _ := u.Bounds(field)
@@ -32,39 +34,37 @@ func TestLabelledStacksWhenNarrow(t *testing.T) {
 		t.Fatalf("at 600, stacked %v, the lead %v, the control %v", l.Stacked(), lead, ctl)
 	}
 	// The frame the width changes, the row takes it at once, as a window
-	// resized does; from there the parts glide.
-	watch := func(what string, toX float32) {
+	// resized does; from there the parts move.
+	watch := func(what string) {
 		t.Helper()
 		run(1)
 		lead, ctl = box()
-		was := ctl.Min.X
-		far := abs32(toX - was)
+		was, wasFade := ctl, l.fade
+		checkFade(t, what+", resized", 0, l, ctl, was, wasFade, textBox(lead, words))
 		for i := range 60 {
 			run(1)
 			lead, ctl = box()
 			if lead.Size().W < LabelledRoom.Get(th) {
 				t.Fatalf("%s, frame %d: the lead set %v wide, narrower than its room", what, i, lead.Size().W)
 			}
-			if abs32(ctl.Min.X-was) > 0.25*far {
-				t.Fatalf("%s, frame %d: the control jumped from %v to %v", what, i, was, ctl.Min.X)
-			}
+			checkFade(t, what, i, l, ctl, was, wasFade, textBox(lead, words))
 			lb, _ := u.Bounds(l)
 			// Within half a pixel, as one may stand still on whole pixels and the other glide.
 			if abs32(under.at.Y-(lb.Max.Y+Gap.Get(th))) > 0.5 {
 				t.Fatalf("%s, frame %d: what is under starts at %v, %v from the end %v", what, i, under.at.Y, Gap.Get(th), lb.Max.Y)
 			}
-			was = ctl.Min.X
+			was, wasFade = ctl, l.fade
 		}
 	}
 	fr.size = geom.Sz(300, 300)
 	u.Invalidate()
-	watch("stacking", 0)
+	watch("stacking")
 	if !l.Stacked() || ctl.Min.X != 0 || ctl.Min.Y < lead.Max.Y {
 		t.Fatalf("at 300, stacked %v, the lead %v, the control %v, want the control under the lead", l.Stacked(), lead, ctl)
 	}
 	fr.size = geom.Sz(600, 300)
 	u.Invalidate()
-	watch("going beside", 600-260)
+	watch("going beside")
 	if l.Stacked() || ctl.Min.X != 600-260 {
 		t.Fatalf("at 600 again, stacked %v, the control %v", l.Stacked(), ctl)
 	}
@@ -131,11 +131,12 @@ func TestLabelledWholeStacksBeforeTheLeadWraps(t *testing.T) {
 
 // With LeadWidth, the lead stands LeadWidth wide and the control fills the rest of
 // the row, both from its top; once the control would be narrower than
-// its room, the lead stands above and both take the whole width, gliding
-// there and back on every frame, with no jump in the control's place or
-// width, and what is under it moving with it.
+// its room, the lead stands above and both take the whole width, and
+// back, on every frame: the control fading out where it stands and in at
+// its new place, never over the lead's words while it shows, never past
+// the row's end, and what is under it moving with it.
 func TestLabelledLeadFillsTheRest(t *testing.T) {
-	name := NewLabel("Where they reach it")
+	name := NewLabel("Where they reach it, from another computer on the way")
 	body := newSpot(10, 120)
 	l := NewLabelled(name, body)
 	l.LeadWidth = LabelledLead
@@ -147,6 +148,7 @@ func TestLabelledLeadFillsTheRest(t *testing.T) {
 	u := stageUI(t, w, run)
 	th := u.Theme()
 	gap := LabelledGap.Get(th)
+	words := ownWidth(t, name.Text)
 	box := func() (lead, ctl geom.Rect) {
 		a, _ := u.Bounds(name)
 		b, _ := u.Bounds(body)
@@ -156,18 +158,16 @@ func TestLabelledLeadFillsTheRest(t *testing.T) {
 	if l.Stacked() || lead.Size().W != LabelledLead.Get(th) || ctl.Min.X != 220+gap || ctl.Size().W != 900-220-gap || ctl.Min.Y != lead.Min.Y {
 		t.Fatalf("at 900, stacked %v, the lead %v, the control %v", l.Stacked(), lead, ctl)
 	}
-	watch := func(what string, width, toX float32) {
+	watch := func(what string, width float32) {
 		t.Helper()
 		run(1)
 		lead, ctl = box()
-		wasX, wasW := ctl.Min.X, ctl.Size().W
-		far := max(abs32(toX-wasX), 1)
+		was, wasFade := ctl, l.fade
+		checkFade(t, what+", resized", 0, l, ctl, was, wasFade, textBox(lead, words))
 		for i := range 60 {
 			run(1)
 			lead, ctl = box()
-			if abs32(ctl.Min.X-wasX) > 0.25*far+1 || abs32(ctl.Size().W-wasW) > 0.25*width+1 {
-				t.Fatalf("%s, frame %d: the control jumped from %v wide at %v to %v", what, i, wasW, wasX, ctl)
-			}
+			checkFade(t, what, i, l, ctl, was, wasFade, textBox(lead, words))
 			if ctl.Max.X > width+0.5 {
 				t.Fatalf("%s, frame %d: the control %v runs past the row's end %v", what, i, ctl, width)
 			}
@@ -175,19 +175,19 @@ func TestLabelledLeadFillsTheRest(t *testing.T) {
 			if abs32(under.at.Y-(lb.Max.Y+Gap.Get(th))) > 0.5 {
 				t.Fatalf("%s, frame %d: what is under starts at %v, not under the end %v", what, i, under.at.Y, lb.Max.Y)
 			}
-			wasX, wasW = ctl.Min.X, ctl.Size().W
+			was, wasFade = ctl, l.fade
 		}
 	}
 	// Narrower than 220, the gap and the body's room: stacked.
 	fr.size = geom.Sz(500, 400)
 	u.Invalidate()
-	watch("stacking", 500, 0)
+	watch("stacking", 500)
 	if !l.Stacked() || ctl.Min.X != 0 || ctl.Size().W != 500 || lead.Size().W != 500 || ctl.Min.Y < lead.Max.Y {
 		t.Fatalf("at 500, stacked %v, the lead %v, the control %v, want both 500 wide, the control under", l.Stacked(), lead, ctl)
 	}
 	fr.size = geom.Sz(900, 400)
 	u.Invalidate()
-	watch("going beside", 900, 220+gap)
+	watch("going beside", 900)
 	if l.Stacked() || ctl.Min.X != 220+gap || ctl.Size().W != 900-220-gap {
 		t.Fatalf("at 900 again, stacked %v, the control %v", l.Stacked(), ctl)
 	}
@@ -258,12 +258,48 @@ func TestLabelledArrivesInTheLayoutItsWidthGives(t *testing.T) {
 	fr.size = geom.Sz(1100, 600)
 	u.Invalidate()
 	run(2)
-	ctl, _ := u.Bounds(body)
-	if ctl.Min.X <= 0 || ctl.Min.X >= LabelledLead.Get(u.Theme())+LabelledGap.Get(u.Theme()) {
-		t.Fatalf("two frames after going wide, the control at %v, want it on its way beside", ctl.Min.X)
+	if l.fade <= 0 || l.fade >= 1 || l.stacked.Value() <= 0.5 {
+		t.Fatalf("two frames after going wide, the control shows %v at %v of the way, want it fading out under the lead", l.fade, l.stacked.Value())
 	}
 	run(60)
 	if l.Stacked() || !w.Still() {
 		t.Fatalf("wide and still: stacked %v, still %v", l.Stacked(), w.Still())
 	}
+}
+
+// ownWidth is how wide text sets on one line, as a row sets a label.
+func ownWidth(t *testing.T, text string) float32 {
+	t.Helper()
+	alone := NewLabel(text)
+	w, run := stage(t, &frame{child: topRow(alone), size: geom.Sz(2000, 300)})
+	box, _ := stageUI(t, w, run).Bounds(alone)
+	return box.Size().W
+}
+
+// textBox is where a label laid out in box sets words of one-line width
+// own: the box, cut to the words where they are narrower.
+func textBox(box geom.Rect, own float32) geom.Rect {
+	box.Max.X = min(box.Max.X, box.Min.X+own)
+	return box
+}
+
+// checkFade fails where, on a Labelled's way between its layouts, the
+// control shows over the lead's words, changes place while it still
+// shows, or fades in a jump.
+func checkFade(t *testing.T, what string, i int, l *Labelled, ctl, was geom.Rect, wasFade float32, words geom.Rect) {
+	t.Helper()
+	if l.fade > 0.01 && overlaps(ctl, words) {
+		t.Fatalf("%s, frame %d: the control %v shows at %v over the lead's words %v", what, i, ctl, l.fade, words)
+	}
+	if ctl.Min != was.Min && max(l.fade, wasFade) > 0.3 {
+		t.Fatalf("%s, frame %d: the control moved from %v to %v showing %v", what, i, was.Min, ctl.Min, max(l.fade, wasFade))
+	}
+	if abs32(l.fade-wasFade) > 0.6 {
+		t.Fatalf("%s, frame %d: the control went from showing %v to %v at once", what, i, wasFade, l.fade)
+	}
+}
+
+// overlaps reports whether a and b share any area.
+func overlaps(a, b geom.Rect) bool {
+	return a.Min.X < b.Max.X && b.Min.X < a.Max.X && a.Min.Y < b.Max.Y && b.Min.Y < a.Max.Y
 }

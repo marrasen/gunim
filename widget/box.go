@@ -244,6 +244,9 @@ func (b *Box) paintLook(p *paint.Painter, th *theme.Live, box geom.Size) {
 	}
 	if edge := b.Edge.Get(th); edge.A > 0 && width > 0 {
 		op.Inset = edgeInsets(b.Sides, devicePixels(p, width), edge)
+		if radius == 0 {
+			op.Inset = squareEnds(op.Inset)
+		}
 	}
 	if op.Fill.Solid.A > 0 || op.Fill.Gradient != nil || op.Shadow.Color.A > 0 || op.Inset[0].Color.A > 0 {
 		p.DrawRRect(op)
@@ -274,6 +277,33 @@ func devicePixels(p *paint.Painter, w float32) float32 {
 	}
 	k := t.A * sc
 	return max(1, float32(math.Floor(float64(w*k)+1e-3))) / k
+}
+
+// squareEnds has edge shadows on a square box reach past its ends: each
+// shadow's box, moved off the sides it draws, grows past the box along
+// the sides it leaves alone. Moved along one way only, the box and its
+// moved copy meet on the other sides, and where those lie between device
+// pixels, as on a box gliding, both cover the pixel there in part, which
+// leaves a faint line down a side that has no edge.
+func squareEnds(in [2]paint.Shadow) [2]paint.Shadow {
+	const past = 4
+	for i, sh := range in {
+		if sh.Color.A == 0 || sh.Offset == (geom.Point{}) || sh.Spread != 0 {
+			continue
+		}
+		away := func(v float32) float32 {
+			switch {
+			case v > 0:
+				return v + past
+			case v < 0:
+				return v - past
+			}
+			return 0
+		}
+		in[i].Offset = geom.Pt(away(sh.Offset.X), away(sh.Offset.Y))
+		in[i].Spread = -past
+	}
+	return in
 }
 
 // edgeInsets are the inset shadows that draw an edge w wide in colour c

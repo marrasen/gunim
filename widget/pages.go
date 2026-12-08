@@ -21,9 +21,10 @@ var PageTurn = theme.Spring("motion.pages.turn", anim.Spring{Response: 0.1, Damp
 // PageHandover is how faint a page going out is, as a share of its ink,
 // when the next is let in, with InTurn set. The page coming is first
 // drawn a frame later, when the page going is fainter still, a third of
-// this at 60 Hz. Fainter, and the change shows near-empty frames between
-// the two; less faint, and the words of the two show over each other.
-var PageHandover = theme.Number("pages.handover", 0.25)
+// this at 60 Hz, so the words going are all but gone under the words
+// coming. Fainter, and the change shows near-empty frames between the
+// two; less faint, and the words of the two show over each other.
+var PageHandover = theme.Number("pages.handover", 0.15)
 
 // Pages shows one page at a time, as the right side of a settings
 // sidebar does, and animates each change: the page coming slides in
