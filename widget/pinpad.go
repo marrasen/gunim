@@ -39,7 +39,8 @@ var (
 	PinDotEdge      = theme.Color("pinpad.dot.edge", color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff})
 	PinDotEdgeWidth = theme.Length("pinpad.dot.edge.width", 1.5)
 	// PinKeyPressed fills a key while it is held. Unset, it is [ButtonFill] a tenth of the way to [Ink], well
-	// apart from the key at rest in any theme. The key that hands the PIN over deepens to [ButtonPrimaryHover].
+	// apart from the key at rest in any theme. The key that hands the PIN over, in [ButtonPrimaryFill], goes a
+	// tenth of the way to its ink, [ButtonPrimaryInk].
 	PinKeyPressed = theme.Color("pinpad.key.pressed", color.NRGBA{R: 0x3c, G: 0x40, B: 0x4a, A: 0xff})
 	// PinKeyFont is the face of the digits. Unset, it is [MediumFont], or [Font] where a theme sets Font and leaves
 	// MediumFont. [PinPad.Face] wins over it.
@@ -130,6 +131,15 @@ type PinPad struct {
 	size    geom.Size
 	texts   [pinKeys]shapedText
 	ring    []paint.RibbonPoint
+	// keysPainted counts the keys painted since the pad was made, for a test to see which frames paint them.
+	keysPainted int
+	// kids holds the keys at rest, carried from frame to frame while still: the pad paints the keys whose look
+	// moves, moving, over them, so a key lighting paints that key alone.
+	kids   []gunim.Node
+	moving uint16
+	// rest is the key of the keys at rest, and keyed the same boxed.
+	rest  pinRestKey
+	keyed any
 }
 
 // NewPinPad returns a pad for a PIN of up to length digits, with a key saying enter that hands it over.
@@ -145,6 +155,7 @@ func NewPinPad(length int, enter string) *PinPad {
 		pressed: -1,
 	}
 	p.digits = make([]byte, 0, p.Length)
+	p.kids = []gunim.Node{newKeysAtRest(p.paintRest, p.restKey)}
 	p.wait.RealTime()
 	p.Add(p.shake, p.wait, p.dim)
 	for i := range p.lit {
@@ -390,9 +401,12 @@ func (p *PinPad) key(e input.KeyPress, u *gunim.UI) bool {
 // TakesEscape implements [gunim.EscapeTaker]: while there are digits for Escape to clear.
 func (p *PinPad) TakesEscape(*gunim.UI) bool { return !p.Disabled && len(p.digits) > 0 }
 
+// Children implements [gunim.Composite]: the keys at rest.
+func (p *PinPad) Children() []gunim.Node { return p.kids }
+
 // Layout implements [gunim.Node]: the row of dots over a 3 by 4 grid of keys, as large as the room allows, between
 // PinKeyLeast and PinKeySize tall and up to half as wide again.
-func (p *PinPad) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (p *PinPad) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	if p.Disabled {
 		p.click.Cancel()
 	}
@@ -434,22 +448,77 @@ func (p *PinPad) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 		col, line := i%3, i/3
 		p.keys[i] = geom.Rc(x0+float32(col)*(w+gap), row+gap+float32(line)*(h+gap), w, h)
 	}
+	p.moving = p.movingKeys()
+	rest := kids.At(0)
+	rest.Layout(gunim.Tight(p.size))
+	rest.Place(geom.Point{})
 	return p.size
 }
 
-// Paint implements [gunim.Node].
-func (p *PinPad) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
-	defer p.faint(pt, box)()
+// movingKeys returns a bit for each key whose look moves now: one lit or going dark, and the one a finger is on or
+// whose glow still fades.
+func (p *PinPad) movingKeys() uint16 {
+	var m uint16
+	glow := p.touch.shine.Active() || p.touch.shine.Value() > 0.01
+	for i, r := range p.keys {
+		lit := p.lit[i]
+		if lit.Active() || lit.Value() > 0.001 || i == p.pressed || glow && r.Contains(p.touch.at) {
+			m |= 1 << i
+		}
+	}
+	return m
+}
+
+// pinRestKey is what the keys at rest show: everything [PinPad.paintRest] draws from.
+type pinRestKey struct {
+	th         *theme.Live
+	keys       [pinKeys]geom.Rect
+	moving     uint16
+	faint, dim float32
+	enter      string
+	face       string
+}
+
+// restKey is the key of the keys at rest in f, boxed again only as it changes, so a still frame allocates nothing.
+func (p *PinPad) restKey(f gunim.Frame) (any, bool) {
+	k := pinRestKey{th: f.Theme, keys: p.keys, moving: p.moving, faint: p.Control.dim.Value(), dim: p.dim.Value(),
+		enter: p.Enter, face: p.Face.Key()}
+	if p.keyed == nil || k != p.rest {
+		p.rest, p.keyed = k, k
+	}
+	return p.keyed, true
+}
+
+// Paint implements [gunim.Node]: the focus ring, the dots, the keys at rest, and over them the keys whose look moves.
+func (p *PinPad) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	p.paintRing(pt, geom.Rect{Max: box.Point()}, ButtonRadius.Get(th), th)
-	p.paintDots(pt, th)
 	func() {
-		defer Faint(pt, th, box, p.dim.Value())()
-		radius := min(ButtonRadius.Get(th), p.keys[0].Size().H/2)
-		for i, r := range p.keys {
+		defer p.faint(pt, box)()
+		p.paintRing(pt, geom.Rect{Max: box.Point()}, ButtonRadius.Get(th), th)
+		p.paintDots(pt, th)
+	}()
+	kids.At(0).Paint(pt)
+	if p.moving != 0 {
+		p.paintKeys(pt, th, box, p.moving, true)
+	}
+}
+
+// paintRest draws the keys whose look stands still.
+func (p *PinPad) paintRest(pt *paint.Painter, f gunim.Frame, box geom.Size) {
+	p.paintKeys(pt, f.Theme, box, p.moving, false)
+}
+
+// paintKeys draws the keys whose bit is set in which, where set is true, or those whose bit is clear, faint as the
+// pad is disabled and faint again through a wait.
+func (p *PinPad) paintKeys(pt *paint.Painter, th *theme.Live, box geom.Size, which uint16, set bool) {
+	defer p.faint(pt, box)()
+	defer Faint(pt, th, box, p.dim.Value())()
+	radius := min(ButtonRadius.Get(th), p.keys[0].Size().H/2)
+	for i, r := range p.keys {
+		if which&(1<<i) != 0 == set {
 			p.paintKey(pt, th, i, r, radius)
 		}
-	}()
+	}
 }
 
 // paintDots draws a dot for each digit the PIN may have, filled for each typed, or in their place the ring of a wait.
@@ -488,13 +557,14 @@ func (p *PinPad) paintDots(pt *paint.Painter, th *theme.Live) {
 // paintKey draws key i in r: its fill, which glides to the pressed fill while it is held, its edge, the glow of a
 // finger on it, and its digit, icon or word.
 func (p *PinPad) paintKey(pt *paint.Painter, th *theme.Live, i int, r geom.Rect, radius float32) {
+	p.keysPainted++
 	lit := clamp01(p.lit[i].Value())
 	rest, pressed, ink := ButtonFill.Get(th), pinPressed(th), Ink.Get(th)
 	edge := colorOr(PinKeyEdge, ButtonEdge, th)
 	switch i {
 	case pinEnter:
-		rest, pressed, ink, edge = ButtonPrimaryFill.Get(th), ButtonPrimaryHover.Get(th), ButtonPrimaryInk.Get(th),
-			ButtonPrimaryEdge.Get(th)
+		rest, ink, edge = ButtonPrimaryFill.Get(th), ButtonPrimaryInk.Get(th), ButtonPrimaryEdge.Get(th)
+		pressed = primaryPressed(rest, ink)
 	case pinDelete:
 		rest, ink, edge = PinDeleteFill.Get(th), quietOr(PinDeleteInk, th, Ink.Get(th), iconQuiet), color.NRGBA{}
 	}
@@ -538,6 +608,13 @@ const keyPress = 0.1
 // keyPressed is rest a [keyPress] of the way to [Ink]: a key's fill held down, where a theme gives none.
 func keyPressed(rest color.NRGBA, th *theme.Live) color.NRGBA {
 	return anim.Mix(anim.ColorCodec, rest, Ink.Get(th), keyPress)
+}
+
+// primaryPressed is a key in the primary fill rest, with ink on it, held down: rest a [keyPress] of the way to its
+// ink, well apart from rest in any theme, where the primary's hover may be a shade off it. It keeps rest's alpha.
+func primaryPressed(rest, ink color.NRGBA) color.NRGBA {
+	ink.A = rest.A
+	return anim.Mix(anim.ColorCodec, rest, ink, keyPress)
 }
 
 // pressMix is a key's fill lit of the way from rest to pressed. A clear rest takes pressed's colour at no strength,

@@ -34,7 +34,8 @@ var (
 	// [ButtonFill].
 	KeyboardCharFill = theme.Color("keyboard.char.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	// KeyboardKeyPressed fills a key while it is held. Unset, it is the key's own fill a tenth of the way to [Ink],
-	// well apart from the key at rest in any theme. Enter deepens to [ButtonPrimaryHover].
+	// well apart from the key at rest in any theme. Enter, in [ButtonPrimaryFill], goes a tenth of the way to its
+	// ink, [ButtonPrimaryInk], as Shift on goes toward its own.
 	KeyboardKeyPressed = theme.Color("keyboard.key.pressed", color.NRGBA{R: 0x3c, G: 0x40, B: 0x4a, A: 0xff})
 	// KeyboardShiftFill fills Shift while it is on, and KeyboardShiftInk is its arrow then: unset, [Ink] and
 	// [KeyboardFill], the key turned over, so it reads as on at a glance.
@@ -148,7 +149,6 @@ const (
 // Disabled, and the keyboard on the screen stays down.
 type Keyboard struct {
 	Control
-	child gunim.Node
 
 	open  *anim.Float
 	signs bool
@@ -171,11 +171,20 @@ type Keyboard struct {
 	top, height float32
 	size        geom.Size
 	reveal      bool
+	// keysPainted counts the keys painted since the keyboard was made, for a test to see which frames paint them.
+	keysPainted int
+	// kids are the content and the keys at rest. The keys at rest are carried from frame to frame while still: the
+	// keyboard paints the keys whose look moves, moving, over them, so a key lighting paints that key alone.
+	kids   []gunim.Node
+	moving uint64
+	// rest is the key of the keys at rest, and keyed the same boxed.
+	rest  restKey
+	keyed any
 }
 
 // NewKeyboard returns content with a keyboard under it, hidden until a node that takes text has the focus.
 func NewKeyboard(content gunim.Node) *Keyboard {
-	k := &Keyboard{Control: newControl(), child: content, open: anim.NewFloat(0), pressed: -1,
+	k := &Keyboard{Control: newControl(), open: anim.NewFloat(0), pressed: -1,
 		shiftOn: anim.NewFloat(0), locked: anim.NewFloat(0)}
 	k.KeepFocus = true
 	k.Add(k.open, k.shiftOn, k.locked)
@@ -184,6 +193,7 @@ func NewKeyboard(content gunim.Node) *Keyboard {
 		k.Add(k.lit[i])
 	}
 	k.keys = flatKeys(keyRows(false))
+	k.kids = []gunim.Node{content, newKeysAtRest(k.paintRest, k.restKey)}
 	return k
 }
 
@@ -210,7 +220,7 @@ func (k *Keyboard) KeepsFocus() {}
 func (k *Keyboard) DragsTouch() bool { return k.held }
 
 // Children implements [gunim.Composite].
-func (k *Keyboard) Children() []gunim.Node { return []gunim.Node{k.child} }
+func (k *Keyboard) Children() []gunim.Node { return k.kids }
 
 // Handle implements [gunim.Handler]: the presses on the keys.
 func (k *Keyboard) Handle(e input.Event, u *gunim.UI) bool {
@@ -491,6 +501,10 @@ func (k *Keyboard) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 		y += h + gap
 	}
+	k.moving = k.movingKeys()
+	rest := kids.At(1)
+	rest.Layout(gunim.Tight(size))
+	rest.Place(geom.Point{})
 	// The field is brought into view once the keyboard has landed: on the way up, the room above it still shrinks.
 	if u := f.UI(); u != nil && k.reveal && !k.open.Active() && k.open.Value() > 0.99 {
 		k.reveal = false
@@ -507,11 +521,69 @@ func (k *Keyboard) revealFocus(u *gunim.UI) {
 	}
 }
 
-// Paint implements [gunim.Node].
-func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	if kids.Len() > 0 {
-		kids.At(0).Paint(p)
+// movingKeys returns a bit for each key whose look moves now: one lit or going dark, the one a finger is on, and
+// Shift while its fill or its lock's bar glides.
+func (k *Keyboard) movingKeys() uint64 {
+	var m uint64
+	for i := range min(len(k.keys), keyboardKeys) {
+		lit := k.lit[i]
+		if lit.Active() || lit.Value() > 0.001 || i == k.pressed ||
+			k.keys[i].kind == keyShift && (k.shiftOn.Active() || k.locked.Active()) {
+			m |= 1 << i
+		}
 	}
+	return m
+}
+
+// restKey is what the keys at rest show: everything [Keyboard.paintRest] draws from.
+type restKey struct {
+	th              *theme.Live
+	size            geom.Size
+	top, dim        float32
+	signs           bool
+	shift           int
+	moving          uint64
+	shiftOn, locked float32
+}
+
+// restKey is the key of the keys at rest in f. Shift's springs are in it as they stand while Shift is still, and
+// left out while they glide, as Shift is then painted with the keys that move.
+func (k *Keyboard) restKey(f gunim.Frame) (any, bool) {
+	key := restKey{th: f.Theme, size: k.size, top: k.top, dim: k.dim.Value(), signs: k.signs, shift: k.shift,
+		moving: k.moving}
+	if !k.shiftOn.Active() && !k.locked.Active() {
+		key.shiftOn, key.locked = k.shiftOn.Value(), k.locked.Value()
+	}
+	// Boxed again only as it changes, so a still frame allocates nothing.
+	if k.keyed == nil || key != k.rest {
+		k.rest, k.keyed = key, key
+	}
+	return k.keyed, true
+}
+
+// Paint implements [gunim.Node]: the content, the panel and the keys at rest, and over them the keys whose look moves.
+func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
+	kids.At(0).Paint(p)
+	kids.At(1).Paint(p)
+	if k.moving == 0 || k.top >= box.H-0.5 {
+		return
+	}
+	th := f.Theme
+	defer k.faint(p, box)()
+	defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, k.top, box.W, box.H-k.top), Clip: true, Opacity: 1})()
+	radius := KeyboardRadius.Get(th)
+	for i, r := range k.rects {
+		if i >= len(k.keys) || r.Min.Y >= box.H {
+			break
+		}
+		if k.moving&(1<<i) != 0 {
+			k.paintKey(p, th, i, r, radius)
+		}
+	}
+}
+
+// paintRest draws the panel and the keys whose look stands still.
+func (k *Keyboard) paintRest(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	if k.top >= box.H-0.5 {
 		return
 	}
@@ -527,13 +599,16 @@ func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		if i >= len(k.keys) || r.Min.Y >= box.H {
 			break
 		}
-		k.paintKey(p, th, i, r, radius)
+		if k.moving&(1<<i) == 0 {
+			k.paintKey(p, th, i, r, radius)
+		}
 	}
 }
 
 // paintKey draws key i in r: its fill, which glides to the pressed fill while it is held and to Shift's while
 // Shift is on, its edge, the glow of a finger on it, and its letter or icon.
 func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect, radius float32) {
+	k.keysPainted++
 	key := k.keys[i]
 	lit := clamp01(k.lit[i].Value())
 	rest, ink := colorOr(KeyboardCharFill, ButtonFill, th), Ink.Get(th)
@@ -543,7 +618,8 @@ func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect
 	pressed := fieldColor(KeyboardKeyPressed, th, func(th *theme.Live) color.NRGBA { return keyPressed(rest, th) })
 	switch key.kind {
 	case keyEnter:
-		rest, pressed, ink = ButtonPrimaryFill.Get(th), ButtonPrimaryHover.Get(th), ButtonPrimaryInk.Get(th)
+		rest, ink = ButtonPrimaryFill.Get(th), ButtonPrimaryInk.Get(th)
+		pressed = primaryPressed(rest, ink)
 	case keyShift:
 		// On, Shift is turned over, and held it goes a step toward its own ink, as the other keys go toward
 		// theirs: its arrow keeps reading on it.

@@ -165,6 +165,10 @@ func TestAPinPadSetsItsDigitsInItsOwnFace(t *testing.T) {
 		th := theme.NewLive(Dark().With(append(c.entries, theme.Set(PinDotEdgeWidth, 3))...))
 		p.Layout(gunim.Tight(geom.Sz(304, 328)), gunim.Frame{Scale: 1, Theme: th}, gunim.Children{})
 		ops := paintedIn(p, geom.Sz(304, 328), th)
+		// The keys at rest are the pad's child, which the engine paints.
+		var rest paint.Painter
+		p.paintRest(&rest, gunim.Frame{Scale: 1, Theme: th}, geom.Sz(304, 328))
+		ops = append(ops, rest.Ops()...)
 		faces := map[uint32]int{}
 		strokes := 0
 		for _, op := range ops {
