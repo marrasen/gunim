@@ -540,9 +540,9 @@ var (
 	// the keyboard, and back as it leaves. At the default caret the placeholder starts 2 px after the caret's middle.
 	FieldPlaceholderGap = theme.Length("field.placeholder.gap", 1.25)
 	// FieldSecretSize is how large a Secret field's dots are set, and FieldSecretSpacing the room after each dot, as
-	// CSS's letter-spacing. The dots sit centred on the text's line, which keeps its height. Unset, the size is
-	// [TextSize] times 15/13: 15 px dots for 13 px text.
-	FieldSecretSize    = theme.FontSize("field.secret.size", 15)
+	// CSS's letter-spacing. The dots sit centred on the text's line, which keeps its height. Zero, as unset, follows
+	// the text: [TextSize] times 15/13, so 13 px text gets 15 px dots.
+	FieldSecretSize    = theme.FontSize("field.secret.size", 0)
 	FieldSecretSpacing = theme.Length("field.secret.spacing", 2)
 	// FieldLine is the distance from one line's top to the next's in a text area, as CSS's line-height in px. Zero
 	// keeps the face's own spacing. A [TextArea]'s LineHeight wins over it.

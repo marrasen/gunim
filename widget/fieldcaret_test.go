@@ -3,6 +3,7 @@ package widget
 import (
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/marrasen/gunim"
@@ -273,5 +274,91 @@ func TestSecretDotsAreLargeAndApart(t *testing.T) {
 		if op, _ := lineOf(w.Offscreen().Ops(), 8, Ink.Get(th)); op == nil || op.Size != TextSize.Get(th) {
 			t.Errorf("zoom %v: with the text shown, it is not set at the text's size", zoom)
 		}
+	}
+}
+
+// An area's long placeholder slides aside as the area takes the keyboard without breaking its lines anew: it is laid
+// out once, at the width it has once aside, and every line keeps its words on every frame of the slide.
+func TestALongPlaceholderKeepsItsLinesAsItSlides(t *testing.T) {
+	const ph = "Write a note for Anna about the relay, the windows she sees, and the pair"
+	for _, zoom := range []float32{1, 1.5} {
+		for w := float32(150); w <= 260; w += 10 {
+			a := NewTextArea()
+			a.Placeholder, a.Rows = ph, 4
+			other := NewTextField()
+			win, run := stage(t, &frame{child: offAt(Column(NewSized(a, w, 0), other)), size: geom.Sz(400, 300)})
+			win.Offscreen().SetZoom(zoom)
+			run(3)
+			u := stageUI(t, win, run)
+			th := u.Theme()
+			lines := func() []int {
+				var n []int
+				for _, op := range textOps(win.Offscreen().Ops()) {
+					if sameHue(op.Color, Placeholder.Get(th)) {
+						n = append(n, len(op.Glyphs))
+					}
+				}
+				return n
+			}
+			want := lines()
+			if len(want) < 2 {
+				t.Fatalf("zoom %v, width %v: the placeholder takes %d lines, want it to wrap", zoom, w, len(want))
+			}
+			width := a.phLaid[0].width
+			r, _ := u.Bounds(a)
+			o, _ := u.Bounds(other)
+			for frame := range 60 {
+				switch frame {
+				case 0, 6:
+					click(win, r.Min.X+10, r.Min.Y+10)
+				case 3, 30:
+					click(win, o.Min.X+10, o.Min.Y+10)
+				}
+				run(1)
+				if got := lines(); !slices.Equal(got, want) {
+					t.Fatalf("zoom %v, width %v, frame %d: the placeholder's lines hold %v glyphs, want %v", zoom, w,
+						frame, got, want)
+				}
+				if a.phLaid[0].width != width {
+					t.Fatalf("zoom %v, width %v, frame %d: the placeholder is laid out again at %v, from %v", zoom, w,
+						frame, a.phLaid[0].width, width)
+				}
+			}
+		}
+	}
+}
+
+// While a press hides the caret, as a number field's drag does, the placeholder keeps its place, and it glides aside
+// once the caret comes back.
+func TestThePlaceholderKeepsItsPlaceWhileThePressHidesTheCaret(t *testing.T) {
+	f := NewTextField()
+	f.Placeholder = "Message"
+	w, run := stage(t, &frame{child: offAt(Column(f)), size: geom.Sz(300, 100)})
+	w.Input(input.WindowFocusGained{})
+	run(3)
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	_, at := lineOf(w.Offscreen().Ops(), 7, Placeholder.Get(th))
+	rest, was := at.X, at.X
+	aside := placeholderAside(th, text.AlignStart, 1)
+	f.caretless = true
+	do(t, w, func(u *gunim.UI) { u.Focus(f) })
+	for frame := range 90 {
+		if frame == 40 {
+			f.caretless = false
+			u.Invalidate()
+		}
+		run(1)
+		_, at := lineOf(w.Offscreen().Ops(), 7, Placeholder.Get(th))
+		if frame < 40 && at.X != rest {
+			t.Fatalf("frame %d: with the caret hidden the placeholder moves to %v, from %v", frame, at.X, rest)
+		}
+		if step := at.X - was; step < 0 || step > aside*0.75 {
+			t.Fatalf("frame %d: the placeholder steps %v, from %v to %v", frame, step, was, at.X)
+		}
+		was = at.X
+	}
+	if math.Abs(float64(was-rest-aside)) > 0.01 {
+		t.Errorf("with the caret back the placeholder stands %v aside, want %v", was-rest, aside)
 	}
 }

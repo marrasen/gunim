@@ -271,3 +271,79 @@ func TestTheListKeepsClearOfTheLine(t *testing.T) {
 		}
 	}
 }
+
+// glyphInks counts the glyphs drawn in each colour.
+func glyphInks(ops []paint.Op) map[color.NRGBA]int {
+	n := map[color.NRGBA]int{}
+	for _, op := range textOps(ops) {
+		n[op.Color] += len(op.Glyphs)
+	}
+	return n
+}
+
+// A mention written right to left in a line that runs left to right takes the trigger's ink whole: its letters stand
+// apart from its @ on screen, and each takes the ink.
+func TestARightToLeftMentionIsMarkedWhole(t *testing.T) {
+	a, w, run, u := mentionStage(t, 1, 20)
+	a.Complete = func(rune, string) []Completion { return []Completion{{Text: "@דנה", Label: "דנה"}} }
+	th := u.Theme()
+	w.Input(input.TextInput{Text: "hi @דנה"})
+	run(60)
+	if a.completing == nil {
+		t.Fatal("no list for the mention")
+	}
+	f := faceIn(a.Face, th)
+	word := f.Shape("@דנה", TextSize.Get(th))
+	words := f.Shape("hi ", TextSize.Get(th))
+	got := glyphInks(w.Offscreen().Ops())
+	if n := got[Accent.Get(th)]; n != len(word.Glyphs) {
+		t.Errorf("%d glyphs take the trigger's ink, want the mention's %d: %v", n, len(word.Glyphs), got)
+	}
+	if n := got[Ink.Get(th)]; n != len(words.Glyphs) {
+		t.Errorf("%d glyphs keep the ink, want the %d of the words before the mention: %v", n, len(words.Glyphs), got)
+	}
+}
+
+// A list opened for a new word while the last word's ink still fades leaves that word fading on its own as the new
+// one's ink fades in: neither steps on any frame.
+func TestANewMentionLeavesTheLastOneFading(t *testing.T) {
+	for _, zoom := range []float32{1, 1.5} {
+		a, w, run, u := mentionStage(t, zoom, 20)
+		th := u.Theme()
+		r, _ := u.Bounds(a)
+		at := func(i int) float32 {
+			_, p := a.para.Caret(i)
+			return r.Min.X + a.origin().X + p.X
+		}
+		w.Input(input.TextInput{Text: "@an"})
+		run(60)
+		var was [2]color.NRGBA
+		was[0], _ = inkOf(w.Offscreen().Ops(), at(0))
+		w.Input(input.KeyPress{Key: input.KeyEnter})
+		for frame := range 90 {
+			if frame == 3 {
+				w.Input(input.TextInput{Text: "@"})
+			}
+			run(1)
+			ops := w.Offscreen().Ops()
+			// The word taken, "@Anna ", starts at 0 and the new @ at 6.
+			for k, i := range []int{0, 6} {
+				if k == 1 && frame < 3 {
+					continue
+				}
+				c, ok := inkOf(ops, at(i))
+				if !ok {
+					t.Fatalf("zoom %v, frame %d: nothing drawn at rune %d of %q", zoom, frame, i, a.Text())
+				}
+				if (k == 0 || frame > 3) && apart(was[k], c) > 0x30 {
+					t.Fatalf("zoom %v, frame %d: the @ at %d steps from %v to %v", zoom, frame, i, was[k], c)
+				}
+				was[k] = c
+			}
+		}
+		if was[0] != Ink.Get(th) || was[1] != Accent.Get(th) {
+			t.Errorf("zoom %v: at rest the word taken is %v and the new @ %v, want %v and %v", zoom, was[0], was[1],
+				Ink.Get(th), Accent.Get(th))
+		}
+	}
+}

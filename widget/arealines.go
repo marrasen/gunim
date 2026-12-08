@@ -218,11 +218,18 @@ func (t *areaText) Index(pt geom.Point) int {
 
 // Paint draws the lines p shows, with the text's top-left at topLeft.
 func (t *areaText) Paint(p *paint.Painter, topLeft geom.Point, c color.NRGBA) {
-	t.PaintMarked(p, topLeft, c, 0, 0, c)
+	t.PaintMarked(p, topLeft, c, nil)
 }
 
-// PaintMarked draws the lines p shows as Paint does, with runes start to end in mark.
-func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, start, end int, mark color.NRGBA) {
+// runeInk is an ink for runes start to end.
+type runeInk struct {
+	start, end int
+	ink        color.NRGBA
+}
+
+// PaintMarked draws the lines p shows as Paint does, with the runes of each of marks in its ink, the first mark that
+// holds a rune winning.
+func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, marks []runeInk) {
 	seen, cull := p.Visible()
 	from, to := t.shown(p, topLeft)
 	for n := from; n < to; n++ {
@@ -231,29 +238,43 @@ func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRG
 		if h := run.Height(); cull && (at.Y+2*h < seen.Min.Y || at.Y-h > seen.Max.Y) {
 			continue
 		}
-		s0, s1 := max(start, run.Start+base), min(end, run.End+base)
-		if s0 >= s1 {
+		touched := false
+		for _, m := range marks {
+			if max(m.start, run.Start+base) < min(m.end, run.End+base) {
+				touched = true
+			}
+		}
+		if !touched {
 			run.Paint(p, at, c)
 			continue
 		}
-		x0, x1 := run.CaretX(s0-base), run.CaretX(s1-base)
-		paintSplit(p, run, at, c, mark, min(x0, x1), max(x0, x1))
+		paintMarked(p, run, at, c, marks, base)
 	}
 }
 
-// paintSplit draws run with the top-left of its box at at, the glyphs that start from x0 to x1 in mark and the rest
-// in c. The glyphs run left to right on screen, so those are one stretch of them.
-func paintSplit(p *paint.Painter, run text.Run, at geom.Point, c, mark color.NRGBA, x0, x1 float32) {
-	const eps = 0.01
+// paintMarked draws run, whose runes count from base, with the top-left of its box at at: the glyphs that draw the
+// runes of a mark in its ink, and the rest in c. Text of two directions can put a mark's glyphs in more than one
+// stretch on screen, and each stretch of one ink is one op.
+func paintMarked(p *paint.Painter, run text.Run, at geom.Point, c color.NRGBA, marks []runeInk, base int) {
+	inkOf := func(g int) color.NRGBA {
+		for _, m := range marks {
+			if run.Draws(g, m.start-base, m.end-base) {
+				return m.ink
+			}
+		}
+		return c
+	}
 	gs := run.Glyphs
-	lo := sort.Search(len(gs), func(g int) bool { return gs[g].At.X >= x0-eps })
-	hi := sort.Search(len(gs), func(g int) bool { return gs[g].At.X >= x1-eps })
-	for _, part := range []struct {
-		gs  []paint.Glyph
-		ink color.NRGBA
-	}{{gs[:lo], c}, {gs[lo:hi], mark}, {gs[hi:], c}} {
-		run.Glyphs = part.gs
-		run.Paint(p, at, part.ink)
+	for from := 0; from < len(gs); {
+		ink := inkOf(from)
+		to := from + 1
+		for to < len(gs) && inkOf(to) == ink {
+			to++
+		}
+		part := run
+		part.Glyphs = gs[from:to]
+		part.Paint(p, at, ink)
+		from = to
 	}
 }
 

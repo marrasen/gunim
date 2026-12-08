@@ -143,13 +143,22 @@ type wordMark struct {
 	on         *anim.Float
 }
 
+// markGone is how faint a word's mark is when it counts as gone.
+const markGone = 0.01
+
 // markWord follows the open list, from Layout: the word marked runs from the trigger to the caret, and its ink fades
-// in. Once the list closes the word keeps its runes while its ink fades out.
+// in. Once the list closes the word keeps its runes while its ink fades out. A list opened for another word while
+// the last one's ink still shows leaves that word fading out on its own as the new one's fades in.
 func (a *TextArea) markWord(th *theme.Live) {
-	m := &a.marked
+	m := &a.marks[0]
 	open := false
 	if c := a.completing; c != nil && c.popup != nil && c.popup.Open() && c.start < a.caret {
 		open = true
+		if c.start != m.start && m.on.Value() > markGone {
+			a.marks[0], a.marks[1] = a.marks[1], a.marks[0]
+			a.marks[1].on.Animate(0, Quick.Get(th))
+			m.on.Jump(0)
+		}
 		m.start, m.end = c.start, a.caret
 	}
 	if to := anim.OnOff(open); m.on.Target() != to {
@@ -157,9 +166,9 @@ func (a *TextArea) markWord(th *theme.Live) {
 	}
 }
 
-// markedWord returns the runes of the word marked, inside the text, and how far its ink shows, from 0 to 1.
-func (a *TextArea) markedWord() (start, end int, on float32) {
-	m := a.marked
+// markedWord returns the runes of mark i, inside the text, and how far its ink shows, from 0 to 1.
+func (a *TextArea) markedWord(i int) (start, end int, on float32) {
+	m := a.marks[i]
 	start, end = min(m.start, len(a.text)), min(m.end, len(a.text))
 	if start >= end {
 		return 0, 0, 0
@@ -214,7 +223,7 @@ func (a *TextArea) accept(i int, u *gunim.UI) bool {
 	word := []rune(c.items[i].Text)
 	a.replace(c.start, a.caret, append(word, ' '), u)
 	// The word put in keeps the mark as its ink fades back.
-	a.marked.start, a.marked.end = c.start, c.start+len(word)
+	a.marks[0].start, a.marks[0].end = c.start, c.start+len(word)
 	u.Focus(a)
 	u.Invalidate()
 	return true

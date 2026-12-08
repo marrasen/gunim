@@ -321,7 +321,13 @@ type Run struct {
 	// stops are every place a caret can sit on screen, by x. Where
 	// text of two directions meets, one rune index has two places.
 	stops []stop
+	// owners holds, for each of Glyphs, the runes its cluster draws.
+	owners []cluster
 }
+
+// cluster is the runes a glyph draws: n of them from rune at, counted
+// as Start and End are.
+type cluster struct{ at, n int32 }
 
 // stop is one place a caret can sit: an x, and the rune index a caret
 // there is before.
@@ -398,6 +404,19 @@ func (r Run) Hit(x float32) (i int, caretX float32) {
 		}
 	}
 	return best.i, best.x
+}
+
+// Draws reports whether glyph g of Glyphs draws any of runes start to
+// end, counted as Start and End are. In text of two directions the
+// glyphs that draw a run of runes can stand in more than one stretch on
+// screen; Draws tells each glyph apart, where carets alone cannot. It
+// reports false for a run whose Glyphs were changed after shaping.
+func (r Run) Draws(g, start, end int) bool {
+	if len(r.owners) != len(r.Glyphs) || g < 0 || g >= len(r.owners) {
+		return false
+	}
+	c := r.owners[g]
+	return int(c.at) < end && int(c.at+c.n) > start
 }
 
 // Places reports whether a caret before rune i can sit at x.
@@ -1100,15 +1119,16 @@ func (f *Face) lineRun(ln shaping.Line, size float32) Run {
 			g := out.Glyphs[gi]
 			n := max(g.GlyphsCount(), 1)
 			x0 := pen
+			runes := max(g.RunesCount(), 1)
 			for _, cg := range out.Glyphs[gi:min(gi+n, len(out.Glyphs))] {
 				run.Glyphs = append(run.Glyphs, paint.Glyph{
 					ID:   uint32(cg.GlyphID),
 					At:   geom.Pt(pen+fromFixed(cg.XOffset), -fromFixed(cg.YOffset)),
 					Face: id,
 				})
+				run.owners = append(run.owners, cluster{at: int32(g.TextIndex()), n: int32(runes)})
 				pen += fromFixed(cg.Advance)
 			}
-			runes := max(g.RunesCount(), 1)
 			for k := range runes + 1 {
 				frac := float32(k) / float32(runes)
 				edge := x0 + (pen-x0)*frac
