@@ -138,17 +138,18 @@ func TestAGreyedControlTakesNoKeyboardAndNoPress(t *testing.T) {
 // ringShown is how far the focus ring n paints into box shows, from 0 to 1.
 func ringShown(n gunim.Node, box geom.Size) float32 {
 	th := theme.NewLive(widget.Dark())
+	// The ring is FocusInk, which follows the accent in the dark theme, at full strength.
 	accent := widget.Accent.Get(th)
 	var p paint.Painter
 	n.Paint(&p, gunim.Frame{Scale: 1, Theme: th}, box, gunim.Children{})
 	most := float32(0)
 	for _, op := range p.Ops() {
 		r, ok := op.(*paint.RRectOp)
-		if !ok || r.Stroke.Width != 2 {
+		if !ok || r.Stroke.Width != widget.FocusWidth.Get(th) {
 			continue
 		}
 		if c := r.Stroke.Color; c.R == accent.R && c.G == accent.G && c.B == accent.B {
-			most = max(most, float32(c.A)/(float32(accent.A)*0.56))
+			most = max(most, float32(c.A)/float32(accent.A))
 		}
 	}
 	return most

@@ -139,7 +139,10 @@ the host says each frame. The mark shows the value handed on each frame, as a me
 and goes.
 
 An app's widget outside the package draws the same way with the exported helpers `widget.Faint`, `widget.FocusRing`
-(round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar).
+(round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar). The ring is one
+stroke: `FocusWidth` wide in `FocusInk`, `FocusGap` out from the control, and `FocusPad` further out round text with no
+box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group's ring takes `FocusGroupInk`,
+`FocusGroupWidth`, `FocusGroupGap` (inside the view) and `FocusGroupRadius` (where the view gives no radius).
 
 ## Input
 
@@ -220,7 +223,12 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
-fades the whole control through `Faint`. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
+fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
+pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
+with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
+states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
+with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. In a column of rows, the
 chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
@@ -239,7 +247,9 @@ screen-reader bounds and popup anchors use the drawn box.
 
 **Edges.** A control's outline is a ring inside its edge, in the same op as its fill (`RRectOp.Inset`, through
 `edged`), as CSS's `box-shadow: inset 0 0 0 1px` draws it. Its tokens are `<widget>.edge` and `<widget>.edge.width`,
-clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one.
+clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one. TextField, TextArea and
+NumberField draw theirs so too, with the focus halo as the same op's outer shadow (`paintFieldBox`), under `p.Still()`,
+since their states only fade colours.
 
 **Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
@@ -249,6 +259,12 @@ MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `bu
 round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
+`text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
+
+**Code and selections in text.** Inline code sits on a chip: `RichSpan.Code` in `RichText`, and code in markdown. The
+chip is one `CodeChip` for each line the code sits on, with `text.code.*` tokens; its padding takes room beside the
+code and none above or below it. A selection over lines is drawn by `SelectionShape`: rounded at its two ends and
+square where it runs on, and ending with a wrapped line's letters.
 
 ## Motion
 
@@ -267,6 +283,9 @@ Everything moves; nothing jumps once the user can see it.
   `Add` for each sample after it. A `Fill` on every tick steps the curve and never slides it.
 - **Arriving and leaving.** Implement `gunim.Transitioner` to animate in on `Entering` and out on `Exiting`; the
   engine keeps the node until it reports settled.
+- **Children can leave.** A child can remove itself, as a dialog does. Once it has left, the rest move up a place, and
+  `Children.At` past the end gives an empty child. A widget with fixed slots, as a `Drawer`'s main view and panel,
+  finds each child by its node with `Children.Of(n)`.
 - **A size that moves.** A widget whose springs change the size its `Layout` returns, as a `Fold` opening, implements
   `gunim.SizeMover` and says how far the last `Step` took it. What follows it in a `Row` or `Column` then moves with it
   on every frame. Without it they spring after it, a spring behind a spring, and lie over it on the way. A container

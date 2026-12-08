@@ -141,7 +141,7 @@ func (d *Drawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	w := min(d.Width.Get(th), c.Max.W)
 	in := w * d.shown()
 	head := min(d.headerHeight(th), c.Max.H)
-	main, panel := kids.At(0), kids.At(1)
+	main, panel := kids.Of(d.main), kids.Of(d.panel)
 	main.Layout(gunim.Tight(geom.Sz(max(c.Max.W-in, 0), c.Max.H)))
 	main.Place(geom.Point{})
 	panel.Layout(gunim.Tight(geom.Sz(w, c.Max.H-head)))
@@ -155,11 +155,7 @@ func (d *Drawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 // Paint implements [gunim.Node].
 func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	for k := range kids.All {
-		if k.Node() == d.main {
-			k.Paint(p)
-		}
-	}
+	kids.Of(d.main).Paint(p)
 	t := d.shown()
 	if t <= 0.01 {
 		return
@@ -174,10 +170,9 @@ func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	defer p.Layer(paint.LayerOpts{Bounds: area, Opacity: t, Clip: true})()
 	p.RRect(geom.Rect{Min: area.Min, Max: geom.Pt(edge+w, box.H)}, 0, paint.Solid(colorOr(DrawerFill, PanelFill, th)))
 	d.paintHead(p, th, edge, w)
-	for k := range kids.All {
-		if n := k.Node(); n == d.panel || d.head.is(k) && d.head.in {
-			k.Paint(p)
-		}
+	kids.Of(d.panel).Paint(p)
+	if k, ok := d.head.child(kids); ok {
+		k.Paint(p)
 	}
 	// The line along the panel's edge, over it.
 	p.RRect(geom.Rc(edge, 0, devicePixels(p, 1), box.H), 0, paint.Solid(colorOr(DrawerEdge, MenuBorder, th)))

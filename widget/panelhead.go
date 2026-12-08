@@ -94,12 +94,8 @@ func (h *panelHead) child(kids gunim.Children) (gunim.Child, bool) {
 	if !h.in {
 		return gunim.Child{}, false
 	}
-	for k := range kids.All {
-		if k.Node() == gunim.Node(h.close) {
-			return k, true
-		}
-	}
-	return gunim.Child{}, false
+	k := kids.Of(h.close)
+	return k, k.Node() != nil
 }
 
 // is reports whether k is the close button.

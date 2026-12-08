@@ -246,8 +246,9 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	}
 	l.sel.x = x
 	if start, end := l.Selection(); start != end {
-		sel := paint.Solid(Selection.Get(f.Theme))
-		paraSpans(para, start, end, func(r geom.Rect) { p.RRect(r.Add(geom.Pt(x, 0)), 3, sel) })
+		sel := NewSelectionShape(p, f.Theme, Selection.Get(f.Theme))
+		paraSpans(para, start, end, func(r geom.Rect) { sel.Line(r.Add(geom.Pt(x, 0))) })
+		sel.Done()
 	}
 	ink := l.Color.Get(f.Theme)
 	if l.swap != nil {

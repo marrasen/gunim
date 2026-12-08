@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,8 @@ func opacity(n gunim.Node, box geom.Size) float32 {
 // Disabling a control fades it over frames, each fainter than the one before, and enabling it fades it back: none
 // of them snaps.
 func TestEveryControlFadesAsItIsDisabledAndBack(t *testing.T) {
-	ms := family()
+	// A link greys through its ink, as a browser greys one: TestADisabledLinkGlidesToItsDisabledInk.
+	ms := slices.DeleteFunc(family(), func(m member) bool { return m.name == "link" })
 	w, run, disable := familyStage(t, ms)
 	u := stageUI(t, w, run)
 	box := func(m member) geom.Size {

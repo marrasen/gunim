@@ -157,7 +157,7 @@ func (t *TextField) layEye(kids gunim.Children, f gunim.Frame, box geom.Size, th
 	t.eye.Disabled = t.Disabled
 	t.eye.Tooltip = t.eye.tipText()
 	s := k.Layout(gunim.Loose(box))
-	t.eyeX = box.W - FieldPadding.Get(th) - IconSize.Get(th) - IconPadding.Get(th)
+	t.eyeX = box.W - t.stepsW - FieldPadding.Get(th) - IconSize.Get(th) - IconPadding.Get(th)
 	k.Place(geom.Pt(t.eyeX, (box.H-s.H)/2))
 }
 
