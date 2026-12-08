@@ -30,6 +30,20 @@ var (
 	// Shift and Enter.
 	KeyboardFill    = theme.Color("keyboard.fill", color.NRGBA{R: 0x17, G: 0x1a, B: 0x21, A: 0xff})
 	KeyboardKeyFill = theme.Color("keyboard.key.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
+	// KeyboardCharFill is the fill of a key that types a letter, a digit, a sign or a space. Unset, it follows
+	// [ButtonFill].
+	KeyboardCharFill = theme.Color("keyboard.char.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
+	// KeyboardKeyPressed fills a key while it is held. Unset, it is the key's own fill a tenth of the way to [Ink],
+	// well apart from the key at rest in any theme. Enter deepens to [ButtonPrimaryHover].
+	KeyboardKeyPressed = theme.Color("keyboard.key.pressed", color.NRGBA{R: 0x3c, G: 0x40, B: 0x4a, A: 0xff})
+	// KeyboardShiftFill fills Shift while it is on, and KeyboardShiftInk is its arrow then: unset, [Ink] and
+	// [KeyboardFill], the key turned over, so it reads as on at a glance.
+	KeyboardShiftFill = theme.Color("keyboard.shift.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	KeyboardShiftInk  = theme.Foreground("keyboard.shift.ink", color.NRGBA{R: 0x17, G: 0x1a, B: 0x21, A: 0xff})
+	// KeyboardLock is the height of the bar under Shift's arrow while it is locked on, and its gap from the arrow.
+	KeyboardLock = theme.Length("keyboard.lock", 2)
+	// KeyboardEdge is the line along the top of the panel, [DividerWidth] thick. Unset, it follows [DividerInk].
+	KeyboardEdge = theme.Color("keyboard.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	// KeyboardKeyEdge edges every key, so a key stands clear of the panel at 3:1 or more.
 	KeyboardKeyEdge = theme.Color("keyboard.key.edge", color.NRGBA{R: 0x7a, G: 0x82, B: 0x92, A: 0xff})
 	// The names a screen reader gives the keys that type no letter, and the keyboard's own.
@@ -117,8 +131,9 @@ const (
 // down when the focus leaves it. The content takes the room above the keyboard, and the focused field is scrolled
 // into view as it opens.
 //
-// It has two pages: the letters, and the digits with a few signs. A key lights and glows under the finger. Shift
-// makes the next letter a capital; pressed twice in a row it stays on until pressed again. Delete held down deletes
+// It has two pages: the letters, and the digits with a few signs. A key held glides to [KeyboardKeyPressed] and
+// glows under the finger. Shift makes the next letter a capital, and fills with [KeyboardShiftFill] while it is on;
+// pressed twice in a row it stays on until pressed again, with a bar under its arrow. Delete held down deletes
 // on. The key with a chevron hides the keyboard, and the keyboard focus with it.
 //
 // A key types into the focused node through the same edit a phone's keyboard makes, [input.TextEdit], so a text
@@ -135,6 +150,8 @@ type Keyboard struct {
 	open  *anim.Float
 	signs bool
 	shift int
+	// shiftOn glides Shift's fill in while it is on, and locked its bar while it is locked on.
+	shiftOn, locked *anim.Float
 	// shiftAt is when Shift was last pressed, for two presses that lock it.
 	shiftAt time.Time
 	keys    []kbKey
@@ -155,9 +172,10 @@ type Keyboard struct {
 
 // NewKeyboard returns content with a keyboard under it, hidden until a node that takes text has the focus.
 func NewKeyboard(content gunim.Node) *Keyboard {
-	k := &Keyboard{Control: newControl(), child: content, open: anim.NewFloat(0), pressed: -1}
+	k := &Keyboard{Control: newControl(), child: content, open: anim.NewFloat(0), pressed: -1,
+		shiftOn: anim.NewFloat(0), locked: anim.NewFloat(0)}
 	k.KeepFocus = true
-	k.Add(k.open)
+	k.Add(k.open, k.shiftOn, k.locked)
 	for i := range k.lit {
 		k.lit[i] = anim.NewFloat(0)
 		k.Add(k.lit[i])
@@ -281,6 +299,7 @@ func (k *Keyboard) press(i int, u *gunim.UI) {
 		k.typeText(k.typed(key), u)
 		if k.shift == shiftOnce && key.kind == keyChar {
 			k.shift = shiftOff
+			k.showShift(u.Theme(), false)
 		}
 	case keyShift:
 		now := u.Now()
@@ -293,6 +312,7 @@ func (k *Keyboard) press(i int, u *gunim.UI) {
 			k.shift = shiftOff
 		}
 		k.shiftAt = now
+		k.showShift(u.Theme(), false)
 		u.Cue(gunim.CueTick, k)
 	case keyDelete:
 		k.deleteBack(u)
@@ -307,6 +327,22 @@ func (k *Keyboard) press(i int, u *gunim.UI) {
 		u.Focus(nil)
 	}
 	u.Invalidate()
+}
+
+// showShift glides Shift's fill and its lock's bar toward the state Shift is in, or puts them there with jump.
+func (k *Keyboard) showShift(th *theme.Live, jump bool) {
+	for _, s := range []struct {
+		spring *anim.Float
+		on     bool
+	}{{k.shiftOn, k.shift != shiftOff}, {k.locked, k.shift == shiftLocked}} {
+		to := anim.OnOff(s.on)
+		switch {
+		case jump:
+			s.spring.Jump(to)
+		case s.spring.Target() != to:
+			s.spring.Animate(to, Quick.Get(th))
+		}
+	}
 }
 
 // typed is what key types: its text, a capital while Shift is on.
@@ -398,6 +434,7 @@ func (k *Keyboard) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		k.click.Cancel()
 	}
 	th := f.Theme
+	first := !k.laid
 	k.follow(th)
 	if k.names == nil {
 		k.names = map[string]string{}
@@ -422,6 +459,7 @@ func (k *Keyboard) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			k.stopRepeat()
 		}
 	}
+	k.showShift(th, first)
 	size := fillOr(c, geom.Sz(480, 320))
 	k.size = size
 	gap, h := KeyboardGap.Get(th), KeyboardKey.Get(th)
@@ -480,6 +518,7 @@ func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	// Part way up, the rows still below the edge are cut off there; a clip to a rectangle costs no layer.
 	defer p.Layer(paint.LayerOpts{Bounds: panel, Clip: true, Opacity: 1})()
 	p.RRect(panel, 0, paint.Solid(KeyboardFill.Get(th)))
+	p.RRect(geom.Rc(0, k.top, box.W, DividerWidth.Get(th)), 0, paint.Solid(colorOr(KeyboardEdge, DividerInk, th)))
 	radius := KeyboardRadius.Get(th)
 	for i, r := range k.rects {
 		if i >= len(k.keys) || r.Min.Y >= box.H {
@@ -489,25 +528,29 @@ func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	}
 }
 
-// paintKey draws key i in r.
+// paintKey draws key i in r: its fill, which glides to the pressed fill while it is held and to Shift's while
+// Shift is on, its edge, the glow of a finger on it, and its letter or icon.
 func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect, radius float32) {
 	key := k.keys[i]
-	lit := min(max(k.lit[i].Value(), 0), 1)
-	rest := ButtonFill.Get(th)
+	lit := clamp01(k.lit[i].Value())
+	rest, ink := colorOr(KeyboardCharFill, ButtonFill, th), Ink.Get(th)
 	if key.kind != keyChar && key.kind != keySpace {
 		rest = KeyboardKeyFill.Get(th)
 	}
-	if key.kind == keyEnter {
-		rest = ButtonPrimaryFill.Get(th)
+	pressed := fieldColor(KeyboardKeyPressed, th, func(th *theme.Live) color.NRGBA { return keyPressed(rest, th) })
+	switch key.kind {
+	case keyEnter:
+		rest, pressed, ink = ButtonPrimaryFill.Get(th), ButtonPrimaryHover.Get(th), ButtonPrimaryInk.Get(th)
+	case keyShift:
+		on := clamp01(k.shiftOn.Value())
+		rest = anim.Mix(anim.ColorCodec, rest, colorOr(KeyboardShiftFill, Ink, th), on)
+		ink = anim.Mix(anim.ColorCodec, ink, colorOr(KeyboardShiftInk, KeyboardFill, th), on)
+	case keyChar, keySpace, keyDelete, keyPage, keyHide:
 	}
-	p.RRectStroke(r, radius, paint.Solid(anim.Mix(anim.ColorCodec, rest, ButtonHover.Get(th), lit)),
+	p.RRectStroke(r, radius, paint.Solid(pressMix(rest, pressed, lit)),
 		paint.Stroke{Width: 1, Color: KeyboardKeyEdge.Get(th)})
 	if i == k.pressed {
 		k.paintGlow(p, r, radius, th)
-	}
-	ink := Ink.Get(th)
-	if key.kind == keyEnter {
-		ink = ButtonPrimaryInk.Get(th)
 	}
 	var ic *icon.Icon
 	label := ""
@@ -516,9 +559,6 @@ func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect
 		label = k.typed(key)
 	case keyShift:
 		ic = icon.ArrowBigUp
-		if k.shift != shiftOff {
-			ink = Accent.Get(th)
-		}
 	case keyDelete:
 		ic = icon.Delete
 	case keyEnter:
@@ -536,8 +576,11 @@ func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect
 	if ic != nil {
 		s := IconSize.Get(th)
 		drawIcon(p, th, ic, geom.Rc(c.X-s/2, c.Y-s/2, s, s), ink, 1)
-		if key.kind == keyShift && k.shift == shiftLocked {
-			p.RRect(geom.Rc(c.X-s/2, c.Y+s/2+2, s, 2), 1, paint.Solid(ink))
+		if key.kind == keyShift {
+			if l := clamp01(k.locked.Value()); l > 0.01 {
+				bar := KeyboardLock.Get(th)
+				p.RRect(geom.Rc(c.X-s/2, c.Y+s/2+bar, s, bar), bar/2, paint.Solid(fadedBy(ink, l)))
+			}
 		}
 		return
 	}
