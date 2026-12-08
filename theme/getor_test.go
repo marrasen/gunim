@@ -268,3 +268,90 @@ func TestBlendedWithNoBlendPanics(t *testing.T) {
 	}()
 	Blended[int]("test.or.noblend", 0, nil)
 }
+
+// stepBoth steps a window's theme and a scope's under it n frames, and returns get after each, the frame before first.
+func stepBoth(parent, scope *Live, n int, get func() float32) []float32 {
+	out := make([]float32, 0, n+1)
+	out = append(out, get())
+	for range n {
+		parent.Step(frame)
+		scope.Step(frame)
+		out = append(out, get())
+	}
+	return out
+}
+
+// A scope that stops setting a token, under a window that never set it, glides to the fallback, not through the
+// token's default: the window's set slot holds only that default.
+func TestAScopeThatDropsATokenGlidesToTheFallback(t *testing.T) {
+	parent := NewLive(Make("window", Set(orGap, 20)))
+	scope := NewLive(Make("scope", Set(orOwnGp, 20)))
+	scope.Under(parent)
+	get := func() float32 { return orOwnGp.GetOr(scope, orGap.Get(scope)) }
+	if got := get(); got != 20 {
+		t.Fatalf("the scope reads %v, want its own 20", got)
+	}
+	scope.Use(Make("scope without"))
+	vs := stepBoth(parent, scope, 300, get)
+	noJump(t, "dropping the token", vs, 0.2, 0.01)
+	// And back: the scope sets it again, from the fallback.
+	scope.Use(Make("scope with", Set(orOwnGp, 30)))
+	vs = stepBoth(parent, scope, 300, get)
+	noJump(t, "setting it again", vs, 0.2, 0.01)
+	if got := vs[len(vs)-1]; got != 30 {
+		t.Fatalf("lands on %v, want 30", got)
+	}
+}
+
+// A size a scope sets takes the text scale around it: Get and GetOr read the same, a switch to the same theme moves
+// nothing, and a later change of the window's scale carries it along.
+func TestASizeAScopeSetsFollowsTheTextScaleAroundIt(t *testing.T) {
+	parent := NewLive(ScaleText(Make("window"), 2))
+	scope := NewLive(Make("scope", Set(body, 20)))
+	scope.Under(parent)
+	get := func() float32 { return body.Get(scope) }
+	getOr := func() float32 { return body.GetOr(scope, 0) }
+	if g, o := get(), getOr(); g != 40 || o != 40 {
+		t.Fatalf("under a scale of 2, the scope's 20 reads %v by Get and %v by GetOr, want 40 by both", g, o)
+	}
+	scope.Use(Make("scope", Set(body, 20)))
+	for i, v := range stepBoth(parent, scope, 120, get) {
+		if v != 40 {
+			t.Fatalf("frame %d of a switch to the same theme, Get reads %v, want 40", i, v)
+		}
+	}
+	parent.Use(ScaleText(Make("window"), 3))
+	vs := stepBoth(parent, scope, 300, func() float32 {
+		if g, o := get(), getOr(); g != o {
+			t.Fatalf("part way to a scale of 3, Get reads %v and GetOr %v", g, o)
+		}
+		return get()
+	})
+	noJump(t, "a scale of 3", vs, 0.2, 0.01)
+	if g, o := get(), getOr(); g != 60 || o != 60 {
+		t.Fatalf("under a scale of 3, the scope's 20 reads %v by Get and %v by GetOr, want 60 by both", g, o)
+	}
+	// A scope whose theme sets its own scale keeps it.
+	own := NewLive(ScaleText(Make("own scale", Set(body, 20)), 1))
+	own.Under(parent)
+	if got := body.Get(own); got != 20 {
+		t.Fatalf("a scope with its own scale of 1 reads %v, want 20", got)
+	}
+}
+
+// A token made by Or is set where either of its tokens is, so its share agrees with what GetOr gives.
+func TestTheShareOfAnOrTokenAgreesWithGetOr(t *testing.T) {
+	gap := orOwnGp.Or(orGap)
+	for _, c := range []struct {
+		th    Theme
+		share float32
+	}{{Make("none"), 0}, {Make("fallback", Set(orGap, 10)), 1}, {Make("own", Set(orOwnGp, 20)), 1}} {
+		l := NewLive(c.th)
+		if got := gap.Share(l); got != c.share {
+			t.Errorf("%s: the share is %v, want %v", c.th.Name, got, c.share)
+		}
+		if got := gap.GetOr(l, -1); (got == -1) != (c.share == 0) {
+			t.Errorf("%s: GetOr gives %v with a share of %v", c.th.Name, got, c.share)
+		}
+	}
+}

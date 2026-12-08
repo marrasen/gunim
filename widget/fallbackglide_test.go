@@ -198,8 +198,8 @@ func TestTheMediumFaceChangesHalfwayThroughASwitch(t *testing.T) {
 }
 
 // Code outside package theme chooses between a token and a fallback through Token.GetOr, Token.Or or Token.Share,
-// which glide through a switch. A choice made by asking whether the theme a switch heads for sets a token flips on
-// the switch's first frame, so this test fails on one.
+// which glide through a switch. A choice made by asking whether the theme a switch heads for sets a token, or what it
+// sets it to, flips on the switch's first frame, so this test fails on one.
 func TestNoCodeChoosesByTheThemeASwitchHeadsFor(t *testing.T) {
 	root := ".."
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -219,19 +219,39 @@ func TestNoCodeChoosesByTheThemeASwitchHeadsFor(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// active reports whether e is a call of Active with no arguments: the theme a switch heads for.
+		active := func(e ast.Expr) bool {
+			c, ok := e.(*ast.CallExpr)
+			if !ok || len(c.Args) != 0 {
+				return false
+			}
+			s, ok := c.Fun.(*ast.SelectorExpr)
+			return ok && s.Sel.Name == "Active"
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || (sel.Sel.Name != "Has" && sel.Sel.Name != "Value") {
+			if !ok {
 				return true
 			}
-			if inner, ok := sel.X.(*ast.CallExpr); ok {
-				if s, ok := inner.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Active" && len(inner.Args) == 0 {
+			switch sel.Sel.Name {
+			case "Has", "Value":
+				// th.Active().Has(key): does the theme a switch heads for set key.
+				if active(sel.X) {
 					t.Errorf("%s: %s chooses by the theme a switch heads for; use Token.GetOr, Token.Or or Token.Share",
 						path, sel.Sel.Name)
+				}
+			case "In":
+				// tok.In(th.Active()): the value a switch heads for, which a choice made by it takes on frame 0. The
+				// motion a switch runs with is the new theme's, so theme.Switch.In(th.Active()) is that motion.
+				if len(call.Args) == 1 && active(call.Args[0]) {
+					if x, ok := sel.X.(*ast.SelectorExpr); !ok || x.Sel.Name != "Switch" {
+						t.Errorf("%s: In(Active()) chooses by the theme a switch heads for; use Token.GetOr, "+
+							"Token.Or or Token.Share", path)
+					}
 				}
 			}
 			return true
@@ -240,5 +260,28 @@ func TestNoCodeChoosesByTheThemeASwitchHeadsFor(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Through a switch between a theme that sets a toast's shadows and one that leaves them, the cards of one frame share
+// the list mixed for it, so a frame makes one list, not one a card.
+func TestToastCardsShareTheShadowsMixedForAFrame(t *testing.T) {
+	l := theme.NewLive(Dark())
+	var kept shadowsKept
+	toastLookIn(l, &kept)
+	l.Use(Dark().With(theme.Set(ToastShadows, []paint.Shadow{{Blur: 4, Color: color.NRGBA{A: 0xc0}}})))
+	mixed := 0
+	for range 120 {
+		l.Step(time.Second / 120)
+		a, b := toastLookIn(l, &kept).shadows, toastLookIn(l, &kept).shadows
+		if len(a) == 0 || &a[0] != &b[0] {
+			t.Fatalf("two cards of one frame cast %v and %v, two lists", a, b)
+		}
+		if s := ToastShadows.Share(l); s > 0 && s < 1 {
+			mixed++
+		}
+	}
+	if mixed == 0 {
+		t.Fatal("the switch mixed no frame")
 	}
 }

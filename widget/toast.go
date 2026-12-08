@@ -141,15 +141,19 @@ func toastLookIn(th *theme.Live, kept *shadowsKept) toastLook {
 		edge:   colorOr(ToastEdge, DialogBorder, th),
 		radius: lengthOr(ToastRadius, CardRadius, th),
 	}
-	l.shadows = ToastShadows.GetOr(th, kept.of(DialogShadow.Get(th), toastShadows))
+	l.shadows = kept.or(th, ToastShadows, kept.of(DialogShadow.Get(th), toastShadows))
 	return l
 }
 
 // shadowsKept keeps the default shadows made from one shadow colour, so a frame makes them only as the colour
-// changes.
+// changes, and the list [shadowsKept.or] last mixed.
 type shadowsKept struct {
 	color   color.NRGBA
 	shadows []paint.Shadow
+	// mixed is the list or last mixed, share of the way from the list from to the token's own.
+	mixed []paint.Shadow
+	share float32
+	from  []paint.Shadow
 }
 
 // of returns the shadows made of c, made by made where c differs from the colour they were last made of.
@@ -159,6 +163,23 @@ func (k *shadowsKept) of(c color.NRGBA, made func(color.NRGBA) []paint.Shadow) [
 	}
 	return k.shadows
 }
+
+// or is t.GetOr(th, fallback). Through a switch between a theme that sets t and one that leaves it, GetOr makes a
+// new list on every read; or keeps it while the share and the fallback stay, so the cards of one frame share one.
+// A share part way moves on every frame, so a list kept is never one from a frame before.
+func (k *shadowsKept) or(th *theme.Live, t theme.Token[[]paint.Shadow], fallback []paint.Shadow) []paint.Shadow {
+	share := t.Share(th)
+	if share <= 0 || share >= 1 {
+		return t.GetOr(th, fallback)
+	}
+	if k.mixed == nil || share != k.share || !sameList(fallback, k.from) {
+		k.mixed, k.share, k.from = t.GetOr(th, fallback), share, fallback
+	}
+	return k.mixed
+}
+
+// sameList reports whether a and b are one list: the same length over the same array.
+func sameList(a, b []paint.Shadow) bool { return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) }
 
 // paintRaised draws a raised card in r: its shadows, the first on top, then its fill and its edge, w wide inside it,
 // with the first shadow and the edge in the fill's op.

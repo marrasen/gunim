@@ -179,6 +179,10 @@ var TextScale = Number("text.scale", 1)
 // ScaleText returns a copy of th with every token declared by [FontSize] or [TextRow] multiplied by s, as for the
 // user's text size setting: it sets [TextScale] to s. The tokens th leaves out stay out, so a size that falls back to
 // another where a theme leaves it, through [Token.Or], keeps falling back. Scaling a scaled theme replaces its scale.
+//
+// In a scope whose theme leaves TextScale out, every size, the ones the scope's theme sets included, takes the scale
+// of the theme around it, and follows it as it changes: a scope keeps to the user's text size. A scope's theme that
+// sets TextScale scales its own sizes by that, as ScaleText applied to it does.
 func ScaleText(th Theme, s float32) Theme { return th.With(Set(TextScale, s)) }
 
 // Number declares a plain number token: a strength, a share, a count.
@@ -312,7 +316,7 @@ func (t Token[T]) Get(l *Live) T {
 			}
 			return t.Get(l.parent)
 		}
-		s = t.slotAt(t.In(l.active))
+		s = t.slotAt(t.target(l.active, l.parent))
 		l.slots[t.key] = s
 	}
 	typed, ok := s.(valuer[T])
@@ -473,6 +477,8 @@ type stepper interface {
 	// parent's moves, without starting over.
 	follow(th Theme, parent *Live, m anim.Motion)
 	moving() bool
+	// scaled reports whether [TextScale] scales the value.
+	scaled() bool
 }
 
 type valuer[T any] interface {
@@ -540,6 +546,8 @@ func (s *slot[T]) jumpTo(v T) {
 
 func (s *slot[T]) moving() bool { return s.a.Active() }
 
+func (s *slot[T]) scaled() bool { return s.token.text }
+
 func (s *slot[T]) value() T {
 	if !s.ok {
 		s.kept, s.ok = s.a.Value(), true
@@ -596,6 +604,8 @@ func (s *blendSlot[T]) jumpTo(v T) {
 
 func (s *blendSlot[T]) moving() bool { return s.p.Active() }
 
+func (s *blendSlot[T]) scaled() bool { return s.token.text }
+
 func (s *blendSlot[T]) value() T {
 	if !s.ok {
 		s.kept, s.ok = s.token.blend(s.from, s.to, min(s.p.Value(), 1)), true
@@ -636,8 +646,7 @@ func (s *setSlot[T]) retarget(th Theme, parent *Live, m anim.Motion) {
 		s.head(1, s.token.target(th, parent), m)
 	case parent != nil:
 		// A scope that leaves the token out heads for the theme around it.
-		p := s.token.setIn(parent)
-		s.head(p.shown(), p.held.value(), m)
+		s.toward(s.token.setIn(parent), m, false)
 	default:
 		// The value held stays, while the share fades, as the value the old theme set.
 		s.share.Animate(0, m)
@@ -655,18 +664,35 @@ func (s *setSlot[T]) head(share float32, v T, m anim.Motion) {
 	s.share.Animate(share, m)
 }
 
-func (s *setSlot[T]) follow(th Theme, parent *Live, m anim.Motion) {
-	if th.hasKey(s.token.key) || parent == nil {
-		return
-	}
-	p := s.token.setIn(parent)
-	if s.shown() < hidden {
+// toward heads for p, the set slot in the theme around a scope: its share, and the value it holds. Where p's share
+// is out of sight, p holds no value a theme set, only the token's default or one long faded, so the value held stays
+// and only the share fades, as it does in a window's own theme. With follow, a held value in sight keeps heading for
+// p's as p's moves, without starting over.
+func (s *setSlot[T]) toward(p *setSlot[T], m anim.Motion, follow bool) {
+	switch {
+	case p.shown() < hidden:
+	case s.shown() < hidden:
 		s.held.jumpTo(p.held.value())
-	} else {
+	case follow:
 		s.held.followTo(p.held.value(), m)
+	default:
+		s.held.moveTo(p.held.value(), m)
 	}
 	s.share.Animate(p.shown(), m)
 }
+
+func (s *setSlot[T]) follow(th Theme, parent *Live, m anim.Motion) {
+	switch {
+	case parent == nil:
+	case th.hasKey(s.token.key):
+		// A size the scope sets follows the text scale around it, as [Live.Step] says.
+		s.held.followTo(s.token.target(th, parent), m)
+	default:
+		s.toward(s.token.setIn(parent), m, true)
+	}
+}
+
+func (s *setSlot[T]) scaled() bool { return s.token.text }
 
 func (s *setSlot[T]) moving() bool { return s.share.Active() || s.held.moving() }
 
@@ -701,11 +727,14 @@ func (t Token[T]) setIn(l *Live) *setSlot[T] {
 // Share returns how far the theme in use, or one around it, sets t: 1 where one does, 0 where none does, and part
 // way through a switch between the two, in step with the switch. A widget that draws a token where a theme sets it,
 // and something of its own where none does, mixes the two by it, so the switch glides. [Token.GetOr] does that for
-// a value of the token's own type. A token made by [Fixed] is set everywhere, and the zero Token nowhere.
+// a value of the token's own type. A token made by [Fixed] is set everywhere, and the zero Token nowhere. A token
+// made by [Token.Or] is set where either of its tokens is: its share is 0 just where GetOr gives the fallback passed.
 func (t Token[T]) Share(l *Live) float32 {
 	switch {
 	case t.or != nil:
-		return t.or.t.Share(l)
+		// Set where either is, so a share of 0 is where GetOr gives the fallback it is passed.
+		a, b := t.or.t.Share(l), t.or.fallback.Share(l)
+		return 1 - (1-a)*(1-b)
 	case t.fixed:
 		return 1
 	case l == nil || t.key == "":
@@ -803,13 +832,17 @@ func (l *Live) Use(th Theme) {
 // moving. The engine calls it once a frame.
 //
 // In a scope, a token the scope's theme leaves out follows the value
-// around it until it gets there, then reads straight through again.
+// around it until it gets there, then reads straight through again. A
+// size declared by [FontSize] or [TextRow] that the scope's theme sets
+// follows the [TextScale] around it, where the scope's theme leaves
+// that out, so a scope keeps to the user's text size.
 func (l *Live) Step(dt time.Duration) bool {
 	moving := false
 	m := l.motion(l.active)
+	followScale := l.parent != nil && !l.active.hasKey(TextScale.key)
 	for key, s := range l.slots {
 		inherited := l.parent != nil && !l.active.hasKey(key)
-		if inherited {
+		if inherited || followScale && s.scaled() {
 			s.follow(l.active, l.parent, m)
 		}
 		if s.step(dt) {
