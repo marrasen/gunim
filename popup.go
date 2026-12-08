@@ -344,7 +344,9 @@ func (u *UI) framePopups(f Frame) {
 func (u *UI) framePopup(s *surface, f Frame) {
 	opener := s.root.opener
 	f = u.popupFrame(s, f)
+	zoomed := false
 	if s.dw != nil && s.zoom != u.zoom {
+		zoomed = true
 		setZoom(s.dw, u.zoom)
 		// Place the window again at the new zoom
 		s.zoom, s.size = u.zoom, geom.Size{}
@@ -399,6 +401,13 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			s.size, s.anchor = size, anchor
 		}
 	case size != s.size || anchor != s.anchor:
+		if s.inFlight && !zoomed {
+			// The window shows the frame in flight until it reports it shown. Placed now, it would show that
+			// frame at the new size and place, cut short or with room it never drew. This frame goes to scratch,
+			// and the next places the window and presents the frame drawn for it together. A window given a new
+			// zoom is placed at once, as its old place no longer holds at the new zoom.
+			break
+		}
 		if !u.placePopup(s, anchor, size) {
 			return
 		}
