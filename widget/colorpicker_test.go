@@ -341,7 +341,7 @@ func TestTabsWithAnInsetStartTheirTitlesThere(t *testing.T) {
 	tabs.Inset = ControlHeight
 	_, run := stage(t, &frame{child: tabs, size: geom.Sz(400, 100)})
 	run(1)
-	if got, want := tabs.spans[0][0]+TabPadding.Default(), ControlHeight.Default(); got != want {
+	if got, want := tabs.spans[0][0]+TabPadding.Default().Left, ControlHeight.Default(); got != want {
 		t.Fatalf("the first title's words start at %v, want %v", got, want)
 	}
 }

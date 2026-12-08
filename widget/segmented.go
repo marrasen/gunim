@@ -10,6 +10,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -21,9 +22,32 @@ var (
 	SegmentedPadding = theme.Length("segmented.padding", 12)
 	// SegmentedTrack fills the track the options sit in, a shade apart from a card or the window behind it.
 	SegmentedTrack = theme.Color("segmented.track", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
+	// SegmentedTrackRadius rounds the track, and SegmentedPillRadius the pill on the chosen option. Each is held to
+	// half the height it rounds, so the default, 999, makes a pill.
+	SegmentedTrackRadius = theme.Length("segmented.track.radius", 999)
+	SegmentedPillRadius  = theme.Length("segmented.pill.radius", 999)
+	// SegmentedInset is the room between the track's edge and the options, and so round the pill.
+	SegmentedInset = theme.Length("segmented.inset", 2)
+	// SegmentedPill fills the pill where a theme sets it, and else it is [Accent].
+	SegmentedPill = theme.Color("segmented.pill", color.NRGBA{R: 0x4f, G: 0x8c, B: 0xff, A: 0xff})
+	// SegmentedEdge is a 1 px ring just inside the track, SegmentedPillEdge one just inside the pill, and
+	// SegmentedPillShadow the small shadow the pill casts. Each is clear, and so left out, by default.
+	SegmentedEdge       = theme.Color("segmented.edge", color.NRGBA{})
+	SegmentedPillEdge   = theme.Color("segmented.pill.edge", color.NRGBA{})
+	SegmentedPillShadow = theme.Color("segmented.pill.shadow", color.NRGBA{})
+	// SegmentedInk colours the options off the pill where a theme sets it, and else they are [Placeholder].
+	// SegmentedSelectedInk colours the option on the pill where a theme sets it, and else it is [ButtonStrongInk].
+	SegmentedInk         = theme.Foreground("segmented.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	SegmentedSelectedInk = theme.Foreground("segmented.ink.selected", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	// SegmentedSelectedFont is the face of the option on the pill. Unset, it is [MediumFont], or [Font] where a
+	// theme sets Font and leaves MediumFont, as a button's label is. The others are in [Font]. Each option takes the
+	// room of the wider of the two, so the options keep their places as the pill moves.
+	SegmentedSelectedFont = theme.Choice[*text.Face]("segmented.font.selected", nil)
 )
 
 // Segmented is a row of options in a rounded track, one of them chosen, with a pill that springs to the chosen one.
+// The option under the pill reads in [SegmentedSelectedFont] and [SegmentedSelectedInk], fading in as the pill
+// arrives. The tokens make a bright pill, or a quiet desktop one: a grey pill with a ring and a small shadow.
 //
 // A click on an option chooses it. With focus, Left and Right choose the option beside the chosen one, and Home and
 // End the first and the last. Disabled, it fades faint and takes no clicks or keys. Every option is as wide as the widest,
@@ -51,14 +75,18 @@ type Segmented struct {
 	pill *anim.Float
 	// hot is the option under the pointer, or -1, and glow how far each
 	// option's label has lit, fading in under the pointer and out after.
-	hot    int
-	glow   []*anim.Float
-	click  Clicker
-	shaped []shapedText
-	ell    shapedText
+	hot   int
+	glow  []*anim.Float
+	click Clicker
+	// shaped and shapedOn hold each label in [Font] and in [SegmentedSelectedFont], and ell and ellOn the ellipsis
+	// a cut label ends in.
+	shaped, shapedOn []shapedText
+	ell, ellOn       shapedText
 	// width is each option's width, and size the control's, from the last layout. With Fit, lefts holds each
-	// option's left edge, and one more for the right edge of the last.
+	// option's left edge, and one more for the right edge of the last. inset is [SegmentedInset], where the first
+	// option starts.
 	width float32
+	inset float32
 	size  geom.Size
 	lefts []float32
 }
@@ -110,10 +138,10 @@ func (s *Segmented) at(x float32) int {
 		}
 		return -1
 	}
-	if s.width <= 0 || x < 0 {
+	if s.width <= 0 || x < s.inset {
 		return -1
 	}
-	if i := int(x / s.width); i < s.Len() {
+	if i := int((x - s.inset) / s.width); i < s.Len() {
 		return i
 	}
 	return -1
@@ -213,7 +241,9 @@ func (s *Segmented) iconSize(th *theme.Live) float32 {
 func (s *Segmented) content(i int, th *theme.Live) float32 {
 	w := float32(0)
 	if l := s.label(i); l != "" {
-		w = s.shaped[i].shape(faceIn(Font, th), l, TextSize.Get(th)).Advance
+		size := TextSize.Get(th)
+		w = max(s.shaped[i].shape(faceIn(Font, th), l, size).Advance,
+			s.shapedOn[i].shape(widgetFace(noFace, SegmentedSelectedFont, th), l, size).Advance)
 	}
 	if s.icon(i) != nil {
 		if w > 0 {
@@ -233,7 +263,9 @@ func (s *Segmented) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 	n := s.Len()
 	if len(s.shaped) != n {
 		s.shaped = make([]shapedText, n)
+		s.shapedOn = make([]shapedText, n)
 	}
+	s.inset = SegmentedInset.Get(th)
 	for len(s.glow) < n {
 		g := anim.NewFloat(0)
 		s.glow = append(s.glow, g)
@@ -253,15 +285,15 @@ func (s *Segmented) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 		for i := range n {
 			total += s.content(i, th) + 2*SegmentedPadding.Get(th)
 		}
-		s.size = c.Constrain(geom.Sz(total, SegmentedHeight.Get(th)))
+		s.size = c.Constrain(geom.Sz(total+2*s.inset, SegmentedHeight.Get(th)))
 		s.fit(s.size.W, th)
 		return s.size
 	}
-	s.size = c.Constrain(geom.Sz(s.width*float32(n), SegmentedHeight.Get(th)))
+	s.size = c.Constrain(geom.Sz(s.width*float32(n)+2*s.inset, SegmentedHeight.Get(th)))
 	// Given another width, the options share it: squeezed into less room,
 	// or spread across more, never past the track.
 	if n > 0 {
-		s.width = s.size.W / float32(n)
+		s.width = max(0, s.size.W-2*s.inset) / float32(n)
 	}
 	return s.size
 }
@@ -269,6 +301,7 @@ func (s *Segmented) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 // fit sets each option's left edge, with Fit, for a control w wide: each option as wide as its own content, every
 // option's share of the room left over, or short of it, the same.
 func (s *Segmented) fit(w float32, th *theme.Live) {
+	w -= 2 * s.inset
 	n := s.Len()
 	s.lefts = s.lefts[:0]
 	total := float32(0)
@@ -279,7 +312,7 @@ func (s *Segmented) fit(w float32, th *theme.Live) {
 	if n > 0 {
 		extra = (w - total) / float32(n)
 	}
-	x := float32(0)
+	x := s.inset
 	for i := range n {
 		s.lefts = append(s.lefts, x)
 		x += max(0, s.content(i, th)+2*SegmentedPadding.Get(th)+extra)
@@ -291,7 +324,7 @@ func (s *Segmented) fit(w float32, th *theme.Live) {
 // the edge and width part way between theirs.
 func (s *Segmented) span(at float32) (x, w float32) {
 	if !s.Fit || len(s.lefts) != s.Len()+1 {
-		return at * s.width, s.width
+		return s.inset + at*s.width, s.width
 	}
 	n := s.Len()
 	i := int(max(0, min(at, float32(n-1))))
@@ -308,30 +341,44 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	th := f.Theme
 	h := box.H
 	track := geom.Rect{Max: box.Point()}
-	s.paintRing(p, track, h/2, th)
+	radius := min(SegmentedTrackRadius.Get(th), h/2)
+	// The track and its ring only fade, so they stay on whole pixels as the pill moves.
+	unstill := p.Still()
+	s.paintRing(p, track, radius, th)
 	fill := SegmentedTrack.Get(th)
 	if s.Track.Key() != "" {
 		fill = s.Track.Get(th)
 	}
-	p.RRect(track, h/2, paint.Solid(fill))
-	s.paintGlow(p, track, h/2, th)
+	p.DrawRRect(paint.RRectOp{Rect: track, Radius: radius, Fill: paint.Solid(fill), Inset: insetRing(SegmentedEdge.Get(th))})
+	unstill()
+	s.paintGlow(p, track, radius, th)
 	// The options share the box Paint is given, which a parent may have
 	// squeezed since layout.
 	n := s.Len()
 	if n == 0 {
 		return
 	}
-	s.width = box.W / float32(n)
+	s.inset = SegmentedInset.Get(th)
+	s.width = max(0, box.W-2*s.inset) / float32(n)
 	if s.Fit {
 		s.fit(box.W, th)
 	}
 	at := s.pill.Value()
 	px, pw := s.span(at)
-	p.RRect(geom.Rc(px+2, 2, max(0, pw-4), max(0, h-4)), max(0, h-4)/2, paint.Solid(Accent.Get(th)))
+	ph := max(0, h-2*s.inset)
+	pill := paint.RRectOp{Rect: geom.Rc(px, s.inset, max(0, pw), ph), Radius: min(SegmentedPillRadius.Get(th), ph/2),
+		Fill: paint.Solid(setOr(SegmentedPill, th, Accent.Get(th))), Inset: insetRing(SegmentedPillEdge.Get(th))}
+	if sh := SegmentedPillShadow.Get(th); sh.A > 0 {
+		pill.Shadow = paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: sh}
+	}
+	// The pill slides along and keeps its rows: only its ends glide.
+	unstill = p.StillY()
+	p.DrawRRect(pill)
+	unstill()
 
-	faint, strong := Placeholder.Get(th), ButtonStrongInk.Get(th)
+	faint, strong := setOr(SegmentedInk, th, Placeholder.Get(th)), setOr(SegmentedSelectedInk, th, ButtonStrongInk.Get(th))
 	for i := range n {
-		// The option the pill is on reads on the pill; the one under the pointer lights up.
+		// The option the pill is on reads on the pill, in its face; the one under the pointer lights up.
 		near := 1 - min(max(at-float32(i), float32(i)-at), 1)
 		ink := faint
 		if i < len(s.glow) {
@@ -351,11 +398,33 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 			x += size + IconGap.Get(th)
 			room -= size + IconGap.Get(th)
 		}
-		if l := s.label(i); l != "" {
-			run := fitRun(s.shaped[i].run, &s.ell, room)
-			run.Paint(p, geom.Pt(x, (h-run.Height())/2), ink)
+		if s.label(i) == "" {
+			continue
+		}
+		// Both faces sit centred in the room of the wider; where the two are one face, it shows whole.
+		words := max(s.shaped[i].run.Advance, s.shapedOn[i].run.Advance)
+		off, on := 1-near, near
+		if s.shaped[i].face == s.shapedOn[i].face {
+			off, on = 1, 0
+		}
+		for _, r := range [2]struct {
+			run  text.Run
+			show float32
+		}{{fitRun(s.shaped[i].run, &s.ell, room), off}, {fitRun(s.shapedOn[i].run, &s.ellOn, room), on}} {
+			if c := fadedBy(ink, r.show); c.A > 0 {
+				r.run.Paint(p, geom.Pt(x+max(0, min(words, room)-r.run.Advance)/2, (h-r.run.Height())/2), c)
+			}
 		}
 	}
+}
+
+// insetRing returns the inset shadows that draw a 1 px ring of c just inside a shape, as CSS's inset box-shadow, or none
+// for a clear c.
+func insetRing(c color.NRGBA) [2]paint.Shadow {
+	if c.A == 0 {
+		return [2]paint.Shadow{}
+	}
+	return [2]paint.Shadow{{Spread: 1, Color: c}}
 }
 
 // Access implements [gunim.Accessible]: a group with a button for each option, the chosen one checked.

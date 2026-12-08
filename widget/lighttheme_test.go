@@ -42,6 +42,12 @@ var bothThemes = map[string]bool{
 	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
 	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
 	"radio.tile.ink.chosen": true,
+	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
+	// them, and its rings and shadow, which are clear unless a theme sets them.
+	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
+	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
+	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
+	"tab.rule": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
