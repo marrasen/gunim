@@ -176,13 +176,11 @@ func sheetSpecimen() specimen {
 		return sized(row(12, i, label(s, ink), sp, small(hint, inkQuiet)).Grow(sp, 1), sw-32, 40)
 	}
 	rowOf := func(ic *icon.Icon, s, hint string) gunim.Node { return tinted(ic, s, hint, widget.Ink, inkSoft) }
-	// The sheet sets its title in from the edge, and its body at the edge: an app pads its rows.
+	// The sheet lines its body up with its title.
 	rows := func(kids ...gunim.Node) gunim.Node {
 		c := col(0, kids...)
 		c.Cross = widget.CrossStretch
-		b := widget.NewBox(c)
-		b.Padding = theme.Fixed(geom.Insets{Top: 0, Right: 16, Bottom: 12, Left: 16})
-		return b
+		return c
 	}
 	list := func() gunim.Node {
 		return rows(
@@ -224,16 +222,15 @@ func drawerSpecimen() specimen {
 	}
 	build := func(open bool) func() gunim.Node {
 		return func() gunim.Node {
-			panel := widget.NewBox(col(12,
-				strong("Members", 13),
+			panel := widget.NewBox(col(16,
 				member("Anna Berg", "Host"),
 				member("Johan Ek", "Can type"),
 				member("Sara Lind", "Watching"),
 			))
-			panel.Padding = theme.Fixed(geom.Insets{Top: 16, Right: 16, Bottom: 16, Left: 16})
-			panel.Fill = theme.Fixed(cSide)
+			panel.Padding = theme.Fixed(geom.Insets{Top: 14, Right: 16, Bottom: 16, Left: 16})
 			d := widget.NewDrawer(backdrop("Anna Berg joined 2 minutes ago.", "3 windows are shared.", "The relay is in Stockholm."), panel)
 			d.Width = theme.Fixed[float32](220)
+			d.Title, d.Count = "Members", "3"
 			if open {
 				d.SetOpen(true, nil)
 			}

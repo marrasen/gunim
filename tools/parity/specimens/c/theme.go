@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
@@ -119,6 +120,19 @@ func appTheme() theme.Theme {
 		theme.Set(widget.DialogFill, cDialog),
 		theme.Set(widget.DialogBorder, cMenuLine),
 		theme.Set(widget.DialogShadow, rgba(0, 0, 0, 0.5)),
+		theme.Set(widget.DialogShadows, []paint.Shadow{
+			{Offset: geom.Pt(0, 2), Blur: 6, Color: rgba(0, 0, 0, 0.3)},
+			{Offset: geom.Pt(0, 16), Blur: 48, Color: rgba(0, 0, 0, 0.5)},
+		}),
+		theme.Set(widget.DialogCloseInk, cInk3),
+		theme.Set(widget.DialogDangerTint, rgba(239, 91, 82, 0.14)),
+		theme.Set(widget.SheetFill, cDialog),
+		theme.Set(widget.SheetEdge, cMenuLine),
+		theme.Set(widget.SheetShadow, paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: rgba(0, 0, 0, 0.4)}),
+		theme.Set(widget.DrawerFill, cSide),
+		theme.Set(widget.DrawerEdge, cLine),
+		theme.Set(widget.DrawerCountFill, rgba(255, 255, 255, 0.06)),
+		theme.Set(widget.DrawerCountInk, cInk2),
 		theme.Set(widget.Scrim, rgba(0, 0, 0, 0.5)),
 		// A plain dim scrim, as the HTML has. The blur also costs the dev box's software renderer seconds a frame,
 		// past the 2 s a shot waits.
