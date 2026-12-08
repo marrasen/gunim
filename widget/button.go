@@ -91,6 +91,8 @@ type Button struct {
 	text    shapedText
 	// self is the node the button sends from, when it is part of a larger one.
 	self gunim.Node
+	// tool says the button is one of a [Toolbar]'s: [ToolbarButtonSize] high, and lit by its fill alone.
+	tool bool
 	ell  shapedText
 	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
 	// most lines the last layout had height for, 0 for no limit.
@@ -261,6 +263,8 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 				h = max(h, para.Size.H+2*pad)
 			}
 		}
+	case b.tool:
+		// Square at the toolbar's size, with the icon at its own.
 	case b.IconSize.Key() != "":
 		w = b.iconSize(th) + 2*IconPadding.Get(th)
 		h = w
@@ -333,22 +337,35 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)
 	}
 	restFill, hoverFill := mix(fromRest, rest), mix(fromHover, hover)
-	if b.Ghost {
+	// A plain button in a toolbar lights by its fill alone, and its fill deepens as it is pressed.
+	flat := b.tool && b.is == ButtonPlain && b.was == ButtonPlain
+	ghost := b.Ghost || flat
+	if flat {
+		hoverFill = fieldColor(ToolbarButtonHover, th, toolHover)
+	}
+	if ghost {
 		restFill = hoverFill
 		restFill.A = 0
 	}
 	open := min(max(b.open.Value(), 0), 1)
 	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
 	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, max(lit, open))
+	if flat {
+		fill = anim.Mix(anim.ColorCodec, fill, fieldColor(ToolbarButtonPress, th, toolPress), clamp01(b.squash.Value()))
+	}
 	faint := 1 - 0.6*min(max(b.dim.Value(), 0), 1)
 	fill.A = uint8(float32(fill.A) * faint)
 	// While its popup shows, the edge turns to the accent: the button's open look.
 	edge := anim.Mix(anim.ColorCodec, mix(fromEdge, edgeTok), Accent.Get(th), open)
-	if b.Ghost {
+	switch {
+	case flat:
+		// The open look keeps its accent line; the plain edge stays off.
+		edge = paint.Faded(Accent.Get(th), open)
+	case b.Ghost:
 		edge = paint.Faded(edge, clamp01(max(lit, open)))
 	}
 	edge = paint.Faded(edge, faint)
-	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !b.Ghost {
+	if shadow := ButtonShadow.Get(th); shadow.A > 0 && !ghost {
 		// Cast down and to the right, and pressed into it while held.
 		off := 4 * (1 - min(max(b.squash.Value(), 0), 1))
 		shadow.A = uint8(float32(shadow.A) * faint)
@@ -413,6 +430,9 @@ func (b *Button) iconSize(th *theme.Live) float32 {
 
 // height, padding and radius are the button's height, the room at its ends and its corners, at its size.
 func (b *Button) height(th *theme.Live) float32 {
+	if b.tool {
+		return ToolbarButtonSize.Get(th)
+	}
 	if b.Small {
 		return ButtonSmallHeight.Get(th)
 	}

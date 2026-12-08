@@ -66,6 +66,9 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
+	// badge, which follows ButtonDangerFill unless a theme sets it.
+	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

@@ -354,7 +354,9 @@ func (r *msgRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	// The toolbar shows under the pointer, and gives way to the menu.
 	if h := min(r.hover.Value(), 1); h > 0.01 && r.showsTools() && r.menu == nil {
 		tools := kids.At(kids.Len() - 1)
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: r.toolsAt, Max: r.toolsAt.Add(tools.Size().Point())}, Opacity: h})()
+		// The bounds reach past the toolbar, so its shadows show.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: r.toolsAt, Max: r.toolsAt.Add(tools.Size().Point())}.Inset(geom.Uniform(-24)),
+			Opacity: h})()
 		tools.Paint(p)
 	}
 }

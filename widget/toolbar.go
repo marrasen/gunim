@@ -4,6 +4,7 @@ import (
 	"image/color"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
@@ -11,25 +12,70 @@ import (
 
 // Toolbar tokens.
 var (
-	ToolbarFill    = theme.Color("toolbar.fill", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3b, A: 0xff})
-	ToolbarBorder  = theme.Color("toolbar.border", color.NRGBA{R: 0x3f, G: 0x46, B: 0x57, A: 0xff})
-	ToolbarShadow  = theme.Color("toolbar.shadow", color.NRGBA{A: 0x70})
+	ToolbarFill   = theme.Color("toolbar.fill", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3b, A: 0xff})
+	ToolbarBorder = theme.Color("toolbar.border", color.NRGBA{R: 0x3f, G: 0x46, B: 0x57, A: 0xff})
+	// ToolbarShadow is the colour of the shadows a toolbar casts where the theme leaves [ToolbarShadows].
+	ToolbarShadow = theme.Color("toolbar.shadow", color.NRGBA{A: 0x70})
+	// ToolbarShadows are the shadows under a toolbar, the first on top, as CSS lists them. Unset, they are a soft
+	// shadow 6 down and a close one 1 down, in [ToolbarShadow].
+	ToolbarShadows = theme.Blended("toolbar.shadows", toolbarShadows(color.NRGBA{A: 0x70}), mixShadows)
 	ToolbarRadius  = theme.Length("toolbar.radius", 8)
 	ToolbarPadding = theme.Insets("toolbar.padding", geom.Uniform(2))
 	ToolbarGap     = theme.Length("toolbar.gap", 0)
+	// ToolbarButtonSize is the height of a toolbar's buttons, and the width of one with an icon and no label. The
+	// touch kit makes it 48.
+	ToolbarButtonSize = theme.TextRow("toolbar.button.size", 32)
+	// ToolbarButtonHover fills a toolbar's button under the pointer, and ToolbarButtonPress while it is held. Unset,
+	// they are [Ink] 8% and 12% of the way from [ToolbarFill].
+	ToolbarButtonHover = theme.Color("toolbar.button.hover", color.NRGBA{R: 0x37, G: 0x3c, B: 0x48, A: 0xff})
+	ToolbarButtonPress = theme.Color("toolbar.button.press", color.NRGBA{R: 0x3e, G: 0x43, B: 0x4f, A: 0xff})
 )
 
-// Toolbar is a small floating strip of buttons on a raised surface, such as the actions that show over a message
-// under the pointer. It casts a shadow and holds its items in a row, each at its own size.
-//
-// The motion and the keys are its buttons': each lights under the pointer and squashes as it is pressed, and Tab
-// reaches each in turn, Space or Enter pressing it.
-type Toolbar struct {
-	row *Flex
+// toolbarShadows is the shadows a toolbar casts where the theme leaves [ToolbarShadows], in shadow.
+func toolbarShadows(shadow color.NRGBA) []paint.Shadow {
+	near := shadow
+	near.A = uint8(float32(shadow.A)*0.5 + 0.5)
+	return []paint.Shadow{
+		{Offset: geom.Pt(0, 6), Blur: 16, Color: shadow},
+		{Offset: geom.Pt(0, 1), Blur: 3, Color: near},
+	}
 }
+
+// toolHover and toolPress are a toolbar button's fills under the pointer and held, made from the toolbar's fill and
+// [Ink] where the theme leaves their tokens unset.
+func toolHover(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, ToolbarFill.Get(th), Ink.Get(th), 0.08)
+}
+
+func toolPress(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, ToolbarFill.Get(th), Ink.Get(th), 0.12)
+}
+
+// Toolbar is a small floating strip of buttons on a raised surface, such as the actions that show over a message
+// under the pointer. It casts its shadows and holds its items in a row, each at its own size.
+//
+// Its buttons, the [Button]s and [IconButton]s among its items, are [ToolbarButtonSize] high. A plain one lights by
+// its fill alone, with no edge: [ToolbarButtonHover] under the pointer, deepening to [ToolbarButtonPress] as it is
+// pressed and squashed. Tab reaches each in turn, Space or Enter pressing it.
+type Toolbar struct {
+	row     *Flex
+	shadows shadowsKept
+}
+
+// toolButton is a button a toolbar can take as one of its own.
+type toolButton interface {
+	button() *Button
+}
+
+func (b *Button) button() *Button { return b }
 
 // NewToolbar returns a toolbar holding items in a row.
 func NewToolbar(items ...gunim.Node) *Toolbar {
+	for _, it := range items {
+		if b, ok := it.(toolButton); ok {
+			b.button().tool = true
+		}
+	}
 	row := Row(items...)
 	row.Gap, row.Cross = ToolbarGap, CrossCenter
 	return &Toolbar{row: row}
@@ -43,12 +89,14 @@ func (t *Toolbar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	return inset(gunim.Loose(c.Max), ToolbarPadding.Get(f.Theme), kids)
 }
 
-// Paint implements [gunim.Node].
+// Paint implements [gunim.Node]: the shadows, the fill and its edge in one op, then the items.
 func (t *Toolbar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	r, radius := geom.Rect{Max: box.Point()}, ToolbarRadius.Get(th)
-	p.ShadowRRect(r, radius, paint.Solid(ToolbarFill.Get(th)),
-		paint.Shadow{Offset: geom.Pt(0, 2), Blur: 6, Color: ToolbarShadow.Get(th)})
-	p.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: ToolbarBorder.Get(th)})
+	shadows := t.shadows.of(ToolbarShadow.Get(th), toolbarShadows)
+	if th.Sets(ToolbarShadows.Key()) {
+		shadows = ToolbarShadows.Get(th)
+	}
+	paintRaised(p, geom.Rect{Max: box.Point()}, ToolbarRadius.Get(th), ToolbarFill.Get(th), ToolbarBorder.Get(th), 1,
+		shadows)
 	kids.At(0).Paint(p)
 }
