@@ -359,3 +359,44 @@ func TestALabelsSelectionEndsWithAWrappedLine(t *testing.T) {
 		t.Fatalf("past the wrapped line the selection reaches %v, want %v", got, want)
 	}
 }
+
+// Enter or Space presses a link as a click does: its ink darkens toward the press ink over the first frames, with
+// the underline shown, and then lets go back to rest. A key held down follows the link once.
+func TestAKeyPressesALinkFrameByFrame(t *testing.T) {
+	l := NewLink("Show 12 more")
+	l.OnClick = Sends(followed{})
+	w, run := stage(t, &frame{child: topRow(l), size: geom.Sz(400, 40)})
+	tab(w, run, 0)
+	run(30)
+	look := func() (color.NRGBA, uint8) { return linkLook(t, painted(l, l.box)) }
+	press := LinkColor(nil, false, 0, 1)
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	w.Input(input.KeyPress{Key: input.KeyEnter, Repeat: true})
+	gap, deepest, darkening := colorGap(LinkInk.Default(), press), 1<<20, true
+	for f := range 60 {
+		run(1)
+		ink, under := look()
+		g := colorGap(ink, press)
+		switch {
+		case darkening && g <= gap:
+			if under == 0 {
+				t.Fatalf("frame %d of the key's press, the link shows no underline", f+1)
+			}
+		case darkening:
+			darkening = false
+		case g < gap-2:
+			t.Fatalf("frame %d after the key let go, the link went back toward its press ink, %d to %d", f+1, gap, g)
+		}
+		deepest = min(deepest, g)
+		gap = g
+	}
+	if full := colorGap(LinkInk.Default(), press); deepest > full/2 {
+		t.Fatalf("the key pressed the link at most to %d of %d off its press ink: it barely showed", deepest, full)
+	}
+	if ink, under := look(); ink != LinkInk.Default() || under != 0 {
+		t.Fatalf("after the key's press the link rests at %v with an underline of %d", ink, under)
+	}
+	if got := sent(w); len(got) != 1 {
+		t.Fatalf("Enter, held, sent %v, want the link's intent once", got)
+	}
+}
