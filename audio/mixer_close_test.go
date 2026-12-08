@@ -434,7 +434,8 @@ func TestDoneClosesWhenTheMixerIsDroppedAfterTheEndIsMixed(t *testing.T) {
 	for round := range 20 {
 		done := endedInADroppedMixer()
 		runtime.GC()
-		if !soon(done) {
+		// nil: the test holds no voice, as the dropped mixer's is the one it checks.
+		if !soon(nil, done) {
 			t.Fatalf("round %d: a sound's end was mixed, then the mixer was dropped, and Done stays open", round)
 		}
 	}
