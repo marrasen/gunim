@@ -395,3 +395,52 @@ func TestASectionPaintsInsideItsBox(t *testing.T) {
 	}
 	t.Fatal("drew no title")
 }
+
+// Tab and a click into the body as it starts to shut leave the keyboard there for one frame at most: on every frame
+// after, at zoom 1 and 1.5, it is on the header, and Space shuts or opens the section, leaving the checkbox as it was.
+func TestTheKeyboardLeavesASectionsBodyAsItShuts(t *testing.T) {
+	for _, zoom := range []float32{1, 1.5} {
+		for _, how := range []string{"Tab", "click"} {
+			st := stageSection(t, zoom, theme.Theme{})
+			tab(st.w, st.run, 0)
+			key(st.w, st.run, input.KeySpace, 0)
+			if st.s.Open() {
+				t.Fatalf("zoom %v: Space left the body open", zoom)
+			}
+			if how == "Tab" {
+				tab(st.w, st.run, 0)
+			} else {
+				box := st.bounds(t, st.tick)
+				click(st.w, box.Min.X+8, box.Center().Y)
+				st.run(1)
+			}
+			for i := range 60 {
+				st.run(1)
+				if f := st.focused(t); f != gunim.Node(st.s.head) {
+					t.Fatalf("zoom %v: %s while shutting, frame %d: the keyboard is on %T, want the header", zoom, how, i, f)
+				}
+			}
+			ticked := st.tick.Checked()
+			key(st.w, st.run, input.KeySpace, 0)
+			if !st.s.Open() || st.tick.Checked() != ticked {
+				t.Fatalf("zoom %v: %s: Space after the shut: section open %v, checkbox flipped %v",
+					zoom, how, st.s.Open(), st.tick.Checked() != ticked)
+			}
+		}
+	}
+}
+
+// With no limit on its width, a section is as wide as its body stands out, and the body keeps its own width.
+func TestASectionWithNoLimitTakesItsBodysWidth(t *testing.T) {
+	body := newSpot(300, 20)
+	s := NewSection("A", body, true)
+	_, run := stage(t, &frame{child: Row(s), size: geom.Sz(600, 200)})
+	run(2)
+	lead := s.head.lead(theme.NewLive(Dark()))
+	if body.box.W != 300 {
+		t.Fatalf("the body is laid out %v wide, want its own 300", body.box.W)
+	}
+	if s.head.size.W != lead+300 {
+		t.Fatalf("the header is %v wide, want across the body to %v", s.head.size.W, lead+300)
+	}
+}

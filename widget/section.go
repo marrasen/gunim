@@ -112,20 +112,39 @@ func (s *Section) flip(u *gunim.UI) {
 func (s *Section) Children() []gunim.Node { return []gunim.Node{s.head, s.fold} }
 
 // Layout implements [gunim.Node]: the header row across the top, and the body under it, as far open as the fold is.
+// Bounded, the section is as wide as the room. Unbounded, it is as wide as the header or the body, the wider. While
+// the body is shut or shutting, the keyboard stays out of it: on any frame it is found inside, it goes to the header.
 func (s *Section) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	s.follow(th)
-	hk := kids.Of(s.head)
-	hs := hk.Layout(gunim.Constraints{Min: geom.Sz(c.Min.W, 0), Max: geom.Sz(c.Max.W, 0)})
-	hk.Place(geom.Point{})
-	w := max(hs.W, c.Min.W)
+	if u := f.UI(); u != nil && !s.fold.Open() && u.HasFocus(s.fold) {
+		u.Focus(s.head)
+	}
 	indent := SectionIndent.Get(th)
 	if indent <= 0 {
 		indent = s.head.lead(th)
 	}
-	indent = min(indent, w)
-	fk := kids.Of(s.fold)
-	fs := fk.Layout(gunim.Constraints{Min: geom.Sz(w-indent, 0), Max: geom.Sz(w-indent, 0)})
+	hk, fk := kids.Of(s.head), kids.Of(s.fold)
+	var hs, fs geom.Size
+	var w float32
+	if c.Max.W > 0 {
+		hs = hk.Layout(gunim.Constraints{Min: geom.Sz(c.Min.W, 0), Max: geom.Sz(c.Max.W, 0)})
+		w = max(hs.W, c.Min.W)
+		indent = min(indent, w)
+		fs = fk.Layout(gunim.Constraints{Min: geom.Sz(w-indent, 0), Max: geom.Sz(w-indent, 0)})
+	} else {
+		// With no limit, the body takes its own width, and the header stretches across the wider of the two.
+		fs = fk.Layout(gunim.Constraints{Min: geom.Sz(max(c.Min.W-indent, 0), 0)})
+		hs = hk.Layout(gunim.Constraints{Min: geom.Sz(c.Min.W, 0)})
+		w = max(hs.W, indent+fs.W, c.Min.W)
+		if hs.W < w {
+			hs = hk.Layout(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, 0)})
+		}
+		if indent+fs.W < w {
+			fs = fk.Layout(gunim.Constraints{Min: geom.Sz(w-indent, 0), Max: geom.Sz(w-indent, 0)})
+		}
+	}
+	hk.Place(geom.Point{})
 	fk.Place(geom.Pt(indent, hs.H))
 	return c.Constrain(geom.Sz(w, hs.H+fs.H))
 }
