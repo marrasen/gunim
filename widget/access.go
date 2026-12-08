@@ -139,17 +139,18 @@ func (s *Switch) AccessAct(r access.Request, u *gunim.UI) bool {
 	return true
 }
 
-// Access implements [gunim.Accessible]. The slider is named by its Label, the row it is in, or its tooltip.
+// Access implements [gunim.Accessible]. The slider is named by its Label, the row it is in, or its tooltip, and its
+// value reads as the row's readout shows it, or as Format writes it.
 func (s *Slider) Access() access.Info {
 	name := s.Label
-	if name == "" {
-		name = s.row
+	if name == "" && s.row != nil {
+		name = s.row.Label
 	}
 	return s.accessHeld(access.Info{
 		Role:  access.RoleSlider,
 		Name:  s.accessName(name),
 		State: s.accessState(),
-		Value: strconv.FormatFloat(float64(s.value), 'g', 4, 32),
+		Value: s.valueText(),
 		Range: &access.Range{Min: float64(s.Min), Max: float64(s.Max), Value: float64(s.value), Step: float64(s.Snap)},
 	})
 }
@@ -242,9 +243,11 @@ func (d *Dropdown) AccessAct(r access.Request, u *gunim.UI) bool {
 // entry, the highlighted one active, each where it shows: a row
 // scrolled out of sight has no bounds. An item says whether it is ticked
 // or greyed out, and the shortcut beside it as its description, as the
-// command palette's rows do; a caption is a label.
+// command palette's rows do; a caption is a label. An item reads once, as
+// its label: a lead beside it, such as an avatar of the person it names,
+// says nothing of its own.
 func (m *Menu) Access() access.Info {
-	info := access.Info{Role: access.RoleMenu, Active: m.hot + 1}
+	info := access.Info{Role: access.RoleMenu, Active: m.hot + 1, Leaf: true}
 	// The rows show inside the card's padding, scrolled where they are
 	// taller than it.
 	rows := geom.Rect{Min: geom.Pt(m.card.Min.X, m.card.Min.Y+m.pad), Max: geom.Pt(m.card.Max.X, m.card.Max.Y-m.pad)}
@@ -316,13 +319,39 @@ func (d *Dialog) Access() access.Info {
 // Access implements [gunim.Accessible].
 func (l *List) Access() access.Info { return access.Info{Role: access.RoleList} }
 
+// listVoice is what a [VirtualList] says to a screen reader.
+type listVoice uint8
+
+const (
+	// listSpeaks reads the list as a list, each row an item holding what the row's node says.
+	listSpeaks listVoice = iota
+	// listThrough leaves out the list and its items, and reads what the rows' nodes say as the view's, as a [Tree]'s
+	// rows read as its items.
+	listThrough
+	// listSilent leaves out the list and everything in it, for a view that reads its rows as parts, as a [Table]
+	// does.
+	listSilent
+)
+
 // Access implements [gunim.Accessible].
-func (l *VirtualList) Access() access.Info { return access.Info{Role: access.RoleList} }
+func (l *VirtualList) Access() access.Info {
+	switch l.voice {
+	case listThrough:
+		return access.Info{Role: access.RoleNone}
+	case listSilent:
+		return access.Info{Role: access.RoleNone, Leaf: true}
+	case listSpeaks:
+	}
+	return access.Info{Role: access.RoleList}
+}
 
 // Access implements [gunim.Accessible]: each of a list's rows is an
 // item, holding what its node says, and selected while its list shows it
 // picked.
 func (r *row) Access() access.Info {
+	if r.bare {
+		return access.Info{Role: access.RoleNone}
+	}
 	info := access.Info{Role: access.RoleListItem}
 	if r.state.Selected {
 		info.State |= access.StateSelected

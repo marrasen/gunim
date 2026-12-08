@@ -31,7 +31,8 @@ type AccessNamer interface {
 
 // An AccessFocusHolder is a node that holds the keyboard for another, as a menu does for the button it was opened
 // from. While it has the focus, a screen reader hears that AccessFocus has it, or the nearest node round AccessFocus
-// that says anything. A nil result, or a node not in the tree, leaves the focus with the holder.
+// that says anything. A nil result leaves the focus with the holder, and a node left out of the tree, such as a row
+// scrolled out of view, leaves it with the nearest node round that one in the tree.
 type AccessFocusHolder interface {
 	Node
 	AccessFocus() Node
@@ -145,7 +146,20 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 	}
 	ids[top.ID] = root
 	u.gather(root, top, ids, new(string))
-	return access.NewTree(top)
+	t := access.NewTree(top)
+	if t.Focus == nil && u.aFocus != nil {
+		// The focus is on a node the tree left out: one the last frame left undrawn, as a row scrolled out of
+		// view, or one inside a leaf. The nearest node round it in the tree has the focus.
+		for s := u.aFocus; s != nil; s = s.parent {
+			if ids[s.aid] == s {
+				if n := t.Find(s.aid); n != nil {
+					n.Focused, t.Focus = true, n
+				}
+				break
+			}
+		}
+	}
+	return t
 }
 
 // gather adds what s's children say to parent, skipping nodes that say
@@ -166,13 +180,18 @@ func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *
 		if a, ok := k.node.(Accessible); ok {
 			info := a.Access()
 			if info.Role == access.RoleNone {
-				u.gather(k, parent, ids, name)
+				if !info.Leaf {
+					u.gather(k, parent, ids, name)
+				}
 				continue
 			}
 			n := u.accessNode(k, called(info, *name))
 			*name = ""
 			ids[n.ID] = k
 			parent.Children = append(parent.Children, n)
+			if info.Leaf {
+				continue
+			}
 			into, under = n, new(string)
 		}
 		u.gather(k, into, ids, under)

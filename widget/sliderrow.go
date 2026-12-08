@@ -3,7 +3,6 @@ package widget
 import (
 	"image/color"
 	"math"
-	"strconv"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -150,8 +149,8 @@ type SliderRow struct {
 	// Label names the row's slider.
 	Label  string
 	Slider *Slider
-	// Format writes the value for the readout. Nil writes it with as many
-	// decimals as the slider's Snap has, or two.
+	// Format writes the value for the readout, and for a screen reader, as "72%". Nil writes it as the slider's
+	// Format does, or with the decimals its Snap or its range takes.
 	Format func(v float32) string
 
 	labelText, value *Label
@@ -236,11 +235,7 @@ func (r *SliderRow) format(v float32) string {
 	if r.Format != nil {
 		return r.Format(v)
 	}
-	decimals := 2
-	if s := r.Slider.Snap; s > 0 {
-		decimals = max(0, int(math.Ceil(-math.Log10(float64(s))-1e-6)))
-	}
-	return strconv.FormatFloat(float64(v), 'f', decimals, 32)
+	return r.Slider.format(v)
 }
 
 // Children implements [gunim.Composite].
@@ -251,7 +246,7 @@ func (r *SliderRow) Children() []gunim.Node { return []gunim.Node{r.labelText, r
 func (r *SliderRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	r.labelText.Text = r.Label
-	r.Slider.row = r.Label
+	r.Slider.row = r
 	w := c.Max.W
 	if w <= 0 {
 		w = FieldWidth.Get(th) * 1.5

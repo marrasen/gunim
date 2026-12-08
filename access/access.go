@@ -151,6 +151,10 @@ type Info struct {
 	// away. A node's keyed parts have Keys apart. Zero names a part by
 	// its place among the node's parts.
 	Key uint64
+	// Leaf says the node and its Parts tell all it shows: the engine leaves the nodes inside it out of the tree, as a
+	// menu leaves out the avatars beside the names it reads. With RoleNone, the node and everything inside it say
+	// nothing, as a list whose rows the view round it reads its own way.
+	Leaf bool
 	// Active is the index of the part the node's focus is on, such as
 	// the highlighted item of an open menu, or -1 for none. The zero
 	// Info has none: it counts from 1, so set it to the index plus one.
@@ -168,8 +172,8 @@ type Range struct {
 // action of the app's own, in plain words a person hears, such as "Solo
 // alone": AT-SPI offers it by that name, and a request for it comes back
 // with that name as its Action. UI Automation has no pattern for an
-// action of the app's own, so there only ActionPress, ActionOpen and
-// ActionClose reach a node; give what a named action does another way in
+// action of the app's own, so there only ActionPress, ActionOpen,
+// ActionClose and ActionSelect reach a node; give what a named action does another way in
 // too, such as a context menu.
 const (
 	// ActionPress presses a button, flips a checkbox or a switch,
@@ -178,6 +182,10 @@ const (
 	// ActionOpen opens a drop-down's list, and ActionClose closes it.
 	ActionOpen  = "open"
 	ActionClose = "close"
+	// ActionSelect selects an item, as a list's cursor moving to it does, and opens nothing. An item offers it beside
+	// ActionPress where a press does more, as a tree's row, which a press opens. UI Automation's Select sends it to
+	// an item that offers it, and ActionPress to others.
+	ActionSelect = "select"
 )
 
 // Node is one node of a [Tree]: what it said about itself, and where

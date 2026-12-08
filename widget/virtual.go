@@ -62,6 +62,8 @@ type VirtualList struct {
 	reached bool
 	// openAt is the row the view opens at, in place of the end; see OpenAt.
 	openAt Key
+	// voice is what the list and its rows say to a screen reader, for a view that reads its rows its own way.
+	voice listVoice
 	// stuck says the view is held at the end, and laidOut that the list has been laid out once. again asks for
 	// another frame, to build the rows a move to the end brought into view.
 	stuck, laidOut, again bool
@@ -760,6 +762,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 				continue
 			}
 			r = newRow(k, l.build(k))
+			r.bare = l.voice != listSpeaks
 			// A row above a view just put somewhere comes at once:
 			// growing in, it would push the view down from where it
 			// was put.

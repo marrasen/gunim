@@ -383,6 +383,14 @@ A view that stands labels beside its children, as `Form` does, implements `gunim
 of the child beside it where that has none. A name that is only a hint, as a field's placeholder, sets
 `access.Info.Hint`, and gives way to the label too.
 
+Each thing reads once. A view that reads what it holds as parts, as `Menu` and `Table` do, sets `access.Info.Leaf`, so
+the nodes inside it, such as a menu item's avatar, say nothing again. A view that reads its rows through the rows' own
+nodes, as `Tree` does, gives its `VirtualList` the `listThrough` voice, and each row is an item of the view. A view
+with a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.AccessFocusHolder` for rows that
+are nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the
+others, as Shift's "Caps lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's
+wait, comes as a `RoleAlert` that appears.
+
 ## Tests
 
 - **Every frame.** For anything that moves or scrolls, assert on every frame, starting from an awkward state: half
