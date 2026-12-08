@@ -204,3 +204,22 @@ func TestAStatusSwitchsKnobAndTrackEdgeComeFromTheTheme(t *testing.T) {
 		t.Fatalf("an on switch's track keeps an edge of %v", was)
 	}
 }
+
+// A status switch's focus ring takes the focus ring's tokens: its ink, its width and its gap.
+func TestAStatusSwitchsFocusRingComesFromTheTheme(t *testing.T) {
+	red := color.NRGBA{R: 0xe0, G: 0x30, B: 0x30, A: 0xff}
+	s, w, _, run := stageStatus(t, 1, Dark().With(
+		theme.Set(FocusInk, red), theme.Set(FocusWidth, 3), theme.Set(FocusGap, 1)))
+	key(w, run, input.KeyTab, 0)
+	run(60)
+	want := geom.Rect{Max: s.size.Point()}.Inset(geom.Uniform(-2.5))
+	for _, r := range rrects(w.Offscreen().Ops()) {
+		if r.Stroke.Color == red {
+			if r.Stroke.Width != 3 || r.Rect != want {
+				t.Fatalf("the ring is %v wide round %v, want 3 round %v", r.Stroke.Width, r.Rect, want)
+			}
+			return
+		}
+	}
+	t.Fatal("the focused switch drew no ring in FocusInk")
+}
