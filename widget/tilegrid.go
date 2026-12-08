@@ -964,6 +964,18 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			place(i, tc)
 		}
 	}
+	if g.OnType != nil {
+		chip := g.typed.Chip()
+		kid := kids.Of(chip)
+		if kid.Node() == nil {
+			kid = kids.Build(chip)
+		}
+		right := float32(0)
+		if g.scrollable() {
+			right = scrollStrip(th)
+		}
+		placeChip(kid, own, right, th)
+	}
 	if span := [2]int{first, last - first + 1}; span != g.built && !g.departing && g.OnView != nil && g.n > 0 {
 		g.built = span
 		if v := g.OnView(first, last-first+1, f.UI()); v != nil {
@@ -1106,6 +1118,9 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		}
 	}()
 	g.paintBar(p, f)
+	if g.OnType != nil {
+		kids.Of(g.typed.Chip()).Paint(p)
+	}
 }
 
 // tileCell holds one tile in a grid, springing to its place and size, with its selection drawn behind it.

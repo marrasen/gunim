@@ -96,7 +96,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
-			ToastHover),
+			ToastHover, TypeAheadFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		set(c.ButtonText, ButtonInk),
 		// Text, lines and status.
@@ -108,6 +108,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
@@ -144,10 +145,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
-			FieldErrorHalo},
+			FieldErrorHalo, GridMarkFill},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor},
+			GridRule, BandEdge, TileCursor, RowCursor, GridMark},
 		entries: entries,
 	}
 }

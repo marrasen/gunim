@@ -200,7 +200,7 @@ func TestPendingRowsKeepTheGridDrawing(t *testing.T) {
 	}
 }
 
-func TestAMarkLightsTheRunesItCovers(t *testing.T) {
+func TestAMarkUnderlinesTheRunesItCovers(t *testing.T) {
 	g := NewDataGrid(GridColumn{Title: "Message"})
 	g.Row = func(int) (GridRow, bool) {
 		return GridRow{Cells: [][]GridSpan{{{Text: "find the needle here", Marks: [][2]int{{9, 15}}}}}}, true

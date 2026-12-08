@@ -28,8 +28,12 @@ var (
 	GridRule = theme.Color("grid.rule", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x90})
 	// GridPending draws a row that has not arrived yet.
 	GridPending = theme.Color("grid.pending", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
-	// GridMark lights the text a span marks.
-	GridMark = theme.Color("grid.mark", color.NRGBA{R: 0xe8, G: 0xb3, B: 0x4a, A: 0x60})
+	// GridMark is the line under the text a span marks, such as what a search found, GridMarkWidth thick: the
+	// theme's [Accent] where it leaves GridMark unset. GridMarkFill fills behind the text, for a theme that wants it
+	// on a mark; it is clear by default.
+	GridMark      = theme.Color("grid.mark", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	GridMarkWidth = theme.Length("grid.mark.width", 2)
+	GridMarkFill  = theme.Color("grid.mark.fill", color.NRGBA{})
 	// GridChipRadius rounds a span drawn on a fill.
 	GridChipRadius = theme.Length("grid.chip.radius", 4)
 	// GridIconGap is the space between a span's icon and its text.
@@ -186,6 +190,8 @@ type DataGrid struct {
 	// together adds up, as [TypeAhead] gathers it, and [FindTyped] finds it.
 	OnType func(text string, u *gunim.UI) gunim.Intent
 	typed  TypeAhead
+	// kids are the children Children last gave.
+	kids []gunim.Node
 	// OnResize turns a column resized by a drag into an intent.
 	OnResize func(column int, width float32, u *gunim.UI) gunim.Intent
 	// OnHeader turns a click on a column's title into an intent, as to sort by it.
@@ -388,16 +394,24 @@ func NewDataGrid(columns ...GridColumn) *DataGrid {
 // Rows returns how many rows the grid has.
 func (g *DataGrid) Rows() int { return g.rows }
 
-// Children implements [gunim.Composite]: the Empty node while it shows.
+// Children implements [gunim.Composite]: the Empty node while it shows, and with OnType the chip that shows what
+// was typed.
 func (g *DataGrid) Children() []gunim.Node {
 	e := note(&g.blank, g.Empty)
 	if e != nil && !g.laid {
 		e.show(g.rows == 0, true, nil)
 	}
+	g.kids = g.kids[:0]
 	if e.held() {
-		return []gunim.Node{e}
+		g.kids = append(g.kids, e)
 	}
-	return nil
+	if g.OnType != nil {
+		g.kids = append(g.kids, g.typed.Chip())
+	}
+	if len(g.kids) == 0 {
+		return nil
+	}
+	return g.kids
 }
 
 // gridHover is the row under the pointer, row, lit by in, and the row the pointer left, was, fading by out.
@@ -448,7 +462,7 @@ func (g *DataGrid) aimHover() {
 		return
 	}
 	row := -1
-	if h := g.hover; h.over && g.drag == dragNone && !g.lift.dragging && h.at.X < g.bodyWidth(g.th) {
+	if h := g.hover; h.over && g.drag == dragNone && !g.lift.dragging && h.at.X < g.rowsWidth(g.th) {
 		row = g.rowAtY(h.at.Y)
 	}
 	g.hover.to(row, Quick.Get(g.th))
@@ -895,15 +909,19 @@ func (g *DataGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	g.left = max(0, min(g.left, g.contentW-viewW))
 	g.focusIn.aim(g.focused, th)
 	g.aimHover()
-	if kids.Len() > 0 {
+	if g.blank.held() {
 		body := geom.Sz(viewW, max(0, c.Max.H-g.header))
-		kids.At(0).Layout(gunim.Tight(body))
-		kids.At(0).Place(geom.Pt(0, g.header))
+		e := kids.Of(g.blank)
+		e.Layout(gunim.Tight(body))
+		e.Place(geom.Pt(0, g.header))
 	}
 	g.laid = true
 	g.goal = g.clampTop(g.goal)
 	if !g.dragging() {
 		g.top = g.clampTop(g.top)
+	}
+	if g.OnType != nil {
+		placeChip(kids.Of(g.typed.Chip()), c.Max, c.Max.W-g.rowsWidth(th), th)
 	}
 
 	if g.OnView != nil && g.rowH > 0 {
@@ -1023,6 +1041,15 @@ func (g *DataGrid) bodyWidth(th *theme.Live) float32 {
 	return max(0, g.view.W-GridBarWidth.Get(th))
 }
 
+// rowsWidth is the width the rows' hover, selection and cursor run across: the whole view while no scroll bar
+// shows, and the columns' width beside one.
+func (g *DataGrid) rowsWidth(th *theme.Live) float32 {
+	if _, _, bar := g.barRect(th); bar {
+		return g.bodyWidth(th)
+	}
+	return g.view.W
+}
+
 // Paint implements [gunim.Node].
 func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
@@ -1042,29 +1069,34 @@ func (g *DataGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 
 	if g.rowH > 0 && g.Row != nil {
 		func() {
-			defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, g.header, bodyW, box.H-g.header), Opacity: 1, Clip: true})()
+			// The rows run the whole width while no scroll bar shows.
+			rowsW := g.rowsWidth(th)
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, g.header, rowsW, box.H-g.header), Opacity: 1, Clip: true})()
 			first := int(math.Floor(g.top))
 			last := min(g.rows, int(math.Ceil(g.top+g.Visible()))+1)
-			g.paintHover(p, th, bodyW, first, last)
-			g.paintGlide(p, th, bodyW)
-			defer g.paintCursor(p, th, bodyW)
+			g.paintHover(p, th, rowsW, first, last)
+			g.paintGlide(p, th, rowsW)
+			defer g.paintCursor(p, th, rowsW)
 			if len(g.gone) > 0 {
-				g.paintLeaving(p, th, first, last, bodyW, size, pad)
+				g.paintLeaving(p, th, first, last, rowsW, size, pad)
 				return
 			}
 			for i := first; i < last; i++ {
-				g.paintRow(p, th, i, g.rowY(i), bodyW, size, pad)
+				g.paintRow(p, th, i, g.rowY(i), rowsW, size, pad)
 			}
 		}()
 	}
-	for k := range kids.All {
-		k.Paint(p)
+	if g.blank.held() {
+		kids.Of(g.blank).Paint(p)
 	}
 	if !g.NoHeader {
 		g.paintHeader(p, th, bodyW, pad)
 	}
 	if !g.NoBar {
 		g.paintBar(p, th)
+	}
+	if g.OnType != nil {
+		kids.Of(g.typed.Chip()).Paint(p)
 	}
 	// Forget the shapes of rows that left the view, once there are many.
 	if len(g.shapes) > 4096 {
@@ -1243,11 +1275,31 @@ func (g *DataGrid) paintCell(p *paint.Painter, th *theme.Live, i, c int, spans [
 			p.Image(s.Image, geom.Rc(pen, y+(g.rowH-side)/2, side, side), paint.ImageOpts{Opacity: opacity})
 			pen += iconW
 		}
+		var line geom.Rect
 		for _, m := range s.Marks {
 			x0, x1 := min(run.CaretX(m[0]), shown), min(run.CaretX(m[1]), shown)
-			if x1 > x0 {
-				p.RRect(geom.Rc(pen+x0, ty, x1-x0, run.Height()), 2, paint.Solid(GridMark.Get(th)))
+			if x1 <= x0 {
+				continue
 			}
+			if fill := GridMarkFill.Get(th); fill.A > 0 {
+				p.RRect(geom.Rc(pen+x0, ty, x1-x0, run.Height()), 2, paint.Solid(fill))
+			}
+			if lw := GridMarkWidth.Get(th); lw > 0 {
+				// The marks' lines go under the text, as one quad for marks that touch.
+				r := geom.Rc(pen+x0, ty+run.Ascent+lw, x1-x0, lw)
+				switch {
+				case line.Empty():
+					line = r
+				case r.Min.X <= line.Max.X+0.5:
+					line.Max.X = max(line.Max.X, r.Max.X)
+				default:
+					paintMarkLine(p, line, th)
+					line = r
+				}
+			}
+		}
+		if !line.Empty() {
+			paintMarkLine(p, line, th)
 		}
 		run.PaintFaded(p, geom.Pt(pen, ty), ink, shown, TextFade.Get(th))
 		if s.OnClick != nil {
@@ -1267,6 +1319,12 @@ func (g *DataGrid) paintCell(p *paint.Painter, th *theme.Live, i, c int, spans [
 			return
 		}
 	}
+}
+
+// paintMarkLine draws the line under text a span marks, in [GridMark], or the theme's [Accent] where it leaves
+// GridMark unset.
+func paintMarkLine(p *paint.Painter, r geom.Rect, th *theme.Live) {
+	p.RRect(r, r.Size().H/2, paint.Solid(colorOr(GridMark, Accent, th)))
 }
 
 // gridCut is a cell, row and col, that a paint cut short at r.
@@ -1516,7 +1574,7 @@ func (g *DataGrid) RowAt(p geom.Point) int {
 	if g.th == nil {
 		return -1
 	}
-	if p.X < 0 || p.X >= g.bodyWidth(g.th) {
+	if p.X < 0 || p.X >= g.rowsWidth(g.th) {
 		return -1
 	}
 	return g.rowAtY(p.Y)
@@ -1532,7 +1590,7 @@ func (g *DataGrid) RowRect(i int) (geom.Rect, bool) {
 	if y+g.rowH <= g.header || y >= g.view.H {
 		return geom.Rect{}, false
 	}
-	return geom.Rc(0, y, g.bodyWidth(g.th), g.rowH), true
+	return geom.Rc(0, y, g.rowsWidth(g.th), g.rowH), true
 }
 
 // EdgeScroll implements [gunim.EdgeScroller]: a drag held near the top
