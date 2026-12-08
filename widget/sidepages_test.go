@@ -588,3 +588,46 @@ func TestSidePagesAJoiningRowNeverCoversTheNext(t *testing.T) {
 	s.SetItems(items, u)
 	check("shrinking out", 90)
 }
+
+// A row's new title fades in as the one before fades out, on every
+// frame, and the one before is gone once the fade is over.
+func TestSidePagesTitleFades(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	alphas := func() (out []float32) {
+		box := rowBox(t, s, u, "c")
+		for _, op := range w.Offscreen().Ops() {
+			if op, ok := op.(*paint.TextOp); ok && box.Contains(op.Transform.Apply(geom.Point{})) {
+				out = append(out, float32(op.Color.A)/255)
+			}
+		}
+		return out
+	}
+	if a := alphas(); len(a) != 1 || a[0] < 0.99 {
+		t.Fatalf("at rest the row paints %v, want one title, whole", a)
+	}
+	items := sideItems()
+	items[5].Title = "Logs on picard"
+	s.SetItems(items, u)
+	wasOut, wasIn := float32(1), float32(0)
+	for i := range 60 {
+		run(1)
+		a := alphas()
+		if len(a) == 1 {
+			if i < 2 {
+				t.Fatalf("frame %d: the title changed at once", i)
+			}
+			wasOut, wasIn = 0, a[0]
+			continue
+		}
+		if len(a) != 2 {
+			t.Fatalf("frame %d: the row paints %d texts, want the title before and the new one", i, len(a))
+		}
+		if a[0] > wasOut+0.01 || a[1] < wasIn-0.01 {
+			t.Fatalf("frame %d: the title before at %v (was %v), the new at %v (was %v)", i, a[0], wasOut, a[1], wasIn)
+		}
+		wasOut, wasIn = a[0], a[1]
+	}
+	if wasOut > 0 || wasIn < 0.99 {
+		t.Fatalf("after the fade the title before is at %v, the new at %v", wasOut, wasIn)
+	}
+}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Table specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 760px; height: 340px; }
+.t { width: 500px; height: 276px; }
+.h, .r { display: grid; grid-template-columns: 1fr 96px 72px 112px; align-items: center; padding: 0 6px; }
+.h { height: 34px; border-bottom: 1px solid var(--line); color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.h > div, .r > div { padding: 0 10px; white-space: nowrap; overflow: hidden; }
+.h .on { color: var(--ink); display: flex; align-items: center; gap: 4px; }
+.h .on .i { color: var(--accent-ink); }
+.end { text-align: right; }
+.rows { padding: 4px 6px; }
+.r { height: 29px; border-radius: 6px; padding: 0; color: var(--ink-2); }
+.r .n { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.r .n .i { color: var(--ink-3); }
+.r.dir .n { font-weight: 500; }
+.r.dir .n .i { color: var(--accent-ink); }
+.r.hover { background: var(--row-hover); }
+.r.sel { background: var(--accent-soft); }
+.r.sel.cur { box-shadow: inset 0 0 0 1.5px rgba(91,140,255,0.75); }
+.r.faint, .r.faint .n { color: var(--ink-3); }
+.emptycard { width: 200px; height: 276px; display: flex; flex-direction: column; }
+.emptycard .h { grid-template-columns: 1fr; }
+.emptycard .empty { flex: 1; padding: 0 20px 20px; }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Header · sorted · hover · selected · focused</div>
+    <div class="card t">
+      <div class="h"><div class="on">Name<svg class="i s12" data-i="arrow-up"></svg></div><div>Kind</div><div class="end">Size</div><div>Modified</div></div>
+      <div class="rows">
+        <div class="r dir"><div class="n"><svg class="i" data-i="folder"></svg>assets</div><div>Folder</div><div class="end">—</div><div>Today 09:12</div></div>
+        <div class="r dir hover"><div class="n"><svg class="i" data-i="folder"></svg>docs</div><div>Folder</div><div class="end">—</div><div>Yesterday</div></div>
+        <div class="r"><div class="n"><svg class="i" data-i="file-code"></svg>main.go</div><div>Go source</div><div class="end num">4.2 KB</div><div>Today 10:40</div></div>
+        <div class="r sel"><div class="n"><svg class="i" data-i="file-image"></svg>cover.png</div><div>PNG image</div><div class="end num">812 KB</div><div>2 Dec 2026</div></div>
+        <div class="r sel cur"><div class="n"><svg class="i" data-i="file-music"></svg>theme.ogg</div><div>Ogg audio</div><div class="end num">3.1 MB</div><div>28 Nov 2026</div></div>
+        <div class="r"><div class="n"><svg class="i" data-i="file-text"></svg>README.md</div><div>Markdown</div><div class="end num">2.7 KB</div><div>14 Nov 2026</div></div>
+        <div class="r faint"><div class="n"><svg class="i" data-i="file"></svg>.gitignore</div><div>Text</div><div class="end num">96 B</div><div>3 Oct 2026</div></div>
+        <div class="r"><div class="n"><svg class="i" data-i="file-text"></svg>notes.txt</div><div>Text</div><div class="end num">1.1 KB</div><div>1 Oct 2026</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="cell"><div class="cap">Empty</div>
+    <div class="card emptycard">
+      <div class="h"><div class="on">Name<svg class="i s12" data-i="arrow-up"></svg></div></div>
+      <div class="empty"><svg class="i s24" data-i="folder-open"></svg><div class="t">This folder is empty</div><div class="d">Drop files here to add them.</div></div>
+    </div>
+  </div>
+</div>
+<script src="icons.js"></script>
+</body></html>

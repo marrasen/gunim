@@ -1,0 +1,52 @@
+/* The specimens' shared look: the Sharing mockup's palette, Inter at 13 px, quiet 1 px borders. */
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Medium.ttf); font-weight: 500; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: "MonoLocal"; src: url(../../../../../text/fonts/DejaVuSansMono.ttf); }
+
+:root {
+  --win: #111318;
+  --panel: #1a1d24;
+  --raised: #20242d;
+  --hover: #262a34;
+  --field: #0f1115;
+  --line: #262a33;
+  --line-strong: #323844;
+  --ink: #e8eaef;
+  --ink-2: #a2a8b5;
+  --ink-3: #7b8291;
+  --accent: #5b8cff;
+  --accent-ink: #9dbbff;
+  --accent-soft: rgba(91, 140, 255, 0.14);
+  --accent-mid: rgba(91, 140, 255, 0.22);
+  --row-hover: rgba(255, 255, 255, 0.04);
+  --zebra: rgba(255, 255, 255, 0.018);
+  --green: #3fbf7f;
+  --amber: #e5a54b;
+  --red: #ef5b52;
+  --red-soft: rgba(239, 91, 82, 0.10);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--win); }
+body {
+  overflow: hidden; padding: 20px;
+  font-family: InterLocal; font-size: 13px; line-height: 18px; color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s14 { width: 14px; height: 14px; }
+svg.i.s12 { width: 12px; height: 12px; stroke-width: 2; }
+svg.i.s24 { width: 24px; height: 24px; stroke-width: 1.5; }
+
+/* A specimen sheet: cells side by side, each a caption over what it shows. */
+.sheet { display: flex; gap: 20px; align-items: flex-start; }
+.cell { display: flex; flex-direction: column; gap: 8px; }
+.cap { height: 16px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.card { background: var(--panel); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.muted { color: var(--ink-3); }
+.soft { color: var(--ink-2); }
+.mono { font-family: MonoLocal; font-size: 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--ink-3); text-align: center; }
+.empty .t { color: var(--ink-2); font-weight: 500; }
+.empty .d { font-size: 12px; line-height: 16px; }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Scroll specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 600px; height: 300px; }
+.sc { width: 260px; height: 236px; position: relative; }
+.ln { height: 30px; display: flex; align-items: center; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.ln b { font-weight: 500; color: var(--ink); margin-right: 8px; }
+.thumb { position: absolute; right: 3px; top: 40px; width: 6px; height: 72px; border-radius: 3px; background: rgba(255,255,255,0.16); }
+.track { position: absolute; right: 0; top: 0; bottom: 0; width: 14px; background: rgba(255,255,255,0.03); box-shadow: inset 1px 0 0 var(--line); }
+.hot .thumb { width: 8px; right: 3px; border-radius: 4px; background: rgba(255,255,255,0.34); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Bar at rest</div>
+    <div class="card sc">
+      <div class="ln"><b>03</b>Chorus, take 2</div><div class="ln"><b>04</b>Chorus, take 3</div><div class="ln"><b>05</b>Bridge</div>
+      <div class="ln"><b>06</b>Bridge, double</div><div class="ln"><b>07</b>Solo</div><div class="ln"><b>08</b>Solo, alt</div>
+      <div class="ln"><b>09</b>Verse 3</div><div class="ln"><b>10</b>Outro</div>
+      <div class="thumb"></div>
+    </div></div>
+  <div class="cell"><div class="cap">Bar on hover</div>
+    <div class="card sc hot">
+      <div class="ln"><b>03</b>Chorus, take 2</div><div class="ln"><b>04</b>Chorus, take 3</div><div class="ln"><b>05</b>Bridge</div>
+      <div class="ln"><b>06</b>Bridge, double</div><div class="ln"><b>07</b>Solo</div><div class="ln"><b>08</b>Solo, alt</div>
+      <div class="ln"><b>09</b>Verse 3</div><div class="ln"><b>10</b>Outro</div>
+      <div class="track"></div><div class="thumb"></div>
+    </div></div>
+</div>
+</body></html>

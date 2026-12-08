@@ -35,6 +35,8 @@ import (
 // until it commits.
 type TextField struct {
 	Control
+	// Placeholder shows faint while the field is empty. Once laid out,
+	// a new one fades in as the one before fades out.
 	Placeholder string
 	// Icon shows at the start of the field in the placeholder's colour, such as icon.Search.
 	Icon *icon.Icon
@@ -120,6 +122,10 @@ type TextField struct {
 	// steps, when set, are a number field's steppers at the end of the field.
 	unit  string
 	steps *numberSteps
+	// phSwap fades the placeholder from the words before to new ones,
+	// and phWas is the one before, shaped.
+	phSwap *textSwap
+	phWas  shapedText
 
 	// trouble is the Problem shown, and below the room its words take under the field at the last layout.
 	trouble fieldProblem
@@ -170,6 +176,7 @@ func NewTextField() *TextField {
 		trailAt:  anim.NewFloat(0),
 		trouble:  newFieldProblem(),
 		caretW:   FieldCaretWidth.Default(),
+		phSwap:   newTextSwap(),
 	}
 	t.changed = func(u *gunim.UI) {
 		if t.OnChange != nil {
@@ -256,7 +263,9 @@ func (t *TextField) Step(dt time.Duration) bool {
 			moving = true
 		}
 	}
-	if t.Control.Step(dt) {
+	// Step both every frame: neither may hold the other back.
+	c := t.Control.Step(dt)
+	if t.phSwap.Step(dt) || c {
 		moving = true
 	}
 	if t.trouble.step(dt) {
@@ -567,6 +576,7 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		t.alertW = IconSize.Get(th) + IconGap.Get(th)
 	}
 	t.layEye(kids, f, own, th)
+	t.phSwap.set(t.Placeholder, "", geom.Size{}, th, false)
 
 	// Aim the caret, the selection and the scroll. Each glides there.
 	run := t.run(th)
@@ -658,9 +668,16 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	}
 	defer p.Layer(paint.LayerOpts{Bounds: inner, Opacity: 1, Clip: true})()
 
-	if len(t.text) == 0 && len(t.preedit) == 0 && t.Placeholder != "" {
-		ph := t.phRun.shape(faceIn(t.Face, th), t.Placeholder, TextSize.Get(th))
-		ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), Placeholder.Get(th))
+	if len(t.text) == 0 && len(t.preedit) == 0 {
+		ink := Placeholder.Get(th)
+		if a := t.phSwap.wasShown(); a > 0 {
+			ph := t.phWas.shape(faceIn(t.Face, th), t.phSwap.was, TextSize.Get(th))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, a))
+		}
+		if t.Placeholder != "" {
+			ph := t.phRun.shape(faceIn(t.Face, th), t.Placeholder, TextSize.Get(th))
+			ph.Paint(p, geom.Pt(lead+alignShift(t.Align, field.W-lead-trail-ph.Advance), y), faded(ink, t.phSwap.nowShown()))
+		}
 	}
 
 	if a, b := t.selA.Value(), t.selB.Value(); b-a > 0.5 && focus > 0 {

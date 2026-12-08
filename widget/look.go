@@ -85,7 +85,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// Grounds.
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
-			ColorPickerCheckLight, KeyboardFill, FieldDisabledFill),
+			ColorPickerCheckLight, KeyboardFill, DropZoneFill, FieldDisabledFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		set(c.ButtonText, ButtonInk),
 		// Text, lines and status.
@@ -99,16 +99,19 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
-		set(c.GrayText, Placeholder),
+		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
 		// Edges ring every control that has one, so each shows where it is.
-		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge),
+		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
+			DropZoneEdge),
 		set(c.WindowText, ButtonQuietInk),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
 		set(c.HotLight, LinkInk),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		// A scroll bar's track is the window under the thumb.
+		set(none, ScrollbarTrack),
 		set(scrim, Scrim),
 	} {
 		entries = append(entries, group...)
@@ -124,8 +127,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
 			BandFill, TileHover, TileSelected, TreeHover, TreeSelected, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo},
-		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, GridRule, BandEdge,
-			TileCursor},
+		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
+			GridRule, BandEdge, TileCursor},
 		entries: entries,
 	}
 }
