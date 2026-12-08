@@ -62,9 +62,9 @@ Checked() bool            SetChecked(on bool, u *gunim.UI)
 - Plain shown text, such as `Button.Label` or `Label.Text`, is an exported field.
 
 **Items as one struct each.** A list of items is a slice of structs, set with `SetItems` and read with `Items()`.
-Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Danger, Break}`; `widget.Labels(...)`
-makes plain ones. Use one struct per item for anything that gives each item several facts; parallel slices of
-different lengths were a source of bugs.
+Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Lead, Checked, Disabled, Caption, Danger, Break}`;
+`widget.Labels(...)` makes plain ones. Use one struct per item for anything that gives each item several facts;
+parallel slices of different lengths were a source of bugs.
 
 **Keys keep state on its item.** Where items can move, give the item struct a `Key`, as `NavItem.Key`. Then, as in
 `NavList`:
@@ -415,7 +415,8 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is
   shorter. It is a modal: mount it over the window's root, as a `Dialog`, and it takes the keyboard and gives it back
-  as it closes. A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
+  as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
+  up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.

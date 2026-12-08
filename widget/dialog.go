@@ -23,9 +23,10 @@ import (
 // another, and SetButtonShown takes OK away and brings it back. The button
 // shrinks and fades out, or grows in, and the others glide along.
 //
-// A press on its title bar drags the panel about the window, and Alt
-// with an arrow key moves it a step, or four with Shift. The panel
-// stays whole inside the window.
+// Its header holds the title, at the start in a heading's weight, and a
+// close button at the end that acts as Cancel. A press on the header
+// drags the panel about the window, and Alt with an arrow key moves it
+// a step, or four with Shift. The panel stays whole inside the window.
 //
 // It is the worked example for the whole design. The application says
 // "remove this dialog" and then stops thinking about it. The dialog
@@ -36,20 +37,28 @@ import (
 type Dialog struct {
 	anim.Group
 
-	// Title shows in a title bar across the top of the panel, drawn as a
-	// compact window title bar is: [TitleBarCompactHeight] tall, in
-	// [MenubarFill], the title centred in the text size, and no line
-	// under it. The bar has no buttons; Escape and Cancel close the
-	// dialog. A dialog without a title has no bar.
+	// Title shows in the header along the top of the panel: at the start,
+	// in [DialogTitleFont] at [DialogTitleSize], on the panel's own fill,
+	// with a close button at the end that does as Cancel does. A dialog
+	// without a title has no header.
 	Title string
-	// Icon shows before the title, in the ink, or in [DialogDangerInk] for a danger dialog. A danger dialog
-	// without one shows icon.TriangleAlert.
+	// Icon shows before the title, in the ink. A danger dialog shows it in
+	// [DialogDangerInk] on a tile of [DialogDangerTint], and without one
+	// shows icon.TriangleAlert. The body then lines up with the title.
 	Icon *icon.Icon
-	// NoTitleBar leaves the title bar out, title, icon and all, for a
-	// host that names the dialog itself: a window of the dialog's own
-	// with a title bar, say. The body then starts at the top of the
-	// panel.
-	NoTitleBar bool
+	// Strip shows the title in a strip across the top in place of the
+	// header, as a compact window title bar does: [TitleBarCompactHeight]
+	// tall, in [MenubarFill], the title centred in the text size, with no
+	// close button. It is for a dialog that stands as a window of its own.
+	Strip bool
+	// NoClose leaves the close button out of the header, for a dialog
+	// that must be answered by its buttons. Escape still does as Cancel
+	// does.
+	NoClose bool
+	// NoHeader leaves the header out, title, icon and all, for a host
+	// that names the dialog itself: a window of the dialog's own with a
+	// title bar, say. The body then starts at the top of the panel.
+	NoHeader bool
 	// OnAccept runs on the UI goroutine when the user confirms, and
 	// OnDismiss when they back out, by Cancel or Escape. Each may read
 	// what the dialog holds, such as a form's fields; a non-nil result is
@@ -117,6 +126,18 @@ type Dialog struct {
 	cancel    *Button
 	extra     []*Button
 	titleText laidText
+	// head is the header's title and close button, and closeRoom the room
+	// the close button took from the header's end at the last layout.
+	head      panelHead
+	closeRoom float32
+	// problemAt is where the words under the body stand, from the panel's
+	// top left, and problemLine the height of their first line, at the
+	// last layout.
+	problemAt   geom.Point
+	problemLine float32
+	// cast holds the shadows made from [DialogShadow], kept to make no
+	// garbage each frame.
+	cast [4]paint.Shadow
 	// laidWidth is the panel's width at the last layout.
 	laidWidth float32
 	// height is the panel's height, from the last layout, and focused
@@ -167,6 +188,10 @@ func NewDialog(title string) *Dialog {
 		moveX: anim.NewFloat(0), moveY: anim.NewFloat(0)}
 	d.problem = NewLabel("")
 	d.problem.Color = DialogProblem
+	d.head = newPanelHead(func(u *gunim.UI) gunim.Intent {
+		d.dismiss(u)
+		return nil
+	})
 	d.Add(d.in, d.shake, d.problemIn, d.problemRoom, d.moveX, d.moveY)
 	d.slots = map[*Button]*dialogButton{}
 
@@ -326,7 +351,8 @@ func (d *Dialog) enter(u *gunim.UI) {
 }
 
 // focusables returns what Tab moves through: the body's fields, then
-// the buttons, left to right. With DefaultFirst, the buttons from the
+// the buttons, left to right. The header's close button is left out:
+// Escape does what it does. With DefaultFirst, the buttons from the
 // right instead, OK first.
 func (d *Dialog) focusables() []gunim.Node {
 	var out []gunim.Node
@@ -402,7 +428,7 @@ func (d *Dialog) Children() []gunim.Node {
 	for _, b := range d.standing() {
 		out = append(out, d.slots[b])
 	}
-	return out
+	return append(out, d.head.kids(d.closes())...)
 }
 
 // held is the body as the dialog holds it: in a scroll, so a body too
@@ -523,7 +549,7 @@ func (d *Dialog) Handle(e input.Event, u *gunim.UI) bool {
 	return false
 }
 
-// onBar reports whether p is on the title bar, where it is drawn.
+// onBar reports whether p is on the header, or the strip, where it is drawn.
 func (d *Dialog) onBar(p geom.Point, th *theme.Live) bool {
 	r := d.rested.Add(d.moved(d.box))
 	return r.Contains(p) && p.Y < r.Min.Y+d.barHeight(th)
@@ -570,7 +596,7 @@ func (d *Dialog) kept(by geom.Point, size geom.Size) geom.Point {
 		min(max(by.Y, min(in.Top-r.Min.Y, 0)), max(size.H-in.Bottom-r.Max.Y, 0)))
 }
 
-// DragsTouch implements [gunim.TouchDragger]: a finger on the title bar
+// DragsTouch implements [gunim.TouchDragger]: a finger on the header
 // drags the panel.
 func (d *Dialog) DragsTouch() bool { return d.dragged }
 
@@ -659,6 +685,7 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	if d.Danger {
 		d.ok.Kind = ButtonDanger
 	}
+	d.head.keep(d.closes(), d, f, kids)
 	// As wide as the theme says, or as the buttons need in a row,
 	// whichever is wider, and no wider than the window.
 	first := 0
@@ -669,6 +696,9 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	row := -gap
 	for i := first; i < kids.Len(); i++ {
 		kid := kids.At(i)
+		if d.head.is(kid) {
+			continue
+		}
 		row += kid.Layout(gunim.Loose(size)).W + gap*gapOf(kid)
 	}
 	want := DialogWidth.Get(th)
@@ -677,17 +707,24 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	}
 	width := min(max(want, row+2*pad), size.W)
 	d.laidWidth = width
-	// The panel grows to fit the title bar, the body and the buttons.
-	bar := d.barHeight(th)
+	// The panel grows to fit the header, the body and the buttons. The
+	// body lines up with the title, after the mark.
+	bar, top, indent := d.barHeight(th), d.bodyTop(th), d.indent(th)
+	inner := max(width-2*pad-indent, 0)
 	var body, problem gunim.Child
 	hasBody := d.Body != nil
 	var bs, ps geom.Size
-	around := bar + pad + ButtonHeight.Get(th) + pad
+	around := top + ButtonHeight.Get(th) + pad
 	if hasBody {
 		body, problem = kids.At(0), kids.At(1)
 		d.settleProblem(th)
-		bs = body.Layout(gunim.Constraints{Max: geom.Sz(width-2*pad, 0)})
-		ps = problem.Layout(gunim.Constraints{Max: geom.Sz(width-2*pad, 0)})
+		bs = body.Layout(gunim.Constraints{Max: geom.Sz(inner, 0)})
+		mark := d.problemMark(th)
+		ps = problem.Layout(gunim.Constraints{Max: geom.Sz(max(inner-mark, 0), 0)})
+		d.problemLine = ps.H
+		if lh := d.problem.laid.p.LineHeight; lh > 0 {
+			d.problemLine = min(ps.H, lh)
+		}
 		around += pad
 		var room float32
 		if d.saying != "" {
@@ -706,8 +743,9 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 		// fills it instead of running off both ends of the screen, or
 		// up to the window's very edge, under a title bar drawn there.
 		if room := size.H - DialogMargin.Get(th) - around; around+bs.H > size.H-DialogMargin.Get(th) && room > 0 {
-			bs = body.Layout(gunim.Tight(geom.Sz(width-2*pad, room)))
+			bs = body.Layout(gunim.Tight(geom.Sz(inner, room)))
 		}
+		d.problemAt = geom.Pt(pad+indent+mark, top+bs.H+pad/2)
 	}
 	d.height = around + bs.H
 	if d.GrowDown && d.topIn != size {
@@ -716,10 +754,13 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	d.box, d.safe = size, f.Safe
 	panel := d.panel(size, f)
 	if hasBody {
-		at := panel.Min.Add(geom.Pt(pad, bar+pad))
-		body.Place(at)
-		problem.Place(at.Add(geom.Pt(0, bs.H+pad/2)))
+		body.Place(panel.Min.Add(geom.Pt(pad+indent, top)))
+		problem.Place(panel.Min.Add(d.problemAt))
 	}
+	// The close button stands at the header's end, the inset in from the
+	// panel's top and end.
+	inset := DialogCloseInset.Get(th)
+	d.closeRoom = d.head.placeClose(kids, th, panel.Max.X-inset, panel.Min.Y+inset, bar-inset)
 
 	// Buttons sit along the bottom right of the panel, laid out from the
 	// right so the primary action lands outermost.
@@ -822,20 +863,37 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	// A shake swings the panel from side to side.
 	defer p.Push(paint.Translate(geom.Pt(14*d.shake.Value(), 0)))()
 
-	// The panel fades and grows into place together. Starting at 0.94
-	// makes it read as arriving; starting nearer 0 would make it read
-	// as being inflated.
-	defer p.Layer(paint.LayerOpts{Bounds: panel, Opacity: fade})()
-	defer p.Push(paint.Scale(0.94+0.06*t, panel.Center()))()
+	// The panel fades and grows into place together. Starting at
+	// [DialogGrow], near its size, makes it read as arriving; starting
+	// nearer 0 would make it read as being inflated.
+	// At rest it is drawn as it is, in no layer, so it stands crisp.
+	if fade < 1 {
+		defer p.Layer(paint.LayerOpts{Bounds: panel, Opacity: fade})()
+	}
+	if from := DialogGrow.Get(th); t != 1 {
+		defer p.Push(paint.Scale(from+(1-from)*t, panel.Center()))()
+	}
 
-	shadow := DialogShadow.Get(th)
-	shadow.A = uint8(float32(shadow.A) * fade)
-	p.ShadowRRect(panel, radius, paint.Solid(DialogFill.Get(th)), paint.Shadow{
-		Offset: geom.Pt(0, 8*fade),
-		Blur:   32 * fade,
-		Color:  shadow,
-	})
-	d.paintBar(p, th, panel, radius)
+	// The shadows, the widest first, under the panel's fill, which takes
+	// the one on top. They grow from under the panel as it arrives.
+	shadows := d.shadows(th)
+	var top paint.Shadow
+	for i := len(shadows) - 1; i >= 0; i-- {
+		sh := shadows[i]
+		sh.Offset, sh.Blur, sh.Spread = sh.Offset.Mul(fade), sh.Blur*fade, sh.Spread*fade
+		sh.Color.A = uint8(float32(sh.Color.A) * fade)
+		if i == 0 {
+			top = sh
+		} else if sh.Color.A > 0 {
+			p.ShadowRRect(panel, radius, paint.Fill{}, sh)
+		}
+	}
+	p.ShadowRRect(panel, radius, paint.Solid(DialogFill.Get(th)), top)
+	if d.Strip {
+		d.paintBar(p, th, panel, radius)
+	} else {
+		d.paintHead(p, th, panel)
+	}
 	p.RRectStroke(panel, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: DialogBorder.Get(th)})
 	if DialogBorderLines.Get(th) >= 2 {
 		// A second rule just inside the first, as a double-line box.
@@ -848,25 +906,58 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	for kid := range kids.All {
 		// The second child, under a body, is the problem.
 		if d.Body != nil && i == 1 {
-			d.paintProblem(p, panel, kid)
-		} else {
+			d.paintProblem(p, th, panel, kid)
+		} else if !d.head.is(kid) || d.head.in {
 			kid.Paint(p)
 		}
 		i++
 	}
 }
 
-// paintProblem paints the words under the body as far as they have faded in.
-func (d *Dialog) paintProblem(p *paint.Painter, panel geom.Rect, kid gunim.Child) {
-	v := min(d.problemIn.Value(), 1) * d.problemClear
-	switch {
-	case v <= 0 || d.problem.Text == "":
-	case v >= 1:
-		kid.Paint(p)
-	default:
-		defer p.Layer(paint.LayerOpts{Bounds: panel, Opacity: v})()
-		kid.Paint(p)
+// shadows are the shadows the panel casts: [DialogShadows], or where the
+// theme sets [DialogShadow] alone, their default in its colour.
+func (d *Dialog) shadows(th *theme.Live) []paint.Shadow {
+	if th.Sets(DialogShadows.Key()) || !th.Sets(DialogShadow.Key()) {
+		return DialogShadows.Get(th)
 	}
+	c, was := DialogShadow.Get(th), DialogShadow.Default().A
+	out := d.cast[:0]
+	for _, sh := range DialogShadows.Default() {
+		if len(out) == len(d.cast) {
+			break
+		}
+		a := float32(sh.Color.A) * float32(c.A) / float32(max(was, 1))
+		sh.Color = color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(min(a, 255))}
+		out = append(out, sh)
+	}
+	return out
+}
+
+// paintProblem paints the words under the body, led by an alert icon, as
+// far as they have faded in.
+func (d *Dialog) paintProblem(p *paint.Painter, th *theme.Live, panel geom.Rect, kid gunim.Child) {
+	v := min(d.problemIn.Value(), 1) * d.problemClear
+	if v <= 0 || d.problem.Text == "" {
+		return
+	}
+	if v < 1 {
+		defer p.Layer(paint.LayerOpts{Bounds: panel, Opacity: v})()
+	}
+	if s := DialogProblemIcon.Get(th); s > 0 {
+		at := panel.Min.Add(d.problemAt)
+		r := geom.Rc(at.X-d.problemMark(th), at.Y+(d.problemLine-s)/2, s, s)
+		drawIcon(p, th, icon.CircleAlert, r, DialogProblem.Get(th), 1)
+	}
+	kid.Paint(p)
+}
+
+// problemMark is the room the alert icon takes before the words under
+// the body, with its gap.
+func (d *Dialog) problemMark(th *theme.Live) float32 {
+	if s := DialogProblemIcon.Get(th); s > 0 {
+		return s + IconGap.Get(th)
+	}
+	return 0
 }
 
 // mark returns the icon before the title and its colour, or nil.
@@ -881,7 +972,8 @@ func (d *Dialog) mark() (*icon.Icon, theme.Token[color.NRGBA]) {
 	return ic, ink
 }
 
-// iconRoom is the room the icon takes before the title, with its gap.
+// iconRoom is the room the icon takes before the title in the strip, with
+// its gap.
 func (d *Dialog) iconRoom(th *theme.Live) float32 {
 	if ic, _ := d.mark(); ic == nil {
 		return 0
@@ -889,18 +981,113 @@ func (d *Dialog) iconRoom(th *theme.Live) float32 {
 	return IconSize.Get(th) + IconGap.Get(th)
 }
 
-// hasBar reports whether the dialog shows a title bar: it has a title,
-// and the host has not left the bar out.
-func (d *Dialog) hasBar() bool { return d.Title != "" && !d.NoTitleBar }
+// dangerTint is the danger mark's tile: [DialogDangerTint], or where the
+// theme leaves it unset, [DialogDangerInk] at that tint's alpha.
+func dangerTint(th *theme.Live) color.NRGBA {
+	if th.Sets(DialogDangerTint.Key()) {
+		return DialogDangerTint.Get(th)
+	}
+	c := DialogDangerInk.Get(th)
+	c.A = uint8(uint16(c.A) * uint16(DialogDangerTint.Default().A) / 0xff)
+	return c
+}
 
-// barHeight is the title bar's height, or 0 without one: a compact
-// window title bar's, or four fifths of a button's where the theme's
-// buttons stand taller, so the bar holds its own beside them.
+// tiled reports whether the header shows its mark on a tile: a danger
+// dialog's does.
+func (d *Dialog) tiled() bool { return d.Danger }
+
+// markRoom is the room the mark takes before the title in the header,
+// with its gap, or 0 without one.
+func (d *Dialog) markRoom(th *theme.Live) float32 {
+	switch ic, _ := d.mark(); {
+	case ic == nil:
+		return 0
+	case d.tiled():
+		return DialogMarkSize.Get(th) + DialogGap.Get(th)
+	}
+	return IconSize.Get(th) + IconGap.Get(th)
+}
+
+// hasBar reports whether the dialog shows a header, or a strip: it has a
+// title, and the host has not left the header out.
+func (d *Dialog) hasBar() bool { return d.Title != "" && !d.NoHeader }
+
+// closes reports whether the dialog's header shows a close button.
+func (d *Dialog) closes() bool { return d.hasBar() && !d.Strip && !d.NoClose }
+
+// titleFace and titleSize are the header's title's face and size.
+func (d *Dialog) titleFace(th *theme.Live) *text.Face { return headFace(DialogTitleFont, th) }
+
+// rowHeight is the height of the header's row: the close button's, the
+// title's line or the mark's tile, whichever is tallest.
+func (d *Dialog) rowHeight(th *theme.Live) float32 {
+	h := d.head.rowHeight(th, d.titleFace(th), d.Title, DialogTitleSize.Get(th))
+	if ic, _ := d.mark(); ic != nil && d.tiled() {
+		h = max(h, DialogMarkSize.Get(th))
+	}
+	return h
+}
+
+// barHeight is the height of the header, or the strip, or 0 without one.
+// The header is the close button's inset and its row. The strip is a
+// compact window title bar's height, or four fifths of a button's where
+// the theme's buttons stand taller, so the bar holds its own beside them.
 func (d *Dialog) barHeight(th *theme.Live) float32 {
-	if !d.hasBar() {
+	switch {
+	case !d.hasBar():
+		return 0
+	case d.Strip:
+		return max(TitleBarCompactHeight.Get(th), 0.8*ButtonHeight.Get(th))
+	}
+	return DialogCloseInset.Get(th) + d.rowHeight(th)
+}
+
+// bodyTop is where the body starts, from the panel's top: [DialogBodyGap]
+// under the header, or the padding under the strip or the panel's top.
+func (d *Dialog) bodyTop(th *theme.Live) float32 {
+	bar := d.barHeight(th)
+	if bar > 0 && !d.Strip && d.Body != nil {
+		return bar + DialogBodyGap.Get(th)
+	}
+	return bar + DialogPadding.Get(th)
+}
+
+// indent is how far in the body stands past the padding: under the
+// header's title, past its mark.
+func (d *Dialog) indent(th *theme.Live) float32 {
+	if !d.hasBar() || d.Strip {
 		return 0
 	}
-	return max(TitleBarCompactHeight.Get(th), 0.8*ButtonHeight.Get(th))
+	return d.markRoom(th)
+}
+
+// paintHead paints the header along the top of panel: the mark, on its
+// tile for a danger dialog, and the title after it, centred down the
+// close button's row. The close button paints itself.
+func (d *Dialog) paintHead(p *paint.Painter, th *theme.Live, panel geom.Rect) {
+	if !d.hasBar() {
+		return
+	}
+	pad, inset := DialogPadding.Get(th), DialogCloseInset.Get(th)
+	top, rowH := panel.Min.Y+inset, d.rowHeight(th)
+	x := panel.Min.X + pad
+	if ic, ink := d.mark(); ic != nil {
+		s := IconSize.Get(th)
+		if d.tiled() {
+			t := DialogMarkSize.Get(th)
+			tile := geom.Rc(x, top+(rowH-t)/2, t, t)
+			p.RRect(tile, DialogMarkRadius.Get(th), paint.Solid(dangerTint(th)))
+			drawIcon(p, th, ic, geom.Rc(tile.Min.X+(t-s)/2, tile.Min.Y+(t-s)/2, s, s), ink.Get(th), 1)
+		} else {
+			drawIcon(p, th, ic, geom.Rc(x, top+(rowH-s)/2, s, s), ink.Get(th), 1)
+		}
+		x += d.markRoom(th)
+	}
+	end := panel.Max.X - pad
+	if d.closeRoom > 0 {
+		end = panel.Max.X - inset - d.closeRoom
+	}
+	d.head.paintTitle(p, d.titleFace(th), d.Title, DialogTitleSize.Get(th), x, top, rowH, end-x, Ink.Get(th))
 }
 
 // title lays the title out on one line, for a panel width wide, after
@@ -910,8 +1097,8 @@ func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
 	return d.titleText.layout(faceIn(Font, th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
 }
 
-// paintBar paints the title bar across the top of panel, whose corners
-// are rounded by radius: the bar's fill, in the colour of a window's
+// paintBar paints the strip across the top of panel, whose corners
+// are rounded by radius: the strip's fill, in the colour of a window's
 // title bar, cut to the panel's round top corners, and the icon and
 // title centred in it. No line sets it off: its fill, darker than the
 // panel's, does.

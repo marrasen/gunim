@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -85,7 +86,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// Grounds.
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
-			ColorPickerCheckLight, KeyboardFill, DropZoneFill, FieldDisabledFill, ToastFill, ToastHover),
+			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
+			ToastHover),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		set(c.ButtonText, ButtonInk),
 		// Text, lines and status.
@@ -94,13 +96,14 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
-			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk,
+			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
+			DrawerEdge, SheetHandle,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
-		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
+		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge),
@@ -112,6 +115,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
+		set(none, DialogDangerTint, DrawerCountFill),
+		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
+			theme.Set(DrawerShadow, paint.Shadow{})},
 		// A scroll bar's track is the window under the thumb.
 		set(none, ScrollbarTrack),
 		set(scrim, Scrim),
