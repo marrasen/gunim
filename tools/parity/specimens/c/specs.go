@@ -518,6 +518,8 @@ func menuButtonSpecimen() specimen {
 	mb := func(set func(b *widget.MenuButton)) func() gunim.Node {
 		return func() gunim.Node {
 			b := widget.NewMenuButton("Newest first", items())
+			// The design sets a menu button's label in the regular weight, beside buttons in SemiBold.
+			b.Face = theme.Fixed(text.Inter(text.Regular, false))
 			if set != nil {
 				set(b)
 			}
@@ -529,8 +531,8 @@ func menuButtonSpecimen() specimen {
 		{caption: "Hover", build: mb(nil), act: hoverAt(50, 17)},
 		{caption: "Focused", build: mb(nil), act: tabbed},
 		{caption: "Disabled", build: mb(func(b *widget.MenuButton) { b.Disabled = true })},
-		{caption: "Active filter", build: mb(func(b *widget.MenuButton) { b.Title, b.Icon, b.Active = "2 kinds", icon.ListFilter, true })},
-		{caption: "Icon only", build: mb(func(b *widget.MenuButton) { b.Title, b.Icon = "", icon.Ellipsis })},
+		{caption: "Active filter", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon, b.Active = "2 kinds", icon.ListFilter, true })},
+		{caption: "Icon only", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon = "", icon.Ellipsis })},
 		{caption: "Open", build: mb(nil), act: clickAt(50, 17)},
 	}, 6, 180, 100, 0)
 	cells[6].x, cells[6].y, cells[6].w, cells[6].h = 0, 100, 1080, 240
