@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math"
 	"testing"
 
@@ -25,6 +26,17 @@ func bumps() (out [3][256]uint32) {
 				v += k[2] * math.Exp(-d*d/(2*k[1]*k[1]))
 			}
 			out[c][i] = uint32(v * 100)
+		}
+	}
+	return out
+}
+
+// lightsIn returns the areas among ops added as light, one for each channel that shows.
+func lightsIn(ops []paint.Op) []*paint.AreaOp {
+	var out []*paint.AreaOp
+	for _, a := range areasIn(ops) {
+		if a.Blend == paint.BlendAdd {
+			out = append(out, a)
 		}
 	}
 	return out
@@ -62,9 +74,9 @@ func quads(ops []paint.Op) int {
 	return n
 }
 
-// A histogram 296 px wide draws each channel as one area of about a point each 3 px, added as light over its
-// box, and no column of pixels on its own: 3 areas of 100 points, about 300 quads, where a column each drew up to
-// 888 rounded rectangles.
+// A histogram 296 px wide draws each channel twice as one area of about a point each 3 px: first in black at the
+// channel's alpha, covering the well under it, then added as light over it. No column of pixels is drawn on its
+// own: 6 areas of 100 points, about 600 quads, where a column each drew up to 888 rounded rectangles.
 func TestAHistogramDrawsEachChannelAsOneArea(t *testing.T) {
 	h := NewHistogram()
 	w, run := stage(t, &frame{child: h, size: geom.Sz(296, 96)})
@@ -73,15 +85,28 @@ func TestAHistogramDrawsEachChannelAsOneArea(t *testing.T) {
 	run(60)
 	ops := painted(h, geom.Sz(296, 96))
 	areas := areasIn(ops)
-	if len(areas) != 3 {
-		t.Fatalf("the histogram draws %d areas, want one for each channel", len(areas))
+	if len(areas) != 6 {
+		t.Fatalf("the histogram draws %d areas, want two for each channel", len(areas))
 	}
+	inks := []color.NRGBA{HistogramRed.Default(), HistogramGreen.Default(), HistogramBlue.Default()}
 	for c, a := range areas {
 		if n := len(a.Points); n < 90 || n > 110 {
-			t.Errorf("channel %d has %d points across 296 px, want about one each 3 px", c, n)
+			t.Errorf("area %d has %d points across 296 px, want about one each 3 px", c, n)
 		}
-		if a.Blend != paint.BlendAdd {
-			t.Errorf("channel %d is drawn with blend %v, want added as light", c, a.Blend)
+		cover, light := color.NRGBA{A: inks[c%3].A}, inks[c%3]
+		if c < 3 && (a.Blend == paint.BlendAdd || a.Points[0].Color != cover) {
+			t.Errorf("area %d is drawn with blend %v in %v, want laid over the well in %v", c, a.Blend, a.Points[0].Color, cover)
+		}
+		if c >= 3 && (a.Blend != paint.BlendAdd || a.Points[0].Color != light) {
+			t.Errorf("area %d is drawn with blend %v in %v, want added as light in %v", c, a.Blend, a.Points[0].Color, light)
+		}
+		if c >= 3 {
+			for k, q := range a.Points {
+				if q.At != areas[c-3].Points[k].At {
+					t.Fatalf("channel %d's light runs through %v at point %d, and its cover through %v", c-3, q.At, k,
+						areas[c-3].Points[k].At)
+				}
+			}
 		}
 		for _, q := range a.Points {
 			if q.At.Y < HistogramInset.Default().Top-0.01 || q.At.Y > 96 || q.Base.Y != 96 || q.At.X != q.Base.X {
@@ -92,8 +117,8 @@ func TestAHistogramDrawsEachChannelAsOneArea(t *testing.T) {
 	if n := len(rrects(ops)); n != 1 {
 		t.Errorf("the histogram draws %d rounded rectangles, want only its box", n)
 	}
-	if n := quads(ops); n > 320 {
-		t.Errorf("the histogram draws %d quads, want about 300", n)
+	if n := quads(ops); n > 640 {
+		t.Errorf("the histogram draws %d quads, want about 600", n)
 	}
 	t.Logf("a histogram 296 px wide draws %d quads", quads(ops))
 }

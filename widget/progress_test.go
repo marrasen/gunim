@@ -180,7 +180,7 @@ func TestADisabledBarFadesGreysAndStands(t *testing.T) {
 		}
 		lastTrack, lastFar = track.A, far(fill)
 	}
-	if want := uint8(float32(ProgressTrack.Default().A)*faintOpacity + 0.5); lastTrack != want || lastFar > 3 {
+	if want := uint8(float32(ProgressTrack.Default().A)*FaintOpacity.Default() + 0.5); lastTrack != want || lastFar > 3 {
 		t.Fatalf("disabled, the track's alpha is %d and the fill is %d from grey; want %d and grey", lastTrack, lastFar, want)
 	}
 	if b.Access().State&access.StateDisabled == 0 {

@@ -53,6 +53,8 @@ type Control struct {
 	over, held, laid bool
 	// touch is a finger's press on the control.
 	touch touchPress
+	// th is the theme of the last layout, for the faint in Paint.
+	th *theme.Live
 }
 
 // touchPress is what a control keeps of a finger's press: spread runs from 0 to 1 as the glow grows out from at,
@@ -89,6 +91,7 @@ func (c *Control) FocusOnPress() bool { return !c.KeepFocus }
 // follow keeps the faint on Disabled, from Layout. The first layout puts it there at once; after that it fades. As the
 // control turns disabled it lets go of a press, and its hover fades; enabled again under the pointer, it lights.
 func (c *Control) follow(th *theme.Live) {
+	c.th = th
 	c.tip.retext(c.tipText())
 	off := anim.OnOff(c.Disabled)
 	if !c.laid {
@@ -304,7 +307,9 @@ func (c *Control) ringFor(e input.FocusRing, th *theme.Live) {
 }
 
 // faint draws what follows as faint as the control is disabled, and returns what ends it.
-func (c *Control) faint(p *paint.Painter, box geom.Size) func() { return Faint(p, box, c.dim.Value()) }
+func (c *Control) faint(p *paint.Painter, box geom.Size) func() {
+	return Faint(p, c.th, box, c.dim.Value())
+}
 
 // paintRing draws the focus ring round r, its corners radius round. It fades with the control as it turns disabled,
 // and comes back as it is enabled with the keyboard still on it.
@@ -368,19 +373,24 @@ func (c *Control) accessName(own string) string {
 	return c.Tooltip
 }
 
-// faintOpacity is how much of a disabled control shows: enough for its label to read at 3:1 or more on the window's
-// ground, in the dark theme and the light one, so a choice that does not apply now can still be read
-// (TestADisabledLabelReadsAtThreeToOne).
-const faintOpacity = 0.6
+// FaintOpacity is how much of a disabled control shows, from 0 to 1. The default, 0.6, is enough for a label to read
+// at 4.2:1 or more on the window's ground, in the dark theme and the light one, so a choice that does not apply now
+// can still be read (TestADisabledLabelReadsAtFourPointTwoToOne). A theme that wants disabled controls to stand
+// further back sets it lower.
+var FaintOpacity = theme.Number("faint.opacity", 0.6)
+
+// faintShows is how much of a control shows t of the way to faint in th, from 1 at 0 to [FaintOpacity] at 1.
+func faintShows(th *theme.Live, t float32) float32 {
+	return 1 - (1-min(max(FaintOpacity.Get(th), 0), 1))*min(max(t, 0), 1)
+}
 
 // Faint draws what follows faint, as a control that does not apply now is drawn, and returns what ends it. t runs from
-// 0, drawn as it is, to 1, all the way faint: animate it with a spring of the node's own, so a node fades as the
-// widgets do as it is disabled and enabled again. box is the node's size; what is drawn up to 8 pixels round it, such
-// as a focus ring, fades with it.
-func Faint(p *paint.Painter, box geom.Size, t float32) func() {
-	t = min(max(t, 0), 1)
+// 0, drawn as it is, to 1, all the way faint, at th's [FaintOpacity]: animate it with a spring of the node's own, so a
+// node fades as the widgets do as it is disabled and enabled again. box is the node's size; what is drawn up to 8
+// pixels round it, such as a focus ring, fades with it. th may be nil, for the default.
+func Faint(p *paint.Painter, th *theme.Live, box geom.Size, t float32) func() {
 	if t <= 0 {
 		return func() {}
 	}
-	return p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-8)), Opacity: 1 - (1-faintOpacity)*t})
+	return p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-8)), Opacity: faintShows(th, t)})
 }

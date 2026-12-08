@@ -182,7 +182,7 @@ func TestADisabledSliderRowFadesWithItsSlider(t *testing.T) {
 			}
 		}
 		row.Slider.Disabled = true
-		together("disabled under the pointer", faintOpacity)
+		together("disabled under the pointer", FaintOpacity.Default())
 		if row.hot.Value() > 0.01 {
 			t.Fatalf("zoom %v: disabled under the pointer, the mark stays %v lit", zoom, row.hot.Value())
 		}

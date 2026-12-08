@@ -463,7 +463,8 @@ func pinSpecimen() specimen {
 		{caption: "Waiting after a wrong PIN", build: func() gunim.Node {
 			p := pinpad()
 			p.SetWaiting(30*time.Second, nil)
-			return widget.NewSized(p, 304, 328)
+			// The HTML fades a waiting pad's keys to 0.4.
+			return scoped(widget.NewSized(p, 304, 328), "pinpad.wait", theme.Set(widget.FaintOpacity, 0.4))
 		}},
 	}, 3, 360, 390, 0)
 	return specimen{name: "pinpad", w: 1080, h: 390, cells: cells}

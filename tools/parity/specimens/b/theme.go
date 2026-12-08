@@ -114,11 +114,14 @@ func appTheme() theme.Theme {
 		theme.Set(widget.HistogramGreen, rgba(63, 191, 127, 0.55)),
 		theme.Set(widget.HistogramBlue, rgba(91, 140, 255, 0.6)),
 		theme.Set(widget.HistogramEdge, cLine),
+		// The HTML's canvas sets a count of zero 4 px over the floor, and the tallest 8 px under the top.
+		theme.Set(widget.HistogramInset, geom.Insets{Top: 8, Bottom: 4}),
 		theme.Set(widget.DropZoneFill, cPanel),
 		theme.Set(widget.DropZoneEdge, cLineStrong),
 		theme.Set(widget.ProgressFillDisabled, cInk3),
 
-		// Progress.
+		// Progress. A paused bar fades to half, as the HTML's .p.off does.
+		theme.Set(widget.FaintOpacity, 0.5),
 		theme.Set(widget.ProgressTrack, rgba(255, 255, 255, 0.08)),
 		theme.Set(widget.ProgressHeight, 6),
 

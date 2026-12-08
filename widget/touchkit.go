@@ -66,6 +66,7 @@ func Touch() []theme.Entry {
 		theme.Set(ButtonPadding, 24),
 		theme.Set(ButtonSquash, 0.05),
 		theme.Set(IconSize, 24),
+		theme.Set(PinIconSize, 24),
 		theme.Set(IconGap, 8),
 		theme.Set(IconPadding, 12),
 		theme.Set(ToolbarButtonSize, 48),

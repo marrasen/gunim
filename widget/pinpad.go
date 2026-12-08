@@ -49,7 +49,10 @@ var (
 	// PinDeleteFill fills the delete key at rest: clear, so it stands as a plain icon beside the digits, and
 	// fills with [PinKeyPressed] as it is held. PinDeleteInk is its icon: unset, [Ink] at 70%.
 	PinDeleteFill = theme.Color("pinpad.delete.fill", color.NRGBA{})
-	PinDeleteInk  = theme.Foreground("pinpad.delete.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb2})
+	// PinIconSize is the size of the delete key's icon: near the digits' size, so it stands beside them as their
+	// equal.
+	PinIconSize  = theme.Length("pinpad.icon", 22)
+	PinDeleteInk = theme.Foreground("pinpad.delete.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb2})
 	// PinWaitInk is the ring and the words of a wait after a wrong PIN. Unset, it is the red of an error,
 	// [ToastErrorInk].
 	PinWaitInk = theme.Foreground("pinpad.wait.ink", color.NRGBA{R: 0xff, G: 0x6b, B: 0x66, A: 0xff})
@@ -441,7 +444,7 @@ func (p *PinPad) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	p.paintRing(pt, geom.Rect{Max: box.Point()}, ButtonRadius.Get(th), th)
 	p.paintDots(pt, th)
 	func() {
-		defer Faint(pt, box, p.dim.Value())()
+		defer Faint(pt, th, box, p.dim.Value())()
 		radius := min(ButtonRadius.Get(th), p.keys[0].Size().H/2)
 		for i, r := range p.keys {
 			p.paintKey(pt, th, i, r, radius)
@@ -507,7 +510,7 @@ func (p *PinPad) paintKey(pt *paint.Painter, th *theme.Live, i int, r geom.Rect,
 		p.paintGlow(pt, r, radius, th)
 	}
 	if i == pinDelete {
-		s := IconSize.Get(th)
+		s := min(PinIconSize.Get(th), r.Size().W, r.Size().H)
 		drawIcon(pt, th, icon.Delete, geom.Rc(r.Center().X-s/2, r.Center().Y-s/2, s, s), ink, 1)
 		return
 	}

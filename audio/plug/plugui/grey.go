@@ -10,7 +10,8 @@ import (
 )
 
 // greyFaint is how far a greyed control of this package fades, as a share of [widget.Faint]'s way: a plugin's
-// controls keep the grey they had, a 36% fade, as other controls grew readable when disabled.
+// controls keep the grey they had, a 36% fade at the default [widget.FaintOpacity], as other controls grew readable
+// when disabled.
 const greyFaint = 0.9
 
 // greying is what a control of this package keeps as it greys: how far it has faded, and where the pointer is.
@@ -53,8 +54,8 @@ func (g *greying) track(e input.Event) {
 func (g *greying) value() float32 { return min(max(g.dim.Value(), 0), 1) }
 
 // faint draws what follows as faint as the control has greyed, and returns what ends it.
-func (g *greying) faint(p *paint.Painter, box geom.Size) func() {
-	return widget.Faint(p, box, g.value()*greyFaint)
+func (g *greying) faint(p *paint.Painter, th *theme.Live, box geom.Size) func() {
+	return widget.Faint(p, th, box, g.value()*greyFaint)
 }
 
 // ring is how far a focus ring at ring shows on the control, fading out as it greys.
