@@ -370,6 +370,16 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if b.Ink.Key() != "" {
 		inked = b.Ink.Get(th)
 	}
+	chevInk := ButtonChevron.Get(th)
+	if !th.Sets(ButtonChevron.Key()) {
+		// The label's ink, taken part way to the fill under it, so the chevron is quieter on any theme's colours.
+		ground := mix(fromRest, rest)
+		if ground.A < 0x80 {
+			ground = Background.Get(th)
+		}
+		ground.A = 0xff
+		chevInk = anim.Mix(anim.ColorCodec, inked, ground, chevronQuiet)
+	}
 	iconInk := inked
 	if b.IconInk.Key() != "" {
 		iconInk = b.IconInk.Get(th)
@@ -388,7 +398,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if chev > 0 {
 		// The chevron keeps to the button's end, and the label and icon centre in the room before it.
 		c := geom.Pt(box.W-pad-chevron/2, box.H/2)
-		ink := anim.Mix(anim.ColorCodec, ButtonChevron.Get(th), Accent.Get(th), min(max(b.lit.Value(), 0), 1))
+		ink := anim.Mix(anim.ColorCodec, chevInk, Accent.Get(th), min(max(b.lit.Value(), 0), 1))
 		// Drawn last, after the icon and the label.
 		defer func() {
 			defer p.Push(paint.Rotate(math.Pi*open, c))()
@@ -457,6 +467,10 @@ func (b *Button) gap(th *theme.Live) float32 { return lengthOr(ButtonGap, IconGa
 
 // face is the label's face.
 func (b *Button) face(th *theme.Live) *text.Face { return widgetFace(b.Face, ButtonFont, th) }
+
+// chevronQuiet is how far a chevron's ink goes from the label's toward the button's fill, where the theme leaves
+// [ButtonChevron] unset.
+const chevronQuiet = 0.4
 
 // chevronRoom is the room the chevron takes at the button's end, with the gap before it, or 0 without one.
 func (b *Button) chevronRoom(th *theme.Live) float32 {

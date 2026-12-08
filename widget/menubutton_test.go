@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
@@ -301,5 +302,143 @@ func TestADisabledButtonFadesOnce(t *testing.T) {
 		if layer < faintOpacity-0.001 || layer > faintOpacity+0.001 || !filled {
 			t.Fatalf("%q disabled shows at %v, want %v, its fill whole %v", b.Label, layer, float32(faintOpacity), filled)
 		}
+	}
+}
+
+// keyed is a button that opens a menu, in a row before a button "Next", as a test works it with the keyboard.
+type keyed struct {
+	name   string
+	root   gunim.Node
+	button gunim.Node // what Tab reaches first, and a screen reader hears has the focus
+	ring   func() float32
+	open   func() bool
+	next   *Button
+}
+
+// keyedOpeners returns a menu button and a plain button that opens a context menu through ToggleBy, each in a row
+// before a button "Next".
+func keyedOpeners() []keyed {
+	mb, next := NewMenuButton("Sort", Labels("Name", "Date")), NewButton("Next")
+	b, next2 := NewButton("More"), NewButton("Next")
+	var c *ContextMenu
+	b.OnClick = func(u *gunim.UI) gunim.Intent { c.ToggleBy(b, u); return nil }
+	c = NewContextMenu(topRow(b, next2), Labels("Rename", "Duplicate"))
+	return []keyed{
+		{name: "menu button", root: topRow(mb, next), button: mb, next: next, open: mb.IsOpen, ring: mb.ring.Value},
+		{name: "button", root: c, button: b, next: next2, ring: b.ring.Value,
+			open: func() bool { return c.popup != nil && c.popup.Open() }},
+	}
+}
+
+// Tab with the menu open closes it and moves the keyboard on to the next control, as Tab does from a drop-down.
+func TestTabWithTheMenuOpenMovesOn(t *testing.T) {
+	for _, k := range keyedOpeners() {
+		w, run := stage(t, &frame{child: k.root, size: geom.Sz(400, 300)})
+		focused := focusProbe(t, w, run)
+		tab(w, run, 0)
+		if f := focused(); f != k.button {
+			t.Fatalf("%s: Tab put the keyboard on %T, want the button", k.name, f)
+		}
+		w.Input(input.KeyPress{Key: input.KeyEnter, Time: time.Now()})
+		run(5)
+		if !k.open() {
+			t.Fatalf("%s: Enter did not open the menu", k.name)
+		}
+		tab(w, run, 0)
+		run(5)
+		if k.open() {
+			t.Fatalf("%s: Tab left the menu open", k.name)
+		}
+		if f := focused(); f != gunim.Node(k.next) {
+			t.Fatalf("%s: Tab from the open menu put the keyboard on %T, want Next", k.name, f)
+		}
+	}
+}
+
+// While its menu holds the keyboard, the button keeps its focus ring lit on every frame, and a screen reader hears
+// the button has the focus, expanded. Escape closes the menu with the ring still lit, and Tab then takes it on.
+func TestTheButtonKeepsItsRingAndTheFocusWhileItsMenuIsOpen(t *testing.T) {
+	for _, k := range keyedOpeners() {
+		w, run := stage(t, &frame{child: k.root, size: geom.Sz(400, 300)})
+		tab(w, run, 0)
+		run(20)
+		if r := k.ring(); r < 0.99 {
+			t.Fatalf("%s: after Tab the ring is at %v", k.name, r)
+		}
+		w.Input(input.KeyPress{Key: input.KeyEnter, Time: time.Now()})
+		for f := range 20 {
+			run(1)
+			if r := k.ring(); r < 0.99 {
+				t.Fatalf("%s: frame %d with the menu open, the ring went to %v", k.name, f+1, r)
+			}
+		}
+		if !k.open() {
+			t.Fatalf("%s: Enter did not open the menu", k.name)
+		}
+		focus := w.Access().Focus
+		if focus == nil {
+			t.Fatalf("%s: with the menu open, a screen reader hears nothing has the focus", k.name)
+		}
+		if want := k.button.(gunim.Accessible).Access().Name; focus.Name != want {
+			t.Fatalf("%s: with the menu open, a screen reader hears %q has the focus, want %q", k.name,
+				focus.Name, want)
+		}
+		if !focus.State.Has(access.StateExpanded) {
+			t.Fatalf("%s: the focused button is not expanded", k.name)
+		}
+		w.Input(input.KeyPress{Key: input.KeyEscape, Time: time.Now()})
+		for f := range 20 {
+			run(1)
+			if r := k.ring(); r < 0.99 {
+				t.Fatalf("%s: frame %d after Escape, the ring went to %v", k.name, f+1, r)
+			}
+		}
+		if k.open() {
+			t.Fatalf("%s: Escape left the menu open", k.name)
+		}
+		tab(w, run, 0)
+		run(30)
+		if r := k.ring(); r > 0.01 {
+			t.Fatalf("%s: with the keyboard on Next, the button's ring is at %v", k.name, r)
+		}
+	}
+}
+
+// Where a theme leaves ButtonChevron unset, the chevron follows the button's own ink and fill, so it reads at 3:1 or
+// more on a light theme that sets only the base colours, and stays quieter than the label.
+func TestAChevronReadsOnAThemeOfItsOwn(t *testing.T) {
+	fill, ink := color.NRGBA{R: 0xe6, G: 0xe2, B: 0xd8, A: 0xff}, color.NRGBA{R: 0x2a, G: 0x27, B: 0x22, A: 0xff}
+	th := theme.Make("paper", theme.Set(Background, color.NRGBA{R: 0xfa, G: 0xf7, B: 0xf0, A: 0xff}),
+		theme.Set(Ink, ink), theme.Set(ButtonFill, fill), theme.Set(ButtonHover, fill))
+	b := NewMenuButton("Newest first", nil)
+	w, run := stageLook(t, &frame{child: topRow(b), size: geom.Sz(400, 300)}, th, 1)
+	run(1)
+	found := false
+	for _, m := range maskOps(w.Offscreen()) {
+		if strokeOf(t, m).Icon != icon.ChevronDown {
+			continue
+		}
+		found = true
+		if r := ratio(m.Color, fill); r < 3 {
+			t.Fatalf("the chevron %v reads at %.2f:1 on the fill %v, want 3:1 or more", m.Color, r, fill)
+		}
+		if r := ratio(m.Color, fill); r >= ratio(ink, fill) {
+			t.Fatalf("the chevron reads at %.2f:1, as loud as the label", r)
+		}
+	}
+	if !found {
+		t.Fatal("the menu button drew no chevron")
+	}
+}
+
+// An Active menu button shows in the accent, and a screen reader hears no tick: it is no toggle.
+func TestAnActiveMenuButtonIsNotChecked(t *testing.T) {
+	b := NewMenuButton("2 kinds", nil)
+	b.Active = true
+	if st := b.Access().State; st.Has(access.StateChecked) || st.Has(access.StateCheckable) {
+		t.Fatalf("an active menu button says it is checked: %v", st)
+	}
+	if st := b.Access().State; !st.Has(access.StateHasPopup) {
+		t.Fatalf("a menu button does not say it has a popup: %v", st)
 	}
 }

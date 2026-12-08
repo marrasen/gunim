@@ -119,9 +119,11 @@ func (b *MenuButton) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids 
 	}
 }
 
-// Access implements [gunim.Accessible]. A button with an icon alone is named by its Tooltip.
+// Access implements [gunim.Accessible]. A button with an icon alone is named by its Tooltip. Active shows in the
+// accent only: a menu button is no toggle, and a screen reader hears no tick.
 func (b *MenuButton) Access() access.Info {
 	info := b.Button.Access()
+	info.State &^= access.StateCheckable | access.StateChecked
 	info.State |= access.StateExpandable | access.StateHasPopup
 	if b.Label == "" && b.Tooltip != "" {
 		info.Name = b.Tooltip

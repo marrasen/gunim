@@ -93,8 +93,9 @@ var (
 	ButtonSmallPadding = theme.Length("button.small.padding", 10)
 	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
 	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
-	// ButtonChevron colours the chevron at the end of a [Button] with Chevron, as a [MenuButton] has: a quieter ink
-	// than the label's, so the words lead.
+	// ButtonChevron colours the chevron at the end of a [Button] with Chevron, as a [MenuButton] has, where a theme
+	// sets it. Unset, the chevron takes the label's ink 40% of the way to the button's fill: quieter than the words,
+	// so they lead, and readable on any theme's colours.
 	ButtonChevron = theme.Foreground("button.chevron", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
 	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
@@ -279,7 +280,6 @@ func Light() theme.Theme {
 		theme.Set(WindowButtonHot, color.NRGBA{A: 0x14}),
 		// Quiet text: hints, headers, crumbs.
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
-		theme.Set(ButtonChevron, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
