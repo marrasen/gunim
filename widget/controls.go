@@ -1523,18 +1523,25 @@ func (t *Tabs) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.
 }
 
 // FocusRing draws the ring a control shows around r, its corners radius round, as Tab brings the keyboard to it: a
-// line 3 pixels out in the accent colour, at strength t from 0, no ring, to 1. It stays in place and fades: animate t
-// with the control's own value on [RingFade], as [Button] does, so an app's node rings the way the widgets do.
+// line [FocusWidth] wide in [FocusInk], [FocusGap] out from r, at strength t from 0, no ring, to 1. It stays in place
+// and fades: animate t with the control's own value on [RingFade], as [Button] does, so an app's node rings the way
+// the widgets do. It is one stroke, on whole pixels where r is.
 func FocusRing(p *paint.Painter, r geom.Rect, radius, t float32, th *theme.Live) {
 	if t <= 0.01 {
 		return
 	}
-	ring := Accent.Get(th)
-	ring.A = uint8(float32(ring.A) * 0.56 * min(t, 1))
-	const out = 3
-	p.RRectStroke(geom.Rect{Min: geom.Pt(r.Min.X-out, r.Min.Y-out), Max: geom.Pt(r.Max.X+out, r.Max.Y+out)},
-		radius+out, paint.Fill{}, paint.Stroke{Width: 2, Color: ring})
+	ring := focusInk(th)
+	ring.A = uint8(float32(ring.A)*min(t, 1) + 0.5)
+	w := FocusWidth.Get(th)
+	if w <= 0 || ring.A == 0 {
+		return
+	}
+	out := FocusGap.Get(th) + w/2
+	p.RRectStroke(r.Inset(geom.Uniform(-out)), max(radius+out, 0), paint.Fill{}, paint.Stroke{Width: w, Color: ring})
 }
+
+// focusInk is the focus ring's colour: [FocusInk] where the theme sets it, and else [Accent].
+func focusInk(th *theme.Live) color.NRGBA { return colorOr(FocusInk, Accent, th) }
 
 // ringTo is where a focus ring goes for e: 1 for an [input.FocusRing] that turns it on, and 0 otherwise.
 func ringTo(e input.Event) float32 {
@@ -1553,16 +1560,29 @@ type ringCue struct {
 // follow takes e.
 func (c *ringCue) follow(e input.FocusRing) { c.on, c.whole = e.On, e.On && !e.Grouped }
 
-// GroupRing draws the ring round a whole group or list that has the keyboard: a faint accent line 1 pixel wide just
-// inside r, its corners radius round, at strength t from 0 to 1. It stays quieter than the [FocusRing] of the control
-// inside it. A view with a cursor of its own, such as a calendar, draws it round itself when the keyboard comes by Tab.
+// GroupRing draws the ring round a whole group or list that has the keyboard: a line [FocusGroupWidth] wide in
+// [FocusGroupInk], [FocusGroupGap] inside r, its corners radius round, or [FocusGroupRadius] for a radius of 0, at
+// strength t from 0 to 1. It stays quieter than the [FocusRing] of the control inside it. A view with a cursor of its
+// own, such as a calendar, draws it round itself when the keyboard comes by Tab.
 func GroupRing(p *paint.Painter, r geom.Rect, radius, t float32, th *theme.Live) {
 	if t <= 0.01 {
 		return
 	}
-	c := Accent.Get(th)
-	c.A = uint8(float32(c.A) * 0.4 * min(t, 1))
-	p.RRectStroke(r.Inset(geom.Uniform(0.5)), max(radius-0.5, 0), paint.Fill{}, paint.Stroke{Width: 1, Color: c})
+	c := FocusGroupInk.Get(th)
+	if !th.Sets(FocusGroupInk.Key()) {
+		c = focusInk(th)
+		c.A = uint8(float32(c.A) * 0.4)
+	}
+	c.A = uint8(float32(c.A)*min(t, 1) + 0.5)
+	w := FocusGroupWidth.Get(th)
+	if w <= 0 || c.A == 0 {
+		return
+	}
+	if radius <= 0 {
+		radius = FocusGroupRadius.Get(th)
+	}
+	in := FocusGroupGap.Get(th) + w/2
+	p.RRectStroke(r.Inset(geom.Uniform(in)), max(radius-in, 0), paint.Fill{}, paint.Stroke{Width: w, Color: c})
 }
 
 // bar draws a straight stroke from a to b, thick wide, with round ends.
