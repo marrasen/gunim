@@ -56,7 +56,7 @@ func TestAPaletteRowMarksMatchesInInkAndWeightAndShowsKeycaps(t *testing.T) {
 	if len(c.found) != 2 || !slices.ContainsFunc(c.found, func(f match.Found) bool { return f.Index == 1 }) {
 		t.Fatalf("spl found %v, want the two splits", c.found)
 	}
-	ops := paintRow(c, 1)
+	ops := paintPaletteRow(c, 1)
 	texts := textOps(ops)
 	if len(texts) != 5 {
 		t.Fatalf("the row drew %d texts, want the matched letters, the rest of the title and three keys", len(texts))

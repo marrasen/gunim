@@ -116,6 +116,8 @@ var bothThemes = map[string]bool{
 	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
 	// A section header's chevron and fills, which follow Ink unless a theme sets them.
 	"section.chevron.ink": true, "section.hover": true, "section.press": true,
+	// A palette item's icon, which takes its row's ink unless a theme sets it.
+	"palette.icon.ink": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
 	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's

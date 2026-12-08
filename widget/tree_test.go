@@ -164,14 +164,14 @@ func TestATreePillSlidesToTheCursor(t *testing.T) {
 	run(30)
 	w.Input(input.KeyPress{Key: input.KeyDown})
 	run(2)
-	y, _ := tr.pillY()
+	y, _ := tr.pill.Place()
 	to, _ := tr.rowY("b")
 	from, _ := tr.rowY("a")
 	if y <= from || y >= to {
 		t.Fatalf("two frames after Down the pill is at %v, want between a at %v and b at %v", y, from, to)
 	}
 	run(60)
-	if y, _ := tr.pillY(); y != to {
+	if y, _ := tr.pill.Place(); y != to {
 		t.Fatalf("settled, the pill is at %v, want b's row at %v", y, to)
 	}
 }
@@ -199,5 +199,30 @@ func TestATreeTipsARowCutShort(t *testing.T) {
 	}
 	if r.tipText() != long {
 		t.Fatalf("a row cut short tips %q, want its whole text", r.tipText())
+	}
+}
+
+// The pill moves on the first frame after a key picks a row, and turns on the first frame after a key picks another
+// mid-glide: the glide starts with the key, not a frame later in the layout after it.
+func TestATreePillMovesOnTheFrameAfterTheKey(t *testing.T) {
+	w, tr, run, _ := newTreeStage(t)
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	run(30)
+	from, _ := tr.pill.Place()
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	run(1)
+	y, _ := tr.pill.Place()
+	if y <= from {
+		t.Fatalf("a frame after Down the pill is at %v, still at or above where it was, %v", y, from)
+	}
+	run(2)
+	before, _ := tr.pill.Place()
+	w.Input(input.KeyPress{Key: input.KeyUp})
+	if now, _ := tr.pill.Place(); now != before {
+		t.Fatalf("Up moved the pill from %v to %v before any frame, want it to turn where it was", before, now)
+	}
+	run(1)
+	if now, _ := tr.pill.Place(); now >= before {
+		t.Fatalf("a frame after Up mid-glide the pill is at %v, from %v, want it already moving back up", now, before)
 	}
 }
