@@ -1119,10 +1119,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 	look, danger := captionLookIn(th, face), MenuDanger.Get(th)
 	// An icon is quieter than its words, and follows the hot row's ink where a theme sets one.
 	icons := menuIconInk(th, ink)
-	hotIcons := icons
-	if th.Sets(MenuHotInk.Key()) {
-		hotIcons = hotInk
-	}
+	hotIcons := MenuHotInk.GetOr(th, icons)
 	iconInk := func(i int, it *MenuItem) color.NRGBA {
 		c := anim.Mix(anim.ColorCodec, icons, hotIcons, onHot(i))
 		if it.Danger {
@@ -1153,17 +1150,19 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 			k.Paint(p)
 		}
 	}
-	markFont, markInk, marksInk := markFace(MenuMarkFont, th), MenuMarkInk.Get(th), th.Sets(MenuMarkInk.Key())
+	// The letters typed take their own ink where the theme gives one, and on the theme's own hot fill its ink, as
+	// the rest of the row does. Where it gives none, they take the row's.
+	markFont, marks := markFace(MenuMarkFont, th), MenuMarkInk.Share(th)
+	markInk := MenuMarkInk.GetOr(th, ink)
+	hotMark, hotHint := MenuHotInk.GetOr(th, MenuMarkInk.GetOr(th, Ink.Get(th))), MenuHotInk.GetOr(th, hint)
 	// The room for an item's text, less its hint's
 	room := card.Size().W - 2*pad - m.gut - m.iconSpace - bar
 	for i := from; i < to; i++ {
 		r := m.rowText(i)
 		lit := onHot(i)
 		col := anim.Mix(anim.ColorCodec, ink, hotInk, lit)
-		rowHint := hint
-		if th.Sets(MenuHotInk.Key()) {
-			rowHint = anim.Mix(anim.ColorCodec, hint, hotInk, lit)
-		}
+		whole := col
+		rowHint := anim.Mix(anim.ColorCodec, hint, hotHint, lit)
 		if !m.enabled(i) {
 			col.A /= 3
 			rowHint.A /= 3
@@ -1183,18 +1182,15 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 		}
 		it := &m.list.items[i]
 		if it.Danger {
-			col = danger
+			col, whole = danger, danger
 			if !m.enabled(i) {
 				col.A /= 3
 			}
 		}
 		if it.Checked {
-			tick := col
-			if th.Sets(MenuCheckInk.Key()) {
-				tick = MenuCheckInk.Get(th)
-				if !m.enabled(i) {
-					tick.A /= 3
-				}
+			tick := MenuCheckInk.GetOr(th, whole)
+			if !m.enabled(i) {
+				tick.A /= 3
 			}
 			s := IconSize.Get(th)
 			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), tick, 1)
@@ -1236,16 +1232,12 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 		if at := m.list.marked(i); at != nil {
 			// The letters typed, set in their own weight, and their own ink where the theme gives one.
 			r.marked.shape(face, markFont, m.label(i), at, size)
-			mark := col
-			if marksInk {
-				mark = markInk
-				if th.Sets(MenuHotInk.Key()) {
-					// On the theme's own hot fill the letters take its ink, as the rest of the row does.
-					mark = anim.Mix(anim.ColorCodec, markInk, hotInk, lit)
-				}
-				if !m.enabled(i) {
-					mark.A /= 3
-				}
+			mark := anim.Mix(anim.ColorCodec, markInk, hotMark, lit)
+			if it.Danger {
+				mark = anim.Mix(anim.ColorCodec, danger, mark, marks)
+			}
+			if !m.enabled(i) {
+				mark.A /= 3
 			}
 			r.cut = r.marked.advance > fits
 			r.marked.paint(p, geom.Pt(x+m.iconSpace, m.rowY(i)+(m.row-r.marked.height())/2), fits, col, mark, color.NRGBA{})

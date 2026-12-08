@@ -24,7 +24,7 @@ var (
 	FormLabelInk = theme.Foreground("form.label.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// FormLabelFont is the face of a form's labels, as [MediumFont] for quieter, heavier labels. Nil is [Font].
 	FormLabelFont = theme.Choice[*text.Face]("form.label.font", nil)
-	// FormLabelSize is the size of a form's labels' text. Zero is [TextSize].
+	// FormLabelSize is the size of a form's labels' text. Unset, it is [TextSize].
 	FormLabelSize = theme.FontSize("form.label.size", 0)
 	// FormLabelAlign is where a form's labels stand in their column: [text.AlignStart] at its left edge, all in
 	// one line, or [text.AlignEnd] against their fields.
@@ -85,7 +85,7 @@ func (f *Form) Add(label string, field gunim.Node) *Form {
 	return f
 }
 
-func formLabelSize(th *theme.Live) float32 { return sizeOr(FormLabelSize, TextSize, th) }
+func formLabelSize(th *theme.Live) float32 { return lengthOr(FormLabelSize, TextSize, th) }
 
 func formLabelFace(th *theme.Live) *text.Face {
 	if face := FormLabelFont.Get(th); face != nil {

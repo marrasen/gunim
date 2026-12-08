@@ -65,18 +65,19 @@ func TestAToastsTitleIsInTheBoldFace(t *testing.T) {
 	other := text.Inter(text.Medium, false)
 	for name, c := range map[string]struct {
 		th   theme.Theme
-		want string
+		want theme.Token[*text.Face]
 	}{
-		"default":    {Dark(), BoldFont.Key()},
-		"own face":   {Dark().With(theme.Set(ToastTitleFont, other)), ToastTitleFont.Key()},
-		"other font": {Dark().With(theme.Set(Font, other)), Font.Key()},
+		"default":    {Dark(), BoldFont},
+		"own face":   {Dark().With(theme.Set(ToastTitleFont, other)), ToastTitleFont},
+		"other font": {Dark().With(theme.Set(Font, other)), Font},
 	} {
 		ts := &Toasts{Life: time.Minute}
 		_, on, run := themedToasts(t, ts, c.th, 1)
 		on(func(u *gunim.UI) { ts.Show(Toast{Title: "Link copied", Body: "Anyone with the link can join."}, u) })
 		run(30)
-		if got := ts.cards[0].face.title.Face.Key(); got != c.want {
-			t.Errorf("%s: the title is set in %q, want %q", name, got, c.want)
+		live := theme.NewLive(c.th)
+		if got, want := ts.cards[0].face.title.Face.Get(live), c.want.Get(live); got != want {
+			t.Errorf("%s: the title is set in %v, want %s's %v", name, got, c.want.Key(), want)
 		}
 	}
 }
@@ -399,12 +400,13 @@ func TestThePointerOnAToastPausesItsTimeAndItThenGlidesOut(t *testing.T) {
 func TestAToastsActionIsBoldAndItsBodyTakesItsOwnSize(t *testing.T) {
 	own := text.Inter(text.Medium, false)
 	for name, c := range map[string]struct {
-		th         theme.Theme
-		face, size string
+		th   theme.Theme
+		face theme.Token[*text.Face]
+		size theme.Token[float32]
 	}{
-		"default":  {Dark(), BoldFont.Key(), TextSize.Key()},
-		"own":      {Dark().With(theme.Set(ToastActionFont, own), theme.Set(ToastBodySize, 12.5)), ToastActionFont.Key(), ToastBodySize.Key()},
-		"own font": {Dark().With(theme.Set(ToastTitleFont, own)), ToastTitleFont.Key(), TextSize.Key()},
+		"default":  {Dark(), BoldFont, TextSize},
+		"own":      {Dark().With(theme.Set(ToastActionFont, own), theme.Set(ToastBodySize, 12.5)), ToastActionFont, ToastBodySize},
+		"own font": {Dark().With(theme.Set(ToastTitleFont, own)), ToastTitleFont, TextSize},
 	} {
 		ts := &Toasts{Life: time.Minute}
 		_, on, run := themedToasts(t, ts, c.th, 1)
@@ -413,11 +415,12 @@ func TestAToastsActionIsBoldAndItsBodyTakesItsOwnSize(t *testing.T) {
 		})
 		run(30)
 		fc := ts.cards[0].face
-		if got := fc.action.Face.Key(); got != c.face {
-			t.Errorf("%s: the action is set in %q, want %q", name, got, c.face)
+		live := theme.NewLive(c.th)
+		if got, want := fc.action.Face.Get(live), c.face.Get(live); got != want {
+			t.Errorf("%s: the action is set in %v, want %s's %v", name, got, c.face.Key(), want)
 		}
-		if got := fc.body.Size.Key(); got != c.size {
-			t.Errorf("%s: the body is set at %q, want %q", name, got, c.size)
+		if got, want := fc.body.Size.Get(live), c.size.Get(live); got != want {
+			t.Errorf("%s: the body is set at %v, want %s's %v", name, got, c.size.Key(), want)
 		}
 	}
 }

@@ -77,8 +77,8 @@ type softInk struct {
 // it, and else Ink at [sliderRowSoft] of its alpha, or more where it
 // needs more to read at [readable] on Background.
 func (r *SliderRow) readout(th *theme.Live) color.NRGBA {
-	if th.Sets(SliderRowInk.Key()) {
-		return SliderRowInk.Get(th)
+	if SliderRowInk.Share(th) >= 1 {
+		return SliderRowInk.GetOr(th, color.NRGBA{})
 	}
 	ink, ground := Ink.Get(th), Background.Get(th)
 	if c := &r.soft; !c.made || c.ink != ink || c.ground != ground {
@@ -86,7 +86,7 @@ func (r *SliderRow) readout(th *theme.Live) color.NRGBA {
 		c.out = ink
 		c.out.A = uint8(int(ink.A) * int(softAlpha(ink, ground)) / 0xff)
 	}
-	return r.soft.out
+	return SliderRowInk.GetOr(th, r.soft.out)
 }
 
 // softAlpha is the least alpha from [sliderRowSoft] up at which ink over
@@ -199,10 +199,7 @@ func (r *SliderRow) SetActive(on bool, u *gunim.UI) {
 // labelInk is the label's colour in th: brightening from the label's ink
 // to the active one as the row is marked active.
 func (r *SliderRow) labelInk(th *theme.Live) color.NRGBA {
-	rest := r.readout(th)
-	if th.Sets(SliderRowLabelInk.Key()) {
-		rest = SliderRowLabelInk.Get(th)
-	}
+	rest := SliderRowLabelInk.GetOr(th, r.readout(th))
 	return anim.Mix(anim.ColorCodec, rest, colorOr(SliderRowLabelActiveInk, Ink, th), min(max(r.active.Value(), 0), 1))
 }
 

@@ -105,10 +105,7 @@ func (t *Toolbar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 // Paint implements [gunim.Node]: the shadows, the fill and its edge in one op, then the items.
 func (t *Toolbar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	shadows := t.shadows.of(ToolbarShadow.Get(th), toolbarShadows)
-	if th.Sets(ToolbarShadows.Key()) {
-		shadows = ToolbarShadows.Get(th)
-	}
+	shadows := t.shadows.or(th, ToolbarShadows, t.shadows.of(ToolbarShadow.Get(th), toolbarShadows))
 	paintRaised(p, geom.Rect{Max: box.Point()}, ToolbarRadius.Get(th), ToolbarFill.Get(th), ToolbarBorder.Get(th), 1,
 		shadows)
 	kids.At(0).Paint(p)

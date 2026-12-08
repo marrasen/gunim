@@ -420,3 +420,23 @@ func TestAClosedMixerIsNotSounding(t *testing.T) {
 		t.Error("a closed mixer is sounding after a play and a resume")
 	}
 }
+
+// endedInADroppedMixer plays a short sound, mixes past its end and drops the mixer and the voice, keeping only the
+// voice's Done.
+func endedInADroppedMixer() <-chan struct{} {
+	m := NewMixer()
+	v := m.Play(constant(100, 0.5, 0.5).Source(), Options{})
+	mix(m, 300)
+	return v.Done()
+}
+
+func TestDoneClosesWhenTheMixerIsDroppedAfterTheEndIsMixed(t *testing.T) {
+	for round := range 20 {
+		done := endedInADroppedMixer()
+		runtime.GC()
+		// nil: the test holds no voice, as the dropped mixer's is the one it checks.
+		if !soon(nil, done) {
+			t.Fatalf("round %d: a sound's end was mixed, then the mixer was dropped, and Done stays open", round)
+		}
+	}
+}

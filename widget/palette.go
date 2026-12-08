@@ -806,11 +806,11 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	lit := min(max(r.hot.Value(), 0), 1)
 	ink := anim.Mix(anim.ColorCodec, Ink.Get(th), inkOr(MenuHotInk, th), lit)
 	quiet, keyInk, markInk := PaletteHint.Get(th), PaletteKeyInk.Get(th), PaletteMarkInk.Get(th)
-	if th.Sets(MenuHotInk.Key()) {
+	if lit > 0 {
 		// On a hot fill of the theme's own, as a contrast theme's highlight, all the row's text takes its ink.
-		quiet = anim.Mix(anim.ColorCodec, quiet, MenuHotInk.Get(th), lit)
-		keyInk = anim.Mix(anim.ColorCodec, keyInk, MenuHotInk.Get(th), lit)
-		markInk = anim.Mix(anim.ColorCodec, markInk, MenuHotInk.Get(th), lit)
+		quiet = anim.Mix(anim.ColorCodec, quiet, MenuHotInk.GetOr(th, quiet), lit)
+		keyInk = anim.Mix(anim.ColorCodec, keyInk, MenuHotInk.GetOr(th, keyInk), lit)
+		markInk = anim.Mix(anim.ColorCodec, markInk, MenuHotInk.GetOr(th, markInk), lit)
 	}
 	if item.Problem {
 		ink = DialogProblem.Get(th)

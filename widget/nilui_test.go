@@ -69,6 +69,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Table.SetKeys":          func() { NewTable(TableColumn{Title: "a"}).SetKeys([]Key{"a"}, u) },
 		"Table.SetCursor":        func() { tb := NewTable(TableColumn{Title: "a"}); tb.SetKeys([]Key{"a"}, u); tb.SetCursor("a", u) },
 		"Segmented.SetSelected":  func() { NewSegmented("a", "b").SetSelected(1, u) },
+		"Segmented.SetItems":     func() { NewSegmented("a", "b").SetItems(SegmentedLabels("c"), u) },
 		"NavList.SetSelected":    func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetSelected(1, u) },
 		"NavList.SetItems":       func() { NewNavList().SetItems([]NavItem{{Label: "a", Count: 2}}, u) },
 		"NavList.SetCursor":      func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetCursor(1, u) },

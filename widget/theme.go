@@ -179,13 +179,9 @@ var (
 )
 
 // setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
-// from others, such as a pill's colour that is the accent until a theme says otherwise.
-func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return v
-}
+// from others, such as a pill's colour that is the accent until a theme says otherwise. Through a theme switch it
+// glides between the two, as [theme.Token.GetOr] does.
+func setOr[T any](t theme.Token[T], th *theme.Live, v T) T { return t.GetOr(th, v) }
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
@@ -197,18 +193,12 @@ const iconQuiet = 0.7
 // quietOr returns t in th where th sets it, and else ink at a of its strength: for a part drawn quieter than the
 // words beside it, in their ink, until a theme gives it a colour.
 func quietOr(t theme.Token[color.NRGBA], th *theme.Live, ink color.NRGBA, a float32) color.NRGBA {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return fadedBy(ink, a)
+	return t.GetOr(th, fadedBy(ink, a))
 }
 
-// colorOr returns t in th where th sets it, and else or.
+// colorOr returns t in th where th sets it, and else or, gliding between the two through a theme switch.
 func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return or.Get(th)
+	return t.GetOr(th, or.Get(th))
 }
 
 // quietInk is ink faded towards ground by fade, from 0 to 1, as CSS's secondary inks are: by less where that would

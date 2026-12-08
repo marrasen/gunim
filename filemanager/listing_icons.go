@@ -623,7 +623,7 @@ func newViewBar() *viewBar {
 		slider: widget.NewSlider(minTile, maxTile)}
 	v.Add(v.open)
 	v.scope = widget.NewThemed(v.modes, viewTheme)
-	v.modes.Icons = []*icon.Icon{icon.List, icon.LayoutGrid}
+	v.modes.SetItems([]widget.SegmentedItem{{Icon: icon.List}, {Icon: icon.LayoutGrid}}, nil)
 	v.modes.IconSize = viewIcon
 	v.slider.Label = "Tile size"
 	v.modes.OnChange = func(i int, u *gunim.UI) gunim.Intent {

@@ -87,7 +87,7 @@ func mixShadow(from, to paint.Shadow, p float32) paint.Shadow {
 		Blur:    from.Blur + (to.Blur-from.Blur)*p,
 		Spread:  from.Spread + (to.Spread-from.Spread)*p,
 		Color:   anim.Mix(anim.ColorCodec, from.Color, to.Color, p),
-		Outside: to.Outside,
+		Outside: halfway(from.Outside, to.Outside, p),
 	}
 }
 

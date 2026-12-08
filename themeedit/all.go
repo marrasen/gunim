@@ -271,7 +271,7 @@ func (a *allValues) showCounts(u *gunim.UI) {
 	for i, n := range filterNames {
 		items[i] = n + " " + strconv.Itoa(counts[i])
 	}
-	a.filters.Items = items
+	a.filters.SetItems(widget.SegmentedLabels(items...), u)
 	u.Invalidate()
 }
 
