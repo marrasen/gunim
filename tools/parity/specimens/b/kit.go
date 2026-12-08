@@ -12,14 +12,15 @@ import (
 	"github.com/marrasen/gunim/widget"
 )
 
-// sheet is the page: cells side by side, 20 px apart and 20 px in from the window's edges.
+// sheet is the page: cells side by side, 20 px apart and 20 px in from the window's top and sides. The bottom keeps
+// no room, as the HTML's page lets its cells run into its bottom margin: a card there keeps its whole height.
 func sheet(cells ...gunim.Node) gunim.Node {
 	r := widget.Row(cells...)
 	r.Gap = theme.Fixed[float32](20)
 	r.Cross = widget.CrossStart
 	b := widget.NewBox(r)
 	b.Fill = winFill
-	b.Padding = pad(20, 20, 20, 20)
+	b.Padding = pad(20, 20, 0, 20)
 	b.Align = widget.AtTopLeft
 	return b
 }

@@ -59,6 +59,42 @@ widget, at 1x and 2x.
   page (`html/`) and the same states from stock widgets, with `DISPLAY=:88 go run ./tools/parity/specimens/c -html`.
   Its theme turns motion off (`theme.Scale` 0), so every shot shows where its springs land.
 
+### Shoot them as a desktop shows them
+
+A popup, such as a menu, a drop-down, Complete's list, the Palette or the EmojiPicker, is a window of its own. With
+no compositor its window is opaque, so it draws square, with no border and no shadow, as no desktop shows it. So on
+a private X display the specimen tools start `xfwm4 --compositor=on --sm-client-disable` before the first shot.
+
+xfwm4 runs apart from your session. It gets a D-Bus session bus of its own (`dbus-daemon`), and a home and settings
+folders in a temporary folder, `gunim-desk-*`. So it reads none of your xfce settings, and the xfconfd it asks for
+starts on its own bus, not on yours. After the last shot the tools stop xfwm4, what its bus started and the bus, each
+by its PID, and remove the folder. If a tool dies, xfwm4 and its bus end with it on Linux, and the next run removes
+the folder. The tools print what they did, on stderr:
+
+```
+desk: started xfwm4 (pid 1720021) with its compositor on :523, on a D-Bus session of its own (pid 1720020)
+desk: popups blend with what is behind them: round, with a border and a shadow
+desk: stopped xfwm4 (pid 1720021), xfconfd (pid 1720033), its D-Bus session (pid 1720020)
+```
+
+Where a window manager already runs on the display, they leave it alone and say so. A mark on the screen left by a
+window manager that has ended counts as none. Where xfwm4 is missing, they say
+the popups will draw square. `-compositor=false` shoots without one. Windows and macOS composite on their own.
+
+A shot waits for the window to settle before it is taken. Each tool waits `-settle` (700 ms for part A, 1.5 s for
+parts B and C), and then takes frames until they stay the same for `-still` (400 ms), for at most 15 s. A spring
+still moving, a popup still opening or a list still scrolling changes the frame, so the shot waits for it, however
+slowly the machine draws. With the compositor on llvmpipe, a fixed 700 ms caught the Palette mid-open; watching the
+frames, it settles where it should. A page that moves for good, such as Progress's indeterminate bar or
+StatusSwitch's spinner, is shot at 15 s, and the tool says so. `-still 0` takes the shot after `-settle` alone. The toasts of part C wait a
+fixed 600 ms, as they leave on their own.
+
+```sh
+Xvfb :517 -screen 0 3000x2200x24 & XPID=$!
+DISPLAY=:517 go run ./tools/parity/specimens/a
+kill $XPID
+```
+
 ## Text ink
 
 `ink/` measures text weight alone. It draws twelve lines of Inter at 11, 13, 14 and 16 px in three colour schemes:
