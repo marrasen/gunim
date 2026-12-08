@@ -733,14 +733,25 @@ func TestABodyIsEscapedForAServerSlowToSayWhatItReads(t *testing.T) {
 	f.set(func() { f.capsIn = notifyTimeout/2 + 100*time.Millisecond })
 	d := &Driver{}
 	upTray(t, d, newHeardLog())
-	if err := d.TrayNotify("title", "<b>x</b>"); err != nil {
+	// The server answers Notify only once it has said what it reads, after the question gave up: on a busy machine,
+	// that can be after TrayNotify has stopped waiting, which is no failure.
+	if err := d.TrayNotify("title", "<b>x</b>"); err != nil && !errors.Is(err, driver.ErrNotifyTimeout) {
 		t.Fatal(err)
 	}
-	f.set(func() {
-		if got := f.shown[0][4]; got != "&lt;b&gt;x&lt;/b&gt;" {
-			t.Fatalf("the server was handed %q", got)
+	var body any
+	for deadline := time.Now().Add(10 * time.Second); body == nil; time.Sleep(time.Millisecond) {
+		f.set(func() {
+			if len(f.shown) > 0 {
+				body = f.shown[0][4]
+			}
+		})
+		if body == nil && time.Now().After(deadline) {
+			t.Fatal("the server was handed no message in 10 s")
 		}
-	})
+	}
+	if body != "&lt;b&gt;x&lt;/b&gt;" {
+		t.Fatalf("the server was handed %q", body)
+	}
 }
 
 // A question to the bus that failed leaves the server and its messages known.

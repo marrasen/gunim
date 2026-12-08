@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -243,8 +245,11 @@ func TestNotesOffAfterCancelEndsTheNotesOnce(t *testing.T) {
 	f, got := collect(100)
 	o := loop(t, f)
 	_ = o.Send(time.Time{}, NoteOn(9, 36, 100))
-	_ = o.Send(time.Now().Add(200*time.Millisecond), NoteOff(9, 36, 0))
-	drain(got, 20*time.Millisecond)
+	// An hour ahead, so it waits for Cancel however busy the machine is.
+	_ = o.Send(time.Now().Add(time.Hour), NoteOff(9, 36, 0))
+	if a := next(t, got, 10*time.Second); !equal(a.Message, NoteOn(9, 36, 100)) {
+		t.Fatalf("got %v, want the NoteOn", a.Message)
+	}
 	if err := o.Cancel(); err != nil {
 		t.Fatal(err)
 	}
@@ -252,14 +257,32 @@ func TestNotesOffAfterCancelEndsTheNotesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Message{NoteOff(9, 36, 0), Control(9, 64, 0)}
-	if ms := drain(got, 300*time.Millisecond); !slices.EqualFunc(ms, want, equal) {
+	if ms := before(t, o, got); !slices.EqualFunc(ms, want, equal) {
 		t.Errorf("NotesOff sent %v, want %v", ms, want)
 	}
 	if err := o.NotesOff(); err != nil {
 		t.Fatal(err)
 	}
-	if ms := drain(got, 30*time.Millisecond); len(ms) != 0 {
+	if ms := before(t, o, got); len(ms) != 0 {
 		t.Errorf("NotesOff again sent %v, want nothing", ms)
+	}
+}
+
+// before sends a Clock through o, and returns what comes in ahead of
+// it: what o sent at once before it, since messages sent at once arrive
+// in the order they were sent.
+func before(t *testing.T, o *Out, got chan arrival) []Message {
+	t.Helper()
+	if err := o.Send(time.Time{}, Clock()); err != nil {
+		t.Fatal(err)
+	}
+	var ms []Message
+	for {
+		a := next(t, got, 10*time.Second)
+		if a.Kind() == KindClock {
+			return ms
+		}
+		ms = append(ms, a.Message)
 	}
 }
 
@@ -354,6 +377,7 @@ func TestThroughMidiThrough(t *testing.T) {
 	if !slices.Contains(outs, name) || !slices.Contains(ins, name) {
 		t.Skipf("no %s: outputs %q, inputs %q", name, outs, ins)
 	}
+	holdMidiThrough(t)
 	o, err := OpenOut(name)
 	if err != nil {
 		t.Fatal(err)
@@ -384,6 +408,25 @@ func TestThroughMidiThrough(t *testing.T) {
 				m.Kind(), a.Time.Sub(at), a.at.Sub(at))
 		}
 	}
+}
+
+// holdMidiThrough waits until no other test process on the machine uses
+// the Midi Through port, and keeps it until the test ends. The port is
+// one for the whole machine, and sends what each sends to every In on
+// it: two test runs at once, as from two checkouts, would each hear
+// the other's messages.
+func holdMidiThrough(t *testing.T) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "gunim-midi-through.lock"), os.O_RDWR|os.O_CREATE, 0o666)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	// Closing the file lets go of the lock.
+	t.Cleanup(func() { _ = f.Close() })
 }
 
 // testClient is a second client of the sequencer, with a port, as a

@@ -2513,6 +2513,9 @@ type UI struct {
 	// revealing are the nodes Reveal named, to bring into view once a
 	// frame has laid them out and drawn them.
 	revealing []*state
+	// following are nodes revealed in the last few frames, kept in view
+	// while they grow; see followGrowing.
+	following []follow
 	painter   paint.Painter
 	animating bool
 	invalid   bool
@@ -2549,6 +2552,9 @@ type UI struct {
 	// unsnapped counts the nodes drawn where layout put them, off the
 	// pixels, as they moved; see UI.snapPlace.
 	unsnapped int
+	// overhang is the most any [Overhanger] painted in the window has reached past its box, on any side: how far
+	// past a node's box hit testing looks for one.
+	overhang float32
 	// measuring counts the [Child.Measure] calls under way.
 	measuring int
 	// themeMoved is the frame in which the window's theme last moved.
@@ -3563,6 +3569,14 @@ func (u *UI) ring() {
 // click: for a widget that moves the keyboard somewhere the user has to
 // see, such as a dialog that opens on Cancel.
 func (u *UI) ShowFocusRing() { u.showRings(true) }
+
+// HideFocusRing hides the focus rings, as a click does, until the next
+// Tab: for a widget that showed them with [UI.ShowFocusRing] and is done
+// with them.
+func (u *UI) HideFocusRing() { u.showRings(false) }
+
+// FocusRingShown reports whether the focus rings show, as from Tab.
+func (u *UI) FocusRingShown() bool { return u.keyboardCue }
 
 // showRings says whether the focus rings show: on from Tab, and off from a click.
 func (u *UI) showRings(keyboard bool) {

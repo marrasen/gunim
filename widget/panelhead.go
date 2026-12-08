@@ -25,12 +25,13 @@ var (
 
 // boldIn is the face for text a design sets at weight 600, as a heading or a query's marked letters: [BoldFont],
 // or [Font] where the theme sets Font and leaves BoldFont, so a theme that picks another family keeps to it.
-func boldIn(th *theme.Live) *text.Face {
-	if th.Sets(Font.Key()) && !th.Sets(BoldFont.Key()) {
-		return faceIn(Font, th)
-	}
-	return faceIn(BoldFont, th)
-}
+func boldIn(th *theme.Live) *text.Face { return faceIn(boldFace, th) }
+
+// boldFace is [BoldFont] where a theme sets it, and else [Font] where a theme sets that, and else BoldFont's default.
+var boldFace = BoldFont.Or(Font.Or(BoldFont))
+
+// dialogCloseInk is the close button's cross: [DialogCloseInk] where a theme sets it, and else [Placeholder].
+var dialogCloseInk = DialogCloseInk.Or(Placeholder)
 
 // headFace is a heading's face: tok where the theme sets it, else [boldIn].
 func headFace(tok theme.Token[*text.Face], th *theme.Live) *text.Face {
@@ -114,10 +115,7 @@ func (h *panelHead) placeClose(kids gunim.Children, th *theme.Live, right, top, 
 		return 0
 	}
 	h.close.Tooltip = DialogCloseName.Get(th)
-	h.close.IconInk = Placeholder
-	if th.Sets(DialogCloseInk.Key()) {
-		h.close.IconInk = DialogCloseInk
-	}
+	h.close.IconInk = dialogCloseInk
 	s := k.Layout(gunim.Loose(geom.Sz(rowH*4, rowH)))
 	k.Place(geom.Pt(right-s.W, top+(rowH-s.H)/2))
 	return s.W + IconGap.Get(th)

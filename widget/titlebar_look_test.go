@@ -308,7 +308,8 @@ func TestTheBarsDrawARuleUnderThem(t *testing.T) {
 			w, run := stage(t, spy)
 			w.MakeChromeless(true)
 			do(t, w, func(u *gunim.UI) { u.UseTheme(tc.th) })
-			run(40)
+			// Long enough for the switch to land: a rule a theme clears glides out from the divider's ink.
+			run(120)
 			if got := ruleUnder(spy.ops, 400, c.h); !slices.Equal(got, tc.want) {
 				t.Errorf("the %s draws %v under it, want %v", c.name, got, tc.want)
 			}

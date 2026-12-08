@@ -198,6 +198,15 @@ ChipHeight = theme.TextRow("chip.height", 24)                  // room for a lin
 - **Reuse before declaring.** `Ink`, `Accent`, `TextSize`, `Font`, `MonoFont`, `FocusRadius`, `KnobShadow`,
   `ScrollFade` and the fills of buttons, fields, menus and cards cover most needs. A new token is for a look that
   differs on purpose.
+- **A token that follows another until a theme sets it** reads as `t.GetOr(th, fallback)`, or through a token made
+  by `t.Or(fallback)` for a field that takes a token: `ChipInk.GetOr(th, Ink.Get(th))`, `ToastBodySize.Or(TextSize)`.
+  Through a switch between a theme that sets t and one that leaves it, the value glides between what each theme
+  resolves to. Where the fallback is no value of t's type, mix by `t.Share(th)`, which glides from 0 to 1 with the
+  switch. Never choose by whether the theme a switch heads for sets a token: that choice flips on the switch's first
+  frame, and so does a choice by `tok.In(th.Active())`. `TestNoCodeChoosesByTheThemeASwitchHeadsFor` fails on
+  either. `theme.ScaleText` sets only `text.scale`, so a size a theme leaves out stays unset and keeps following its
+  fallback. In a scope whose theme leaves `text.scale` out, every size, the scope's own included, takes the scale
+  around it and follows it as it changes, so a scope keeps to the user's text size.
 - **An app's one-off value**, such as a 7 px gap in one row or a colour seen once, is `theme.Fixed(v)`: a token
   that holds v in every theme, so the app needs no declared token for it. A widget in gunim declares its tokens.
   An unset token reads as the zero value.
@@ -325,6 +334,13 @@ Everything moves; nothing jumps once the user can see it.
 **Draw inside the box.** Paint everything inside the size `Layout` returned, allowing a focus ring's 3 pixels round
 it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
 
+- **A part drawn past the box on purpose** takes the pointer there too. The node implements `gunim.Overhanger`, and
+  `Overhang` says how far past each side it draws now, as a slider's knob at the end of a track that spans the
+  slider. A point there reaches the node only where no neighbour's box lies, so a neighbour keeps its clicks. A clip
+  round the node still cuts the part off, for paint and input alike.
+- **Labels along a scale never touch.** Where they have no room, show every second, fourth or eighth label from the
+  start, the fewest skipped that keep them apart, and the last, as a slider's tick labels do. The spacing stays even,
+  and more room only adds labels. One dropped hides at once; one coming back fades in.
 - **Text fits its room.** Cut a line with `cutRun` against the width `Paint` receives, so it ends in "…". Lay out
   longer text with `MaxLines` and an ellipsis. Give a tooltip the whole text when it is cut.
 - **Least width.** A node that wraps or shortens implements `widget.Shrinker` (`MinWidth`). `Row` and `Column` shrink

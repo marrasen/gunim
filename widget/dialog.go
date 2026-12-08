@@ -144,6 +144,11 @@ type Dialog struct {
 	// is set once the keyboard has gone to the body's first field.
 	height  float32
 	focused bool
+	// lent says the dialog showed the focus rings itself, for Cancel,
+	// where they were not showing: it hides them as it closes, so they
+	// do not go round what takes the keyboard back, unless the keys
+	// moved among its buttons since.
+	lent bool
 	// top is where the panel's top stands in a window of size topIn, with GrowDown, once it has been laid out.
 	top   float32
 	topIn geom.Size
@@ -450,6 +455,10 @@ func (d *Dialog) held() gunim.Node {
 // The intent goes out behind it, and the application reads it whenever
 // it is ready.
 func (d *Dialog) finish(u *gunim.UI, what gunim.Intent) {
+	if d.lent {
+		d.lent = false
+		u.HideFocusRing()
+	}
 	u.Remove(d)
 	if what != nil {
 		u.Send(d, what)
@@ -504,6 +513,7 @@ func (d *Dialog) Handle(e input.Event, u *gunim.UI) bool {
 			for _, b := range []*Button{d.cancel, d.ok} {
 				if d.shows(b) {
 					u.Focus(b)
+					d.lent = !u.FocusRingShown()
 					u.ShowFocusRing()
 					break
 				}
@@ -643,12 +653,14 @@ func (d *Dialog) step(u *gunim.UI, forward bool) bool {
 	}
 	u.Focus(row[next])
 	u.ShowFocusRing()
+	d.lent = false
 	return true
 }
 
 // cycle moves focus to the next of the dialog's buttons, or the
 // previous, wrapping around.
 func (d *Dialog) cycle(u *gunim.UI, forward bool) {
+	d.lent = false
 	kids := d.focusables()
 	if len(kids) == 0 {
 		return
@@ -915,11 +927,15 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 }
 
 // shadows are the shadows the panel casts: [DialogShadows], or where the
-// theme sets [DialogShadow] alone, their default in its colour.
+// theme leaves them, their default in [DialogShadow]'s colour, which is
+// their default where the theme leaves that too.
 func (d *Dialog) shadows(th *theme.Live) []paint.Shadow {
-	if th.Sets(DialogShadows.Key()) || !th.Sets(DialogShadow.Key()) {
-		return DialogShadows.Get(th)
-	}
+	return DialogShadows.GetOr(th, d.recast(th))
+}
+
+// recast is the default of [DialogShadows] in [DialogShadow]'s colour, each as much fainter as that colour is than
+// its default, made in d.cast.
+func (d *Dialog) recast(th *theme.Live) []paint.Shadow {
 	c, was := DialogShadow.Get(th), DialogShadow.Default().A
 	out := d.cast[:0]
 	for _, sh := range DialogShadows.Default() {
@@ -984,12 +1000,9 @@ func (d *Dialog) iconRoom(th *theme.Live) float32 {
 // dangerTint is the danger mark's tile: [DialogDangerTint], or where the
 // theme leaves it unset, [DialogDangerInk] at that tint's alpha.
 func dangerTint(th *theme.Live) color.NRGBA {
-	if th.Sets(DialogDangerTint.Key()) {
-		return DialogDangerTint.Get(th)
-	}
 	c := DialogDangerInk.Get(th)
 	c.A = uint8(uint16(c.A) * uint16(DialogDangerTint.Default().A) / 0xff)
-	return c
+	return DialogDangerTint.GetOr(th, c)
 }
 
 // tiled reports whether the header shows its mark on a tile: a danger

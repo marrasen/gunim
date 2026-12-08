@@ -464,6 +464,18 @@ type PointerClaimer interface {
 	ClaimsPointer(p geom.Point) bool
 }
 
+// An Overhanger draws part of itself past its box and takes the pointer there too, as a slider's knob at the end of a
+// track that spans the slider. Overhang returns how far past each side of the box it draws now, in the node's own
+// space; it may change as the node moves.
+//
+// A point in the overhang reaches the node only where the test by boxes alone lands on one of its ancestors, such as
+// the row it sits in. A sibling whose box holds the point keeps it, drawn under the node or over it, and a clip round
+// the node cuts the overhang off.
+type Overhanger interface {
+	Node
+	Overhang() geom.Insets
+}
+
 // A Caption is part of the title bar of a chromeless window, one the
 // application draws. CaptionRects are the parts of the node, in its own
 // space, with nothing else on them: a press there moves the window and
@@ -893,9 +905,13 @@ func (c Child) Paint(p *paint.Painter) {
 	}
 	if kp := c.n.keep; kp != nil {
 		u.paintKept(c, kp, p, f, unsnapped)
-		return
+	} else {
+		c.paintNode(p, f)
 	}
-	c.paintNode(p, f)
+	// Read once painted, for the overhang this frame drew.
+	if o, ok := c.n.node.(Overhanger); ok {
+		u.noteOverhang(o.Overhang())
+	}
 }
 
 // snapPlace returns where to put node s in its parent's space, which t

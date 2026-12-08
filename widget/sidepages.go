@@ -156,6 +156,19 @@ type SidePages struct {
 	anim.Group
 	// Label names the list for a screen reader.
 	Label string
+	// PageTitles says each page shows its own title at its top. Narrow,
+	// the bar over a page then names where Back goes, the list's Label,
+	// faint, rather than say the page's title a second time just above
+	// it; over a page called as the list is, as its head row's, it says
+	// nothing. The page going out fades before the next comes in
+	// ([Pages.InTurn]), so two titles in the same place never show over
+	// each other.
+	PageTitles bool
+	// PagePad is the room round a page. Unset, it is [SidePagePad]. A
+	// page that holds its room itself, in a [Scroll] with Padding
+	// SidePagePad so the bar sits in the room at the right rather than
+	// inside it, sets it to none: theme.Fixed(geom.Insets{}).
+	PagePad theme.Token[geom.Insets]
 
 	// OnSelect runs as the user picks a row, by a click, Enter or Space,
 	// once the selection has moved to it. The app shows the row's page
@@ -272,7 +285,9 @@ func (s *SidePages) Children() []gunim.Node { return []gunim.Node{s.side, s.line
 // page in the rest. Narrow, the list takes the whole width, and the page
 // under its bar stands to its right, out of sight, or over it as far as
 // it has slid in. Between the two, everything glides, and the keyboard
-// follows to what shows ([SidePages.keyboardFollows]).
+// follows to what shows ([SidePages.keyboardFollows]); the page is laid
+// out at once as wide as it goes, and slides, so its words never wrap
+// anew on the way.
 func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	full, h := c.Max.W, c.Max.H
@@ -300,8 +315,19 @@ func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	s.laid = true
 	n, o := clamp01(s.narrow.Value()), s.opened.Value()
-	if it, ok := s.Item(s.shownAt); ok {
-		s.heading.Text = it.Title
+	s.right.Padding = SidePagePad
+	if s.PagePad.Key() != "" {
+		s.right.Padding = s.PagePad
+	}
+	switch it, ok := s.Item(s.shownAt); {
+	case s.PageTitles:
+		s.heading.Text, s.heading.Face, s.heading.Color = s.Label, Font, SideFaint
+		if ok && it.Title == s.Label {
+			// The page is the list's own, called as the list is.
+			s.heading.Text = ""
+		}
+	case ok:
+		s.heading.Text, s.heading.Face, s.heading.Color = it.Title, BoldFont, theme.Token[color.NRGBA]{}
 	}
 
 	w := min(SideWidth.Get(th), full)
@@ -310,7 +336,12 @@ func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	// Wide, then narrow, and the glide between.
 	wideX := w + 2*gap + line
 	listX, listW := lerp(0, -full*o, n), lerp(w, full, n)
-	pageX, pageW := lerp(wideX, full*(1-o), n), lerp(max(full-wideX, 0), full, n)
+	// The page is laid out as wide as the layout it goes to has it, and
+	// only its place glides, so its words never wrap anew on the way.
+	pageX, pageW := lerp(wideX, full*(1-o), n), max(full-wideX, 0)
+	if s.isNarrow {
+		pageW = full
+	}
 	topH := float32(0)
 	for k := range kids.All {
 		if k.Node() == s.top {
@@ -548,6 +579,7 @@ func (s *SidePages) Show(page gunim.Node, at Key, u *gunim.UI) {
 		}
 	}
 	s.shownAt = at
+	s.pages.InTurn = s.PageTitles
 	s.pages.Show(page, from, u)
 }
 

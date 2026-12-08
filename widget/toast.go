@@ -33,8 +33,8 @@ var (
 	ToastTitleFont = theme.Choice[*text.Face]("toast.title.font", nil)
 	// ToastActionFont is the face of a toast's action, such as Undo. Unset, it is the title's.
 	ToastActionFont = theme.Choice[*text.Face]("toast.action.font", nil)
-	// ToastBodySize is the size of a toast's body, which designs often set a little under the title. Zero, the
-	// default, is [TextSize].
+	// ToastBodySize is the size of a toast's body, which designs often set a little under the title. Unset, it is
+	// [TextSize].
 	ToastBodySize = theme.FontSize("toast.body.size", 0)
 	// ToastBodyInk colours a toast's body. Unset, it is [Ink] a third of the way to the toast's fill, so it reads
 	// as second to the title on any theme.
@@ -111,10 +111,18 @@ func mixShadows(from, to []paint.Shadow, p float32) []paint.Shadow {
 			Blur:    a.Blur + (b.Blur-a.Blur)*p,
 			Spread:  a.Spread + (b.Spread-a.Spread)*p,
 			Color:   anim.Mix(anim.ColorCodec, a.Color, b.Color, p),
-			Outside: b.Outside,
+			Outside: halfway(a.Outside, b.Outside, p),
 		}
 	}
 	return out
+}
+
+// halfway is from before the middle of a switch and to from there on, for a part of a look that cannot blend.
+func halfway[T any](from, to T, p float32) T {
+	if p < 0.5 {
+		return from
+	}
+	return to
 }
 
 // toastLook is what a toast's card and the card that counts the rest are drawn with, from the theme.
@@ -133,19 +141,19 @@ func toastLookIn(th *theme.Live, kept *shadowsKept) toastLook {
 		edge:   colorOr(ToastEdge, DialogBorder, th),
 		radius: lengthOr(ToastRadius, CardRadius, th),
 	}
-	if th.Sets(ToastShadows.Key()) {
-		l.shadows = ToastShadows.Get(th)
-	} else {
-		l.shadows = kept.of(DialogShadow.Get(th), toastShadows)
-	}
+	l.shadows = kept.or(th, ToastShadows, kept.of(DialogShadow.Get(th), toastShadows))
 	return l
 }
 
 // shadowsKept keeps the default shadows made from one shadow colour, so a frame makes them only as the colour
-// changes.
+// changes, and the list [shadowsKept.or] last mixed.
 type shadowsKept struct {
 	color   color.NRGBA
 	shadows []paint.Shadow
+	// mixed is the list or last mixed, share of the way from the list from to the token's own.
+	mixed []paint.Shadow
+	share float32
+	from  []paint.Shadow
 }
 
 // of returns the shadows made of c, made by made where c differs from the colour they were last made of.
@@ -155,6 +163,23 @@ func (k *shadowsKept) of(c color.NRGBA, made func(color.NRGBA) []paint.Shadow) [
 	}
 	return k.shadows
 }
+
+// or is t.GetOr(th, fallback). Through a switch between a theme that sets t and one that leaves it, GetOr makes a
+// new list on every read; or keeps it while the share and the fallback stay, so the cards of one frame share one.
+// A share part way moves on every frame, so a list kept is never one from a frame before.
+func (k *shadowsKept) or(th *theme.Live, t theme.Token[[]paint.Shadow], fallback []paint.Shadow) []paint.Shadow {
+	share := t.Share(th)
+	if share <= 0 || share >= 1 {
+		return t.GetOr(th, fallback)
+	}
+	if k.mixed == nil || share != k.share || !sameList(fallback, k.from) {
+		k.mixed, k.share, k.from = t.GetOr(th, fallback), share, fallback
+	}
+	return k.mixed
+}
+
+// sameList reports whether a and b are one list: the same length over the same array.
+func sameList(a, b []paint.Shadow) bool { return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) }
 
 // paintRaised draws a raised card in r: its shadows, the first on top, then its fill and its edge, w wide inside it,
 // with the first shadow and the edge in the fill's op.
@@ -185,12 +210,13 @@ type toastInk struct {
 
 // in returns the token to draw with in th, over a card filled with fill.
 func (k *toastInk) in(th *theme.Live, fill color.NRGBA) theme.Token[color.NRGBA] {
-	if th.Sets(k.tok.Key()) {
+	if k.tok.Share(th) >= 1 {
 		return k.tok
 	}
 	c := anim.Mix(anim.ColorCodec, Ink.Get(th), fill, k.share)
 	// The fill is opaque behind the words; Ink's own alpha, which a theme switch fades, stays.
 	c.A = Ink.Get(th).A
+	c = k.tok.GetOr(th, c)
 	if k.made.Key() == "" || c != k.c {
 		k.c, k.made = c, theme.Fixed(c)
 	}
@@ -201,15 +227,16 @@ func (k *toastInk) in(th *theme.Live, fill color.NRGBA) theme.Token[color.NRGBA]
 // and else the bold face.
 func toastFaceIn(own theme.Token[*text.Face], th *theme.Live) theme.Token[*text.Face] {
 	switch {
-	case th.Sets(own.Key()) && own.Get(th) != nil:
+	case own.Get(th) != nil:
 		return own
 	case own.Key() != ToastTitleFont.Key():
 		return toastFaceIn(ToastTitleFont, th)
-	case th.Sets(Font.Key()) && !th.Sets(BoldFont.Key()):
-		return Font
 	}
-	return BoldFont
+	return boldFace
 }
+
+// toastBodySize is a toast's body's size: [ToastBodySize] where a theme sets it, and else [TextSize].
+var toastBodySize = ToastBodySize.Or(TextSize)
 
 // toastLife is how long a toast stays when the pointer leaves it alone.
 const toastLife = 5 * time.Second
@@ -1209,11 +1236,7 @@ func (fc *toastFace) natural(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	fill := colorOr(ToastFill, DialogFill, th)
 	fc.title.Face = toastFaceIn(ToastTitleFont, th)
 	fc.body.Color = fc.bodyInk.in(th, fill)
-	// ScaleText scales the body's own size with the rest, and a zero stays zero.
-	fc.body.Size = TextSize
-	if ToastBodySize.Get(th) > 0 {
-		fc.body.Size = ToastBodySize
-	}
+	fc.body.Size = toastBodySize
 	if fc.buttons != nil {
 		small := ToastButtonsSmall.Get(th)
 		for _, b := range fc.buttons.Children() {

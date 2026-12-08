@@ -74,6 +74,8 @@ type Info struct {
 	Default any
 	// Type is the Go type of its values.
 	Type reflect.Type
+	// Text marks a size declared by [FontSize] or [TextRow], which [TextScale] scales.
+	Text bool
 }
 
 // Lookup returns the token named key, and false where no token has that
@@ -85,7 +87,7 @@ func Lookup(key string) (Info, bool) {
 	if !ok {
 		return Info{}, false
 	}
-	return Info{Key: key, Kind: d.kind, Default: d.value(), Type: d.typ}, true
+	return Info{Key: key, Kind: d.kind, Default: d.value(), Type: d.typ, Text: d.text}, true
 }
 
 // Tokens returns every token declared so far, sorted by key.
@@ -95,7 +97,7 @@ func Tokens() []Info {
 	keysMu.Unlock()
 	out := make([]Info, 0, len(all))
 	for k, d := range all {
-		out = append(out, Info{Key: k, Kind: d.kind, Default: d.value(), Type: d.typ})
+		out = append(out, Info{Key: k, Kind: d.kind, Default: d.value(), Type: d.typ, Text: d.text})
 	}
 	slices.SortFunc(out, func(a, b Info) int { return strings.Compare(a.Key, b.Key) })
 	return out

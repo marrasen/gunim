@@ -585,13 +585,10 @@ func (l *List) layEmpty(kid *gunim.Child, none bool, c gunim.Constraints, width,
 // Multi the list owns its selection, as a table does, and it glides to [RowSelectIdle] while the list is without
 // the keyboard.
 func (l *List) selectInk(th *theme.Live) color.NRGBA {
-	if th.Sets(ListSelected.Key()) {
-		return ListSelected.Get(th)
-	}
 	if !l.Multi {
-		return rowSelectInk(th)
+		return ListSelected.GetOr(th, rowSelectInk(th))
 	}
-	return anim.Mix(anim.ColorCodec, rowIdleInk(th), rowSelectInk(th), min(max(l.keyed.Value(), 0), 1))
+	return ListSelected.GetOr(th, anim.Mix(anim.ColorCodec, rowIdleInk(th), rowSelectInk(th), min(max(l.keyed.Value(), 0), 1)))
 }
 
 // isPicked reports whether row k shows as picked.

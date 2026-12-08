@@ -44,7 +44,8 @@ var (
 	// is than its default.
 	SheetFill   = theme.Color("sheet.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
 	SheetEdge   = theme.Color("sheet.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
-	SheetShadow = theme.Choice("sheet.shadow", paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: color.NRGBA{A: 0x66}})
+	SheetShadow = theme.Blended("sheet.shadow", paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: color.NRGBA{A: 0x66}},
+		mixShadow)
 	SheetRadius = theme.Length("sheet.radius", 14)
 	// SheetExpand and SheetCollapse name a screen reader's actions that open a sheet full and take it back to half.
 	SheetExpand   = theme.Choice("sheet.expand", "Expand")
@@ -549,14 +550,10 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 // sheetShadow is the shadow a sheet casts: [SheetShadow], or where the theme sets [DialogShadow] alone, its default
 // in that colour, so a theme that clears DialogShadow draws a flat sheet.
 func sheetShadow(th *theme.Live) paint.Shadow {
-	sh := SheetShadow.Get(th)
-	if th.Sets(SheetShadow.Key()) || !th.Sets(DialogShadow.Key()) {
-		return sh
-	}
-	c := DialogShadow.Get(th)
+	sh, c := SheetShadow.Default(), DialogShadow.Get(th)
 	a := float32(sh.Color.A) * float32(c.A) / float32(max(DialogShadow.Default().A, 1))
 	sh.Color = color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(min(a, 255))}
-	return sh
+	return SheetShadow.GetOr(th, sh)
 }
 
 // Access implements [gunim.Accessible]: a modal dialog named by its title, expanded while full.

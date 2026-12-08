@@ -20,14 +20,13 @@ func faceIn(t theme.Token[*text.Face], th *theme.Live) *text.Face {
 	return text.Default()
 }
 
-// mediumIn is the face for text a design sets at weight 500: [MediumFont], or [Font] where the theme sets Font and
-// leaves MediumFont, so a theme that picks another family keeps to it.
-func mediumIn(th *theme.Live) *text.Face {
-	if th.Sets(Font.Key()) && !th.Sets(MediumFont.Key()) {
-		return faceIn(Font, th)
-	}
-	return faceIn(MediumFont, th)
-}
+// mediumFace is [MediumFont] where a theme sets it, and else [Font] where a theme sets that, so a theme that picks
+// another family keeps to it, and else MediumFont's default.
+var mediumFace = MediumFont.Or(Font.Or(MediumFont))
+
+// mediumIn is the face for text a design sets at weight 500: [mediumFace]. A theme switch changes it halfway through,
+// as it does every face.
+func mediumIn(th *theme.Live) *text.Face { return faceIn(mediumFace, th) }
 
 // widgetFace is the face a widget sets its words in: own, the widget's field, where it is set; else the widget's
 // token where the theme sets it; else [mediumIn].
@@ -44,10 +43,7 @@ func widgetFace(own, tok theme.Token[*text.Face], th *theme.Live) *text.Face {
 // lengthOr is t in th where the theme sets it, and else fallback's value: for a widget's own length that follows a
 // shared one until a theme gives it a value of its own.
 func lengthOr(t, fallback theme.Token[float32], th *theme.Live) float32 {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return fallback.Get(th)
+	return t.GetOr(th, fallback.Get(th))
 }
 
 // edged records r filled with fill and ringed inside its edge with edge, w wide, as CSS's box-shadow: inset 0 0 0 w
