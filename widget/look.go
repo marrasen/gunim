@@ -119,7 +119,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
-		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk, PinDeleteInk,
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, PaletteIconInk, ColorHexInk, PinDeleteInk,
 			ButtonIconInk, ButtonIconHover, ButtonDangerIcon),
 		// An active button's words sit on a tint of the highlight, and take the window text on it.
 		set(c.WindowText, ButtonActiveInk),

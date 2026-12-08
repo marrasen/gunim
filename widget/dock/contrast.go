@@ -13,6 +13,7 @@ func Contrast(c gunim.ContrastColors) []theme.Entry {
 	tint.A = 0x50
 	return []theme.Entry{
 		theme.Set(BarFill, c.Window),
+		theme.Set(BarRule, c.WindowText),
 		theme.Set(TabFront, tint),
 		theme.Set(TabHover, tint),
 		theme.Set(TabInk, c.WindowText),

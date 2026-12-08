@@ -164,14 +164,14 @@ func TestATreePillSlidesToTheCursor(t *testing.T) {
 	run(30)
 	w.Input(input.KeyPress{Key: input.KeyDown})
 	run(2)
-	y, _ := tr.pillY()
+	y, _ := tr.pill.Place()
 	to, _ := tr.rowY("b")
 	from, _ := tr.rowY("a")
 	if y <= from || y >= to {
 		t.Fatalf("two frames after Down the pill is at %v, want between a at %v and b at %v", y, from, to)
 	}
 	run(60)
-	if y, _ := tr.pillY(); y != to {
+	if y, _ := tr.pill.Place(); y != to {
 		t.Fatalf("settled, the pill is at %v, want b's row at %v", y, to)
 	}
 }

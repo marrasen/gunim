@@ -95,10 +95,10 @@ type Tree struct {
 	at      int
 	focused bool
 	cue     ringCue
-	// lag is how far the pill trails the cursor's row, springing to nothing, and shown how present it is.
-	lag, shown *anim.Float
-	tip        PartTip
-	rowH       float32
+	// pill is the band on the cursor's row, which glides to it as it moves.
+	pill *RowGlide
+	tip  PartTip
+	rowH float32
 	// places is where each row stands among its branch's rows, by its place in keys, for a screen reader, counted
 	// when placed is false and one asks.
 	places []treePlace
@@ -114,13 +114,13 @@ type treePlace struct{ pos, set int32 }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree {
-	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0), focus: newRowFade(),
+	t := &Tree{index: map[Key]int{}, at: -1, pill: NewRowGlide(), focus: newRowFade(),
 		ring: newRowFade()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
 	// Each row reads as an item of the tree.
 	t.list.voice = listThrough
 	t.list.Spacing = treeNoGap
-	t.Add(t.lag, t.shown, t.focus.Float, t.ring.Float)
+	t.Add(t.pill, t.focus.Float, t.ring.Float)
 	return t
 }
 
@@ -160,7 +160,7 @@ func (t *Tree) SetCursor(key Key, u *gunim.UI) {
 		if ok {
 			t.at = i
 		}
-		t.lag.Jump(0)
+		t.pill.Snap()
 		return
 	}
 	if ok {
@@ -177,13 +177,10 @@ func (t *Tree) move(i int, u *gunim.UI) {
 		return
 	}
 	i = min(max(i, 0), len(t.keys)-1)
-	from, had := t.pillY()
 	t.cursor, t.at = t.keys[i], i
-	if to, ok := t.rowY(t.cursor); ok && had {
-		t.lag.Jump(from - to)
-		t.lag.Animate(0, Quick.Get(u.Theme()))
-	} else {
-		t.lag.Jump(0)
+	if _, ok := t.rowY(t.cursor); !ok {
+		// A row not built yet, far down the tree: the pill shows there at once as the view scrolls to it.
+		t.pill.Snap()
 	}
 	// Where the row stands, which differs from its place in the order while rows move.
 	t.list.RevealKey(t.keys[i], u)
@@ -196,15 +193,6 @@ func (t *Tree) rowY(key Key) (float32, bool) {
 		return 0, false
 	}
 	return r.y.Value(), true
-}
-
-// pillY is where the pill is in the list's content, while it shows.
-func (t *Tree) pillY() (float32, bool) {
-	y, ok := t.rowY(t.cursor)
-	if !ok || t.shown.Value() < 0.05 {
-		return 0, false
-	}
-	return y + t.lag.Value(), true
 }
 
 func (t *Tree) activate(key Key, u *gunim.UI) {
@@ -345,16 +333,10 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	_, on := t.index[t.cursor]
 	t.focus.aim(t.focused, f.Theme)
 	t.ring.aim(t.focused && t.cue.on && on, f.Theme)
-	_, built := t.rowY(t.cursor)
-	to := float32(0)
-	if built {
-		to = 1
-	}
-	if t.shown.Target() != to {
-		if to == 1 && t.shown.Value() < 0.05 {
-			t.lag.Jump(0)
-		}
-		t.shown.Animate(to, Quick.Get(f.Theme))
+	if y, built := t.rowY(t.cursor); built {
+		t.pill.Pick(t.cursor, y, t.rowH, f.Theme)
+	} else {
+		t.pill.Drop(f.Theme)
 	}
 	return own
 }
@@ -362,23 +344,16 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 // Paint implements [gunim.Node]: the pill, then the rows over it.
 func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	if y, ok := t.rowY(t.cursor); ok {
-		if v := min(max(t.shown.Value(), 0), 1); v > 0.01 {
-			func() {
-				defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
-				top := y + t.lag.Value() - t.list.Offset()
-				pill := rowBand(box.W, top, t.rowH, th)
-				radius := RowRadius.Get(th)
-				p.RRect(pill, radius, paint.Solid(paint.Faded(selectInk(t.focus.at(), th), v)))
-				paintRowCursor(p, pill, radius, t.ring.at()*v, th)
-				if t.Bar {
-					// An accent bar that grows from the middle of the pill's left side, as a sidebar's mark
-					edge := min(NavMark.Get(th), t.rowH) * v
-					w := NavMarkWidth.Get(th)
-					p.RRect(geom.Rc(pill.Min.X, top+t.rowH/2-edge/2, w, edge), w/2, paint.Solid(paint.Faded(Accent.Get(th), v)))
-				}
-			}()
-		}
+	if t.pill.Shown() > 0.01 {
+		func() {
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
+			bar := float32(0)
+			if t.Bar {
+				// An accent bar that grows from the middle of the pill's left side, as a sidebar's mark
+				bar = 1
+			}
+			t.pill.Paint(p, box.W, -t.list.Offset(), RowLook{Select: 1, Focus: t.focus.at(), Cursor: t.ring.at(), Bar: bar}, th)
+		}()
 	}
 	for k := range kids.All {
 		k.Paint(p)
@@ -455,11 +430,8 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	// Its springs fade the hover and turn the chevron, which never snaps,
 	// so the row stays on whole pixels.
 	defer p.Still()()
-	band := rowBand(box.W, 0, box.H, th)
-	if v := r.hot.at(); v > 0.01 {
-		hover := fieldColor(TreeHover, th, rowHoverInk)
-		p.RRect(band, RowRadius.Get(th), paint.Solid(paint.Faded(hover, v)))
-	}
+	band := RowBand(box.W, 0, box.H, th)
+	PaintRow(p, band, RowLook{Hover: r.hot.at(), HoverFill: TreeHover}, th)
 	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
 	side := IconSize.Get(th)
 	left := band.Min.X + pad
