@@ -419,3 +419,49 @@ func TestTheRailsPlacesStandTheirGapApart(t *testing.T) {
 		t.Errorf("the pointer just over the second place reaches %d", i)
 	}
 }
+
+// A menu button in a toolbar takes the toolbar's look, with an icon alone and with a label: the toolbar's size, no
+// edge under the pointer, and the toolbar's hover fill. While its menu shows it holds its open look, the hover fill
+// and an accent line, with the pointer gone, and lets it go as the menu closes.
+func TestAMenuButtonInAToolbarTakesItsLook(t *testing.T) {
+	for _, label := range []string{"", "Sort"} {
+		m := NewMenuButton(label, Labels("Newest", "Oldest"))
+		m.Icon, m.Tooltip = icon.Ellipsis, "More"
+		bar := NewToolbar(NewIconButton(icon.Reply, "Reply"), m)
+		w, run := stage(t, &frame{child: offAt(Column(bar)), size: geom.Sz(400, 300)})
+		u := stageUI(t, w, run)
+		u.UseTheme(edgedTheme(Dark()))
+		run(60)
+		th := u.Theme()
+		r, _ := u.Bounds(m)
+		if size := ToolbarButtonSize.Get(th); abs32(r.Size().H-size) > 0.01 || label == "" && abs32(r.Size().W-size) > 0.01 {
+			t.Fatalf("%q: the menu button is %v, want %v high", label, r.Size(), size)
+		}
+		hover, accent := fieldColor(ToolbarButtonHover, th, toolHover), Accent.Get(th)
+		look := func(when string, fill, edge color.NRGBA) {
+			t.Helper()
+			op := toolFill(t, w.Offscreen().Ops(), u, m, 1)
+			if apart(op.Fill.Solid, fill) > 2 || apart(op.Inset[0].Color, edge) > 2 {
+				t.Errorf("%q, %s: the fill is %v and the edge %v, want %v and %v", label, when, op.Fill.Solid,
+					op.Inset[0].Color, fill, edge)
+			}
+		}
+		w.Input(input.PointerMove{Pos: r.Center()})
+		run(30)
+		look("under the pointer", hover, color.NRGBA{})
+		click(w, r.Center().X, r.Center().Y)
+		run(5)
+		if !m.IsOpen() {
+			t.Fatalf("%q: a click left the menu shut", label)
+		}
+		w.Input(input.PointerMove{Pos: geom.Pt(390, 5)})
+		run(30)
+		look("open, the pointer gone", hover, accent)
+		w.Input(input.KeyPress{Key: input.KeyEscape})
+		run(60)
+		if m.IsOpen() {
+			t.Fatalf("%q: Escape left the menu open", label)
+		}
+		look("shut", color.NRGBA{}, color.NRGBA{})
+	}
+}
