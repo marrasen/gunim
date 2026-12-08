@@ -1,7 +1,6 @@
 package widget
 
 import (
-	"cmp"
 	"image/color"
 
 	"github.com/marrasen/gunim"
@@ -13,8 +12,8 @@ import (
 
 // Title bar tokens.
 var (
-	// TitleBarTitleSize is the size of a window's title in its title bar. Zero, the default, is 13/14 of [TextSize], a
-	// little smaller than the content's text, as title bars set it.
+	// TitleBarTitleSize is the size of a window's title in its title bar. Unset, it is 13/14 of [TextSize], a little
+	// smaller than the content's text, as title bars set it.
 	TitleBarTitleSize = theme.FontSize("titlebar.title.size", 0)
 	// TitleBarTitleInk is the title's ink. Unset, it is [Ink] faded towards [MenubarFill] by 30%, or less where that
 	// would leave it under 4.5:1 against the bar.
@@ -26,26 +25,10 @@ var (
 	TitleBarRule = theme.Color("titlebar.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 )
 
-// titleSize is a window title's size: [TitleBarTitleSize], or 13/14 of [TextSize] where that is zero. A theme's text
-// size scales both, and a zero stays zero.
-//
-// A theme switch to or from a theme that leaves the size zero glides the token through the small sizes on the way to
-// or from zero. The title keeps above them: to a set size, above the lesser of it and the derived size, and to zero,
-// above the derived size, which it glides to.
-func titleSize(th *theme.Live) float32 {
-	derived := TextSize.Get(th) * 13 / 14
-	s := TitleBarTitleSize.Get(th)
-	if th == nil {
-		return cmp.Or(max(s, 0), derived)
-	}
-	switch to := TitleBarTitleSize.In(th.Active()); {
-	case to > 0:
-		return max(s, min(derived, to))
-	case s > 0:
-		return max(s, derived)
-	}
-	return derived
-}
+// titleSize is a window title's size: [TitleBarTitleSize] where a theme sets it, and else 13/14 of [TextSize]. A
+// theme's text size scales both. A switch between a theme that sets the size and one that leaves it glides between
+// the two.
+func titleSize(th *theme.Live) float32 { return TitleBarTitleSize.GetOr(th, TextSize.Get(th)*13/14) }
 
 // titleInk is a window title's ink, made from the theme's own where it leaves TitleBarTitleInk unset.
 

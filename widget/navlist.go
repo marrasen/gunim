@@ -816,36 +816,19 @@ func (n *NavList) pillRect(box geom.Size) geom.Rect {
 // navInks are the colours rows are drawn in, read once a paint.
 type navInks struct {
 	ink, icon, quiet, caption color.NRGBA
-	// sel, selIcon and selBadge are the chosen row's label, icon and badge inks; setQuiet says a theme sets an ink
-	// for the chosen row's quiet trailing icon to take, and setBadge one for its badge.
-	sel, selIcon, selBadge color.NRGBA
-	setQuiet, setBadge     bool
+	// sel, selIcon and selQuiet are the chosen row's label, icon and quiet trailing icon inks. The quiet one takes
+	// the chosen icon's ink where a theme sets one, and keeps quiet's where none does.
+	sel, selIcon, selQuiet color.NRGBA
 }
 
 // inks reads the rows' colours from th: each ink a theme leaves unset follows the one it falls back on.
 func (n *NavList) inks(th *theme.Live) navInks {
 	var k navInks
-	k.ink, k.quiet, k.caption = Ink.Get(th), Placeholder.Get(th), Placeholder.Get(th)
-	if th.Sets(NavInk.Key()) {
-		k.ink = NavInk.Get(th)
-	}
-	k.icon = k.ink
-	if th.Sets(NavIconInk.Key()) {
-		k.icon = NavIconInk.Get(th)
-	}
-	if th.Sets(NavCaptionInk.Key()) {
-		k.caption = NavCaptionInk.Get(th)
-	}
-	k.sel, k.selIcon = k.ink, k.icon
-	if th.Sets(NavSelectedInk.Key()) {
-		k.sel, k.selIcon, k.setQuiet = NavSelectedInk.Get(th), NavSelectedInk.Get(th), true
-	}
-	if th.Sets(NavSelectedIconInk.Key()) {
-		k.selIcon, k.setQuiet = NavSelectedIconInk.Get(th), true
-	}
-	if k.setBadge = th.Sets(NavSelectedBadgeInk.Key()); k.setBadge {
-		k.selBadge = NavSelectedBadgeInk.Get(th)
-	}
+	k.ink, k.quiet = NavInk.GetOr(th, Ink.Get(th)), Placeholder.Get(th)
+	k.icon, k.caption = NavIconInk.GetOr(th, k.ink), NavCaptionInk.GetOr(th, k.quiet)
+	k.sel = NavSelectedInk.GetOr(th, k.ink)
+	k.selIcon = NavSelectedIconInk.GetOr(th, NavSelectedInk.GetOr(th, k.icon))
+	k.selQuiet = NavSelectedIconInk.GetOr(th, NavSelectedInk.GetOr(th, k.quiet))
 	return k
 }
 
@@ -891,9 +874,7 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 	ink, icn, quiet := inks.ink, inks.icon, inks.quiet
 	if on > 0 {
 		ink, icn = anim.Mix(anim.ColorCodec, ink, inks.sel, on), anim.Mix(anim.ColorCodec, icn, inks.selIcon, on)
-		if inks.setQuiet {
-			quiet = anim.Mix(anim.ColorCodec, quiet, inks.selIcon, on)
-		}
+		quiet = anim.Mix(anim.ColorCodec, quiet, inks.selQuiet, on)
 	}
 	size := IconSize.Get(th)
 	if it.Icon != nil {
@@ -914,8 +895,8 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 		if it.BadgeInk.Key() != "" {
 			bink = it.BadgeInk.Get(th)
 		}
-		if on > 0 && inks.setBadge {
-			bink = anim.Mix(anim.ColorCodec, bink, inks.selBadge, on)
+		if on > 0 {
+			bink = anim.Mix(anim.ColorCodec, bink, NavSelectedBadgeInk.GetOr(th, bink), on)
 		}
 		w := n.paintBadge(p, th, it, t, words, bink, right, mid, grown)
 		right -= w + ControlGap.Get(th)

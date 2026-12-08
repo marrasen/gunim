@@ -14,10 +14,7 @@ var HotFill = theme.Color("calendar.hot", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff,
 
 // hotFill is [HotFill] in th where th sets it, and else [widget.MenuHot].
 func hotFill(th *theme.Live) color.NRGBA {
-	if th.Sets(HotFill.Key()) {
-		return HotFill.Get(th)
-	}
-	return widget.MenuHot.Get(th)
+	return HotFill.GetOr(th, widget.MenuHot.Get(th))
 }
 
 // Contrast sets the calendar's colours for a contrast theme, to add to [widget.Contrast]'s, as Light is added to

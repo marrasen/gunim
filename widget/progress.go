@@ -126,13 +126,10 @@ func (b *ProgressBar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Childre
 
 // fill is the fill's colour, before it turns grey and fades.
 func (b *ProgressBar) fill(th *theme.Live) color.NRGBA {
-	switch {
-	case b.Fill.Key() != "":
+	if b.Fill.Key() != "" {
 		return b.Fill.Get(th)
-	case th.Sets(ProgressFill.Key()):
-		return ProgressFill.Get(th)
 	}
-	return Accent.Get(th)
+	return ProgressFill.GetOr(th, Accent.Get(th))
 }
 
 // Paint implements [gunim.Node].
@@ -140,10 +137,7 @@ func (b *ProgressBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 	b.painted = true
 	th := f.Theme
 	r := geom.Rect{Max: box.Point()}
-	radius := box.H / 2
-	if th.Sets(ProgressRadius.Key()) {
-		radius = min(max(ProgressRadius.Get(th), 0), radius)
-	}
+	radius := min(max(ProgressRadius.GetOr(th, box.H/2), 0), box.H/2)
 	dim := min(max(b.dim.Value(), 0), 1)
 	shows := 1 - (1-faintOpacity)*dim
 	p.RRect(r, radius, paint.Solid(paint.Faded(ProgressTrack.Get(th), shows)))

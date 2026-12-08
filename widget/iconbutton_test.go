@@ -237,12 +237,14 @@ func TestAButtonCastsTheThemesShadow(t *testing.T) {
 // one, and in the strong ink otherwise, as they were before there was a
 // primary ink.
 func TestAPrimaryButtonsInkFallsBackToTheStrongInk(t *testing.T) {
-	strong := theme.NewLive(theme.Make("strong", theme.Set(ButtonStrongInk, color.NRGBA{A: 0xff})))
-	if _, _, ink, _ := kindColours(ButtonPrimary, strong); ink.Key() != ButtonStrongInk.Key() {
-		t.Fatalf("with only the strong ink set, a primary button uses %q", ink.Key())
+	_, _, ink, _ := kindColours(ButtonPrimary)
+	strongInk, ownInk := color.NRGBA{A: 0xff}, color.NRGBA{R: 0xff, A: 0xff}
+	strong := theme.NewLive(theme.Make("strong", theme.Set(ButtonStrongInk, strongInk)))
+	if got := ink.Get(strong); got != strongInk {
+		t.Fatalf("with only the strong ink set, a primary button's ink is %v, want %v", got, strongInk)
 	}
-	own := theme.NewLive(theme.Make("own", theme.Set(ButtonPrimaryInk, color.NRGBA{R: 0xff, A: 0xff})))
-	if _, _, ink, _ := kindColours(ButtonPrimary, own); ink.Key() != ButtonPrimaryInk.Key() {
-		t.Fatalf("with a primary ink set, a primary button uses %q", ink.Key())
+	own := theme.NewLive(theme.Make("own", theme.Set(ButtonStrongInk, strongInk), theme.Set(ButtonPrimaryInk, ownInk)))
+	if got := ink.Get(own); got != ownInk {
+		t.Fatalf("with a primary ink set, a primary button's ink is %v, want %v", got, ownInk)
 	}
 }

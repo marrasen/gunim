@@ -401,8 +401,8 @@ func (t *WindowTitle) style(th *theme.Live) {
 	}
 	l.Size = t.size.of(titleSize(th))
 	l.Color = TitleBarTitleInk
-	if !th.Sets(TitleBarTitleInk.Key()) {
-		l.Color = t.ink.of(titleInk(th))
+	if TitleBarTitleInk.Share(th) < 1 {
+		l.Color = t.ink.of(TitleBarTitleInk.GetOr(th, titleInk(th)))
 	}
 }
 

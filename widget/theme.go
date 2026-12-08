@@ -179,13 +179,9 @@ var (
 )
 
 // setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
-// from others, such as a pill's colour that is the accent until a theme says otherwise.
-func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return v
-}
+// from others, such as a pill's colour that is the accent until a theme says otherwise. Through a theme switch it
+// glides between the two, as [theme.Token.GetOr] does.
+func setOr[T any](t theme.Token[T], th *theme.Live, v T) T { return t.GetOr(th, v) }
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
@@ -197,18 +193,12 @@ const iconQuiet = 0.7
 // quietOr returns t in th where th sets it, and else ink at a of its strength: for a part drawn quieter than the
 // words beside it, in their ink, until a theme gives it a colour.
 func quietOr(t theme.Token[color.NRGBA], th *theme.Live, ink color.NRGBA, a float32) color.NRGBA {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return fadedBy(ink, a)
+	return t.GetOr(th, fadedBy(ink, a))
 }
 
-// colorOr returns t in th where th sets it, and else or.
+// colorOr returns t in th where th sets it, and else or, gliding between the two through a theme switch.
 func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
-	if th.Sets(t.Key()) {
-		return t.Get(th)
-	}
-	return or.Get(th)
+	return t.GetOr(th, or.Get(th))
 }
 
 // quietInk is ink faded towards ground by fade, from 0 to 1, as CSS's secondary inks are: by less where that would
@@ -702,11 +692,13 @@ var (
 	SliderTrack  = theme.Length("slider.track", 4)
 	// SliderInset, where a theme sets it, is how far in from each end of a slider its track starts and ends; the
 	// knob's middle runs the track from end to end. Unset, it is half the knob, so the knob stays inside the slider. A
-	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end.
+	// design whose track spans the slider sets it to 0, and the knob reaches half its size past each end. The knob
+	// takes the pointer there too, where no neighbour's box lies, as in CSS. A clip round the slider, as a Scroll's,
+	// cuts the knob off at its box, so inside one give the slider half the knob of room on each side.
 	SliderInset = theme.Length("slider.inset", 9)
 	// SliderTickMark colours the small mark under the track at each of a slider's ticks, SliderTickLength long, and
 	// SliderTickInk and SliderTickSize colour and size the ticks' labels, which sit SliderTickGap under the slider's
-	// row.
+	// row and keep SliderTickGap apart from each other.
 	SliderTickMark   = theme.Color("slider.tick.mark", color.NRGBA{R: 0x4a, G: 0x51, B: 0x60, A: 0xff})
 	SliderTickLength = theme.Length("slider.tick.length", 6)
 	SliderTickInk    = theme.Foreground("slider.tick.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
