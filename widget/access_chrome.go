@@ -46,7 +46,7 @@ func (c *WindowControls) Access() access.Info {
 	if c.size.W <= 0 {
 		return info
 	}
-	bw := c.width()
+	bw := c.laidWidth()
 	for i, b := range c.buttons() {
 		var name string
 		switch b {
@@ -84,12 +84,16 @@ func (c *WindowControls) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible]: how far the work has got, from 0
-// to 1, or no range while that is unknown.
+// to 1, or no range while that is unknown, and disabled while Disabled.
 func (b *ProgressBar) Access() access.Info {
+	info := access.Info{Role: access.RoleProgressBar, Range: &access.Range{Max: 1, Value: float64(b.value.Target())}}
 	if b.Indeterminate {
-		return access.Info{Role: access.RoleProgressBar, Value: "working"}
+		info = access.Info{Role: access.RoleProgressBar, Value: "working"}
 	}
-	return access.Info{Role: access.RoleProgressBar, Range: &access.Range{Max: 1, Value: float64(b.value.Target())}}
+	if b.Disabled {
+		info.State |= access.StateDisabled
+	}
+	return info
 }
 
 // Access implements [gunim.Accessible]: a scroll bar over the rows the

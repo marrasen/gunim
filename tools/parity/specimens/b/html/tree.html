@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Tree specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 700px; height: 360px; }
+.tr { width: 320px; height: 296px; padding: 4px; position: relative; }
+.r { height: 28px; display: flex; align-items: center; border-radius: 6px; padding-right: 10px; color: var(--ink); position: relative; }
+.r .chev { width: 14px; height: 14px; color: var(--ink-3); flex: none; margin-right: 4px; }
+.r .sp { width: 14px; flex: none; margin-right: 4px; }
+.r .ic { color: var(--ink-3); margin-right: 8px; }
+.r.dir .ic { color: var(--accent-ink); }
+.r .d { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.r.hover { background: var(--row-hover); }
+.r.sel { background: var(--accent-soft); }
+.r.sel.focus { box-shadow: inset 0 0 0 1.5px rgba(91,140,255,0.75); }
+.r.sel.idle { background: rgba(255,255,255,0.07); }
+.guide { position: absolute; width: 1px; background: rgba(255,255,255,0.07); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Expanded · hover · selected · focused</div>
+    <div class="card tr">
+      <div class="guide" style="left:17px;top:32px;height:196px"></div>
+      <div class="guide" style="left:33px;top:88px;height:112px"></div>
+      <div class="r dir" style="padding-left:6px"><svg class="i chev" data-i="chevron-down"></svg><svg class="i ic" data-i="folder-open"></svg>gunim<span class="d">8 items</span></div>
+      <div class="r dir" style="padding-left:22px"><svg class="i chev" data-i="chevron-right"></svg><svg class="i ic" data-i="folder"></svg>docs</div>
+      <div class="r dir hover" style="padding-left:22px"><svg class="i chev" data-i="chevron-down"></svg><svg class="i ic" data-i="folder-open"></svg>widget<span class="d">4 items</span></div>
+      <div class="r" style="padding-left:38px"><span class="sp"></span><svg class="i ic" data-i="file-code"></svg>list.go<span class="d">22 KB</span></div>
+      <div class="r sel focus" style="padding-left:38px"><span class="sp"></span><svg class="i ic" data-i="file-code"></svg>tree.go<span class="d">14 KB</span></div>
+      <div class="r" style="padding-left:38px"><span class="sp"></span><svg class="i ic" data-i="file-code"></svg>table.go<span class="d">25 KB</span></div>
+      <div class="r" style="padding-left:38px"><span class="sp"></span><svg class="i ic" data-i="file-text"></svg>WIDGETS.md<span class="d">18 KB</span></div>
+      <div class="r" style="padding-left:22px"><span class="sp"></span><svg class="i ic" data-i="file-text"></svg>README.md<span class="d">6 KB</span></div>
+      <div class="r dir" style="padding-left:6px"><svg class="i chev" data-i="chevron-right"></svg><svg class="i ic" data-i="folder"></svg>kakel</div>
+    </div>
+  </div>
+  <div class="cell"><div class="cap">Selected, unfocused</div>
+    <div class="card tr">
+      <div class="guide" style="left:17px;top:32px;height:84px"></div>
+      <div class="r dir" style="padding-left:6px"><svg class="i chev" data-i="chevron-down"></svg><svg class="i ic" data-i="folder-open"></svg>Music<span class="d">3 items</span></div>
+      <div class="r" style="padding-left:22px"><span class="sp"></span><svg class="i ic" data-i="file-music"></svg>theme.ogg<span class="d">3.1 MB</span></div>
+      <div class="r sel idle" style="padding-left:22px"><span class="sp"></span><svg class="i ic" data-i="file-music"></svg>battle.ogg<span class="d">4.8 MB</span></div>
+      <div class="r" style="padding-left:22px"><span class="sp"></span><svg class="i ic" data-i="file-music"></svg>menu.ogg<span class="d">1.2 MB</span></div>
+      <div class="r dir" style="padding-left:6px"><svg class="i chev" data-i="chevron-right"></svg><svg class="i ic" data-i="folder"></svg>Pictures</div>
+      <div class="r dir" style="padding-left:6px"><svg class="i chev" data-i="chevron-right"></svg><svg class="i ic" data-i="folder"></svg>Videos</div>
+    </div>
+  </div>
+</div>
+<script src="icons.js"></script>
+</body></html>

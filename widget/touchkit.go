@@ -67,6 +67,7 @@ func Touch() []theme.Entry {
 		theme.Set(IconSize, 24),
 		theme.Set(IconGap, 8),
 		theme.Set(IconPadding, 12),
+		theme.Set(ToolbarButtonSize, 48),
 
 		theme.Set(FieldHeight, 48),
 		// A grey between the dark theme's and the light's, which edges a field at 3:1 or more on either.
@@ -84,6 +85,8 @@ func Touch() []theme.Entry {
 		theme.Set(KnobSize, 28),
 		theme.Set(SliderTrack, 6),
 		theme.Set(StatusSwitchHeight, 48),
+		theme.Set(SliderRowResetSize, 48),
+		theme.Set(SliderRowResetIcon, 24),
 		theme.Set(SegmentedHeight, 48),
 		theme.Set(ChipHeight, 48),
 		theme.Set(TabHeight, 48),
@@ -96,9 +99,14 @@ func Touch() []theme.Entry {
 		theme.Set(NavPadding, 16),
 		theme.Set(TableRowHeight, 48),
 		theme.Set(TreeRowHeight, 48),
+		theme.Set(SectionHeight, 48),
+		theme.Set(SectionPadding, geom.Insets{Left: 16, Right: 16}),
+		theme.Set(SectionRadius, 12),
 		theme.Set(PaletteRowHeight, 48),
 		theme.Set(ListSpacing, 8),
 		theme.Set(KeyboardKey, 48),
+		theme.Set(ToastCloseBox, 48),
+		theme.Set(ToastButtonsSmall, false),
 
 		theme.Set(Gap, 8),
 		theme.Set(Margin, geom.Uniform(16)),

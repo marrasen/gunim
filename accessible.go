@@ -29,6 +29,14 @@ type AccessNamer interface {
 	AccessName(child Node) string
 }
 
+// An AccessFocusHolder is a node that holds the keyboard for another, as a menu does for the button it was opened
+// from. While it has the focus, a screen reader hears that AccessFocus has it, or the nearest node round AccessFocus
+// that says anything. A nil result, or a node not in the tree, leaves the focus with the holder.
+type AccessFocusHolder interface {
+	Node
+	AccessFocus() Node
+}
+
 // An AccessActor is an [Accessible] that carries out a screen reader's
 // requests: its actions, or a new value. It reports whether it did.
 // Focus requests are the engine's, for any [Focusable].
@@ -129,6 +137,7 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 	}
 	ids := map[uint64]*state{}
 	u.byAID[root] = ids
+	u.aFocus = u.accessFocus()
 	top := &access.Node{
 		Info:   access.Info{Role: access.RoleWindow, Name: title},
 		ID:     u.accessID(root),
@@ -155,7 +164,12 @@ func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *
 		}
 		into, under := parent, name
 		if a, ok := k.node.(Accessible); ok {
-			n := u.accessNode(k, called(a.Access(), *name))
+			info := a.Access()
+			if info.Role == access.RoleNone {
+				u.gather(k, parent, ids, name)
+				continue
+			}
+			n := u.accessNode(k, called(info, *name))
 			*name = ""
 			ids[n.ID] = k
 			parent.Children = append(parent.Children, n)
@@ -163,6 +177,29 @@ func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *
 		}
 		u.gather(k, into, ids, under)
 	}
+}
+
+// accessFocus is the node a screen reader hears has the focus: the focused node, or the one it holds the keyboard
+// for (see [AccessFocusHolder]), or where that says nothing, the nearest node round it that does, as a menu button
+// whose menu, a node inside it that says nothing, holds the keyboard.
+func (u *UI) accessFocus() *state {
+	from := u.focus
+	if from == nil {
+		return nil
+	}
+	if h, ok := from.node.(AccessFocusHolder); ok {
+		if n := h.AccessFocus(); n != nil {
+			if s := u.index[n]; s != nil && !s.leaving() {
+				from = s
+			}
+		}
+	}
+	for s := from; s != nil; s = s.parent {
+		if a, ok := s.node.(Accessible); ok && a.Access().Role != access.RoleNone {
+			return s
+		}
+	}
+	return nil
 }
 
 // called is info named name, where it says no name of its own. A name
@@ -187,7 +224,7 @@ func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 		ID:        id,
 		Bounds:    s.screenRect(geom.Rect{Max: s.drawnSize().Point()}),
 		Focusable: focusable && f.Focusable(),
-		Focused:   u.focus == s && info.Active == 0,
+		Focused:   u.aFocus == s && info.Active == 0,
 	}
 	if s.parts != nil {
 		clear(s.parts.at)
@@ -232,7 +269,7 @@ func (u *UI) accessParts(s *state, parts []access.Info, id uint64, focusable boo
 			ID:        id | uint64(num)<<partBits,
 			Bounds:    s.screenRect(p.Bounds),
 			Focusable: focusable,
-			Focused:   u.focus == s && active == *k,
+			Focused:   u.aFocus == s && active == *k,
 		}
 		part.Children = u.accessParts(s, p.Parts, id, focusable, active, k)
 		part.Parts = nil

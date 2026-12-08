@@ -254,7 +254,7 @@ func TestAMenuWhoseItemsShrinkWhileScrolledShowsTheNewOnesAtOnce(t *testing.T) {
 	}
 	w, run := stage(t, &frame{child: b, size: geom.Sz(200, 36)})
 	clickAt(w, run, geom.Pt(20, 18))
-	m := b.menu
+	m := b.menu()
 	w.Input(input.KeyPress{Key: input.KeyEnd})
 	run(40)
 	if m.scroll.Offset() < 500 {

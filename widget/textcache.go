@@ -1,6 +1,9 @@
 package widget
 
 import (
+	"image/color"
+
+	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -17,22 +20,67 @@ func faceIn(t theme.Token[*text.Face], th *theme.Live) *text.Face {
 	return text.Default()
 }
 
+// mediumIn is the face for text a design sets at weight 500: [MediumFont], or [Font] where the theme sets Font and
+// leaves MediumFont, so a theme that picks another family keeps to it.
+func mediumIn(th *theme.Live) *text.Face {
+	if th.Sets(Font.Key()) && !th.Sets(MediumFont.Key()) {
+		return faceIn(Font, th)
+	}
+	return faceIn(MediumFont, th)
+}
+
+// widgetFace is the face a widget sets its words in: own, the widget's field, where it is set; else the widget's
+// token where the theme sets it; else [mediumIn].
+func widgetFace(own, tok theme.Token[*text.Face], th *theme.Live) *text.Face {
+	if own.Key() != "" {
+		return faceIn(own, th)
+	}
+	if f := tok.Get(th); f != nil {
+		return f
+	}
+	return mediumIn(th)
+}
+
+// lengthOr is t in th where the theme sets it, and else fallback's value: for a widget's own length that follows a
+// shared one until a theme gives it a value of its own.
+func lengthOr(t, fallback theme.Token[float32], th *theme.Live) float32 {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return fallback.Get(th)
+}
+
+// edged records r filled with fill and ringed inside its edge with edge, w wide, as CSS's box-shadow: inset 0 0 0 w
+// does: one op, its straight edges on whole device pixels at rest.
+func edged(p *paint.Painter, r geom.Rect, radius float32, fill, edge color.NRGBA, w float32) {
+	op := paint.RRectOp{Rect: r, Radius: radius, Fill: paint.Solid(fill)}
+	if edge.A > 0 && w > 0 {
+		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
+	}
+	p.DrawRRect(op)
+}
+
 // shapedText holds a string's shaped form and shapes it again only
 // when the string, face or size changes, or the fonts do, so a widget can measure and
 // paint its text every frame at no cost.
 type shapedText struct {
-	face *text.Face
-	s    string
-	size float32
-	run  text.Run
-	ok   bool
-	from text.Stamp
+	face  *text.Face
+	s     string
+	style text.Style
+	run   text.Run
+	ok    bool
+	from  text.Stamp
 }
 
 // shape returns s shaped in face at size logical pixels.
 func (l *shapedText) shape(face *text.Face, s string, size float32) text.Run {
-	if l.from.Moved() || !l.ok || l.face != face || l.s != s || l.size != size {
-		l.face, l.s, l.size, l.run, l.ok = face, s, size, face.Shape(s, size), true
+	return l.shapeStyle(face, s, text.Style{Size: size})
+}
+
+// shapeStyle returns s shaped in face as st sets it: its size, tracking, features and the device's scale.
+func (l *shapedText) shapeStyle(face *text.Face, s string, st text.Style) text.Run {
+	if l.from.Moved() || !l.ok || l.face != face || l.s != s || l.style != st {
+		l.face, l.s, l.style, l.run, l.ok = face, s, st, face.ShapeStyle(s, st), true
 	}
 	return l.run
 }
@@ -113,3 +161,6 @@ func fitRun(run text.Run, ell *shapedText, room float32) text.Run {
 	}
 	return cutRunWith(run, ell.shape(run.Face, "…", run.Size), room)
 }
+
+// noFace is the zero face token, for a widget with no face field of its own.
+var noFace theme.Token[*text.Face]

@@ -7,6 +7,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 )
 
 // Every setter that takes the UI also takes nil, as a view does when it builds a widget before mounting it: the
@@ -30,12 +31,23 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			g.SetSelectedRows([][2]int{{1, 3}}, 1, u)
 		},
 		"Drawer.SetOpen": func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
+		"Button.SetOpen": func() { NewButton("b").SetOpen(true, u) },
+		"IconButton.SetOpen": func() {
+			b := NewIconButton(icon.Ellipsis, "More")
+			b.SetOpen(true, u)
+			b.SetOpen(false, u)
+		},
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},
 		"BottomBar.SetItems":      func() { NewBottomBar(nil).SetItems([]BarItem{{Label: "a", Count: 3}}, u) },
 		"BottomBar.SetCursor":     func() { NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}).SetCursor(1, u) },
 		"BottomSheet.SetExpanded": func() { NewBottomSheet("s", newSpot(1, 1)).SetExpanded(true, u) },
+		"Section.SetOpen": func() {
+			s := NewSection("s", newSpot(1, 1), false)
+			s.SetOpen(true, u)
+			s.SetOpen(false, u)
+		},
 		"PullRefresh.SetRefreshing": func() {
 			r := NewPullRefresh(NewScroll(newSpot(1, 1)))
 			r.SetRefreshing(true, u)

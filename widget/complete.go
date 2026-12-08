@@ -17,9 +17,14 @@ type Completion struct {
 	Text string
 	// Label is what the list shows, and Hint a faint word at its right, such as a shortcut or a detail.
 	Label, Hint string
-	// Icon or Swatch shows before the label.
+	// Lead, Icon or Swatch shows before the label, the first set. Lead is a node, such as an [Avatar] for a person;
+	// it leads one suggestion at a time.
+	Lead   gunim.Node
 	Icon   *icon.Icon
 	Swatch color.NRGBA
+	// At holds the runes of Label that match what was typed, which the list sets in [MenuMarkFont]. Where Label is
+	// empty, they are runes of Text.
+	At []int
 }
 
 // maxQuery is the longest word a completion is asked for.
@@ -85,10 +90,17 @@ func (a *TextArea) complete(u *gunim.UI) {
 		return
 	}
 	lines := make([]MenuItem, len(items))
+	var marks [][]int
 	for i, c := range items {
-		lines[i] = MenuItem{Label: c.Label, Hint: c.Hint, Icon: c.Icon, Swatch: c.Swatch}
+		lines[i] = MenuItem{Label: c.Label, Hint: c.Hint, Lead: c.Lead, Icon: c.Icon, Swatch: c.Swatch}
 		if lines[i].Label == "" {
 			lines[i].Label = c.Text
+		}
+		if len(c.At) > 0 {
+			if marks == nil {
+				marks = make([][]int, len(items))
+			}
+			marks[i] = c.At
 		}
 	}
 	c := a.completing
@@ -108,7 +120,7 @@ func (a *TextArea) complete(u *gunim.UI) {
 		a.completing = c
 	}
 	c.items, c.start = items, start
-	c.menu.SetItems(lines)
+	c.menu.setMarked(lines, marks)
 	c.menu.Highlight(0)
 	u.Invalidate()
 }

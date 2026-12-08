@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>EmojiPicker</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 900px; height: 540px; }
+.btn { height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 8px; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 600; white-space: nowrap; }
+.btn .i { color: var(--ink-2); }
+.pop { position: absolute; left: 0; top: 38px; width: 320px; padding: 10px; border-radius: 12px; background: var(--menu);
+  box-shadow: 0 0 0 1px var(--menu-line), 0 16px 40px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4); }
+.input { height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--field); }
+.input .i { color: var(--ink-3); }
+.input.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.tabs { display: flex; justify-content: space-between; margin: 10px 0 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.tab { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-3); }
+.tab.on { color: var(--accent-ink); background: var(--accent-soft); }
+.list { height: 286px; overflow: hidden; }
+.gt { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); padding: 8px 4px 4px; }
+.g { display: grid; grid-template-columns: repeat(8, 36px); grid-auto-rows: 36px; }
+.e { display: grid; place-items: center; font-size: 22px; line-height: 1; border-radius: 8px; font-family: "Noto Color Emoji"; }
+.e.hot { background: var(--hover); }
+.foot { display: flex; align-items: center; gap: 10px; height: 48px; margin: 4px -10px -10px; padding: 0 14px; border-top: 1px solid var(--line); }
+.foot .big { font-size: 26px; font-family: "Noto Color Emoji"; }
+.foot .nm { display: block; font-weight: 500; }
+.foot .code { display: block; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:450px;height:540px"><div class="cap">Open, pointer on an emoji</div>
+  <div class="w"><div class="btn"><svg class="i" data-i="smile"></svg>Add a reaction</div><div class="pop"><div class="input focus"><svg class="i s14" data-i="search"></svg><span class="caret"></span><span class="ph">Search emoji</span></div>
+      <div class="tabs"><span class="tab"><svg class="i" data-i="clock"></svg></span><span class="tab on"><svg class="i" data-i="smile"></svg></span><span class="tab"><svg class="i" data-i="users"></svg></span><span class="tab"><svg class="i" data-i="leaf"></svg></span><span class="tab"><svg class="i" data-i="coffee"></svg></span><span class="tab"><svg class="i" data-i="globe"></svg></span><span class="tab"><svg class="i" data-i="star"></svg></span><span class="tab"><svg class="i" data-i="flag"></svg></span><span class="tab"><svg class="i" data-i="heart"></svg></span><span class="tab"><svg class="i" data-i="hash"></svg></span></div><div class="list"><div class="gt">Recently used</div><div class="g"><span class="e">👍</span><span class="e">🎉</span><span class="e">❤️</span><span class="e">😄</span><span class="e">🙏</span><span class="e">👀</span><span class="e">🚀</span><span class="e">✅</span></div><div class="gt">Smileys and emotion</div><div class="g"><span class="e">😀</span><span class="e">😃</span><span class="e">😄</span><span class="e">😁</span><span class="e">😆</span><span class="e">😅</span><span class="e">🤣</span><span class="e">😂</span><span class="e">🙂</span><span class="e">🙃</span><span class="e">🫠</span><span class="e hot">😉</span><span class="e">😊</span><span class="e">😇</span><span class="e">🥰</span><span class="e">😍</span><span class="e">🤩</span><span class="e">😘</span><span class="e">😗</span><span class="e">☺️</span><span class="e">😚</span><span class="e">😙</span><span class="e">🥲</span><span class="e">😋</span></div></div><div class="foot"><span class="big">😉</span><span><span class="nm">Winking face</span><span class="code">:wink:</span></span></div></div></div></div>
+<div class="cell" style="left:450px;top:0;width:450px;height:540px"><div class="cap">Searching “heart”</div>
+  <div class="w"><div class="btn"><svg class="i" data-i="smile"></svg>Add a reaction</div><div class="pop"><div class="input focus"><svg class="i s14" data-i="search"></svg><span>heart<span class="caret"></span></span></div>
+      <div class="tabs"><span class="tab"><svg class="i" data-i="clock"></svg></span><span class="tab"><svg class="i" data-i="smile"></svg></span><span class="tab"><svg class="i" data-i="users"></svg></span><span class="tab"><svg class="i" data-i="leaf"></svg></span><span class="tab"><svg class="i" data-i="coffee"></svg></span><span class="tab"><svg class="i" data-i="globe"></svg></span><span class="tab"><svg class="i" data-i="star"></svg></span><span class="tab"><svg class="i" data-i="flag"></svg></span><span class="tab"><svg class="i" data-i="heart"></svg></span><span class="tab"><svg class="i" data-i="hash"></svg></span></div><div class="list"><div class="gt">Results for “heart”</div><div class="g"><span class="e">❤️</span><span class="e">🩷</span><span class="e">🧡</span><span class="e">💛</span><span class="e">💚</span><span class="e">💙</span><span class="e">🩵</span><span class="e">💜</span><span class="e">🤎</span><span class="e">🖤</span><span class="e">🩶</span><span class="e">🤍</span><span class="e">💔</span><span class="e">❤️‍🔥</span><span class="e">❤️‍🩹</span><span class="e">❣️</span><span class="e">💕</span><span class="e">💞</span><span class="e">💓</span><span class="e">💗</span><span class="e">💖</span><span class="e">💘</span><span class="e">💝</span><span class="e">💟</span><span class="e">😍</span><span class="e">🥰</span><span class="e">😻</span><span class="e">🫶</span><span class="e">💑</span><span class="e">💏</span></div></div><div class="foot"><span class="big">❤️</span><span><span class="nm">Red heart</span><span class="code">:heart:</span></span></div></div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>

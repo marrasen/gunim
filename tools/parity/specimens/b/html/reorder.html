@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Reorder specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 660px; height: 280px; }
+.list { width: 300px; height: 204px; padding: 4px; position: relative; overflow: visible; }
+.r { position: absolute; left: 4px; right: 4px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 6px; border-radius: 7px; color: var(--ink); }
+.r .g { color: var(--ink-3); }
+.r .m { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.r.lift { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.3); z-index: 2; }
+.r.lift .g { color: var(--ink-2); }
+.slot { position: absolute; left: 4px; right: 4px; height: 36px; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); background: rgba(255,255,255,0.015); }
+.card { overflow: visible; }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Rest</div>
+    <div class="card list">
+      <div class="r" style="top:4px"><svg class="i g" data-i="grip-vertical"></svg>Intro<span class="m">0:18</span></div>
+      <div class="r" style="top:42px"><svg class="i g" data-i="grip-vertical"></svg>Verse<span class="m">0:42</span></div>
+      <div class="r" style="top:80px"><svg class="i g" data-i="grip-vertical"></svg>Chorus<span class="m">0:36</span></div>
+      <div class="r" style="top:118px"><svg class="i g" data-i="grip-vertical"></svg>Bridge<span class="m">0:24</span></div>
+      <div class="r" style="top:156px"><svg class="i g" data-i="grip-vertical"></svg>Outro<span class="m">0:30</span></div>
+    </div>
+  </div>
+  <div class="cell"><div class="cap">Dragging</div>
+    <div class="card list">
+      <div class="r" style="top:4px"><svg class="i g" data-i="grip-vertical"></svg>Intro<span class="m">0:18</span></div>
+      <div class="r" style="top:42px"><svg class="i g" data-i="grip-vertical"></svg>Chorus<span class="m">0:36</span></div>
+      <div class="slot" style="top:80px"></div>
+      <div class="r lift" style="top:88px"><svg class="i g" data-i="grip-vertical"></svg>Verse<span class="m">0:42</span></div>
+      <div class="r" style="top:118px"><svg class="i g" data-i="grip-vertical"></svg>Bridge<span class="m">0:24</span></div>
+      <div class="r" style="top:156px"><svg class="i g" data-i="grip-vertical"></svg>Outro<span class="m">0:30</span></div>
+    </div>
+  </div>
+</div>
+<script src="icons.js"></script>
+</body></html>

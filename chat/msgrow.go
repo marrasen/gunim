@@ -28,8 +28,12 @@ const (
 	newH       = 24
 )
 
-// ToolIcon is the size of the icons in a message's toolbar.
-var ToolIcon = theme.Length("chat.tool.icon", 15)
+// ToolIcon is the size of the icons in a message's toolbar, and ToolSize the size of its buttons, small enough that
+// the toolbar fits over a message of one line.
+var (
+	ToolIcon = theme.Length("chat.tool.icon", 15)
+	ToolSize = theme.Length("chat.tool.size", 21)
+)
 
 // msgRow is a row of the timeline: a day's heading, or a message with its author, its time, the message it replies
 // to, its text and, for the user's own, how far it got. Under the pointer it lights and shows a toolbar.
@@ -130,7 +134,9 @@ func newTools(m Message, react func(opener gunim.Node, id string, u *gunim.UI)) 
 			button(icon.Pencil, "Edit", EditAsked{ID: m.ID}),
 			button(icon.Trash2, "Withdraw", WithdrawAsked{ID: m.ID}))
 	}
-	return widget.NewToolbar(buttons...)
+	bar := widget.NewToolbar(buttons...)
+	bar.ButtonSize = ToolSize
+	return bar
 }
 
 // set shows item in place of the row's old one.
@@ -354,7 +360,9 @@ func (r *msgRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	// The toolbar shows under the pointer, and gives way to the menu.
 	if h := min(r.hover.Value(), 1); h > 0.01 && r.showsTools() && r.menu == nil {
 		tools := kids.At(kids.Len() - 1)
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: r.toolsAt, Max: r.toolsAt.Add(tools.Size().Point())}, Opacity: h})()
+		// The bounds reach past the toolbar, so its shadows show.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: r.toolsAt, Max: r.toolsAt.Add(tools.Size().Point())}.Inset(geom.Uniform(-24)),
+			Opacity: h})()
 		tools.Paint(p)
 	}
 }

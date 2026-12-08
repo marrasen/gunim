@@ -135,10 +135,10 @@ func (r *typeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	ty := pg.state.Types[i]
 	band := geom.Rc(4, 1, box.W-8, box.H-2)
 	if v := min(max(r.hot.Value(), 0), 1); v > 0.01 {
-		p.RRect(band, 6, paint.Solid(scaleA(widget.TreeHover.Get(th), v)))
+		p.RRect(band, 6, paint.Solid(scaleA(widget.RowInk(widget.RowHover, th), v)))
 	}
 	if v := min(max(r.pick.Value(), 0), 1); v > 0.01 {
-		p.RRect(band, 6, paint.Solid(scaleA(widget.TreeSelected.Get(th), v)))
+		p.RRect(band, 6, paint.Solid(scaleA(widget.RowInk(widget.RowSelect, th), v)))
 	}
 	face := widget.Font.Get(th)
 	size := widget.TextSize.Get(th) * 0.93

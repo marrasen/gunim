@@ -66,6 +66,20 @@ func TestATapStaysAClick(t *testing.T) {
 	}
 }
 
+// A finger has no hover: a node that takes a finger's press hears no enter as the finger lifts, so nothing stays
+// lit under a finger that has gone.
+func TestALiftedFingerEntersNothing(t *testing.T) {
+	r := &recorder{}
+	w, finger := touchStage(t, r)
+	swipe(finger, geom.Pt(100, 100), geom.Pt(101, 100), 1, time.Now(), 0)
+	w.Frame(time.Second / 60)
+	for _, e := range r.events {
+		if _, ok := e.(input.PointerEnter); ok {
+			t.Fatalf("a tap sent the node it pressed %T, in %v", e, r.events)
+		}
+	}
+}
+
 func TestAFingerMovedScrollsWhatItCameDownOn(t *testing.T) {
 	r := &recorder{}
 	_, finger := touchStage(t, r)

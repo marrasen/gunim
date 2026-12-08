@@ -22,6 +22,10 @@ The files go to `gunim-parity` in the system's temp folder (`$TMPDIR`, or `/tmp`
 commands take `-out <folder>` to write somewhere else. `parity` also takes `-zoom 1` or `-zoom 2` to draw one zoom
 only.
 
+Before each shot, `parity` sends the window a `PointerLeave`, so gunim takes the pointer as outside the window. An X
+server's pointer rests at the screen's centre, inside a 2x window, where it would light what it is over and keep the
+Access page's scroll bar up. The X pointer itself stays where it is.
+
 `parity` opens a real window, because an offscreen window's `Pixels()` skips the window's text settings (#549). On
 a Linux box with no desktop, give it a private X server:
 
@@ -39,6 +43,21 @@ DISPLAY=:88 go run ./tools/parity
   that moved shows as a red and a cyan edge.
 
 It also prints the mean grey difference of the two renders, from 0 (the same) to 255.
+
+## Widget specimens
+
+`specimens/` holds the sheets of the widget audit (#561): each widget in its states, in HTML and from the stock
+widget, at 1x and 2x.
+
+- `specimens/a/` has part A: Field and Area, Number, Complete, TypeAhead, Link, Label, RichText, Form, PinPad,
+  Keyboard, ColorPicker, EmojiPicker and Palette, each as an HTML page (`html/`) and as stock widgets in each state,
+  driven by test input, with `DISPLAY=:88 go run ./tools/parity/specimens/a -html`.
+- `specimens/b/` has part B: lists, tables, trees, tiles, drop zones, progress, scroll bars and splits; see its
+  README.
+- `specimens/c/` has part C: Dialog, BottomSheet, Drawer, Toasts, TitleBar with its window buttons, Menubar with a
+  submenu, Toolbar, BottomBar, Fold on a Surface, StatusSwitch, HoldButton, SliderRow and MenuButton, each as an HTML
+  page (`html/`) and the same states from stock widgets, with `DISPLAY=:88 go run ./tools/parity/specimens/c -html`.
+  Its theme turns motion off (`theme.Scale` 0), so every shot shows where its springs land.
 
 ## Text ink
 
@@ -68,17 +87,22 @@ Inter Medium (#551), greyscale Chrome, `-weight 500`: 0.993 dark, 0.994 muted an
 
 The port is the screen an app author would build today. It uses stock widgets only, styled through theme tokens.
 `TestScreenIsStock` walks the tree and fails on any node from outside package `widget`. Where the mockup has a part
-no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Parts out now:
+no stock widget draws, the port leaves the part out, and a comment names the issue that adds it. Every part of the
+mockup is in the port now.
 
-- the tooltip over "New link" (#558),
-- the round avatars with initials,
-- the status dots before "On through" and "You changed 2 things",
-- the coloured words in the sidebar's badges ("1 in", "Anna in", "Off"): a `NavItem` shows a number only.
+The round avatars and the status dots are `widget.Box`es.
 
-Each `NavList` in the sidebar lights a row, so four rows show as chosen; `NavList` has no groups yet (#556).
+The sidebar is one `NavList`: captions head its groups, a caption row drawn by a node holds the line about Anna,
+and its rows carry badges of words in their tones (#556).
 
-As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no font: gunim's
-defaults, Inter and DejaVu Sans Mono, are the mockup's.
+As widgets gain options (#554 to #560), the port takes them up and keeps every part it has. It sets no family: gunim's
+defaults, Inter and DejaVu Sans Mono, are the mockup's. It sets only the weight the mockup gives buttons, badges and
+the menu's captions, 600, through `button.font`, `badge.font` and `menu.caption.font`.
+
+The open menu and the tooltip over "New link" (a `Tip`) stand in an `Overlay` over the screen. The menu stands where
+the mockup draws it. The tooltip stands over its button as a real tooltip would: once the window has drawn the button,
+an update of the view moves the tooltip there, its card's right edge on the button's and its arrow's point
+`tooltip.gap` over the button's top.
 
 ## Score it blind
 
@@ -98,5 +122,12 @@ Baseline, 2026-12-07, two judges each:
 |---|---|---|
 | HTML mockup in Chrome | 7.5 | 7.5 |
 | gunim, stock widgets | 5.5 | 6 |
+
+After #604, 2026-12-08, three judges, overall:
+
+| Screen | Judge A | Judge B | Judge C |
+|---|---|---|---|
+| HTML mockup in Chrome | 8 | 8 | 8 |
+| gunim, stock widgets | 8.5 | 8 | 8.5 |
 
 The goal of #543 is a stock-widget score at least as high as the HTML's.

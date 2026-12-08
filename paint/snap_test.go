@@ -158,3 +158,48 @@ func TestRoundRoundsHalvesUp(t *testing.T) {
 		t.Error("Round of NaN is a number")
 	}
 }
+
+// While a node's springs move, StillY snaps a shape's top and bottom and
+// leaves its sides at the fraction, so a line that slides sideways keeps
+// its rows; StillX does the same across. Still snaps all four, and each
+// gives back what was in force before it.
+func TestStillYSnapsOnlyTheTopAndBottom(t *testing.T) {
+	var p Painter
+	p.Reset()
+	p.Push(Translate(geom.Pt(10.25, 5.25)))
+	p.SetSnap(Snap{Scale: 1.5, Glide: true})
+	r := geom.Rc(0.3, 30.5, 40, 10)
+	free := snapped(&p, r, 0, 1.5)
+	if whole(free.Min.X) || whole(free.Min.Y) {
+		t.Fatalf("gliding, the line is drawn over %v, want it at the fraction", free)
+	}
+	for _, c := range []struct {
+		name         string
+		still        func() func()
+		wantX, wantY bool
+	}{{"StillY", p.StillY, false, true}, {"StillX", p.StillX, true, false}, {"Still", p.Still, true, true}} {
+		end := c.still()
+		got := snapped(&p, r, 0, 1.5)
+		end()
+		if x := whole(got.Min.X) && whole(got.Max.X); x != c.wantX {
+			t.Errorf("%s: drawn from x %v to %v, want sides on whole pixels %v", c.name, got.Min.X, got.Max.X, c.wantX)
+		}
+		if y := whole(got.Min.Y) && whole(got.Max.Y); y != c.wantY {
+			t.Errorf("%s: drawn from y %v to %v, want top and bottom on whole pixels %v", c.name, got.Min.Y, got.Max.Y, c.wantY)
+		}
+		if !c.wantX && got.Min.X != free.Min.X {
+			t.Errorf("%s: the sides moved from %v to %v", c.name, free.Min.X, got.Min.X)
+		}
+		if again := snapped(&p, r, 0, 1.5); again != free {
+			t.Errorf("after %s ends the line is drawn over %v, want %v as before", c.name, again, free)
+		}
+	}
+	// Nested, the inner one ends first and the outer one holds.
+	endY := p.StillY()
+	endAll := p.Still()
+	endAll()
+	if got := snapped(&p, r, 0, 1.5); whole(got.Min.X) || !whole(got.Min.Y) {
+		t.Errorf("back inside StillY the line is drawn over %v", got)
+	}
+	endY()
+}

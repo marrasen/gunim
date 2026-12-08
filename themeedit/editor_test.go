@@ -666,7 +666,7 @@ func TestEveryKindOfRowBuilds(t *testing.T) {
 	got := map[string]*row{}
 	for _, k := range []string{"card.padding", "text.font", "text.font.mono", "button.fill", "ink", "motion.bounce", "text.size"} {
 		e.Search(k, u)
-		run(10)
+		run(60)
 		// The search finds more than k, and the list builds only the
 		// groups in view: k's is brought in.
 		e.all.list.ScrollToKey(e.all.groupKeyOf(t, k), u)

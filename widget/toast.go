@@ -28,7 +28,188 @@ var (
 	ToastSuccessInk = theme.Color("toast.success", color.NRGBA{R: 0x4c, G: 0xc3, B: 0x8a, A: 0xff})
 	ToastWarningInk = theme.Color("toast.warning", color.NRGBA{R: 0xe8, G: 0xb3, B: 0x4a, A: 0xff})
 	ToastErrorInk   = theme.Color("toast.error", color.NRGBA{R: 0xff, G: 0x6b, B: 0x66, A: 0xff})
+	// ToastTitleFont is the face of a toast's title. Unset, it is [BoldFont], so the title heads the body under it,
+	// or [Font] where the theme sets Font and leaves BoldFont.
+	ToastTitleFont = theme.Choice[*text.Face]("toast.title.font", nil)
+	// ToastActionFont is the face of a toast's action, such as Undo. Unset, it is the title's.
+	ToastActionFont = theme.Choice[*text.Face]("toast.action.font", nil)
+	// ToastBodySize is the size of a toast's body, which designs often set a little under the title. Zero, the
+	// default, is [TextSize].
+	ToastBodySize = theme.FontSize("toast.body.size", 0)
+	// ToastBodyInk colours a toast's body. Unset, it is [Ink] a third of the way to the toast's fill, so it reads
+	// as second to the title on any theme.
+	ToastBodyInk = theme.Foreground("toast.body.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+	// ToastFill fills a toast's card, and ToastHover fills it under the pointer. Unset, they are [DialogFill] and
+	// [MenuFill].
+	ToastFill  = theme.Color("toast.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
+	ToastHover = theme.Color("toast.hover", color.NRGBA{R: 0x24, G: 0x28, B: 0x33, A: 0xff})
+	// ToastEdge is the line round a toast's card, 1 px inside it. Unset, it is [DialogBorder].
+	ToastEdge = theme.Color("toast.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+	// ToastRadius rounds a toast's corners. Unset, it is [CardRadius].
+	ToastRadius = theme.Length("toast.radius", 10)
+	// ToastShadows are the shadows under a toast and the card that counts the toasts with no room, the first on
+	// top, as CSS lists them. Unset, they are a wide soft shadow and a close one, in [DialogShadow].
+	ToastShadows = theme.Blended("toast.shadows", toastShadows(color.NRGBA{A: 0x80}), mixShadows)
+	// ToastSlide is how far a toast slides in from the side as it arrives, and back as it goes.
+	ToastSlide = theme.Length("toast.slide", 48)
+	// ToastWarningEdge is the width of a stripe of [ToastWarningInk] down a warning toast's left, with its line
+	// tinted toward it. Zero, the default, draws a warning as every other kind, its colour in its icon.
+	ToastWarningEdge = theme.Length("toast.warning.edge", 0)
+	// ToastButtonGap is the room between a toast's buttons, and ToastButtonsTop the room over them under the words.
+	ToastButtonGap  = theme.Length("toast.button.gap", 8)
+	ToastButtonsTop = theme.Length("toast.buttons.top", 10)
+	// ToastButtonsSmall draws a toast's buttons at the small size, [ButtonSmallHeight] high. The touch kit turns it
+	// off, so each button is a full [ButtonHeight] target.
+	ToastButtonsSmall = theme.Choice("toast.buttons.small", true)
+	// ToastCloseSize is the size of the cross on a toast's close button, and ToastCloseBox the size of the button,
+	// which stands on the title's first line: 24, the least target WCAG 2.2 asks for, and 48 in the touch kit. The
+	// card grows to hold it. ToastCloseInk colours the cross; unset, it is [Ink] half way to the toast's fill,
+	// quieter than the title and the toast's icon.
+	ToastCloseSize = theme.Length("toast.close.size", 14)
+	ToastCloseBox  = theme.Length("toast.close.box", 24)
+	ToastCloseInk  = theme.Foreground("toast.close.ink", color.NRGBA{R: 0x7b, G: 0x82, B: 0x91, A: 0xff})
 )
+
+// toastShadows is the shadows a toast casts where the theme leaves [ToastShadows], in shadow, a colour at the
+// strength of [DialogShadow]'s default.
+func toastShadows(shadow color.NRGBA) []paint.Shadow {
+	wide, near := shadow, shadow
+	wide.A = uint8(float32(shadow.A)*0.9 + 0.5)
+	near.A = uint8(float32(shadow.A)*0.5 + 0.5)
+	return []paint.Shadow{
+		{Offset: geom.Pt(0, 10), Blur: 28, Color: wide},
+		{Offset: geom.Pt(0, 2), Blur: 6, Color: near},
+	}
+}
+
+// mixShadows is the list of shadows p of the way between the lists from and to: each shadow blends with the one
+// at its place in the other list, and one with none there fades in or out.
+func mixShadows(from, to []paint.Shadow, p float32) []paint.Shadow {
+	if p >= 1 {
+		return to
+	}
+	if p <= 0 {
+		return from
+	}
+	out := make([]paint.Shadow, max(len(from), len(to)))
+	for i := range out {
+		var a, b paint.Shadow
+		if i < len(from) {
+			a = from[i]
+		}
+		if i < len(to) {
+			b = to[i]
+		}
+		if i >= len(from) {
+			a, a.Color.A = b, 0
+		}
+		if i >= len(to) {
+			b, b.Color.A = a, 0
+		}
+		out[i] = paint.Shadow{
+			Offset:  geom.Pt(a.Offset.X+(b.Offset.X-a.Offset.X)*p, a.Offset.Y+(b.Offset.Y-a.Offset.Y)*p),
+			Blur:    a.Blur + (b.Blur-a.Blur)*p,
+			Spread:  a.Spread + (b.Spread-a.Spread)*p,
+			Color:   anim.Mix(anim.ColorCodec, a.Color, b.Color, p),
+			Outside: b.Outside,
+		}
+	}
+	return out
+}
+
+// toastLook is what a toast's card and the card that counts the rest are drawn with, from the theme.
+type toastLook struct {
+	fill, hover, edge color.NRGBA
+	radius            float32
+	shadows           []paint.Shadow
+}
+
+// toastLookIn returns the look of a toast's card in th: its own tokens where th sets them, and else the dialog's
+// and the menu's, as before it had its own. kept holds the shadows made from [DialogShadow], so a frame makes none.
+func toastLookIn(th *theme.Live, kept *shadowsKept) toastLook {
+	l := toastLook{
+		fill:   colorOr(ToastFill, DialogFill, th),
+		hover:  colorOr(ToastHover, MenuFill, th),
+		edge:   colorOr(ToastEdge, DialogBorder, th),
+		radius: lengthOr(ToastRadius, CardRadius, th),
+	}
+	if th.Sets(ToastShadows.Key()) {
+		l.shadows = ToastShadows.Get(th)
+	} else {
+		l.shadows = kept.of(DialogShadow.Get(th), toastShadows)
+	}
+	return l
+}
+
+// shadowsKept keeps the default shadows made from one shadow colour, so a frame makes them only as the colour
+// changes.
+type shadowsKept struct {
+	color   color.NRGBA
+	shadows []paint.Shadow
+}
+
+// of returns the shadows made of c, made by made where c differs from the colour they were last made of.
+func (k *shadowsKept) of(c color.NRGBA, made func(color.NRGBA) []paint.Shadow) []paint.Shadow {
+	if k.shadows == nil || k.color != c {
+		k.color, k.shadows = c, made(c)
+	}
+	return k.shadows
+}
+
+// paintRaised draws a raised card in r: its shadows, the first on top, then its fill and its edge, w wide inside it,
+// with the first shadow and the edge in the fill's op.
+func paintRaised(p *paint.Painter, r geom.Rect, radius float32, fill, edge color.NRGBA, w float32, shadows []paint.Shadow) {
+	for i := len(shadows) - 1; i >= 1; i-- {
+		if shadows[i].Color.A > 0 {
+			p.ShadowRRect(r, radius, paint.Fill{}, shadows[i])
+		}
+	}
+	op := paint.RRectOp{Rect: r, Radius: radius, Fill: paint.Solid(fill)}
+	if len(shadows) > 0 {
+		op.Shadow = shadows[0]
+	}
+	if edge.A > 0 && w > 0 {
+		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
+	}
+	p.DrawRRect(op)
+}
+
+// toastInk is a colour of a toast's that the theme may set, and else follows [Ink]: tok where the theme sets it, or
+// Ink share of the way to fill. It keeps the token it last made, so a frame makes one only as the colour changes.
+type toastInk struct {
+	tok   theme.Token[color.NRGBA]
+	share float32
+	made  theme.Token[color.NRGBA]
+	c     color.NRGBA
+}
+
+// in returns the token to draw with in th, over a card filled with fill.
+func (k *toastInk) in(th *theme.Live, fill color.NRGBA) theme.Token[color.NRGBA] {
+	if th.Sets(k.tok.Key()) {
+		return k.tok
+	}
+	c := anim.Mix(anim.ColorCodec, Ink.Get(th), fill, k.share)
+	// The fill is opaque behind the words; Ink's own alpha, which a theme switch fades, stays.
+	c.A = Ink.Get(th).A
+	if k.made.Key() == "" || c != k.c {
+		k.c, k.made = c, theme.Fixed(c)
+	}
+	return k.made
+}
+
+// toastFaceIn returns the token of the face a toast's title, or its action, is set in, in th: own where th sets it,
+// and else the bold face.
+func toastFaceIn(own theme.Token[*text.Face], th *theme.Live) theme.Token[*text.Face] {
+	switch {
+	case th.Sets(own.Key()) && own.Get(th) != nil:
+		return own
+	case own.Key() != ToastTitleFont.Key():
+		return toastFaceIn(ToastTitleFont, th)
+	case th.Sets(Font.Key()) && !th.Sets(BoldFont.Key()):
+		return Font
+	}
+	return BoldFont
+}
 
 // toastLife is how long a toast stays when the pointer leaves it alone.
 const toastLife = 5 * time.Second
@@ -36,8 +217,12 @@ const toastLife = 5 * time.Second
 // toastDrawOn is how long a toast's icon takes to draw itself on.
 const toastDrawOn = 600 * time.Millisecond
 
-// toastEdge is how wide the amber edge of a warning toast is.
-const toastEdge = 3
+// toastBodyShare and toastCloseShare are how far toward the toast's fill [Ink] goes for the body and the close
+// button's cross, where the theme sets no colour for them.
+const (
+	toastBodyShare  = 1.0 / 3
+	toastCloseShare = 0.5
+)
 
 // toastBodyLines is how many lines of its body a toast shows. The pointer resting on it shows the whole body.
 const toastBodyLines = 3
@@ -71,13 +256,15 @@ type Toast struct {
 	// same name on the new toast, or to its close button.
 	Key string
 	// Buttons are the toast's buttons, the first the one the toast
-	// expects. They sit beside the text, at its right, where one row of
-	// them leaves the text room, and under it otherwise. A toast with
-	// buttons asks: it stays until one of them,
+	// expects, in the small size. They sit under the words, at their
+	// start. A toast with buttons asks: it stays until one of them,
 	// or its close button, is clicked, and a click elsewhere on it does
 	// nothing. Neither it nor its buttons take the keyboard as they are
 	// shown or clicked; Tab still reaches them.
 	Buttons []ToastButton
+	// Beside puts the buttons beside the words, at their right, where one row of them leaves the words room, and
+	// under them otherwise: for a toast whose buttons answer a line or two, to keep it short.
+	Beside bool
 	// Check, when not empty, labels a tick box above the buttons. The
 	// buttons' OnClick and OnDismiss hear whether it is ticked.
 	Check string
@@ -107,7 +294,7 @@ const (
 	ToastInfo
 	// ToastSuccess shows icon.CircleCheck in [ToastSuccessInk].
 	ToastSuccess
-	// ToastWarning shows icon.TriangleAlert in [ToastWarningInk], with an edge and border in it.
+	// ToastWarning shows icon.TriangleAlert in [ToastWarningInk]. [ToastWarningEdge] adds a stripe in it.
 	ToastWarning
 	// ToastError shows icon.CircleAlert in [ToastErrorInk]. It stays
 	// until its close button is clicked.
@@ -173,6 +360,8 @@ type Toasts struct {
 	// many of the newest a click on it has paged past.
 	more *toastMore
 	skip int
+	// shadows keeps the cards' shadows where the theme leaves [ToastShadows].
+	shadows shadowsKept
 }
 
 // NewToasts returns an empty stack of toasts, each staying five seconds.
@@ -441,10 +630,12 @@ type toastMore struct {
 	text  shapedText
 	size  geom.Size
 	click Clicker
+	// ink is the colour of its words, a toast's body's.
+	ink toastInk
 }
 
 func newToastMore(t *Toasts) *toastMore {
-	m := &toastMore{owner: t, in: anim.NewFloat(0), hover: anim.NewFloat(0)}
+	m := &toastMore{owner: t, in: anim.NewFloat(0), hover: anim.NewFloat(0), ink: toastInk{tok: ToastBodyInk, share: toastBodyShare}}
 	m.Add(m.in, m.hover)
 	return m
 }
@@ -470,11 +661,11 @@ func (m *toastMore) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	}
 	r := geom.Rect{Max: box.Point()}
 	defer p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-24)), Opacity: t})()
-	fill := anim.Mix(anim.ColorCodec, DialogFill.Get(th), MenuFill.Get(th), min(max(m.hover.Value(), 0), 1))
-	p.ShadowRRect(r, box.H/2, paint.Solid(fill), paint.Shadow{Offset: geom.Pt(0, 4), Blur: 16, Color: DialogShadow.Get(th)})
-	p.RRectStroke(r, box.H/2, paint.Fill{}, paint.Stroke{Width: 1, Color: DialogBorder.Get(th)})
+	look := toastLookIn(th, &m.owner.shadows)
+	fill := anim.Mix(anim.ColorCodec, look.fill, look.hover, min(max(m.hover.Value(), 0), 1))
+	paintRaised(p, r, box.H/2, fill, look.edge, devicePixels(p, 1), look.shadows)
 	run := m.text.shape(faceIn(Font, th), m.label(), TextSize.Get(th))
-	run.Paint(p, geom.Pt((box.W-run.Advance)/2, (box.H-run.Height())/2), PaletteHint.Get(th))
+	run.Paint(p, geom.Pt((box.W-run.Advance)/2, (box.H-run.Height())/2), m.ink.in(th, look.fill).Get(th))
 }
 
 // Handle implements [gunim.Handler]: a click shows the toasts with no room.
@@ -528,7 +719,7 @@ type toastCard struct {
 	// h is the card's height, which glides to want, the height of its face.
 	h    *anim.Float
 	want float32
-	// warn runs to 1 while the card shows a warning, for its amber edge and border.
+	// warn runs to 1 while the card shows a warning, for its stripe where [ToastWarningEdge] draws one.
 	warn    *anim.Float
 	hovered bool
 	placed  bool
@@ -648,21 +839,22 @@ func (c *toastCard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		layer.Bounds.Max.X, layer.Clip = box.W, true
 	}
 	defer p.Layer(layer)()
-	defer p.Push(paint.Translate(geom.Pt(48*(1-t), 0)))()
-	shadow := DialogShadow.Get(th)
-	fill := anim.Mix(anim.ColorCodec, DialogFill.Get(th), MenuFill.Get(th), min(max(c.hover.Value(), 0), 1))
-	radius := CardRadius.Get(th)
-	p.ShadowRRect(r, radius, paint.Solid(fill), paint.Shadow{Offset: geom.Pt(0, 4), Blur: 16, Color: shadow})
-	border := DialogBorder.Get(th)
-	if warn := min(max(c.warn.Value(), 0), 1); warn > 0.001 {
-		// An amber edge down the left and a faint amber border
+	defer p.Push(paint.Translate(geom.Pt(ToastSlide.Get(th)*(1-t), 0)))()
+	look := toastLookIn(th, &c.owner.shadows)
+	fill := anim.Mix(anim.ColorCodec, look.fill, look.hover, min(max(c.hover.Value(), 0), 1))
+	radius := look.radius
+	if warn, stripe := min(max(c.warn.Value(), 0), 1), ToastWarningEdge.Get(th); warn > 0.001 && stripe > 0 {
+		// A stripe down the left in the warning's colour, and the line round the card tinted toward it
 		amber := ToastWarningInk.Get(th)
-		border = anim.Mix(anim.ColorCodec, border, amber, 0.45*warn)
+		paintRaised(p, r, radius, fill, color.NRGBA{}, 0, look.shadows)
 		edge := p.Layer(paint.LayerOpts{Bounds: r, Clip: true, Radius: radius, Opacity: warn})
-		p.RRect(geom.Rect{Max: geom.Pt(toastEdge, r.Max.Y)}, 0, paint.Solid(amber))
+		p.RRect(geom.Rect{Max: geom.Pt(stripe, r.Max.Y)}, 0, paint.Solid(amber))
 		edge()
+		line := anim.Mix(anim.ColorCodec, look.edge, amber, 0.45*warn)
+		p.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: devicePixels(p, 1), Color: line})
+	} else {
+		paintRaised(p, r, radius, fill, look.edge, devicePixels(p, 1), look.shadows)
 	}
-	p.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: border})
 	// The words and icon come in behind the card, never ahead of it: a dark card on a dark window shows less at
 	// a low opacity than light words on it do, so they wait till it stands. While the card changes height, or one
 	// face hands over to the next, they keep inside it.
@@ -746,6 +938,8 @@ type toastFace struct {
 	decided toastFit
 	laid    bool
 	size    geom.Size
+	// bodyInk and closeInk are the colours of the body and the close button's cross.
+	bodyInk, closeInk toastInk
 }
 
 // toastButtons is where a toast's buttons sit.
@@ -779,8 +973,10 @@ type toastFit struct {
 // newToastFace returns the face of to on c. arrives says it comes with its card, so its icon draws on as the card
 // stands; one that takes another's place shows its icon whole, and fades in with its words.
 func newToastFace(c *toastCard, to Toast, arrives bool) *toastFace {
-	fc := &toastFace{card: c, said: to, title: NewLabel(to.Title), body: NewLabel(to.Body), kind: to.Kind, fade: anim.NewFloat(1)}
-	fc.body.Color = PaletteHint
+	fc := &toastFace{card: c, said: to, title: NewLabel(to.Title), body: NewLabel(to.Body), kind: to.Kind, fade: anim.NewFloat(1),
+		bodyInk: toastInk{tok: ToastBodyInk, share: toastBodyShare}, closeInk: toastInk{tok: ToastCloseInk, share: toastCloseShare}}
+	fc.title.Face = BoldFont
+	fc.body.Color = ToastBodyInk
 	fc.body.MaxLines = toastBodyLines
 	fc.Add(fc.fade)
 	t := c.owner
@@ -824,7 +1020,7 @@ func newToastFace(c *toastCard, to Toast, arrives bool) *toastFace {
 func (fc *toastFace) says(to Toast) bool {
 	was := fc.said
 	return was.Title == to.Title && was.Body == to.Body && was.Action == to.Action && was.Kind == to.Kind &&
-		was.Icon == to.Icon && was.Check == to.Check &&
+		was.Icon == to.Icon && was.Check == to.Check && was.Beside == to.Beside &&
 		slices.EqualFunc(was.Buttons, to.Buttons, func(a, b ToastButton) bool { return a.Label == b.Label })
 }
 
@@ -885,9 +1081,13 @@ func (fc *toastFace) ask(to Toast) {
 		}
 		kids = append(kids, b)
 	}
-	// They wrap: squeezed into a row, their words would clip.
+	// They wrap: squeezed into a row, their words would clip. Under the words they keep to the words' start; a
+	// toast that puts them beside its words puts them at the right where they go under.
 	fc.buttons = NewWrap(kids...)
-	fc.buttons.Justify = JustifyEnd
+	fc.buttons.Gap = ToastButtonGap
+	if to.Beside {
+		fc.buttons.Justify = JustifyEnd
+	}
 	fc.closer(func(u *gunim.UI) gunim.Intent {
 		dismiss := fc.said.OnDismiss
 		if dismiss == nil {
@@ -902,6 +1102,8 @@ func (fc *toastFace) ask(to Toast) {
 func (fc *toastFace) closer(then func(u *gunim.UI) gunim.Intent) {
 	c := fc.card
 	fc.close = NewIconButton(icon.X, "Close")
+	fc.close.IconSize = ToastCloseSize
+	fc.close.Ink = ToastCloseInk
 	fc.close.KeepFocus = true
 	fc.close.OnClick = func(u *gunim.UI) gunim.Intent {
 		if then != nil {
@@ -1003,6 +1205,29 @@ func (fc *toastFace) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chil
 
 // natural lays the face out and returns its own size, which fc.size keeps.
 func (fc *toastFace) natural(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	th := f.Theme
+	fill := colorOr(ToastFill, DialogFill, th)
+	fc.title.Face = toastFaceIn(ToastTitleFont, th)
+	fc.body.Color = fc.bodyInk.in(th, fill)
+	// ScaleText scales the body's own size with the rest, and a zero stays zero.
+	fc.body.Size = TextSize
+	if ToastBodySize.Get(th) > 0 {
+		fc.body.Size = ToastBodySize
+	}
+	if fc.buttons != nil {
+		small := ToastButtonsSmall.Get(th)
+		for _, b := range fc.buttons.Children() {
+			if b, ok := b.(*Button); ok {
+				b.Small = small
+			}
+		}
+	}
+	if fc.action != nil {
+		fc.action.Face = toastFaceIn(ToastActionFont, th)
+	}
+	if fc.close != nil {
+		fc.close.Ink = fc.closeInk.in(th, fill)
+	}
 	fc.body.MaxLines = toastBodyLines
 	size := fc.place(cs, f, kids)
 	if !fc.card.hovered {
@@ -1026,7 +1251,7 @@ func (fc *toastFace) natural(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 // that takes no more than [toastSide] of the width, with every word of the body still showing.
 func (fc *toastFace) place(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
-	fit := toastFit{cs.Max.W, TextSize.Get(th), faceIn(Font, th), CardPadding.Get(th), Gap.Get(th), IconSize.Get(th) + IconGap.Get(th)}
+	fit := toastFit{cs.Max.W, TextSize.Get(th), faceIn(fc.title.Face, th), CardPadding.Get(th), Gap.Get(th), IconSize.Get(th) + IconGap.Get(th)}
 	if fc.laid && fc.decided == fit {
 		// Buttons that no longer fit beside the words, or cut the body there, are placed anew.
 		size := fc.lay(cs, f, kids, fc.where)
@@ -1035,7 +1260,7 @@ func (fc *toastFace) place(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 		}
 	}
 	fc.laid, fc.decided, fc.where, fc.beside = true, fit, toastUnder, false
-	if fc.buttons != nil && fc.check == nil {
+	if fc.buttons != nil && fc.check == nil && fc.said.Beside {
 		// try lays the buttons out at where, and returns the face's height, or zero where that cuts the body or
 		// doesn't fit.
 		try := func(where toastButtons) float32 {
@@ -1069,11 +1294,16 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		left += IconSize.Get(th) + IconGap.Get(th)
 	}
 	room := w - left - pad.Right
-	// The close button, and the action before it, sit at the right of
-	// the title; act is the width they take.
+	// The close button, and the action before it, sit at the right of the title; act is the width they take.
+	// The close button's box is larger than its cross, and stands out past the padding by the room round the cross,
+	// so the cross keeps to the padding's edge.
 	var act float32
-	// foot is how far down the face the close button ends, or zero with none.
-	var foot float32
+	// corner is where each of the corner's nodes goes across, from the right, and how tall it is.
+	var corner [2]struct {
+		k    gunim.Child
+		x, h float32
+	}
+	n := 0
 	// Children lists the corner in its order, from the right.
 	for k := range kids.All {
 		if !fc.inCorner(k.Node()) {
@@ -1082,24 +1312,54 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		if act > 0 {
 			act += gap
 		}
-		s := k.Layout(gunim.Constraints{Max: geom.Sz(max(0, room-act), 0)})
-		act += s.W
-		top := pad.Top
+		var s geom.Size
+		x := w - pad.Right - act
 		if k.Node() == gunim.Node(fc.close) {
-			// The close button's box is larger than its cross; it
-			// keeps to the corner rather than push the title down.
-			top = pad.Top / 2
-			foot = top + s.H
+			box := ToastCloseBox.Get(th)
+			s = k.Layout(gunim.Tight(geom.Sz(box, box)))
+			// It stands out past the padding no further than the card's edge.
+			out := min(max(0, (box-ToastCloseSize.Get(th))/2), pad.Right)
+			x += out
+			act += s.W - out
+		} else {
+			s = k.Layout(gunim.Constraints{Max: geom.Sz(max(0, room-act), 0)})
+			act += s.W
 		}
-		k.Place(geom.Pt(w-pad.Right-act, top))
+		corner[n].k, corner[n].x, corner[n].h = k, x-s.W, s.H
+		n++
 	}
 	// taken is what the corner takes of the title's line, with the gap before it.
 	var taken float32
 	if act > 0 {
 		taken = act + gap
 	}
+	// place puts the corner on the title's first line, laid out titleRoom wide, and returns how far down the face
+	// the close button ends, or zero with none.
+	place := func(titleRoom float32) (foot float32) {
+		line := fc.title.paragraph(f, max(0, titleRoom)).LineHeight
+		for _, c := range corner[:n] {
+			top := max(0, pad.Top+(line-c.h)/2)
+			if c.k.Node() == gunim.Node(fc.close) {
+				foot = top + c.h
+			} else {
+				top = pad.Top
+			}
+			c.k.Place(geom.Pt(c.x, top))
+		}
+		return foot
+	}
+	// holds makes the face tall enough to hold the close button, which ends foot down it: a touch target may be
+	// taller than the words beside it.
+	holds := func(size geom.Size, foot float32) geom.Size {
+		if size.W > 0 && foot > size.H {
+			size.H = foot
+			fc.size = size
+		}
+		return size
+	}
 	if where == toastUnder {
-		return fc.words(f, kids, w, left, room, room-taken, room, geom.Size{}, 0)
+		foot := place(room - taken)
+		return holds(fc.words(f, kids, w, left, room, room-taken, room, geom.Size{}, 0), foot)
 	}
 	var buttons geom.Size
 	for k := range kids.All {
@@ -1120,21 +1380,23 @@ func (fc *toastFace) lay(cs gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	}
 	if where == toastColumn {
 		// In the corner's column, under the close button.
-		if foot == 0 {
+		if fc.close == nil {
 			return geom.Size{}
 		}
 		r := room - max(buttons.W, act) - gap
 		if r < toastSideText {
 			return geom.Size{}
 		}
-		return fc.words(f, kids, w, left, room, r, r, buttons, foot+toastColumnGap)
+		foot := place(r)
+		return holds(fc.words(f, kids, w, left, room, r, r, buttons, foot+toastColumnGap), foot)
 	}
 	// Left of the corner, at the words' middle.
 	r := room - taken - buttons.W - gap
 	if r < toastSideText {
 		return geom.Size{}
 	}
-	return fc.words(f, kids, w, left, room, r, r, buttons, 0)
+	foot := place(r)
+	return holds(fc.words(f, kids, w, left, room, r, r, buttons, 0), foot)
 }
 
 // words places the title in titleRoom and the rest in bodyRoom, from left, and the icon before the title. With
@@ -1172,9 +1434,9 @@ func (fc *toastFace) words(f gunim.Frame, kids gunim.Children, w, left, room, ti
 		r = max(0, r)
 		kc := gunim.Constraints{Max: geom.Sz(r, 0)}
 		if n == gunim.Node(fc.buttons) {
-			// The buttons sit at the right, under a little room.
+			// The buttons sit under the words, under a little room.
 			kc.Min.W = r
-			y += 4
+			y += max(0, ToastButtonsTop.Get(th)-4)
 		}
 		s := k.Layout(kc)
 		puts[placed] = put{k, y, n == gunim.Node(fc.buttons) || n == gunim.Node(fc.check)}

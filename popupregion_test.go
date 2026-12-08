@@ -80,7 +80,7 @@ func TestPopupTakesNoPointerAsItLeaves(t *testing.T) {
 	w, _, s := openPadded(t, nil)
 	pw := popupWindow(t, w)
 	w.ui.closePopup(s)
-	pw.Tick()
+	shown(w, pw)
 	run(w, 1)
 	if got := pw.PointerRegion(); got == nil || len(got) != 0 {
 		t.Errorf("a popup on its way out takes the pointer in %v, want nowhere", got)
@@ -100,7 +100,7 @@ func TestPopupsPointerRegionFollowsItsCard(t *testing.T) {
 	c.w.Animate(150, anim.Snappy)
 	seen := map[float32]bool{}
 	for range 120 {
-		pw.Tick()
+		shown(w, pw)
 		run(w, 1)
 		got := pw.PointerRegion()
 		if len(got) != 1 {

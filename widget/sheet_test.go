@@ -180,12 +180,12 @@ func TestTheBodyScrollsBeforeTheSheetMoves(t *testing.T) {
 func TestASheetFitsItsBodyAndTheWindow(t *testing.T) {
 	s, _, _, g, run := sheetStage(t, geom.Sz(390, 800), newSpot(390, 100))
 	sheetRests(t, s, run)
-	if want := s.header + 100 + s.pad; s.pos.Value() < want-0.5 || s.pos.Value() > want+0.5 {
+	if want := s.header + 100 + sheetBodyRoom() + s.pad; s.pos.Value() < want-0.5 || s.pos.Value() > want+0.5 {
 		t.Fatalf("a short body's sheet stands %v up, want %v", s.pos.Value(), want)
 	}
 	s.SetExpanded(true, g.ui)
 	sheetRests(t, s, run)
-	if want := s.header + 100 + s.pad; s.pos.Value() > want+0.5 {
+	if want := s.header + 100 + sheetBodyRoom() + s.pad; s.pos.Value() > want+0.5 {
 		t.Fatalf("opened full, a short body's sheet stands %v up, want %v", s.pos.Value(), want)
 	}
 	if s.Access().State.Has(access.StateExpandable) {
@@ -397,4 +397,10 @@ func TestAMousePressEndsAMissedSheetDrag(t *testing.T) {
 	if s.drag.on || s.pos.Value() < 399 {
 		t.Fatalf("after a click the drag is on %v, the sheet %v up", s.drag.on, s.pos.Value())
 	}
+}
+
+// sheetBodyRoom is the room the default SheetBodyPadding leaves above and below a sheet's body.
+func sheetBodyRoom() float32 {
+	in := SheetBodyPadding.Default()
+	return in.Top + in.Bottom
 }

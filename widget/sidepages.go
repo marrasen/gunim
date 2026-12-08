@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -31,8 +32,11 @@ var (
 	// SideRowHeight is a row's height, SideRowInset the room at its ends
 	// and SideRowGap the room between its parts.
 	SideRowHeight = theme.TextRow("sidepages.row.height", 32)
-	SideRowInset  = theme.Length("sidepages.row.inset", 10)
-	SideRowGap    = theme.Length("sidepages.row.gap", 8)
+	// SideSubRowHeight is the height of a row with a line under its
+	// title, as someone in a share and since when.
+	SideSubRowHeight = theme.TextRow("sidepages.sub.row.height", 44)
+	SideRowInset     = theme.Length("sidepages.row.inset", 10)
+	SideRowGap       = theme.Length("sidepages.row.gap", 8)
 	// SideIndent is one step of a row's indent, as a person under the
 	// share they are in.
 	SideIndent = theme.Length("sidepages.indent", 20)
@@ -598,16 +602,25 @@ type sideRow struct {
 	// indent is how many steps of [SideIndent] the row stands in, gliding
 	// to its item's Indent.
 	indent *anim.Float
+	// tall is how far the row has grown to [SideSubRowHeight], from 0 to
+	// 1, as its item has a line under its title; short and long are the
+	// two heights at the last layout, and grew how far the last step
+	// took the height.
+	tall              *anim.Float
+	short, long, grew float32
 	// inked is how far the icon has faded from inkFrom to its ink, from
 	// 0 to 1, and drawn the ink it was last drawn in.
 	inked          *anim.Float
 	inkFrom, drawn color.NRGBA
+	// title fades the title from the words before to a new one, once
+	// the row is laid out.
+	title *textSwap
 }
 
 func newSideRow(s *SidePages, it SideItem) *sideRow {
 	r := &sideRow{s: s, badge: NewBadge(""), faint: anim.NewFloat(0), inked: anim.NewFloat(1),
-		indent: anim.NewFloat(0), folds: map[gunim.Node]*Fold{}}
-	r.Add(r.faint, r.inked, r.indent)
+		indent: anim.NewFloat(0), tall: anim.NewFloat(0), folds: map[gunim.Node]*Fold{}, title: newTextSwap()}
+	r.Add(r.faint, r.inked, r.indent, r.tall, r.title)
 	r.icon, r.words = &sideIcon{r: r}, &sideWords{r: r}
 	r.inner = Row()
 	r.inner.Cross, r.inner.Gap, r.inner.PartGaps = CrossCenter, SideRowGap, true
@@ -808,10 +821,23 @@ func (r *sideRow) ink(th *theme.Live, ofIcon bool) color.NRGBA {
 	return anim.MixColor(c, SideFaint.Get(th), min(max(r.faint.Value(), 0), 1))
 }
 
+// Step implements [gunim.Animator], and keeps how far the height moved.
+func (r *sideRow) Step(dt time.Duration) bool {
+	was := r.tall.Value()
+	moving := r.Group.Step(dt)
+	r.grew = (r.long - r.short) * (r.tall.Value() - was)
+	return moving
+}
+
+// SizeMoved implements [gunim.SizeMover]: the height glides as the row
+// gains or loses the line under its title, and the rows under it with it.
+func (r *sideRow) SizeMoved() geom.Size { return geom.Sz(0, r.grew) }
+
 // Children implements [gunim.Composite].
 func (r *sideRow) Children() []gunim.Node { return []gunim.Node{r.inner} }
 
-// Layout implements [gunim.Node]: [SideRowHeight] tall, a heading with
+// Layout implements [gunim.Node]: [SideRowHeight] tall, or
+// [SideSubRowHeight] with a line under its title, a heading with
 // [SideHeadingRoom] above it, and the head [SideHeadHeight]; its parts
 // set in by its indent.
 func (r *sideRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
@@ -825,16 +851,23 @@ func (r *sideRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	}
 	faint := anim.OnOff(r.it.Faint && !r.it.Heading)
 	indent := float32(max(r.it.Indent, 0))
+	tall := anim.OnOff(r.it.Sub != "" && !r.it.Heading && !r.it.Head)
 	if r.laid {
 		r.faint.Animate(faint, Quick.Get(th))
 		r.inked.Animate(1, Quick.Get(th))
 		r.indent.Animate(indent, Quick.Get(th))
+		r.tall.Animate(tall, Quick.Get(th))
 	} else {
 		r.faint.Jump(faint)
 		r.inked.Jump(1)
 		r.indent.Jump(indent)
+		r.tall.Jump(tall)
 	}
 	r.laid = true
+	if !r.it.Heading && !r.it.Head {
+		r.short, r.long = height, max(height, SideSubRowHeight.Get(th))
+		height = lerp(r.short, r.long, clamp01(r.tall.Value()))
+	}
 	inset := SideRowInset.Get(th)
 	in := max(r.indent.Value(), 0) * SideIndent.Get(th)
 	for k := range kids.All {
@@ -892,6 +925,8 @@ func (r *sideRow) Access() access.Info {
 type sideWords struct {
 	r                *sideRow
 	titleRun, subRun shapedText
+	// wasRun is the title before, while it fades out.
+	wasRun shapedText
 	// tip shows the title and the line under it whole when either is
 	// cut short, while the pointer rests on them.
 	tip PartTip
@@ -914,16 +949,22 @@ func (w *sideWords) Handle(e input.Event, u *gunim.UI) bool {
 // two reports whether the words take two lines.
 func (w *sideWords) two() bool { return !w.r.it.Heading && (w.r.it.Sub != "" || w.r.it.Head) }
 
-// runs are the title and the line under it, shaped in th.
-func (w *sideWords) runs(th *theme.Live) (title, sub text.Run) {
-	face, size := Font, TextSize
+// titleFace is the face and the size the title is set in.
+func (w *sideWords) titleFace(th *theme.Live) (face *text.Face, size float32) {
+	f, sz := Font, TextSize
 	switch {
 	case w.r.it.Heading:
-		face = BoldFont
+		f = BoldFont
 	case w.r.it.Head:
-		face, size = BoldFont, SideHeadSize
+		f, sz = BoldFont, SideHeadSize
 	}
-	title = w.titleRun.shape(faceIn(face, th), w.r.it.Title, size.Get(th))
+	return faceIn(f, th), sz.Get(th)
+}
+
+// runs are the title and the line under it, shaped in th.
+func (w *sideWords) runs(th *theme.Live) (title, sub text.Run) {
+	face, size := w.titleFace(th)
+	title = w.titleRun.shape(face, w.r.it.Title, size)
 	if w.two() {
 		sub = w.subRun.shape(faceIn(Font, th), w.r.it.Sub, SideSubSize.Get(th))
 	}
@@ -939,13 +980,17 @@ func (w *sideWords) cut(th *theme.Live, width float32) bool {
 
 // Layout implements [gunim.Node]: as wide as the longer line, and as
 // tall as the lines with the theme's [Gap] between them.
+//
+// A new title fades in as the one before fades out, and the width
+// glides from the one to the other.
 func (w *sideWords) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	title, sub := w.runs(f.Theme)
+	wide := w.r.title.set(w.r.it.Title, "", geom.Sz(title.Advance, title.Height()), f.Theme, false).W
 	h := title.Height()
 	if w.two() {
 		h += Gap.Get(f.Theme) + sub.Height()
 	}
-	return c.Constrain(geom.Sz(max(title.Advance, sub.Advance), h))
+	return c.Constrain(geom.Sz(max(wide, sub.Advance), h))
 }
 
 // Paint implements [gunim.Node]: each line fading out over [TextFade]
@@ -954,7 +999,12 @@ func (w *sideWords) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	th := f.Theme
 	title, sub := w.runs(th)
 	fade := TextFade.Get(th)
-	title.PaintFaded(p, geom.Point{}, w.r.ink(th, false), box.W, fade)
+	ink := w.r.ink(th, false)
+	if a := w.r.title.wasShown(); a > 0 {
+		face, size := w.titleFace(th)
+		w.wasRun.shape(face, w.r.title.was, size).PaintFaded(p, geom.Point{}, faded(ink, a), box.W, fade)
+	}
+	title.PaintFaded(p, geom.Point{}, faded(ink, w.r.title.nowShown()), box.W, fade)
 	if w.two() {
 		sub.PaintFaded(p, geom.Pt(0, title.Height()+Gap.Get(th)), SideFaint.Get(th), box.W, fade)
 	}

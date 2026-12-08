@@ -30,8 +30,8 @@ func TestRichTextWrapsAndFollowsItsLinks(t *testing.T) {
 	}
 	w.Input(input.PointerMove{Pos: at})
 	run(1)
-	if r.hover != 1 {
-		t.Fatalf("with the pointer on the link, hover is %d", r.hover)
+	if r.hot != 1 {
+		t.Fatalf("with the pointer on the link, hover is %d", r.hot)
 	}
 	click(w, at.X, at.Y)
 	run(1)
@@ -80,13 +80,13 @@ func TestAFingerDragFromALinkScrollsAndLeavesItUnlit(t *testing.T) {
 	if s.Offset() <= 0 {
 		t.Errorf("a drag from a link left the page at %v", s.Offset())
 	}
-	if r.hover >= 0 {
-		t.Errorf("mid scroll, link %d is still lit", r.hover)
+	if r.hot >= 0 {
+		t.Errorf("mid scroll, link %d is still lit", r.hot)
 	}
 	finger(input.PointerUp{Pos: geom.Pt(at.X, y), Touch: true, Time: now})
 	finger(input.PointerLeave{Time: now})
-	if r.hover >= 0 {
-		t.Errorf("after the finger lifted, link %d is still lit", r.hover)
+	if r.hot >= 0 {
+		t.Errorf("after the finger lifted, link %d is still lit", r.hot)
 	}
 	if got := sent(w); len(got) != 0 {
 		t.Errorf("the drag sent %v", got)
@@ -105,8 +105,8 @@ func TestAFingerDragFromALinkScrollsAndLeavesItUnlit(t *testing.T) {
 	if got := sent(w); len(got) != 1 {
 		t.Errorf("the tap sent %v", got)
 	}
-	if r.hover >= 0 {
-		t.Errorf("after a tap, link %d is still lit", r.hover)
+	if r.hot >= 0 {
+		t.Errorf("after a tap, link %d is still lit", r.hot)
 	}
 }
 

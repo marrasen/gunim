@@ -48,7 +48,7 @@ func TestKeptTextIsShapedAgainAfterTheFontsChange(t *testing.T) {
 		"rich text": func(face *text.Face) func() text.Run {
 			r := NewRichText(RichSpan{Text: s})
 			th := themeWith(face)
-			return func() text.Run { return r.paragraph(gunim.Frame{Theme: th}, 500).Lines[0].Pieces[0].Run }
+			return func() text.Run { return r.paragraph(gunim.Frame{Theme: th, Scale: 1}, 500).Lines[0].Pieces[0].Run }
 		},
 		"a data grid": func(face *text.Face) func() text.Run {
 			g := NewDataGrid()

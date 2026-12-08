@@ -71,6 +71,15 @@ type Label struct {
 	// trailing a frame behind.
 	Fades bool
 
+	// ink, when set, gives the text's colour in place of Color: for a
+	// widget of this package that works its label's colour out each
+	// frame, as a slider row's that brightens while the row is active.
+	ink func(th *theme.Live) color.NRGBA
+	// sized and faced, when set, give the text's size and face in place of Size and Face: for a widget of this
+	// package whose labels follow tokens of its own, as a form's.
+	sized func(th *theme.Live) float32
+	faced func(th *theme.Live) *text.Face
+
 	laid laidText
 	// swap fades the text and its colour while Fades is set, and wasLaid
 	// is the text before laid out.
@@ -123,7 +132,7 @@ func (l *Label) shown() string {
 
 // style is how the label sets its text in f.
 func (l *Label) style(f gunim.Frame) text.Style {
-	st := f.TextStyle(l.Size.Get(f.Theme))
+	st := f.TextStyle(l.sizeIn(f.Theme))
 	st.LineHeight, st.Tracking, st.Features, st.Align, st.MaxLines = l.LineHeight, l.Tracking, l.Features, l.Align, l.MaxLines
 	return st
 }
@@ -133,7 +142,7 @@ func (l *Label) paragraph(f gunim.Frame, width float32) text.Paragraph {
 		// A width of zero sets each line unbroken.
 		width = 0
 	}
-	return l.laid.layout(faceIn(l.Face, f.Theme), l.shown(), l.style(f), width)
+	return l.laid.layout(l.faceIn(f.Theme), l.shown(), l.style(f), width)
 }
 
 // MinWidth implements [Shrinker]. It is the width of the label's widest word: a row that runs short
@@ -143,7 +152,7 @@ func (l *Label) MinWidth(f gunim.Frame) float32 {
 	if l.NoWrap {
 		return 0
 	}
-	face, st := faceIn(l.Face, f.Theme), l.style(f)
+	face, st := l.faceIn(f.Theme), l.style(f)
 	if key := (wordKey{face, l.shown(), st}); key != l.wordOf {
 		words := strings.Fields(key.s)
 		l.word = 0
@@ -161,7 +170,7 @@ func (l *Label) wasParagraph(f gunim.Frame, width float32) text.Paragraph {
 	if l.NoWrap {
 		width = 0
 	}
-	return l.wasLaid.layout(faceIn(l.Face, f.Theme), l.swap.was, l.style(f), width)
+	return l.wasLaid.layout(l.faceIn(f.Theme), l.swap.was, l.style(f), width)
 }
 
 // Step implements [gunim.Animator]: a label with Fades moves while its
@@ -216,7 +225,7 @@ func (l *Label) placeX(w, para float32) float32 {
 // glides.
 func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
-	ink := l.swap.ink(l.Color.Get(f.Theme))
+	ink := l.swap.ink(l.color(f.Theme))
 	if a := l.swap.wasShown(); a > 0 {
 		was := l.wasParagraph(f, l.room)
 		was.Paint(p, geom.Pt(l.placeX(box.W, was.Size.W), 0), faded(ink, a))
@@ -224,6 +233,30 @@ func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	para := l.paragraph(f, l.room)
 	l.sel.x = l.placeX(box.W, para.Size.W)
 	para.Paint(p, geom.Pt(l.sel.x, 0), faded(ink, l.swap.nowShown()))
+}
+
+// sizeIn is the text's size in th: sized's, where it is set, and else Size's.
+func (l *Label) sizeIn(th *theme.Live) float32 {
+	if l.sized != nil {
+		return l.sized(th)
+	}
+	return l.Size.Get(th)
+}
+
+// faceIn is the text's face in th: faced's, where it is set, and else Face's.
+func (l *Label) faceIn(th *theme.Live) *text.Face {
+	if l.faced != nil {
+		return l.faced(th)
+	}
+	return faceIn(l.Face, th)
+}
+
+// color is the text's colour in th: ink's, where it is set, and else Color's.
+func (l *Label) color(th *theme.Live) color.NRGBA {
+	if l.ink != nil {
+		return l.ink(th)
+	}
+	return l.Color.Get(th)
 }
 
 // Paint implements [gunim.Node]. Given more width than its text needs,
@@ -245,10 +278,11 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	}
 	l.sel.x = x
 	if start, end := l.Selection(); start != end {
-		sel := paint.Solid(Selection.Get(f.Theme))
-		paraSpans(para, start, end, func(r geom.Rect) { p.RRect(r.Add(geom.Pt(x, 0)), 3, sel) })
+		sel := NewSelectionShape(p, f.Theme, Selection.Get(f.Theme))
+		paraSpans(para, start, end, func(r geom.Rect) { sel.Line(r.Add(geom.Pt(x, 0))) })
+		sel.Done()
 	}
-	ink := l.Color.Get(f.Theme)
+	ink := l.color(f.Theme)
 	if l.swap != nil {
 		ink = l.swap.ink(ink)
 	}

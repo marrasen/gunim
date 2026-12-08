@@ -79,7 +79,7 @@ func TestTheLooksComeFromTheTheme(t *testing.T) {
 		t.Fatal("a tab's focus ring is rounded other than by FocusRadius")
 	}
 
-	// Green alone, at its height, mixes only the theme's green into the fill.
+	// Green alone is one area in the theme's green, added over the box as light.
 	h := NewHistogram()
 	var counts [3][256]uint32
 	for i := range 256 {
@@ -89,13 +89,14 @@ func TestTheLooksComeFromTheTheme(t *testing.T) {
 	do(t, hw, func(u *gunim.UI) { h.SetCounts(counts, u) })
 	hrun(1)
 	h.t.Jump(1)
-	want := lightMix(HistogramFill.Get(th), [3]color.NRGBA{{A: 0xff}, {G: 0xff, A: 0xff}, {A: 0xff}}, [3]bool{false, true, false})
-	found := false
-	for _, r := range rrects(paintedIn(h, geom.Sz(256, 64), th)) {
-		found = found || r.Fill.Solid == want
+	var areas []*paint.AreaOp
+	for _, op := range paintedIn(h, geom.Sz(256, 64), th) {
+		if a, ok := op.(*paint.AreaOp); ok {
+			areas = append(areas, a)
+		}
 	}
-	if !found {
-		t.Fatalf("the histogram's green is drawn other than in %v", want)
+	if len(areas) != 1 || areas[0].Points[0].Color != (color.NRGBA{G: 0xff, A: 0xff}) || areas[0].Blend != paint.BlendAdd {
+		t.Fatalf("the histogram's green alone is drawn as %d areas, want one added in the theme's green", len(areas))
 	}
 
 	g := NewLiveGraph(200*time.Millisecond, 50)
@@ -103,7 +104,7 @@ func TestTheLooksComeFromTheTheme(t *testing.T) {
 		g.Add(v)
 		g.Step(time.Second / 5)
 	}
-	found = false
+	found := false
 	for _, r := range rrects(paintedIn(g, geom.Sz(400, 56), th)) {
 		found = found || r.Fill.Solid == head
 	}

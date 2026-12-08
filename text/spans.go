@@ -19,6 +19,13 @@ type Span struct {
 	// Box, when above zero, makes the span a box that many pixels wide in place of its text, such as an icon. It
 	// is as tall as the span's text, and breaks with the text beside it as a letter would.
 	Box float32
+	// Pad's Left and Right are room before the span's text and after it, as CSS's padding on an inline element:
+	// inline code on a chip takes it. A span cut over two lines has it at its two ends only. Its Top and Bottom
+	// take no room, as in CSS.
+	Pad geom.Insets
+	// NoWrap keeps the span on one line, breaking it only where it alone is wider than the line, as CSS's
+	// white-space: nowrap.
+	NoWrap bool
 }
 
 // A Piece is the part of one span that sits on one line of a
@@ -32,6 +39,9 @@ type Piece struct {
 	// Start is the rune the piece starts at, counted through the spans' texts one after another, with a box as one
 	// rune.
 	Start int
+	// Lead and Trail are the span's Pad the piece has before At and after its Run: a chip drawn round the piece
+	// reaches from At.X-Lead to At.X+Run.Advance+Trail.
+	Lead, Trail float32
 }
 
 // A SpanLine is one line of a [SpanParagraph].
@@ -42,6 +52,8 @@ type SpanLine struct {
 	Top, Height float32
 	// Width is how far the line's text reaches, without trailing spaces.
 	Width float32
+	// shift is how far the line's alignment moves it right.
+	shift float32
 }
 
 // A SpanParagraph is spans laid out in lines.
@@ -73,12 +85,12 @@ type unit struct {
 // new line. A width of zero or less sets each line unbroken.
 //
 // It sets text left to right; a right-to-left run keeps its own order
-// within a piece. Lines round as [Face.Layout] rounds them at st's Scale: a
-// line holding one span's text steps as that text does in [Face.Layout],
-// and a line of several takes the tallest ascent, descent and gap among
-// them. st's LineHeight sets each line's height, else its LineScale scales
-// that spacing, the half of the leading above the line rounded down to a
-// device pixel. Its Align places the lines, and the rest of st is not used.
+// within a piece. Lines step as [Face.Layout] steps them: st's LineHeight
+// sets each line's height, else its LineScale scales the line's own
+// spacing, from the largest ascent, descent and gap among its spans, each
+// rounded to a device pixel at st's Scale. Every piece's Run then has its
+// span's ascent and descent rounded so. st's Align places the lines, and
+// the rest of st is not used.
 func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
 	var all []rune
 	var owner []int
@@ -98,9 +110,16 @@ func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
 		var seg segmenter.Segmenter
 		seg.Init(all)
 		lines := seg.LineIterator()
+		start := 0
 		for lines.Next() {
 			l := lines.Line()
-			units = append(units, makeUnit(spans, all, owner, l.Offset, l.Offset+len(l.Text), l.IsMandatoryBreak))
+			end := l.Offset + len(l.Text)
+			// A break inside a span kept on one line joins the units on either side of it.
+			if !l.IsMandatoryBreak && end < len(all) && owner[end-1] == owner[end] && spans[owner[end]].NoWrap {
+				continue
+			}
+			units = append(units, makeUnit(spans, all, owner, start, end, l.IsMandatoryBreak))
+			start = end
 		}
 	}
 
@@ -164,6 +183,7 @@ func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
 			shift = out.Size.W - l.Width
 		case AlignStart:
 		}
+		l.shift = shift
 		for k := range l.Pieces {
 			l.Pieces[k].At.X += shift
 		}
@@ -181,6 +201,13 @@ func makeUnit(spans []Span, all []rune, owner []int, start, end int, mandatory b
 			b++
 		}
 		s := spans[owner[a]]
+		var lead, trail float32
+		if a == 0 || owner[a-1] != owner[a] {
+			lead = s.Pad.Left
+		}
+		if b == len(all) || owner[b] != owner[a] {
+			trail = s.Pad.Right
+		}
 		if s.Box > 0 {
 			run := s.Face.Shape("", s.Size)
 			run.Advance = s.Box
@@ -193,14 +220,19 @@ func makeUnit(spans []Span, all []rune, owner []int, start, end int, mandatory b
 		}
 		text := strings.TrimRight(string(all[a:b]), "\r\n")
 		run := s.Face.Shape(text, s.Size)
-		u.pieces = append(u.pieces, Piece{Span: owner[a], Run: run, At: geom.Pt(u.width, 0), Start: a})
+		u.width += lead
+		u.pieces = append(u.pieces, Piece{Span: owner[a], Run: run, At: geom.Pt(u.width, 0), Start: a, Lead: lead, Trail: trail})
 		u.texts = append(u.texts, text)
-		// The ink ends before the spaces the unit ends in.
-		ink := u.width + run.CaretX(len([]rune(strings.TrimRightFunc(text, unicode.IsSpace))))
+		// The ink ends before the spaces the unit ends in, and takes in the padding after text that ends in none.
+		inked := strings.TrimRightFunc(text, unicode.IsSpace)
+		ink := u.width + run.CaretX(len([]rune(inked)))
+		if len(inked) == len(text) {
+			ink += trail
+		}
 		if strings.TrimSpace(text) != "" {
 			u.ink = ink
 		}
-		u.width += run.Advance
+		u.width += run.Advance + trail
 		a = b
 	}
 	return u
@@ -212,7 +244,8 @@ func makeUnit(spans []Span, all []rune, owner []int, start, end int, mandatory b
 func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 	for i, p := range u.pieces {
 		runes := []rune(u.texts[i])
-		if p.At.X+p.Run.Advance <= width {
+		// A piece fits with the padding after it.
+		if p.At.X+p.Run.Advance+p.Trail <= width {
 			continue
 		}
 		if len(runes) == 0 {
@@ -223,7 +256,7 @@ func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 			return head, rest, true
 		}
 		k := 0
-		for k < len(runes) && p.At.X+p.Run.CaretX(k+1) <= width {
+		for k < len(runes) && p.At.X+p.Run.CaretX(k+1)+trailAt(p, k+1, len(runes)) <= width {
 			k++
 		}
 		if k == 0 {
@@ -245,18 +278,18 @@ func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 		left := s.Face.Shape(string(runes[:k]), s.Size)
 		right := s.Face.Shape(string(runes[k:]), s.Size)
 		head = unit{
-			pieces: append(append([]Piece(nil), u.pieces[:i]...), Piece{Span: p.Span, Run: left, At: p.At, Start: p.Start}),
+			pieces: append(append([]Piece(nil), u.pieces[:i]...), Piece{Span: p.Span, Run: left, At: p.At, Start: p.Start, Lead: p.Lead}),
 			texts:  append(append([]string(nil), u.texts[:i]...), string(runes[:k])),
 		}
 		head.width = p.At.X + left.Advance
 		head.ink = head.width
-		rest = unit{pieces: []Piece{{Span: p.Span, Run: right, Start: p.Start + k}}, texts: []string{string(runes[k:])}, mandatory: u.mandatory}
-		x := right.Advance
+		rest = unit{pieces: []Piece{{Span: p.Span, Run: right, Start: p.Start + k, Trail: p.Trail}}, texts: []string{string(runes[k:])}, mandatory: u.mandatory}
+		x := right.Advance + p.Trail
 		for j, q := range u.pieces[i+1:] {
-			q.At.X = x
+			q.At.X = x + q.Lead
 			rest.pieces = append(rest.pieces, q)
 			rest.texts = append(rest.texts, u.texts[i+1+j])
-			x += q.Run.Advance
+			x = q.At.X + q.Run.Advance + q.Trail
 		}
 		rest.width = x
 		rest.ink = x - (u.width - u.ink)
@@ -265,9 +298,17 @@ func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 	return unit{}, unit{}, false
 }
 
+// trailAt is the padding after piece p's first k runes of n: its Trail where they are all of them.
+func trailAt(p Piece, k, n int) float32 {
+	if k == n {
+		return p.Trail
+	}
+	return 0
+}
+
 // cutBefore cuts u before its piece i, which moves to the start of the rest.
 func cutBefore(u unit, i int) (head, rest unit) {
-	at := u.pieces[i].At.X
+	at := u.pieces[i].At.X - u.pieces[i].Lead
 	head = unit{pieces: append([]Piece(nil), u.pieces[:i]...), texts: append([]string(nil), u.texts[:i]...), width: at, ink: at}
 	rest = unit{texts: append([]string(nil), u.texts[i:]...), mandatory: u.mandatory, width: u.width - at, ink: u.ink - at}
 	for _, q := range u.pieces[i:] {
@@ -277,14 +318,13 @@ func cutBefore(u unit, i int) (head, rest unit) {
 	return head, rest
 }
 
-// finishLine sets the line's height from its tallest piece, and puts every
-// piece's line box at the same baseline. It rounds as [Face.Layout] does, so
-// a line of one span steps as that span's text alone would.
+// finishLine sets the line's height from its spans' metrics, each rounded to a device pixel as [Face.Layout] rounds
+// them, and puts every piece's line box at the same baseline.
 func finishLine(spans []Span, pieces []Piece, ink float32, st Style) SpanLine {
-	px := scaleOf(st)
+	px := st.pixel()
 	var ascent, descent, gap float32
 	measure := func(s Span) {
-		a, d, g := s.Face.deviceMetrics(s.Size, px)
+		a, d, g := s.Face.devMetrics(s.Size, px)
 		ascent, descent, gap = max(ascent, a), max(descent, d), max(gap, g)
 	}
 	for _, p := range pieces {
@@ -293,15 +333,16 @@ func finishLine(spans []Span, pieces []Piece, ink float32, st Style) SpanLine {
 	if len(pieces) == 0 && len(spans) > 0 {
 		measure(spans[0])
 	}
-	ascent, _, height, top := lineOf(st, px, ascent, descent, gap)
+	step, half := st.lineStep(ascent, descent, gap)
 	for i := range pieces {
 		p := &pieces[i]
-		a, d, _ := spans[p.Span].Face.deviceMetrics(spans[p.Span].Size, px)
+		s := spans[p.Span]
+		a, d, _ := s.Face.devMetrics(s.Size, px)
 		p.Run.Ascent, p.Run.Descent = a/px, d/px
 		// A piece's box starts its own ascent above the shared baseline.
-		p.At.Y = top + ascent - p.Run.Ascent
+		p.At.Y = (half+ascent)/px - p.Run.Ascent
 	}
-	return SpanLine{Pieces: pieces, Height: height, Width: ink}
+	return SpanLine{Pieces: pieces, Height: step / px, Width: ink}
 }
 
 // Index returns the rune a caret put at pt, in the paragraph's space, sits before: on the line pt is level with, or
@@ -331,10 +372,11 @@ func (p SpanParagraph) Index(pt geom.Point) int {
 }
 
 // Select calls fn with the box, in the paragraph's space, that runes start to end cover on each line they touch. A
-// selection that carries on past a line's end covers a little more, standing for the line break.
+// selection that carries on past a newline covers a little more, standing for the line break; past a line that
+// wraps it ends at the line's last letter.
 func (p SpanParagraph) Select(start, end int, fn func(geom.Rect)) {
 	const lineBreak = 6
-	for _, l := range p.Lines {
+	for k, l := range p.Lines {
 		if len(l.Pieces) == 0 {
 			continue
 		}
@@ -358,7 +400,12 @@ func (p SpanParagraph) Select(start, end int, fn func(geom.Rect)) {
 		if x0 < 0 {
 			continue
 		}
-		if end > to {
+		switch {
+		case end <= to:
+		case k+1 < len(p.Lines) && len(p.Lines[k+1].Pieces) > 0 && p.Lines[k+1].Pieces[0].Start == to:
+			// The line wraps: the selection ends with its letters.
+			x1 = max(x0, min(x1, l.shift+l.Width))
+		default:
 			x1 += lineBreak
 		}
 		fn(geom.Rc(x0, l.Top, x1-x0, l.Height))

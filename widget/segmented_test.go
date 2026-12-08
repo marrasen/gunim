@@ -165,8 +165,8 @@ func TestAFittedSegmentedControlGivesEachOptionItsOwnWidth(t *testing.T) {
 	if changed <= all {
 		t.Fatalf("Changed is %v wide and All %v: not each its own width", changed, all)
 	}
-	if s.lefts[3] != s.size.W {
-		t.Fatalf("the options end at %v, the control at %v", s.lefts[3], s.size.W)
+	if s.lefts[0] != s.inset || s.lefts[3] != s.size.W-s.inset {
+		t.Fatalf("the options run from %v to %v, the control to %v with an inset of %v", s.lefts[0], s.lefts[3], s.size.W, s.inset)
 	}
 	// A click hits the option drawn there, and the pill takes its span.
 	click(w, s.lefts[1]+changed-4, 14)

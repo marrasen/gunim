@@ -29,7 +29,7 @@ func multiGrid(t *testing.T) (g *DataGrid, w *gunim.Window, run func(int), click
 	g.rows = 100
 	w, run = stage(t, &frame{child: g, size: geom.Sz(400, 300)})
 	clickRow = func(i int, mods input.Mods) {
-		y := GridHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5
+		y := TableHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5
 		w.Input(input.PointerDown{Pos: geom.Pt(50, y), Button: input.ButtonPrimary, Clicks: 1, Mods: mods, Time: time.Now()})
 		w.Input(input.PointerUp{Pos: geom.Pt(50, y), Button: input.ButtonPrimary, Mods: mods, Time: time.Now()})
 		run(1)
@@ -203,7 +203,7 @@ func TestOnCopyTakesCtrlCInPlaceOfText(t *testing.T) {
 func TestASecondaryPressSelectsTheRowUnlessItIsSelected(t *testing.T) {
 	g, w, run, clickRow := multiGrid(t)
 	press := func(i int) {
-		y := GridHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5
+		y := TableHeaderHeight.Default() + GridRowHeight.Default()*float32(i) + 5
 		w.Input(input.PointerDown{Pos: geom.Pt(50, y), Button: input.ButtonSecondary, Clicks: 1, Time: time.Now()})
 		w.Input(input.PointerUp{Pos: geom.Pt(50, y), Button: input.ButtonSecondary, Time: time.Now()})
 		run(1)

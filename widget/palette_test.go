@@ -125,7 +125,7 @@ func TestThePaletteShrinksSmoothlyAsTheQueryNarrows(t *testing.T) {
 		}
 		last = h
 	}
-	step := PaletteRowHeight.Default() + ListSpacing.Default()
+	step := PaletteRowHeight.Default() + PaletteSpacing.Default()
 	if full != 4*step || last != 3*step {
 		t.Fatalf("the list went from %v to %v, want %v to %v", full, last, 4*step, 3*step)
 	}

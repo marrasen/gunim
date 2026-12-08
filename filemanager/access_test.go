@@ -18,7 +18,7 @@ func interactive(n *access.Node) bool {
 	case access.RoleGroup, access.RoleWindow, access.RoleLabel, access.RoleHeading, access.RoleImage,
 		access.RoleList, access.RoleListItem, access.RoleTabList, access.RoleMenu, access.RoleDialog,
 		access.RoleTooltip, access.RoleScrollArea, access.RoleTable, access.RoleCell, access.RoleMenuBar,
-		access.RoleProgressBar, access.RoleStatus, access.RoleAlert:
+		access.RoleProgressBar, access.RoleStatus, access.RoleAlert, access.RoleNone:
 	}
 	return len(n.Actions) > 0
 }

@@ -679,7 +679,7 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 			cfg.Truncator = ellipsis
 			cfg.TextContinues = i < len(paras)-1
 		}
-		lines, cut := f.wrapLocked(runes, o, width, cfg)
+		lines, cut := f.wrapLineCut(runes, o, width, cfg)
 		if cut > 0 {
 			out.Truncated = true
 		}
@@ -731,9 +731,10 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 // Chrome does: the font's ascent, descent and gap each round to a whole
 // pixel, and the leading's half above the line rounds down.
 func (f *Face) lineBox(st Style) (ascent, descent, step, top float32) {
-	px := scaleOf(st)
-	a, d, g := f.deviceMetrics(st.Size, px)
-	return lineOf(st, px, a, d, g)
+	px := st.pixel()
+	a, d, g := f.devMetrics(st.Size, px)
+	step, half := st.lineStep(a, d, g)
+	return a / px, d / px, step / px, half / px
 }
 
 // LineStep returns how far apart [Face.Layout] sets lines of f in st, in
@@ -745,36 +746,34 @@ func (f *Face) LineStep(st Style) float32 {
 	return step
 }
 
-// scaleOf returns st's Scale, or 1 where it is zero.
-func scaleOf(st Style) float32 {
-	if st.Scale > 0 {
-		return st.Scale
+// pixel is st's device pixels per logical pixel: its Scale, or 1.
+func (st Style) pixel() float32 {
+	if !(st.Scale > 0) {
+		return 1
 	}
-	return 1
+	return st.Scale
 }
 
-// deviceMetrics returns f's ascent, descent and gap at size logical
-// pixels, each rounded to a whole device pixel at px device pixels per
-// logical pixel, in device pixels.
-func (f *Face) deviceMetrics(size, px float32) (ascent, descent, gap float32) {
+// devMetrics returns f's ascent, descent and gap at size, in device pixels at px to a logical pixel, each rounded
+// to a whole pixel, as Chrome rounds them.
+func (f *Face) devMetrics(size, px float32) (ascent, descent, gap float32) {
 	k := size * px / f.upem
 	round := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
 	return round(f.ascent * k), round(f.descent * k), round(f.gap * k)
 }
 
-// lineOf sets a line whose ascent, descent and gap are a, d and g device
-// pixels, at px device pixels per logical pixel, as [Face.lineBox] says,
-// and returns its numbers in logical pixels.
-func lineOf(st Style, px, a, d, g float32) (ascent, descent, step, top float32) {
+// lineStep returns the step from one line's top to the next and the room above a line's text, both in device
+// pixels, for a line whose text has ascent a, descent d and gap g in device pixels. The leading's half above the
+// line rounds down, as Chrome splits it.
+func (st Style) lineStep(a, d, g float32) (step, half float32) {
 	step = a + d + g
 	switch {
 	case st.LineHeight > 0:
-		step = st.LineHeight * px
+		step = st.LineHeight * st.pixel()
 	case st.LineScale > 0:
 		step *= st.LineScale
 	}
-	half := float32(math.Floor(float64(step-a-d) / 2))
-	return a / px, d / px, step / px, half / px
+	return step, float32(math.Floor(float64(step-a-d) / 2))
 }
 
 // shapeOpts are what shaping takes from a [Style]: the size, the tracking
@@ -964,6 +963,50 @@ func (f *Face) wrapLocked(runes []rune, o shapeOpts, width float32, cfg shaping.
 		maxWidth = toFixed(width)
 	}
 	return wrapper.WrapParagraphF(cfg, maxWidth, breakText(runes), shaping.NewSliceIterator(outs))
+}
+
+// wrapLineCut wraps runes as [Face.wrapLocked] does. Where cfg cuts the text after a number of lines, the last line
+// ends at a break between words where one fits with the ellipsis, as Chrome's line clamp ends, and within a word only
+// where the lines would otherwise run past width. It runs with mu held.
+func (f *Face) wrapLineCut(runes []rune, o shapeOpts, width float32, cfg shaping.WrapConfig) (lines []shaping.Line, cut int) {
+	if cfg.TruncateAfterLines == 0 || width <= 0 {
+		return f.wrapLocked(runes, o, width, cfg)
+	}
+	cfg.BreakPolicy = shaping.Never
+	lines, cut = f.wrapLocked(runes, o, width, cfg)
+	if wordsFit(lines, cut, width) {
+		return lines, cut
+	}
+	// A word wider than the line breaks within it: wrap again as without a cut. The lines above are only valid
+	// until then.
+	cfg.BreakPolicy = shaping.WhenNecessary
+	return f.wrapLocked(runes, o, width, cfg)
+}
+
+// wordsFit reports whether lines, wrapped without breaking a word, each fit in width, and a last line cut short
+// keeps a word before its ellipsis.
+func wordsFit(lines []shaping.Line, cut int, width float32) bool {
+	limit := toFixed(width) + 1
+	for i, ln := range lines {
+		var adv fixed.Int26_6
+		for _, out := range ln {
+			adv += out.Advance
+		}
+		if adv > limit {
+			return false
+		}
+		// The ellipsis is the cut line's last output.
+		if i == len(lines)-1 && cut > 0 {
+			kept := 0
+			for _, out := range ln[:max(len(ln)-1, 0)] {
+				kept += out.Runes.Count
+			}
+			if kept == 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // respace moves spaces out of runs set in a face other than their own.

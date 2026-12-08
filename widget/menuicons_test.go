@@ -17,7 +17,7 @@ func TestADropdownShowsTheChosenItemsIcon(t *testing.T) {
 	d.SetSelected(1, nil)
 	w, run := stage(t, Column(plain, d))
 	run(2)
-	if gap := d.size.W - plain.size.W; gap != IconSize.Default()+IconGap.Default() {
+	if gap := d.size.W - plain.size.W; gap != IconSize.Default()+ControlGap.Default() {
 		t.Fatalf("the drop-down with icons is %v wider, want room for an icon and its gap", gap)
 	}
 	want := []*icon.Icon{icon.ChevronDown, icon.LayoutGrid, icon.ChevronDown}
@@ -41,7 +41,7 @@ func TestAMenuButtonShowsItsIconAndItsItemsIcons(t *testing.T) {
 	}
 	click(w, b.size.W/2, b.size.H/2)
 	run(10)
-	if b.menu == nil || !slices.Equal(iconsOf(b.menu.Items()), []*icon.Icon{icon.Clock, icon.Signal}) {
+	if b.menu() == nil || !slices.Equal(iconsOf(b.menu().Items()), []*icon.Icon{icon.Clock, icon.Signal}) {
 		t.Fatal("the menu button's menu does not show the items' icons")
 	}
 }

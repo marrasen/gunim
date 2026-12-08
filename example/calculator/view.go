@@ -277,9 +277,7 @@ type titleBar struct {
 }
 
 func newTitleBar(r *calcRoot) *titleBar {
-	t := &titleBar{r: r, sw: newModeSwitch(), title: widget.NewWindowTitle("Calculator"), controls: widget.NewWindowControls()}
-	t.title.Label().Color = widget.Ink
-	return t
+	return &titleBar{r: r, sw: newModeSwitch(), title: widget.NewWindowTitle("Calculator"), controls: widget.NewWindowControls()}
 }
 
 func (t *titleBar) show(graph bool, u *gunim.UI) {
@@ -313,6 +311,7 @@ func (t *titleBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	for k := range kids.All {
 		k.Paint(p)
 	}
+	widget.PaintTitleRule(p, f, box)
 }
 
 // switchTrack fills the track of the switch between the calculator and the graph.
