@@ -178,7 +178,10 @@ func (t *Tree) move(i int, u *gunim.UI) {
 	}
 	i = min(max(i, 0), len(t.keys)-1)
 	t.cursor, t.at = t.keys[i], i
-	if _, ok := t.rowY(t.cursor); !ok {
+	if y, ok := t.rowY(t.cursor); ok {
+		// The glide starts with the key, on the next frame's step.
+		t.pill.Pick(t.cursor, y, t.rowH, u.Theme())
+	} else {
 		// A row not built yet, far down the tree: the pill shows there at once as the view scrolls to it.
 		t.pill.Snap()
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
@@ -53,5 +54,31 @@ func TestTheGallerysOwnRowsGlideToThePick(t *testing.T) {
 	}
 	if top, _ := o.pill.Place(); o.picked != 1 || top != o.h {
 		t.Fatalf("settled, row %d is picked and the band is at %v, want row 1 at %v", o.picked, top, o.h)
+	}
+}
+
+// The band moves on the first frame after a key picks a row, and each row reads as an item of the list, selected
+// while picked.
+func TestTheGallerysOwnRowsMoveOnTheFrameAfterTheKeyAndReadAsItems(t *testing.T) {
+	w, o, run := stageRows(t)
+	w.Input(input.KeyPress{Key: input.KeyTab})
+	run(10)
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	run(1)
+	if top, _ := o.pill.Place(); top <= 0 {
+		t.Fatalf("a frame after Down the band is at %v, want it on its way down", top)
+	}
+	for i, n := range o.rows {
+		r, ok := n.(*ownRow)
+		if !ok {
+			t.Fatalf("row %d is a %T, want an ownRow", i, n)
+		}
+		info := r.Access()
+		if info.Role != access.RoleListItem || info.Name == "" {
+			t.Fatalf("row %d reads as %v named %q, want a named list item", i, info.Role, info.Name)
+		}
+		if sel := info.State&access.StateSelected != 0; sel != (i == 1) {
+			t.Fatalf("row %d reads selected %v, want only the picked row 1 selected", i, sel)
+		}
 	}
 }

@@ -58,6 +58,9 @@ type RowLook struct {
 // [RowBand] makes the band. Draw the row's parts over it. A row whose springs only fade its states draws it under
 // [paint.Painter.Still], so the band stays on whole pixels. Each state that shows is one quad.
 func PaintRow(p *paint.Painter, band geom.Rect, l RowLook, th *theme.Live) {
+	if band.Size().H <= 0 || band.Size().W <= 0 {
+		return
+	}
 	radius := RowRadius.Get(th)
 	if v := min(l.Hover, 1); v > 0.01 {
 		p.RRect(band, radius, paint.Solid(paint.Faded(l.HoverFill.GetOr(th, rowHoverInk(th)), v)))
@@ -90,7 +93,7 @@ func paintRowCursor(p *paint.Painter, band geom.Rect, radius, t float32, th *the
 	}
 	w := FocusWidth.Get(th)
 	c := paint.Faded(rowCursorInk(th), min(t, 1))
-	if w <= 0 || c.A == 0 {
+	if w <= 0 || c.A == 0 || band.Size().H < w || band.Size().W < w {
 		return
 	}
 	p.RRectStroke(band.Inset(geom.Uniform(w/2)), max(radius-w/2, 0), paint.Fill{}, paint.Stroke{Width: w, Color: c})

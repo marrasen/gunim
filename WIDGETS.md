@@ -262,7 +262,8 @@ glides them on its own springs: `Hover`, `Select` with `Focus` (the fill glides 
 `row.select`), `Cursor` (the ring) and `Bar` (the accent mark at the band's left, `nav.mark` tall). `HoverFill` and
 `SelectFill` take a token that wins where a theme sets it, as `Tree` takes `tree.hover` and `Table` `table.mark`. Each
 state that shows is one quad. A band that glides to the row picked is a `widget.RowGlide`: the view calls `Pick(key,
-top, h, th)` from its `Layout` on every frame, or `Drop(th)` while no row is picked, and paints it with `Paint(p, w, dy,
+top, h, th)` from its `Layout` on every frame, and from its input handler as a key or a click picks a row, so the
+glide starts on the next frame; it calls `Drop(th)` while no row is picked, and paints it with `Paint(p, w, dy,
 look, th)` under its rows. A new key glides the band from where it is drawn; the same key keeps the band on its row at
 once as the row moves. Add the glide to the view's group. `Tree` draws its pill so, and `internal/gallery` shows a list
 of the app's own rows built this way. `widget.RowInk` gives the row colours alone.

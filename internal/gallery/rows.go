@@ -49,7 +49,7 @@ func newOwnRows() *ownRows {
 		pin := widget.NewIconButton(icon.Pin, "Pin "+r.name)
 		row := widget.Row(widget.NewIcon(r.ic, ""), label, pin).Grow(label, 1)
 		row.Cross = widget.CrossCenter
-		o.rows = append(o.rows, row)
+		o.rows = append(o.rows, &ownRow{list: o, at: len(o.rows), name: r.name, child: row})
 		hot := anim.NewFloat(0)
 		o.hot = append(o.hot, hot)
 		o.Add(hot)
@@ -180,6 +180,42 @@ func (o *ownRows) rowAt(pos geom.Point) int {
 func (o *ownRows) pick(i int, u *gunim.UI) {
 	if i = min(max(i, 0), len(o.rows)-1); i != o.picked {
 		o.picked = i
+		// The glide starts with the key or the click, on the next frame's step.
+		o.pill.Pick(i, float32(i)*o.h, o.h, u.Theme())
 		u.Invalidate()
 	}
+}
+
+// ownRow is one of the gallery's own rows: its widgets, read to a screen reader as an item of the list, selected
+// while picked.
+type ownRow struct {
+	list  *ownRows
+	at    int
+	name  string
+	child gunim.Node
+}
+
+// Children implements [gunim.Composite].
+func (r *ownRow) Children() []gunim.Node { return []gunim.Node{r.child} }
+
+// Layout implements [gunim.Node]: the row's widgets, in the room it is given.
+func (r *ownRow) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+	k := kids.At(0)
+	s := k.Layout(c)
+	k.Place(geom.Point{})
+	return s
+}
+
+// Paint implements [gunim.Node].
+func (r *ownRow) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+	kids.At(0).Paint(p)
+}
+
+// Access implements [gunim.Accessible]: an item of the list, selected while picked.
+func (r *ownRow) Access() access.Info {
+	info := access.Info{Role: access.RoleListItem, Name: r.name}
+	if r.list.picked == r.at {
+		info.State |= access.StateSelected
+	}
+	return info
 }

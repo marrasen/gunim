@@ -11,9 +11,11 @@ import (
 // holds the band's place and how far it shows; [PaintRow] draws it, through [RowGlide.Paint].
 //
 // The view calls Pick from its Layout on every frame a row is picked, with the row's key and place down its content,
-// and Drop while none is. A pick of another row glides the band there on [Quick], from where it is drawn, its height
-// too. While the same row stays picked, the band keeps to it at once as it moves or grows, as when a row above it
-// opens. The first pick, and a pick while the band has faded out, puts the band there at once and fades it in.
+// and Drop while none is. It calls Pick from its input handler too, as a key or a click picks a row, so the glide
+// starts on the next frame's step rather than a frame after it. A pick of another row glides the band there on
+// [Quick], from where it is drawn, its height too. While the same row stays picked, the band keeps to it at once as
+// it moves or grows, as when a row above it opens. The first pick, and a pick while the band has faded out, puts the
+// band there at once and fades it in.
 //
 // Its springs go in the view's group: add it with the view's own, as v.Add(glide). A [gunim.Steady] view puts a
 // count of the frames they moved in its key ([anim.Moves]).
@@ -67,12 +69,9 @@ func (g *RowGlide) Drop(th *theme.Live) {
 	g.laid = true
 }
 
-// Snap ends a glide, and has the next Pick put the band on its row at once, as a setter given a nil UI does.
-func (g *RowGlide) Snap() {
-	g.lagY.Jump(0)
-	g.lagH.Jump(0)
-	g.snap = true
-}
+// Snap has the next Pick put the band on its row at once, as a setter given a nil UI does. Until then the band
+// stays where it is drawn.
+func (g *RowGlide) Snap() { g.snap = true }
 
 // Place is where the band is drawn now: its top down the view's content, and its height.
 func (g *RowGlide) Place() (top, h float32) {

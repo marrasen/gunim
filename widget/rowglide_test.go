@@ -174,3 +174,42 @@ func TestARowGlideDroppedFirstFadesIn(t *testing.T) {
 		t.Fatalf("the band's fill is %v, want the selection faded by how far it shows, %v", ops[0].Fill.Solid, want)
 	}
 }
+
+// Snap mid-glide leaves the band where it is drawn, and the next pick puts it on its row at once.
+func TestARowGlideSnapsOnlyAtTheNextPick(t *testing.T) {
+	th := theme.NewLive(Dark())
+	g := NewRowGlide()
+	g.Pick(0, 0, 28, th)
+	g.Pick(1, 100, 28, th)
+	for range 3 {
+		stepGlide(g)
+	}
+	mid, _ := g.Place()
+	g.Snap()
+	if top, _ := g.Place(); top != mid {
+		t.Fatalf("Snap moved the band from %v to %v, want it where it was drawn", mid, top)
+	}
+	g.Pick(4, 300, 28, th)
+	if top, _ := g.Place(); top != 300 || g.Gliding() {
+		t.Fatalf("the pick after Snap put the band at %v, gliding %v; want at 300 at once", top, g.Gliding())
+	}
+}
+
+// A band with no height, as a row closing to nothing, draws nothing: no empty fill and no ring turned inside out. A
+// band shorter than the ring is wide draws its fills and no ring.
+func TestPaintRowSkipsABandWithNoRoom(t *testing.T) {
+	th := theme.NewLive(Dark())
+	all := RowLook{Hover: 1, Select: 1, Focus: 1, Cursor: 1, Bar: 1}
+	if ops := paintRowOps(geom.Rc(4, 10, 200, 0), all, th); len(ops) != 0 {
+		t.Fatalf("a band with no height drew %d ops, want none", len(ops))
+	}
+	thin := geom.Rc(4, 10, 200, FocusWidth.Get(th)/2)
+	for _, r := range rrects(paintRowOps(thin, all, th)) {
+		if r.Stroke.Width > 0 {
+			t.Fatalf("a band %v tall drew a ring in %v", thin.Size().H, r.Rect)
+		}
+		if r.Rect.Max.Y < r.Rect.Min.Y || r.Rect.Max.X < r.Rect.Min.X {
+			t.Fatalf("a band %v tall drew a rectangle turned inside out, %v", thin.Size().H, r.Rect)
+		}
+	}
+}
