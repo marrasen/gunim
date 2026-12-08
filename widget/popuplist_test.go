@@ -671,3 +671,34 @@ func TestAMarkInsideACharacterMarksItWhole(t *testing.T) {
 		t.Fatalf("with é marked whole the line is %d stretches, shaped whole %v, want three in their faces", len(m.runs), m.whole)
 	}
 }
+
+// The palette's query row is bare: on every frame of the palette's arrival, its field has the keyboard and draws no
+// box and no focus halo, as the card's rule under it marks the row.
+func TestAPalettesFocusedQueryRowShowsNoHalo(t *testing.T) {
+	w, o, run := newPaletteStage(t)
+	focusOpener(w, run)
+	w.Input(input.KeyPress{Key: input.KeyF1})
+	c := o.p.card
+	drawn := 0
+	for f := range 40 {
+		runPopup(run, func() *gunim.Popup { return o.p.popup }, 1)
+		if o.p.popup == nil || o.p.popup.Offscreen() == nil {
+			continue
+		}
+		for _, r := range rrects(o.p.popup.Offscreen().Ops()) {
+			if r.Shadow.Outside && r.Shadow.Spread > 0 {
+				t.Fatalf("frame %d: the query row draws a focus halo of %v round %v", f, r.Shadow.Spread, r.Rect)
+			}
+			if c.queryH > 0 && nearPx(r.Rect.Size().H, c.queryH) {
+				t.Fatalf("frame %d: the query row draws a box %v", f, r.Rect)
+			}
+		}
+		drawn++
+	}
+	if drawn == 0 {
+		t.Fatal("the palette never drew")
+	}
+	if c.field.focus.Value() < 0.99 {
+		t.Fatalf("the query row's focus is at %v, want it to have the keyboard", c.field.focus.Value())
+	}
+}
