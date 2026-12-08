@@ -117,7 +117,7 @@ func TestAFormLinesItsLabelsUpAgainstItsFields(t *testing.T) {
 		}
 		widest = max(widest, r.labelRight)
 	}
-	if gap := first.fieldLeft - widest; gap != FormLabelGap.Default() {
+	if gap := first.fieldLeft - widest; abs32(gap-FormLabelGap.Default()) > 0.5 {
 		t.Fatalf("the gap between labels and fields is %v, want %v", gap, FormLabelGap.Default())
 	}
 }

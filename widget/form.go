@@ -37,11 +37,11 @@ var (
 // its fields and the dialog's buttons in turn. A screen reader reads a field by its label, where the field has no
 // label of its own.
 //
-// A field that leaves, as one removed with [gunim.UI.Remove], takes its label and its row along once its exit ends,
-// and the rows under it glide up with the theme's [Reflow] motion.
+// A field that leaves, as one removed with [gunim.UI.Remove], fades its label out with it and takes the label and its
+// row along once its exit ends. The rows under it glide up with the theme's [Reflow] motion.
 type Form struct {
 	rows []formRow
-	// springs holds each row's top and col.
+	// springs holds each row's springs and col.
 	springs anim.Group
 	// col springs to the width of the labels' column.
 	col *anim.Float
@@ -53,8 +53,8 @@ type Form struct {
 type formRow struct {
 	label *Label
 	field gunim.Node
-	// top springs to the row's top.
-	top *anim.Float
+	// top springs to the row's top, and shown fades the label out with its field.
+	top, shown *anim.Float
 	// labelLeft, labelRight and fieldLeft are where the last layout put
 	// the label's edges and the field's left.
 	labelLeft, labelRight, fieldLeft float32
@@ -67,20 +67,23 @@ func NewForm() *Form {
 	return f
 }
 
-// Add adds a row: label beside field. Add rows before the form is
-// mounted.
+// Add adds a row: label beside field. Add every row before the form is
+// mounted: Add panics once the form has been laid out. To show and hide
+// a field as the user goes, put it in a [Fold] in its row.
 func (f *Form) Add(label string, field gunim.Node) *Form {
+	if f.laid {
+		panic("widget: Form.Add after the form was mounted; show and hide a row's field with a Fold")
+	}
 	l := NewLabel(label)
-	l.ink = formLabelInk
+	shown := anim.NewFloat(1)
+	l.ink = func(th *theme.Live) color.NRGBA { return fadedBy(colorOr(FormLabelInk, Ink, th), shown.Value()) }
 	l.sized = formLabelSize
 	l.faced = formLabelFace
-	r := formRow{label: l, field: field, top: anim.NewFloat(0)}
-	f.springs.Add(r.top)
+	r := formRow{label: l, field: field, top: anim.NewFloat(0), shown: shown}
+	f.springs.Add(r.top, r.shown)
 	f.rows = append(f.rows, r)
 	return f
 }
-
-func formLabelInk(th *theme.Live) color.NRGBA { return colorOr(FormLabelInk, Ink, th) }
 
 func formLabelSize(th *theme.Live) float32 { return sizeOr(FormLabelSize, TextSize, th) }
 
@@ -121,7 +124,7 @@ func (f *Form) Children() []gunim.Node {
 	return out
 }
 
-// Step implements [gunim.Animator]: the rows glide up into the room a field that left gave back.
+// Step implements [gunim.Animator]: a leaving field's label fades, and the rows glide up into the room it gave back.
 func (f *Form) Step(dt time.Duration) bool { return f.springs.Step(dt) }
 
 // A leader is a node whose first part stands apart from the rest, as a column whose first child is a field and whose
@@ -137,7 +140,7 @@ func (f *Form) gone(kids gunim.Children) {
 	for _, r := range f.rows {
 		if kids.Of(r.field).Node() == nil {
 			kids.Drop(r.label)
-			f.springs.Remove(r.top)
+			f.springs.Remove(r.top, r.shown)
 			continue
 		}
 		kept = append(kept, r)
@@ -204,11 +207,22 @@ func (f *Form) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 			labelX = labelW - ls.W
 		}
 		if !fr.Measuring() {
+			// A field on its way out takes its label's ink with it.
+			to := float32(1)
+			if field.Presence() == gunim.Exiting {
+				to = 0
+			}
+			if r.shown.Target() != to {
+				r.shown.Animate(to, Quick.Get(th))
+			}
 			f.spring(r.top, y, resized, glide, th)
-			top := r.top.Value()
-			field.Place(geom.Pt(labelW+labelGap, top+fieldTop))
-			label.Place(geom.Pt(labelX, top+labelTop))
-			r.labelLeft, r.labelRight, r.fieldLeft = labelX, labelX+ls.W, labelW+labelGap
+			// The row's top and the label's and field's places in it land on whole device pixels. The engine snaps a
+			// still node to them and draws a moving one where it was put, so they stand alike at rest and gliding.
+			px := func(v float32) float32 { return wholePixels(v, fr.Scale) }
+			top, fieldX := px(r.top.Value()), px(labelW+labelGap)
+			field.Place(geom.Pt(fieldX, top+px(fieldTop)))
+			label.Place(geom.Pt(px(labelX), top+px(labelTop)))
+			r.labelLeft, r.labelRight, r.fieldLeft = px(labelX), px(labelX)+ls.W, fieldX
 		}
 		y += h + rowGap
 	}
