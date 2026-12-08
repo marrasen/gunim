@@ -127,8 +127,8 @@ func (f *DateField) Layout(c gunim.Constraints, fr gunim.Frame, _ gunim.Children
 
 // Paint implements [gunim.Node].
 func (f *DateField) Paint(p *paint.Painter, fr gunim.Frame, box geom.Size, _ gunim.Children) {
-	defer widget.Faint(p, box, f.dim.Value())()
 	th := fr.Theme
+	defer widget.Faint(p, th, box, f.dim.Value())()
 	focus := min(max(f.focus.Value(), 0), 1)
 	border := widget.FieldBorder.Get(th)
 	if focus > 0.5 || (f.popup != nil && f.popup.Open()) {

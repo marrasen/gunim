@@ -233,7 +233,7 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
 toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
-fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
+fades the whole control through `Faint`, to the theme's `faint.opacity` (`FaintOpacity`, 0.6 by default). A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`

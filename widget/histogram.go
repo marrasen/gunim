@@ -26,9 +26,10 @@ var (
 	HistogramInset = theme.Insets("histogram.inset", geom.Insets{Top: 8})
 	// HistogramMotion carries the channels to new counts, and the Empty node in and out.
 	HistogramMotion = theme.Spring("motion.histogram", anim.Spring{Response: 0.22, Damping: 1})
-	// HistogramRed, HistogramGreen and HistogramBlue are the channels' colours. Each is added to what is under it,
-	// times its alpha, as light is: where two overlap they brighten toward the colour they make together, and each
-	// keeps its own hue where it shows alone.
+	// HistogramRed, HistogramGreen and HistogramBlue are the channels' colours. Each covers the well under it as
+	// far as its alpha, as a colour laid over it does, and adds its colour, times its alpha, as light does: where two
+	// overlap they brighten toward the colour they make together, and each shows as itself over the well where it
+	// shows alone. So they mix as a canvas's "lighter" mixes them in a layer of their own, laid over the well.
 	HistogramRed   = theme.Color("histogram.red", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x8c})
 	HistogramGreen = theme.Color("histogram.green", color.NRGBA{R: 0x3f, G: 0xbf, B: 0x7f, A: 0x8c})
 	HistogramBlue  = theme.Color("histogram.blue", color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0x99})
@@ -42,6 +43,25 @@ var (
 
 // histogramStep is how far apart the channels' points are, in logical pixels.
 const histogramStep = 3
+
+// pooled is the height of a point that stands for the counts from bin lo to bin hi, each a place along the bins
+// that need not be whole: the tallest the line through the counts' tops reaches there. Each point's window is the
+// same width, and its ends move smoothly with the point, so on a slope the points rise and fall as the counts do,
+// with no step where a window takes in one bin more than its neighbour. A peak narrower than the window keeps its
+// height.
+func pooled(bins *[256]float32, lo, hi float32) float32 {
+	lo, hi = min(max(lo, 0), 255), min(max(hi, 0), 255)
+	at := func(x float32) float32 {
+		i := min(int(x), 254)
+		t := x - float32(i)
+		return bins[i] + (bins[i+1]-bins[i])*t
+	}
+	v := max(at(lo), at(hi))
+	for i := int(math.Ceil(float64(lo))); float32(i) < hi; i++ {
+		v = max(v, bins[i])
+	}
+	return v
+}
 
 // Histogram shows how a picture's red, green and blue spread from dark
 // to light, as three overlapping areas that add up as light where they
@@ -64,9 +84,11 @@ type Histogram struct {
 	blank   *anim.Float
 	cleared bool
 	laid    bool
-	// area and line are the points of the channel being drawn, kept from frame to frame.
+	// area and line are the points of the channel being drawn, and tops the heights of each channel's points, kept
+	// from frame to frame.
 	area []paint.AreaPoint
 	line []paint.RibbonPoint
+	tops [3][]float32
 }
 
 // NewHistogram returns an empty histogram.
@@ -158,6 +180,7 @@ func (h *Histogram) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 }
 
 // Paint implements [gunim.Node]: the box, each channel as one area
+// that covers the well as far as its alpha, then each again as one area
 // added over it, and the Empty node while there are no counts.
 func (h *Histogram) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
@@ -186,40 +209,56 @@ func (h *Histogram) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		return
 	}
 	defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true, Radius: radius})()
-	defer p.Blend(paint.BlendAdd)()
 	in := HistogramInset.Get(th)
 	left, right := in.Left, box.W-in.Right
 	floor, room := box.H-in.Bottom, max(box.H-in.Bottom-in.Top, 0)
 	foot, lineW := min(max(HistogramFoot.Get(th), 0), 1), HistogramLine.Get(th)
-	// About a point each 3 px, each the tallest count of the bins it stands for.
+	// About a point each 3 px, each standing for a window of bins as wide as the room between two points.
 	n := max(2, int(math.Ceil(float64((right-left)/histogramStep)))+1)
+	half := 255 / float32(n-1) / 2
 	inks := [3]color.NRGBA{HistogramRed.Get(th), HistogramGreen.Get(th), HistogramBlue.Get(th)}
-	for c, ink := range inks {
-		if tallest[c] <= 0.001 || ink.A == 0 {
+	shows := func(c int) bool { return tallest[c] > 0.001 && inks[c].A > 0 }
+	x := func(k int) float32 { return left + (right-left)*float32(k)/float32(n-1) }
+	for c := range inks {
+		h.tops[c] = h.tops[c][:0]
+		if !shows(c) {
 			continue
 		}
-		base := paint.Faded(ink, foot)
-		strong := ink
-		strong.A = 0xff
-		h.area, h.line = h.area[:0], h.line[:0]
 		for k := range n {
-			at := float32(k) / float32(n-1)
-			mid := at * 255
-			half := 255 / float32(n-1) / 2
-			lo, hi := max(0, int(math.Ceil(float64(mid-half)))), min(255, int(math.Floor(float64(mid+half))))
-			v := bars[c][min(255, int(mid+0.5))]
-			for i := lo; i <= hi; i++ {
-				v = max(v, bars[c][i])
-			}
-			x := left + (right-left)*at
-			top := geom.Pt(x, floor-v*room)
-			h.area = append(h.area, paint.AreaPoint{At: top, Base: geom.Pt(x, box.H), Color: ink, BaseColor: base})
-			if lineW > 0 {
-				h.line = append(h.line, paint.RibbonPoint{At: top, Width: lineW, Color: strong})
-			}
+			mid := float32(k) * 255 / float32(n-1)
+			h.tops[c] = append(h.tops[c], floor-pooled(&bars[c], mid-half, mid+half)*room)
+		}
+	}
+	// area fills channel c between its line and the floor, top in ink fading to base at the floor.
+	area := func(c int, top, base color.NRGBA) {
+		h.area = h.area[:0]
+		for k, y := range h.tops[c] {
+			h.area = append(h.area, paint.AreaPoint{At: geom.Pt(x(k), y), Base: geom.Pt(x(k), box.H), Color: top,
+				BaseColor: base})
 		}
 		p.Area(h.area)
+	}
+	// First each channel covers the well as far as its alpha, so the well shows through it as through a colour laid
+	// over it; then each adds its light.
+	for c, ink := range inks {
+		if shows(c) {
+			cover := color.NRGBA{A: ink.A}
+			area(c, cover, paint.Faded(cover, foot))
+		}
+	}
+	defer p.Blend(paint.BlendAdd)()
+	for c, ink := range inks {
+		if !shows(c) {
+			continue
+		}
+		area(c, ink, paint.Faded(ink, foot))
 		if lineW > 0 {
+			strong := ink
+			strong.A = 0xff
+			h.line = h.line[:0]
+			for k, y := range h.tops[c] {
+				h.line = append(h.line, paint.RibbonPoint{At: geom.Pt(x(k), y), Width: lineW, Color: strong})
+			}
 			p.Ribbon(h.line)
 		}
 	}

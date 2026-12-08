@@ -139,7 +139,7 @@ func (b *ProgressBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 	r := geom.Rect{Max: box.Point()}
 	radius := min(max(ProgressRadius.GetOr(th, box.H/2), 0), box.H/2)
 	dim := min(max(b.dim.Value(), 0), 1)
-	shows := 1 - (1-faintOpacity)*dim
+	shows := faintShows(th, dim)
 	p.RRect(r, radius, paint.Solid(paint.Faded(ProgressTrack.Get(th), shows)))
 	fill := paint.Faded(anim.Mix(anim.ColorCodec, b.fill(th), ProgressFillDisabled.Get(th), dim), shows)
 	if b.Indeterminate {

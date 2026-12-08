@@ -98,7 +98,7 @@ func TestEveryControlFadesAsItIsDisabledAndBack(t *testing.T) {
 		disable(on)
 		last := map[string]float32{}
 		for _, m := range ms {
-			last[m.name] = map[bool]float32{true: 1, false: faintOpacity}[on]
+			last[m.name] = map[bool]float32{true: 1, false: FaintOpacity.Default()}[on]
 		}
 		for f := range 40 {
 			run(1)
@@ -108,14 +108,14 @@ func TestEveryControlFadesAsItIsDisabledAndBack(t *testing.T) {
 					t.Fatalf("frame %d after Disabled=%v, the %s went from opacity %v to %v, the wrong way", f+1, on,
 						m.name, last[m.name], o)
 				}
-				if f == 1 && (o <= faintOpacity+1e-3 || o >= 1-1e-3) {
+				if f == 1 && (o <= FaintOpacity.Default()+1e-3 || o >= 1-1e-3) {
 					t.Fatalf("two frames after Disabled=%v, the %s paints at opacity %v, want part way", on, m.name, o)
 				}
 				last[m.name] = o
 			}
 		}
 		for _, m := range ms {
-			want := map[bool]float32{true: faintOpacity, false: 1}[on]
+			want := map[bool]float32{true: FaintOpacity.Default(), false: 1}[on]
 			if o := last[m.name]; o < want-1e-3 || o > want+1e-3 {
 				t.Fatalf("settled with Disabled=%v, the %s paints at opacity %v, want %v", on, m.name, o, want)
 			}

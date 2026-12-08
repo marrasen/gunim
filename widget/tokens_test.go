@@ -79,7 +79,8 @@ func TestTheLooksComeFromTheTheme(t *testing.T) {
 		t.Fatal("a tab's focus ring is rounded other than by FocusRadius")
 	}
 
-	// Green alone is one area in the theme's green, added over the box as light.
+	// Green alone is one area in the theme's green, added over the box as light, over one that covers the box at
+	// green's alpha.
 	h := NewHistogram()
 	var counts [3][256]uint32
 	for i := range 256 {
@@ -95,8 +96,10 @@ func TestTheLooksComeFromTheTheme(t *testing.T) {
 			areas = append(areas, a)
 		}
 	}
-	if len(areas) != 1 || areas[0].Points[0].Color != (color.NRGBA{G: 0xff, A: 0xff}) || areas[0].Blend != paint.BlendAdd {
-		t.Fatalf("the histogram's green alone is drawn as %d areas, want one added in the theme's green", len(areas))
+	if len(areas) != 2 || areas[1].Points[0].Color != (color.NRGBA{G: 0xff, A: 0xff}) || areas[1].Blend != paint.BlendAdd ||
+		areas[0].Points[0].Color != (color.NRGBA{A: 0xff}) || areas[0].Blend == paint.BlendAdd {
+		t.Fatalf("the histogram's green alone is drawn as %d areas, want one laid over the box in black and one added in the theme's green",
+			len(areas))
 	}
 
 	g := NewLiveGraph(200*time.Millisecond, 50)

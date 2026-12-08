@@ -442,7 +442,11 @@ func statusSpecimen() specimen {
 		{caption: "Hover", build: sw("connected", inkGreen, true, false, nil), act: hoverAt(30, 14)},
 		{caption: "Pressed", build: sw("connected", inkGreen, true, false, nil), act: pressAt(30, 14)},
 		{caption: "Focused", build: sw("connected", inkGreen, true, false, nil), act: tabbed},
-		{caption: "Disabled", build: sw("connected", inkGreen, true, false, func(s *widget.StatusSwitch) { s.Disabled = true })},
+		{caption: "Disabled", build: func() gunim.Node {
+			// The HTML fades a disabled control to 0.45, as its .off does.
+			s := sw("connected", inkGreen, true, false, func(s *widget.StatusSwitch) { s.Disabled = true })()
+			return widget.NewThemed(s, theme.Make("statusswitch.off", theme.Set(widget.FaintOpacity, 0.45)))
+		}},
 		{caption: "Bare", build: sw("connected", inkGreen, true, false, func(s *widget.StatusSwitch) { s.Bare = true })},
 	}, 4, 220, 96, 0)
 	return specimen{name: "statusswitch", w: 880, h: 192, cells: cells}

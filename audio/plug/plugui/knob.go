@@ -415,7 +415,7 @@ func (k *Knob) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	if k.Compact {
 		r, text = 14, 9.5
 	}
-	end := widget.Faint(p, box, k.faint.Value()*0.6)
+	end := widget.Faint(p, th, box, k.faint.Value()*0.6)
 	defer end()
 	c := geom.Pt(box.W/2, 4+r)
 	if hover > 0.01 {
