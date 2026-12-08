@@ -54,10 +54,15 @@ func toolPress(th *theme.Live) color.NRGBA {
 // Toolbar is a small floating strip of buttons on a raised surface, such as the actions that show over a message
 // under the pointer. It casts its shadows and holds its items in a row, each at its own size.
 //
-// Its buttons, the [Button]s and [IconButton]s among its items, are [ToolbarButtonSize] high. A plain one lights by
-// its fill alone, with no edge: [ToolbarButtonHover] under the pointer, deepening to [ToolbarButtonPress] as it is
-// pressed and squashed. Tab reaches each in turn, Space or Enter pressing it.
+// Its buttons, the [Button]s, [IconButton]s and [MenuButton]s among its items, are [ToolbarButtonSize] high. A plain
+// one lights by its fill alone, with no edge: [ToolbarButtonHover] under the pointer, deepening to
+// [ToolbarButtonPress] as it is pressed and squashed. Its focus ring stands inside it, clear of its neighbours and
+// the toolbar's edge. Tab reaches each in turn, Space or Enter pressing it.
 type Toolbar struct {
+	// ButtonSize, when set, is the size of the toolbar's buttons in place of [ToolbarButtonSize], for a toolbar
+	// smaller than the rest, as a chat's toolbar over each message.
+	ButtonSize theme.Token[float32]
+
 	row     *Flex
 	shadows shadowsKept
 }
@@ -71,14 +76,22 @@ func (b *Button) button() *Button { return b }
 
 // NewToolbar returns a toolbar holding items in a row.
 func NewToolbar(items ...gunim.Node) *Toolbar {
+	t := &Toolbar{row: Row(items...)}
+	t.row.Gap, t.row.Cross = ToolbarGap, CrossCenter
 	for _, it := range items {
 		if b, ok := it.(toolButton); ok {
-			b.button().tool = true
+			b.button().tool = t
 		}
 	}
-	row := Row(items...)
-	row.Gap, row.Cross = ToolbarGap, CrossCenter
-	return &Toolbar{row: row}
+	return t
+}
+
+// buttonSize is the size of the toolbar's buttons in th.
+func (t *Toolbar) buttonSize(th *theme.Live) float32 {
+	if t.ButtonSize.Key() != "" {
+		return t.ButtonSize.Get(th)
+	}
+	return ToolbarButtonSize.Get(th)
 }
 
 // Children implements [gunim.Composite].

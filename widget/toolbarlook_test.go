@@ -465,3 +465,66 @@ func TestAMenuButtonInAToolbarTakesItsLook(t *testing.T) {
 		look("shut", color.NRGBA{}, color.NRGBA{})
 	}
 }
+
+// A bar's count follows the user's text size: the badge's own height and size scale with it, and so do
+// bar.badge.height and bar.badge.size where a theme sets them.
+func TestABarsCountFollowsTheTextSize(t *testing.T) {
+	for _, c := range []struct {
+		what    string
+		th      theme.Theme
+		h, size float32
+	}{
+		{"the badge's", Dark().With(theme.Set(BadgeHeight, 24), theme.Set(BadgeSize, 14)), 30, 17.5},
+		{"the bar's own", Dark().With(theme.Set(BadgeHeight, 24), theme.Set(BadgeSize, 14),
+			theme.Set(BarBadgeHeight, 16), theme.Set(BarBadgeSize, 10)), 20, 12.5},
+	} {
+		th := theme.NewLive(theme.ScaleText(c.th, 1.25))
+		b := NewBottomBar([]BarItem{{Label: "Inbox", Count: 3}})
+		s := b.strip
+		s.laid, s.th = true, th
+		s.size = geom.Sz(390, s.barHeight(th))
+		badge := badgeOp(t, rrects(paintedIn(s, s.size, th)))
+		if h := badge.Rect.Size().H; abs32(h-c.h) > 0.01 {
+			t.Errorf("%s sizes at text 1.25: the count is %v high, want %v", c.what, h, c.h)
+		}
+		if size := s.shaped[0].count.style.Size; abs32(size-c.size) > 0.01 {
+			t.Errorf("%s sizes at text 1.25: the count is set at %v, want %v", c.what, size, c.size)
+		}
+	}
+}
+
+// A toolbar's button draws its focus ring inside itself, over its fill, so the ring stays clear of the toolbar's
+// edge and of the buttons beside it. A button outside a toolbar rings itself outside its edge.
+func TestAToolbarButtonsRingStandsInsideIt(t *testing.T) {
+	th := theme.NewLive(Dark())
+	in, out := NewIconButton(icon.Reply, "Reply"), NewIconButton(icon.Reply, "Reply")
+	NewToolbar(in)
+	for _, b := range []*IconButton{in, out} {
+		b.Layout(gunim.Loose(geom.Sz(400, 400)), gunim.Frame{Scale: 1, Theme: th}, gunim.Children{})
+		b.ring.Jump(1)
+		b.hover.Jump(1)
+		ops := rrects(paintedIn(b, b.size, th))
+		fill, ring := -1, -1
+		for i, op := range ops {
+			switch {
+			case op.Stroke.Width > 0:
+				ring = i
+			case op.Rect == geom.Rect{Max: b.size.Point()}:
+				fill = i
+			}
+		}
+		if ring < 0 || fill < 0 {
+			t.Fatalf("the button draws no ring or no fill: %d, %d", ring, fill)
+		}
+		op := ops[ring]
+		outer := op.Rect.Inset(geom.Uniform(-op.Stroke.Width / 2))
+		inside := outer.Min.X >= 0 && outer.Min.Y >= 0 && outer.Max.X <= b.size.W && outer.Max.Y <= b.size.H
+		if b == in && (!inside || ring < fill) {
+			t.Errorf("a toolbar's button rings %v in a box %v, ring op %d after fill op %d; want inside, over the fill",
+				outer, b.size, ring, fill)
+		}
+		if b == out && inside {
+			t.Errorf("a button outside a toolbar rings %v inside its box %v", outer, b.size)
+		}
+	}
+}
