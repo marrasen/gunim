@@ -185,13 +185,15 @@ func TestASectionHeaderLightsUnderThePointerAndFillsWhilePressed(t *testing.T) {
 					t.Fatalf("theme %q, zoom %v: %s: the fill settled at %v, want %v", th.Name, zoom, what, was, to)
 				}
 			}
+			// The header lights as a row of a list does.
+			lit := RowInk(RowHover, st.u.Theme()).A
 			at := geom.Pt(40, st.s.head.size.H/2)
 			st.w.Input(input.PointerMove{Pos: at, Time: time.Now()})
-			moves("under the pointer", 0x0f)
+			moves("under the pointer", lit)
 			st.w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 			moves("pressed", 0x1f)
 			st.w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
-			moves("let go", 0x0f)
+			moves("let go", lit)
 			st.w.Input(input.PointerMove{Pos: geom.Pt(40, st.s.head.size.H+20), Time: time.Now()})
 			moves("over the body", 0)
 		}
@@ -356,7 +358,7 @@ func TestASectionsTrailStandsAtTheHeadersEnd(t *testing.T) {
 	st.w.Input(input.PointerMove{Pos: geom.Pt(40, head.Center().Y), Time: time.Now()})
 	st.w.Input(input.PointerMove{Pos: at.Center(), Time: time.Now()})
 	st.run(60)
-	if c := headFill(st.w, st.s); c.A != 0x0f {
+	if c := headFill(st.w, st.s); c != RowInk(RowHover, st.u.Theme()) {
 		t.Fatalf("with the pointer on the count, the header is filled %v, want lit", c)
 	}
 	click(st.w, at.Center().X, at.Center().Y)
@@ -442,5 +444,23 @@ func TestASectionWithNoLimitTakesItsBodysWidth(t *testing.T) {
 	}
 	if s.head.size.W != lead+300 {
 		t.Fatalf("the header is %v wide, want across the body to %v", s.head.size.W, lead+300)
+	}
+}
+
+// A theme's own RowHover lights a section's header too, and a theme's SectionHover wins over it.
+func TestASectionLightsAsARowDoes(t *testing.T) {
+	row := color.NRGBA{R: 0x40, G: 0x80, B: 0xc0, A: 0x30}
+	own := color.NRGBA{R: 0xc0, G: 0x40, B: 0x40, A: 0x28}
+	for _, c := range []struct {
+		th   theme.Theme
+		want color.NRGBA
+	}{
+		{Dark().With(theme.Set(RowHover, row)), row},
+		{Dark().With(theme.Set(RowHover, row), theme.Set(SectionHover, own)), own},
+	} {
+		th := theme.NewLive(c.th)
+		if got := sectionFill(th, 1, 0); got != c.want {
+			t.Fatalf("the header lights %v, want %v", got, c.want)
+		}
 	}
 }

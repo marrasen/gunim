@@ -37,8 +37,9 @@ var (
 	SectionFont = theme.Choice[*text.Face]("section.title.font", nil)
 	// SectionChevronInk colours the chevron. Unset, it is [Ink] at 60%.
 	SectionChevronInk = theme.Foreground("section.chevron.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x99})
-	// SectionHover fills the header row under the pointer. Unset, it is [Ink] at 6%, as a row of a list lights.
-	SectionHover = theme.Color("section.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0f})
+	// SectionHover fills the header row under the pointer. Unset, it is [RowHover] as [RowInk] reads it, so a
+	// section lights as a row of a list does.
+	SectionHover = theme.Color("section.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0d})
 	// SectionPress fills the header row while it is pressed. Unset, it is [Ink] at 12%.
 	SectionPress = theme.Color("section.press", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x1f})
 )
@@ -381,7 +382,7 @@ func (h *sectionHead) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 // sectionFill is the header row's fill, lit as far as hover and pressed as far as press, from 0 to 1.
 func sectionFill(th *theme.Live, hover, press float32) color.NRGBA {
 	hover, press = min(max(hover, 0), 1), min(max(press, 0), 1)
-	lit := colorOrInk(SectionHover, th, 0x0f)
+	lit := setOr(SectionHover, th, RowInk(RowHover, th))
 	lit.A = uint8(float32(lit.A)*hover + 0.5)
 	if press <= 0 {
 		return lit
