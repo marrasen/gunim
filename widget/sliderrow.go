@@ -23,17 +23,125 @@ var (
 	SliderRowValue = theme.Length("sliderrow.value", 56)
 	// SliderRowSize is the size of a slider row's text.
 	SliderRowSize = theme.FontSize("sliderrow.size", 13)
-	// SliderRowInk is the colour of a slider row's readout.
-	SliderRowInk = theme.Color("sliderrow.ink", color.NRGBA{R: 0xa4, G: 0xab, B: 0xbb, A: 0xff})
+	// SliderRowInk is the colour of a slider row's readout and its reset
+	// mark. A theme that leaves it out gets the theme's [Ink] at
+	// [sliderRowSoft] of its alpha, a secondary ink, made stronger where
+	// that reads at less than 4.5:1 on [Background]. The default is what
+	// the dark theme draws so.
+	SliderRowInk = theme.Foreground("sliderrow.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: sliderRowSoft})
+	// SliderRowLabelInk is the colour of a slider row's label, and
+	// SliderRowLabelActiveInk of the label of the row the keys act on. A
+	// theme that leaves them out gets the readout's ink and [Ink]; their
+	// defaults are what the dark theme draws so.
+	SliderRowLabelInk       = theme.Foreground("sliderrow.label.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: sliderRowSoft})
+	SliderRowLabelActiveInk = theme.Foreground("sliderrow.label.active.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// SliderRowGap is the room between the slider and its readout, and
+	// between the readout and the reset mark.
+	SliderRowGap = theme.Length("sliderrow.gap", 4)
+	// SliderRowResetSize is the size of the reset mark's box, which holds
+	// the mark as it grows under the pointer, and SliderRowResetIcon the
+	// mark's size at rest.
+	SliderRowResetSize = theme.Length("sliderrow.reset.size", 24)
+	SliderRowResetIcon = theme.Length("sliderrow.reset.icon", 14)
 	// SliderRowActive fills the row the keys act on, and its bar marks it.
 	SliderRowActive = theme.Color("sliderrow.active", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x22})
+	// SliderRowActivePadding is how far the fill reaches past the row,
+	// and SliderRowActiveRadius rounds it.
+	SliderRowActivePadding = theme.Insets("sliderrow.active.padding", geom.Insets{Left: 8, Right: 4})
+	SliderRowActiveRadius  = theme.Length("sliderrow.active.radius", 6)
+	// SliderRowActiveBar is the width of the bar at the fill's start,
+	// SliderRowActiveBarInset its room from the fill's edge, and
+	// SliderRowActiveBarHeight its height, as a share of the row's.
+	SliderRowActiveBar       = theme.Length("sliderrow.active.bar", 3)
+	SliderRowActiveBarInset  = theme.Length("sliderrow.active.bar.inset", 2)
+	SliderRowActiveBarHeight = theme.Length("sliderrow.active.bar.height", 0.6)
 )
+
+// sliderRowSoft is the alpha, out of 0xff, a slider row's readout takes
+// of [Ink] in a theme that leaves [SliderRowInk] out: 68%, a secondary
+// ink, which shows the background through it as the dark theme's grey
+// does.
+const sliderRowSoft = 0xad
+
+// readable is the least contrast a slider row's text keeps on the
+// background, as WCAG asks of body text.
+const readable = 4.5
+
+// softInk is a slider row's secondary ink worked out from [Ink] and
+// [Background], kept for the inks it was worked out from.
+type softInk struct {
+	ink, ground, out color.NRGBA
+	made             bool
+}
+
+// readout is the row's readout ink in th: [SliderRowInk] where th sets
+// it, and else Ink at [sliderRowSoft] of its alpha, or more where it
+// needs more to read at [readable] on Background.
+func (r *SliderRow) readout(th *theme.Live) color.NRGBA {
+	if th.Sets(SliderRowInk.Key()) {
+		return SliderRowInk.Get(th)
+	}
+	ink, ground := Ink.Get(th), Background.Get(th)
+	if c := &r.soft; !c.made || c.ink != ink || c.ground != ground {
+		c.ink, c.ground, c.made = ink, ground, true
+		c.out = ink
+		c.out.A = uint8(int(ink.A) * int(softAlpha(ink, ground)) / 0xff)
+	}
+	return r.soft.out
+}
+
+// softAlpha is the least alpha from [sliderRowSoft] up at which ink over
+// ground reads at [readable] or more against it, or 0xff where none does.
+func softAlpha(ink, ground color.NRGBA) uint8 {
+	ground.A = 0xff
+	g := relLuminance(ground)
+	reads := func(a int) bool {
+		l := relLuminance(laidOver(ink, ground, uint8(a)))
+		return (max(l, g)+0.05)/(min(l, g)+0.05) >= readable
+	}
+	if reads(sliderRowSoft) {
+		return sliderRowSoft
+	}
+	if !reads(0xff) {
+		return 0xff
+	}
+	lo, hi := sliderRowSoft, 0xff
+	for hi-lo > 1 {
+		if mid := (lo + hi) / 2; reads(mid) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return uint8(hi)
+}
+
+// laidOver is c's colour at alpha a laid over the opaque ground.
+func laidOver(c, ground color.NRGBA, a uint8) color.NRGBA {
+	t := float64(a) / 0xff
+	mix := func(f, g uint8) uint8 { return uint8(math.Round(float64(f)*t + float64(g)*(1-t))) }
+	return color.NRGBA{R: mix(c.R, ground.R), G: mix(c.G, ground.G), B: mix(c.B, ground.B), A: 0xff}
+}
+
+// relLuminance is c's relative luminance, as WCAG measures it.
+func relLuminance(c color.NRGBA) float64 {
+	ch := func(v uint8) float64 {
+		s := float64(v) / 0xff
+		if s <= 0.03928 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
+}
 
 // SliderRow is a labelled slider among others in a panel, as a photo
 // editor lists its adjustments: the label, the slider, its value, and a
 // mark that resets it. The readout counts along with the knob as it
 // glides, and the mark fades in while the value is off the slider's Rest
-// and turns a little as the pointer comes over it.
+// and grows and turns a little as the pointer comes over it. The label
+// brightens while the row is the one the keys act on, and the whole row
+// fades with its slider as the slider is disabled.
 //
 // Its slider is its own, to set up as any other: Min and Max, Rest,
 // Gradient, OnChange and OnCommit.
@@ -54,6 +162,8 @@ type SliderRow struct {
 	// active is how far the row shows as the one the keys act on.
 	active *anim.Float
 	on     bool
+	// soft is the readout's ink where the theme leaves it to Ink.
+	soft softInk
 	// laid is set by the first layout, which shows the reset mark at
 	// once for a slider already off rest.
 	laid bool
@@ -63,7 +173,10 @@ type SliderRow struct {
 func NewSliderRow(label string, s *Slider) *SliderRow {
 	r := &SliderRow{Label: label, Slider: s, labelText: NewLabel(label), value: NewLabel(""), off: anim.NewFloat(0), hot: anim.NewFloat(0), active: anim.NewFloat(0)}
 	r.labelText.Size, r.labelText.NoWrap, r.labelText.MaxLines = SliderRowSize, true, 1
+	r.labelText.Color, r.labelText.ink = SliderRowLabelInk, r.labelInk
 	r.value.Size, r.value.Color, r.value.NoWrap, r.value.Align = SliderRowSize, SliderRowInk, true, text.AlignEnd
+	// The readout's digits are all one width, so it holds still as it counts.
+	r.value.Features, r.value.ink = "tnum", r.readout
 	r.Add(r.off, r.hot, r.active)
 	return r
 }
@@ -84,6 +197,16 @@ func (r *SliderRow) SetActive(on bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// labelInk is the label's colour in th: brightening from the label's ink
+// to the active one as the row is marked active.
+func (r *SliderRow) labelInk(th *theme.Live) color.NRGBA {
+	rest := r.readout(th)
+	if th.Sets(SliderRowLabelInk.Key()) {
+		rest = SliderRowLabelInk.Get(th)
+	}
+	return anim.Mix(anim.ColorCodec, rest, colorOr(SliderRowLabelActiveInk, Ink, th), min(max(r.active.Value(), 0), 1))
+}
+
 // Active reports whether the row is marked as the one the keys act on.
 func (r *SliderRow) Active() bool { return r.on }
 
@@ -91,17 +214,24 @@ func (r *SliderRow) Active() bool { return r.on }
 // act on, as a slider row marks itself, for a row of an application's own
 // beside slider rows.
 func PaintActive(p *paint.Painter, th *theme.Live, box geom.Size, k float32) {
+	paintActiveFaded(p, th, box, k, 1)
+}
+
+// paintActiveFaded is [PaintActive] with its fill and bar at opacity of their
+// alpha, as a disabled row fades them.
+func paintActiveFaded(p *paint.Painter, th *theme.Live, box geom.Size, k, opacity float32) {
 	if k < 0.01 {
 		return
 	}
-	r := geom.Rect{Min: geom.Pt(-8, 0), Max: geom.Pt(box.W+4, box.H)}
+	pad := SliderRowActivePadding.Get(th)
+	r := geom.Rect{Min: geom.Pt(-pad.Left, -pad.Top), Max: geom.Pt(box.W+pad.Right, box.H+pad.Bottom)}
 	fill := SliderRowActive.Get(th)
-	fill.A = uint8(float32(fill.A) * min(k, 1))
-	p.RRect(r, 6, paint.Solid(fill))
+	fill.A = uint8(float32(fill.A) * min(k, 1) * opacity)
+	p.RRect(r, SliderRowActiveRadius.Get(th), paint.Solid(fill))
 	bar := Accent.Get(th)
-	bar.A = uint8(float32(bar.A) * min(k, 1))
-	h := box.H * 0.6 * k
-	p.RRect(geom.Rc(r.Min.X+2, (box.H-h)/2, 3, h), 1.5, paint.Solid(bar))
+	bar.A = uint8(float32(bar.A) * min(k, 1) * opacity)
+	h, bw := r.Size().H*SliderRowActiveBarHeight.Get(th)*k, SliderRowActiveBar.Get(th)
+	p.RRect(geom.Rc(r.Min.X+SliderRowActiveBarInset.Get(th), r.Center().Y-h/2, bw, h), bw/2, paint.Solid(bar))
 }
 
 // format writes v for the readout.
@@ -130,7 +260,7 @@ func (r *SliderRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		w = FieldWidth.Get(th) * 1.5
 	}
 	h := ControlHeight.Get(th)
-	lw, vw, rw := SliderRowLabel.Get(th), SliderRowValue.Get(th), h*0.7
+	lw, vw, rw, gap := SliderRowLabel.Get(th), SliderRowValue.Get(th), min(SliderRowResetSize.Get(th), h), SliderRowGap.Get(th)
 	s := r.Slider
 	// The readout follows the knob, so it counts as the knob glides.
 	if t := r.format(s.Shown()); t != r.value.Text {
@@ -143,16 +273,20 @@ func (r *SliderRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		r.off.Jump(to)
 		r.laid = true
 	}
+	if s.Disabled && r.hot.Target() != 0 {
+		// Disabled under the pointer, the mark lets go of its hover.
+		r.hot.Animate(0, Settle.Get(th))
+	}
 
 	label, slider, value := kids.At(0), kids.At(1), kids.At(2)
 	ls := label.Layout(gunim.Loose(geom.Sz(lw, h)))
 	label.Place(geom.Pt(0, (h-ls.H)/2))
-	sw := max(0, w-lw-vw-rw-8)
+	sw := max(0, w-lw-vw-rw-2*gap)
 	slider.Layout(gunim.Tight(geom.Sz(sw, h)))
 	slider.Place(geom.Pt(lw, 0))
 	// The readout against the slider's end, on the row's middle line.
 	vs := value.Layout(gunim.Loose(geom.Sz(vw, h)))
-	value.Place(geom.Pt(lw+sw+4+vw-vs.W, (h-vs.H)/2))
+	value.Place(geom.Pt(lw+sw+gap+vw-vs.W, (h-vs.H)/2))
 	r.reset = geom.Rc(w-rw, (h-rw)/2, rw, rw)
 	return c.Constrain(geom.Sz(w, h))
 }
@@ -198,23 +332,29 @@ func (r *SliderRow) onReset(pos geom.Point) int {
 	return -1
 }
 
-// Paint implements [gunim.Node].
+// Paint implements [gunim.Node]: the active fill, the slider, which
+// fades itself as it is disabled, and the label, the readout and the
+// reset mark, faded with it.
 func (r *SliderRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	PaintActive(p, th, box, r.active.Value())
-	for k := range kids.All {
-		k.Paint(p)
-	}
+	// The active fill fades as the slider's own layer does, beneath it.
+	dim := min(max(r.Slider.dim.Value(), 0), 1)
+	paintActiveFaded(p, th, box, r.active.Value(), 1-(1-faintOpacity)*dim)
+	kids.At(1).Paint(p)
+	defer Faint(p, box, dim)()
+	kids.At(0).Paint(p)
+	kids.At(2).Paint(p)
 	off := r.off.Value()
 	if off < 0.01 {
 		return
 	}
-	// The mark grows in as the value leaves rest, and turns back a
-	// little under the pointer, as a reset does.
+	// The mark grows in as the value leaves rest, and grows a little more
+	// and turns back under the pointer, as a reset does, inside its box.
 	c := r.reset.Center()
-	d := r.reset.Size().W * (0.6 + 0.4*off) * (1 + 0.15*r.hot.Value())
-	ink := anim.Mix(anim.ColorCodec, SliderRowInk.Get(th), Ink.Get(th), r.hot.Value())
+	hot := min(max(r.hot.Value(), 0), 1)
+	d := min(SliderRowResetIcon.Get(th)*(0.6+0.4*off)*(1+0.15*hot), r.reset.Size().W)
+	ink := anim.Mix(anim.ColorCodec, r.readout(th), Ink.Get(th), hot)
 	ink.A = uint8(float32(ink.A) * min(off, 1))
-	defer p.Push(paint.Rotate(-0.6*r.hot.Value(), c))()
+	defer p.Push(paint.Rotate(-0.6*hot, c))()
 	paintSmallIcon(p, th, icon.RotateCcw, geom.Rc(c.X-d/2, c.Y-d/2, d, d), ink)
 }
