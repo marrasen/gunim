@@ -177,19 +177,31 @@ func completeArea() *widget.TextArea {
 	a := area("", "Write a note…")
 	a.Rows, a.Triggers = 3, "@"
 	people := []widget.Completion{
-		{Text: "@anna", Label: "Anna Berg", Hint: "anna@laptop", Icon: icon.User},
-		{Text: "@andreas", Label: "Andreas Lind", Hint: "andreas@studio", Icon: icon.User},
-		{Text: "@annika", Label: "Annika Ek", Hint: "annika@home", Icon: icon.User},
+		{Text: "@anna", Label: "Anna Berg", Hint: "anna@laptop", Lead: avatar("Anna Berg", "#b4588c")},
+		{Text: "@andreas", Label: "Andreas Lind", Hint: "andreas@studio", Lead: avatar("Andreas Lind", "#3f8f6b")},
+		{Text: "@annika", Label: "Annika Ek", Hint: "annika@home", Lead: avatar("Annika Ek", "#8a6a2f")},
 	}
 	a.Complete = func(_ rune, q string) []widget.Completion {
 		var out []widget.Completion
 		for _, p := range people {
 			if len(q) <= len(p.Text)-1 && p.Text[1:1+len(q)] == q {
+				// The letters typed are the first of the name.
+				p.At = make([]int, len(q))
+				for i := range p.At {
+					p.At[i] = i
+				}
 				out = append(out, p)
 			}
 		}
 		return out
 	}
+	return a
+}
+
+// avatar is a person's avatar 20 wide, in a fill of its own.
+func avatar(name, fill string) *widget.Avatar {
+	a := widget.NewAvatar(name)
+	a.Size, a.Fill = theme.Fixed[float32](20), theme.Fixed(hex(fill))
 	return a
 }
 
@@ -536,7 +548,7 @@ func paletteOpener() gunim.Node {
 		widget.PaletteItem{Title: "Switch to the light theme", Icon: icon.Sun},
 		widget.PaletteItem{Title: "Sign out", Icon: icon.LogOut},
 	)
-	p.Placeholder = "Type a command"
+	p.Placeholder, p.Esc = "Type a command", "Esc"
 	return opener("Commands", icon.Command, func(b *widget.Button, u *gunim.UI) {
 		p.Open(b, geom.Rc(-200, 44, 560, 0), u)
 	})

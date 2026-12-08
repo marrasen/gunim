@@ -23,10 +23,31 @@ import (
 var (
 	PaletteWidth     = theme.Length("palette.width", 560)
 	PaletteRowHeight = theme.TextRow("palette.row", 32)
-	// PaletteMark sits behind the letters a query matched.
-	PaletteMark = theme.Color("palette.mark", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x50})
-	// PaletteHint colours an item's hint, such as its shortcut.
-	PaletteHint = theme.Color("palette.hint", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// PaletteSpacing is the room between rows. Rows touch by default, as a menu's do.
+	PaletteSpacing = theme.Length("palette.spacing", 0)
+	// PaletteQueryHeight is the height of the row the query is typed in, across the top of the card, with a rule
+	// under it.
+	PaletteQueryHeight = theme.TextRow("palette.query.height", 44)
+	// PaletteMarkInk and PaletteMarkFont set the letters a query matched. The face falls back to [BoldFont].
+	PaletteMarkInk  = theme.Foreground("palette.mark.ink", color.NRGBA{R: 0x9d, G: 0xbb, B: 0xff, A: 0xff})
+	PaletteMarkFont = theme.Choice[*text.Face]("palette.mark.font", nil)
+	// PaletteMark fills behind the letters a query matched, for a theme that wants them on a mark. It is clear by
+	// default.
+	PaletteMark = theme.Color("palette.mark", color.NRGBA{})
+	// PaletteHint colours an item's detail, and the line under the query.
+	PaletteHint = theme.Foreground("palette.hint", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	// The keycaps a hint such as "Ctrl O" shows as, one for each word: their words' ink and size, their height,
+	// least width, the room inside each and between them, their radius, and their fill and the edge drawn inside
+	// them.
+	PaletteKeyInk     = theme.Foreground("palette.key.ink", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	PaletteKeySize    = theme.FontSize("palette.key.size", 11)
+	PaletteKeyHeight  = theme.TextRow("palette.key.height", 18)
+	PaletteKeyWidth   = theme.Length("palette.key.width", 20)
+	PaletteKeyPadding = theme.Length("palette.key.padding", 5)
+	PaletteKeyGap     = theme.Length("palette.key.gap", 4)
+	PaletteKeyRadius  = theme.Length("palette.key.radius", 4)
+	PaletteKeyFill    = theme.Color("palette.key.fill", color.NRGBA{})
+	PaletteKeyEdge    = theme.Color("palette.key.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 )
 
 // paletteRows is how many items show before the list scrolls, where the screen has room for them.
@@ -111,6 +132,8 @@ type Palette struct {
 	// took it. A popup's keys reach only the popup, so this is how the
 	// shortcut that opened the palette can close it again.
 	Key func(k input.KeyPress, u *gunim.UI) bool
+	// Esc, when set, shows at the end of the query row as a keycap, such as "Esc": the key that closes the palette.
+	Esc string
 
 	popup *gunim.Popup
 	card  *paletteCard
@@ -250,10 +273,14 @@ type paletteCard struct {
 	height *anim.Float
 
 	margin, pad, rowH, spacing float32
-	fieldH                     float32
-	card                       geom.Rect
-	status                     shapedText
-	transparent                bool
+	// queryH is the height of the query row, and escW the room its Esc keycap takes at its end.
+	queryH, escW float32
+	esc          keycaps
+	card         geom.Rect
+	status       shapedText
+	// square says the card fills a popup's window that cannot blend, and tallest that the window is kept at the
+	// palette's tallest, as a popup's that blends is.
+	square, tallest bool
 	// icons says an item has an icon, found as the items change rather than for each row every frame.
 	icons bool
 	// room and wide are how tall and how wide the screen lets the palette's window be, from FitPopup, or 0 where
@@ -281,7 +308,10 @@ func newPaletteCard(p *Palette) *paletteCard {
 	c := &paletteCard{p: p, field: NewTextField(), in: anim.NewFloat(0), height: anim.NewFloat(0), shown: paletteRows,
 		chipAt: anim.NewFloat(0), chipW: anim.NewFloat(0), chipOff: anim.NewFloat(0)}
 	c.list = NewVirtualList(func(k Key) gunim.Node { return newPaletteRow(c, k) })
+	c.list.Spacing = PaletteSpacing
 	c.field.Placeholder = p.Placeholder
+	// The query row: a field with no edge of its own, after a search icon, and a rule under it.
+	c.field.Bare, c.field.Icon = true, icon.Search
 	c.field.OnChange = func(q string, u *gunim.UI) gunim.Intent {
 		c.filter(q, u)
 		return nil
@@ -491,7 +521,7 @@ func (c *paletteCard) refill(u *gunim.UI) {
 	c.list.SetKeys(keys, u)
 	c.light(u)
 	rows := float32(min(len(c.found), paletteRows))
-	c.height.Animate(rows*(c.rowOr(u)+ListSpacing.Get(u.Theme())), Settle.Get(u.Theme()))
+	c.height.Animate(rows*(c.rowOr(u)+PaletteSpacing.Get(u.Theme())), Settle.Get(u.Theme()))
 }
 
 // keyOf is item i's key in the list.
@@ -521,7 +551,7 @@ func (c *paletteCard) rowOr(u *gunim.UI) float32 {
 // as it is laid out.
 func (c *paletteCard) light(u *gunim.UI) {
 	if c.hot >= 0 && c.hot < len(c.found) {
-		step := c.rowOr(u) + ListSpacing.Get(u.Theme())
+		step := c.rowOr(u) + PaletteSpacing.Get(u.Theme())
 		y := float32(c.hot) * step
 		c.list.revealContent(geom.Rc(0, y, 1, step), u)
 	}
@@ -573,15 +603,16 @@ func (c *paletteCard) Handle(e input.Event, u *gunim.UI) bool {
 	return true
 }
 
-// Layout implements [gunim.Node].
+// Layout implements [gunim.Node]: the query row across the top of the card, the status line under it, and the list.
 func (c *paletteCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
-	c.transparent = f.Transparent
+	c.square = f.InPopup() && !f.Transparent
+	c.tallest = f.InPopup() && f.Transparent
 	c.margin = 0
-	if f.Transparent {
-		c.margin = MenuMargin.Get(th)
+	if !c.square {
+		c.margin = wholePixels(MenuMargin.Get(th), f.Scale)
 	}
-	c.pad, c.rowH, c.spacing = MenuPadding.Get(th)*2, PaletteRowHeight.Get(th), ListSpacing.Get(th)
+	c.pad, c.rowH, c.spacing = MenuPadding.Get(th)*2, PaletteRowHeight.Get(th), PaletteSpacing.Get(th)
 	// Too wide for its box or the screen, the palette keeps to them, and cuts its items' text short.
 	wide := cs.Max.W
 	if c.wide > 0 {
@@ -590,12 +621,16 @@ func (c *paletteCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	w := max(min(PaletteWidth.Get(th), wide-2*c.margin), 2*c.pad+1)
 	c.centreOn(w)
 	inner := w - 2*c.pad
-	fh := kids.At(0).Layout(gunim.Tight(geom.Sz(inner, FieldHeight.Get(th)))).H
-	kids.At(0).Place(geom.Pt(c.margin+c.pad, c.margin+c.pad))
-	c.fieldH = fh
+	c.escW = 0
+	if c.p.Esc != "" {
+		c.escW = keycapsWidth(th, c.esc.shape(keycapFace(th), c.p.Esc, PaletteKeySize.Get(th))) + FieldPadding.Get(th)
+	}
+	c.queryH = kids.At(0).Layout(gunim.Tight(geom.Sz(max(inner-c.escW, 1), PaletteQueryHeight.Get(th)))).H
+	kids.At(0).Place(geom.Pt(c.margin+c.pad, c.margin))
+	top := c.queryH
 	if c.p.Status != "" {
-		// The status line sits under the field.
-		fh += paletteStatus(th)
+		// The status line sits under the query row.
+		top += paletteStatus(th)
 	}
 	// Too tall for its box or the screen, the list shows fewer rows and scrolls the rest. It counts on room for the
 	// status line, so the rows shown stay the same as the line comes and goes.
@@ -604,19 +639,20 @@ func (c *paletteCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 		tall = min(tall, c.room)
 	}
 	step := c.rowH + c.spacing
-	c.shown = int(min(paletteRows, max(1, (tall-2*c.margin-3*c.pad-c.fieldH-paletteStatus(th))/step)))
+	c.shown = int(min(paletteRows, max(1, (tall-2*c.margin-2*c.pad-c.queryH-paletteStatus(th))/step)))
 	lh := min(max(0, c.height.Value()), float32(c.shown)*step)
 	kids.At(1).Layout(gunim.Tight(geom.Sz(inner, lh)))
+	// The room round the list grows with it, so a palette that finds nothing is its query row alone.
 	gap := min(c.pad, lh)
-	kids.At(1).Place(geom.Pt(c.margin+c.pad, c.margin+c.pad+fh+gap))
-	h := c.pad + fh + gap + lh + c.pad
+	kids.At(1).Place(geom.Pt(c.margin+c.pad, c.margin+top+gap))
+	h := top + gap + lh + gap
 	c.card = geom.Rc(c.margin, c.margin, w, h)
 	// Where the window can show what is behind it, it is kept at the
 	// palette's tallest and the card grows and shrinks inside it: a
 	// window resized every frame of the card's motion is slow, and on
 	// Windows very slow. Below the card, the pointer passes through.
-	if c.transparent {
-		h = max(h, 3*c.pad+c.fieldH+paletteStatus(th)+float32(c.shown)*step)
+	if c.tallest {
+		h = max(h, c.queryH+paletteStatus(th)+2*c.pad+float32(c.shown)*step)
 	}
 	return cs.Constrain(geom.Sz(w+2*c.margin, h+2*c.margin))
 }
@@ -636,31 +672,27 @@ func (c *paletteCard) centreOn(w float32) {
 // Covers implements [gunim.Shaped]: the card is the palette's, and the
 // rest of a window kept at its tallest is not.
 func (c *paletteCard) Covers(p geom.Point) bool {
-	return !c.transparent || c.card.Contains(p)
+	return c.square || c.card.Contains(p)
 }
 
 // CoverRects implements [gunim.RegionShaped].
-func (c *paletteCard) CoverRects() []geom.Rect { return coverCard(c.transparent, c.card) }
+func (c *paletteCard) CoverRects() []geom.Rect { return coverCard(!c.square, c.card) }
 
-// Paint implements [gunim.Node]: a card like a menu's, fading in and
-// unfolding from its top edge.
+// Paint implements [gunim.Node]: a card like a menu's, fading in and unfolding from its top edge, with a rule under
+// the query row.
 func (c *paletteCard) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
 	th := f.Theme
-	radius := MenuRadius.Get(th)
 	t := c.in.Value()
-	if c.transparent {
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: c.card.Max.Add(geom.Pt(c.margin, c.margin))}, Opacity: min(1, max(0, t))})()
-		defer p.Push(paint.Scale(0.96+0.04*t, geom.Pt(c.card.Center().X, c.card.Min.Y)))()
-		p.ShadowRRect(c.card, radius, paint.Solid(MenuFill.Get(th)), paint.Shadow{
-			Offset: geom.Pt(0, 3), Blur: c.margin * 0.6, Color: MenuShadow.Get(th),
-		})
-	} else {
-		radius = 0
-		p.RRect(c.card, 0, paint.Solid(MenuFill.Get(th)))
+	defer paintCard(p, th, c.card, c.margin, t, !c.square && (c.in.Active() || t < 1), c.square)()
+	if c.card.Size().H > c.queryH+1 {
+		p.RRect(geom.Rc(c.card.Min.X, c.card.Min.Y+c.queryH, c.card.Size().W, 1), 0, paint.Solid(MenuBorder.Get(th)))
 	}
-	p.RRectStroke(c.card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
 	for k := range kids.All {
 		k.Paint(p)
+	}
+	if c.p.Esc != "" {
+		keys := c.esc.shape(keycapFace(th), c.p.Esc, PaletteKeySize.Get(th))
+		paintKeycaps(p, th, keys, c.card.Max.X-c.pad-FieldPadding.Get(th), c.card.Min.Y+c.queryH/2, PaletteKeyInk.Get(th))
 	}
 	if c.p.Status != "" {
 		face := faceIn(Font, th)
@@ -669,7 +701,7 @@ func (c *paletteCard) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids g
 		if run.Advance > room {
 			run = cutRunWith(run, face.Shape("…", run.Size), room)
 		}
-		y := c.card.Min.Y + c.pad + c.fieldH + (paletteStatus(th)-run.Height())/2
+		y := c.card.Min.Y + c.queryH + (paletteStatus(th)-run.Height())/2
 		run.Paint(p, geom.Pt(c.card.Min.X+c.pad+MenuRowPadding.Get(th), y), PaletteHint.Get(th))
 	}
 }
@@ -690,9 +722,9 @@ type paletteRow struct {
 	at     []int
 	hot    *anim.Float
 	on     bool
-	title  shapedText
+	title  markedText
 	detail shapedText
-	hint   shapedText
+	hint   keycaps
 	// chipText are the chips shaped, and chipHits where they were drawn, for a click, while the row is lit.
 	chipText []shapedText
 	chipHits []geom.Rect
@@ -735,7 +767,8 @@ func (r *paletteRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children
 	return r.size
 }
 
-// Paint implements [gunim.Node].
+// Paint implements [gunim.Node]: the icon, the title with the letters the query matched set in their own ink and
+// weight, the detail, and at the end the tick and the hint as keycaps.
 func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	if t := min(max(r.hot.Value(), 0), 1); t > 0.01 {
@@ -747,18 +780,18 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	size := TextSize.Get(th)
 	item := r.item
 	face := faceIn(Font, th)
-	run := r.title.shape(face, item.Title, size)
-	top := (box.H - run.Height()) / 2
+	r.title.shape(face, markFace(PaletteMarkFont, th), item.Title, r.at, size)
+	top := (box.H - r.title.height()) / 2
 	lead := pad
 	if r.c.icons {
 		lead += IconSize.Get(th) + IconGap.Get(th)
 	}
 	// The hint and the tick keep their places at the end, and a title too long for the rest is cut short.
 	end := box.W - pad
-	var hint text.Run
+	var keys []text.Run
 	if item.Hint != "" {
-		hint = r.hint.shape(face, item.Hint, size*0.9)
-		end -= hint.Advance + pad
+		keys = r.hint.shape(keycapFace(th), item.Hint, PaletteKeySize.Get(th))
+		end -= keycapsWidth(th, keys) + pad
 	}
 	if item.Checked {
 		end -= IconSize.Get(th) + pad
@@ -767,49 +800,34 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	if r.index >= 0 && r.index == r.c.hotIndex() {
 		if chips, lit := r.c.chips(); len(chips) > 0 {
 			// The chips take the end of the row, as far as the title leaves room, and scroll where they need more.
-			end = r.paintChips(p, th, chips, lit, min(lead+run.Advance, end/2)+pad, end, box.H)
+			end = r.paintChips(p, th, chips, lit, min(lead+r.title.advance, end/2)+pad, end, box.H)
 		}
-	}
-	if run.Advance > end-lead {
-		run = cutRunWith(run, face.Shape("…", size), end-lead)
-	}
-	// The matched letters sit on marks, joined where they run on.
-	mark := PaletteMark.Get(th)
-	at := r.at
-	for i := 0; i < len(at); {
-		j := i
-		for j+1 < len(at) && at[j+1] == at[j]+1 {
-			j++
-		}
-		// Carets keep the whole title's places, so marks past a cut stop at its end.
-		x0, x1 := min(run.CaretX(at[i]), run.Advance), min(run.CaretX(at[j]+1), run.Advance)
-		if x1 > x0 {
-			p.RRect(geom.Rc(lead+x0-1, top, x1-x0+2, run.Height()), 3, paint.Solid(mark))
-		}
-		i = j + 1
 	}
 	lit := min(max(r.hot.Value(), 0), 1)
 	ink := anim.Mix(anim.ColorCodec, Ink.Get(th), inkOr(MenuHotInk, th), lit)
-	quiet := PaletteHint.Get(th)
+	quiet, keyInk := PaletteHint.Get(th), PaletteKeyInk.Get(th)
 	if th.Sets(MenuHotInk.Key()) {
 		quiet = anim.Mix(anim.ColorCodec, quiet, MenuHotInk.Get(th), lit)
+		keyInk = anim.Mix(anim.ColorCodec, keyInk, MenuHotInk.Get(th), lit)
 	}
+	markInk := PaletteMarkInk.Get(th)
 	if item.Problem {
 		ink = DialogProblem.Get(th)
+		markInk = ink
 	}
 	if item.Icon != nil {
 		s := IconSize.Get(th)
 		drawIcon(p, th, item.Icon, geom.Rc(pad, (box.H-s)/2, s, s), ink, 1)
 	}
-	run.Paint(p, geom.Pt(lead, top), ink)
-	if item.Hint != "" {
-		hint.Paint(p, geom.Pt(box.W-pad-hint.Advance, (box.H-hint.Height())/2), quiet)
+	drawn := r.title.paint(p, geom.Pt(lead, top), end-lead, ink, markInk, PaletteMark.Get(th))
+	if len(keys) > 0 {
+		paintKeycaps(p, th, keys, box.W-pad, box.H/2, keyInk)
 	}
 	if item.Checked {
 		s := IconSize.Get(th)
 		drawIcon(p, th, icon.Check, geom.Rc(end+pad, (box.H-s)/2, s, s), ink, 1)
 	}
-	if x := lead + run.Advance + size*0.8; item.Detail != "" && end-x > size {
+	if x := lead + drawn + size*0.8; item.Detail != "" && end-x > size {
 		detail := r.detail.shape(face, item.Detail, size*0.85)
 		if detail.Advance > end-x {
 			detail = cutRunWith(detail, face.Shape("…", detail.Size), end-x)
