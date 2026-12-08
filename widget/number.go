@@ -305,7 +305,13 @@ func (n *NumberField) dragRate(mods input.Mods) float64 {
 	return r
 }
 
+// commit takes v as the value, held to Min and Max and to the places the
+// field writes, so the value is the one it shows.
 func (n *NumberField) commit(v float64, u *gunim.UI) {
+	if !math.IsNaN(v) && !math.IsInf(v, 0) {
+		p := math.Pow(10, float64(max(n.Decimals, 0)))
+		v = math.Round(v*p) / p
+	}
 	v = n.clamp(v)
 	changed := v != n.value
 	n.value = v
@@ -322,6 +328,15 @@ func (n *NumberField) commit(v float64, u *gunim.UI) {
 // a number wants, with everything else left to the text field
 // underneath.
 func (n *NumberField) Handle(e input.Event, u *gunim.UI) bool {
+	// Keys hears each key before the field uses it, as in a text field,
+	// and the text field underneath asks it no more.
+	if k, ok := e.(input.KeyPress); ok && n.Keys != nil && !n.Disabled {
+		if n.Keys(k, u) {
+			return true
+		}
+		n.keysAsked = true
+		defer func() { n.keysAsked = false }()
+	}
 	if n.handleSteps(e, u) || n.handleDrag(e, u) {
 		return true
 	}

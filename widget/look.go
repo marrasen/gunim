@@ -131,7 +131,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
 		set(none, DialogDangerTint, DrawerCountFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
-			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, paint.Shadow{})},
+			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
 		// A scroll bar's track is the window under the thumb.
 		set(none, ScrollbarTrack),
 		set(scrim, Scrim),

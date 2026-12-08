@@ -194,7 +194,7 @@ func TestAColorPickerSpeaks(t *testing.T) {
 	if a := p.plane.Access(); a.Value != "saturation 100%, brightness 100%" {
 		t.Fatalf("the square says %q", a.Value)
 	}
-	if a := p.Access(); a.Value != "#ff000080" {
+	if a := p.Access(); a.Value != "#FF000080" {
 		t.Fatalf("the picker says %q", a.Value)
 	}
 }

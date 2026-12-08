@@ -34,9 +34,11 @@ var (
 	ColorPickerKnob      = theme.Length("colorpicker.knob", 14)
 	ColorPickerKnobInset = theme.Length("colorpicker.knob.inset", 2.5)
 	ColorPickerKnobGrow  = theme.Length("colorpicker.knob.grow", 2)
-	// ColorPickerKnobShadow is the shadow a knob casts. Unset, it is 1 px
-	// down, blurred 3, in [KnobShadow]. It glides through a theme switch.
-	ColorPickerKnobShadow = theme.Blended("colorpicker.knob.shadow", paint.Shadow{}, mixShadow)
+	// ColorPickerKnobShadow is the shadow a knob casts: 1 px down, blurred
+	// 3, in the dark theme's [KnobShadow]. The light theme casts it in
+	// the light one's, and a contrast theme casts none. It glides through
+	// a theme switch.
+	ColorPickerKnobShadow = theme.Blended("colorpicker.knob.shadow", knobShadowIn(color.NRGBA{A: 0x58}), mixShadow)
 	// ColorPickerKnobHalo rings a knob, ColorPickerKnobHaloWidth wide, while
 	// the pointer is on its square or strip, fading in on the hover spring.
 	// Unset, it is [Ink] at 14%.
@@ -89,12 +91,9 @@ func mixShadow(from, to paint.Shadow, p float32) paint.Shadow {
 	}
 }
 
-// knobShadow is the shadow a picker's knob casts in th.
-func knobShadow(th *theme.Live) paint.Shadow {
-	if th.Sets(ColorPickerKnobShadow.Key()) {
-		return ColorPickerKnobShadow.Get(th)
-	}
-	return paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: KnobShadow.Get(th)}
+// knobShadowIn is a picker's knob's shadow in c: 1 px down, blurred 3.
+func knobShadowIn(c color.NRGBA) paint.Shadow {
+	return paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: c}
 }
 
 // pickEdgeOf is the ring inside the edge of a picker's square, strips and
@@ -189,6 +188,10 @@ func NewColorPicker(c color.NRGBA) *ColorPicker {
 	p.hex = NewTextField()
 	p.hex.Placeholder, p.hex.Face, p.hex.Prefix = "Hex colour", MonoFont, "#"
 	p.hex.OnChange = func(s string, u *gunim.UI) gunim.Intent {
+		// The field writes its own "#", so one typed or pasted goes.
+		if t := strings.TrimSpace(s); strings.HasPrefix(t, "#") {
+			p.hex.SetText(strings.TrimPrefix(t, "#"), u)
+		}
 		if typed, err := p.typedHex(s); err == nil {
 			p.setColor(typed, Quick.Get(u.Theme()), false, u)
 		}
@@ -214,12 +217,11 @@ func NewColorPicker(c color.NRGBA) *ColorPicker {
 		p.pick(p.h, p.s, p.v, float32(v/100), Quick.Get(u.Theme()), u)
 		return nil
 	}
+	// A drag let go and a screen reader's value commit and leave the
+	// popup open; Enter commits and closes it, as in the hex field.
 	p.alpNum.OnCommit = func(v float64, u *gunim.UI) gunim.Intent {
 		p.pick(p.h, p.s, p.v, float32(v/100), Quick.Get(u.Theme()), u)
 		p.commit(u)
-		if !p.alpNum.Dragging() {
-			p.close(u)
-		}
 		return nil
 	}
 	// Escape in a field closes the popup the picker is in, as it does
@@ -232,7 +234,20 @@ func NewColorPicker(c color.NRGBA) *ColorPicker {
 		p.close(u)
 		return true
 	}
-	p.hex.Keys, p.alpNum.Keys = escape, escape
+	p.hex.Keys = escape
+	p.alpNum.Keys = func(e input.KeyPress, u *gunim.UI) bool {
+		if escape(e, u) {
+			return true
+		}
+		if e.Mods != 0 || (e.Key != input.KeyEnter && e.Key != input.KeyKPEnter) {
+			return false
+		}
+		p.alpNum.settle(u)
+		p.pick(p.h, p.s, p.v, float32(p.alpNum.Value()/100), Quick.Get(u.Theme()), u)
+		p.commit(u)
+		p.close(u)
+		return true
+	}
 	p.SetValue(c, nil)
 	return p
 }
@@ -419,7 +434,7 @@ func (p *ColorPicker) Paint(pt *paint.Painter, _ gunim.Frame, _ geom.Size, kids 
 // Access implements [gunim.Accessible]: a group named by its label,
 // with the colour in hex as its value.
 func (p *ColorPicker) Access() access.Info {
-	return access.Info{Role: access.RoleGroup, Name: p.Label, Value: theme.Hex(p.Value())}
+	return access.Info{Role: access.RoleGroup, Name: p.Label, Value: hexUpper(p.Value())}
 }
 
 // Handle implements [gunim.Handler]: in a popup a [ColorButton] opened,
@@ -779,15 +794,28 @@ func (q *pickSwatch) Handle(e input.Event, u *gunim.UI) bool {
 	return true
 }
 
-// restore brings back the colour the picker started with.
+// changed reports whether the colour picked differs from the old one,
+// so the swatch shows the old one and can bring it back.
+func (q *pickSwatch) changed() bool { return q.p.Value() != q.p.was }
+
+// Focusable implements [gunim.Focusable]: the swatch is a Tab stop only
+// while it shows the old colour.
+func (q *pickSwatch) Focusable() bool { return !q.Disabled && q.changed() }
+
+// restore brings back the colour the picker started with. The keyboard,
+// if it was on the swatch, goes on to the hex field, as the swatch is a
+// Tab stop no more.
 func (q *pickSwatch) restore(u *gunim.UI) {
 	p := q.p
-	if p.Value() == p.was {
+	if !q.changed() {
 		return
 	}
 	u.Cue(gunim.CuePress, q)
 	p.setColor(p.was, Quick.Get(u.Theme()), true, u)
 	p.commit(u)
+	if u.HasFocus(q) {
+		u.Focus(p.hex)
+	}
 }
 
 // Layout implements [gunim.Node]. The old colour slides in on Quick once
@@ -837,13 +865,17 @@ func (q *pickSwatch) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 
 // Access implements [gunim.Accessible].
 func (q *pickSwatch) Access() access.Info {
+	if !q.changed() {
+		// One colour, and nothing to bring back.
+		return access.Info{Role: access.RoleImage, Name: "Colour " + hexUpper(q.p.was)}
+	}
 	return q.accessHeld(access.Info{Role: access.RoleButton, Name: "Back to " + hexUpper(q.p.was),
 		Actions: []string{access.ActionPress}})
 }
 
 // AccessAct implements [gunim.AccessActor].
 func (q *pickSwatch) AccessAct(r access.Request, u *gunim.UI) bool {
-	if r.Action != access.ActionPress {
+	if r.Action != access.ActionPress || !q.changed() {
 		return false
 	}
 	q.restore(u)
@@ -855,7 +887,7 @@ func (q *pickSwatch) AccessAct(r access.Request, u *gunim.UI) bool {
 func paintPickKnob(pt *paint.Painter, th *theme.Live, c geom.Point, fill color.NRGBA, hover float32) {
 	d := ColorPickerKnob.Get(th) + ColorPickerKnobGrow.Get(th)*max(hover, 0)
 	r := geom.Rc(c.X-d/2, c.Y-d/2, d, d)
-	pt.ShadowRRect(r, d/2, paint.Solid(Knob.Get(th)), knobShadow(th))
+	pt.ShadowRRect(r, d/2, paint.Solid(Knob.Get(th)), ColorPickerKnobShadow.Get(th))
 	if w, lit := ColorPickerKnobHaloWidth.Get(th), clamp01(hover); w > 0 && lit > 0.001 {
 		// The halo is a ring round the knob, over its shadow, as CSS's
 		// box-shadow: 0 0 0 w draws one.
@@ -1110,7 +1142,7 @@ func (b *ColorButton) paintHex(pt *paint.Painter, th *theme.Live, box geom.Size)
 // Access implements [gunim.Accessible]: a button with a popup, the
 // colour in hex as its value.
 func (b *ColorButton) Access() access.Info {
-	info := access.Info{Role: access.RoleButton, Name: b.accessName(b.Label), Value: theme.Hex(b.value),
+	info := access.Info{Role: access.RoleButton, Name: b.accessName(b.Label), Value: hexUpper(b.value),
 		State: access.StateExpandable | access.StateHasPopup | b.accessState(), Actions: []string{access.ActionPress}}
 	if b.IsOpen() {
 		info.State |= access.StateExpanded

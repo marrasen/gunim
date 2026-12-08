@@ -3,8 +3,10 @@ package widget
 import (
 	"image/color"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -138,17 +140,77 @@ func TestAPickerKnobTakesItsTokens(t *testing.T) {
 		t.Errorf("the knob's colour is %v across, want 16", got)
 	}
 
-	// Unset, the shadow is KnobShadow's, and a contrast theme casts none.
-	if got := knobShadow(theme.NewLive(Dark())); got.Color != KnobShadow.Default() || got.Blur != 3 {
-		t.Errorf("the default shadow is %+v", got)
+	// The dark and light themes cast it in their knob shadow, and a contrast theme casts none.
+	for _, c := range []struct {
+		th   theme.Theme
+		want color.NRGBA
+	}{{Dark(), color.NRGBA{A: 0x58}}, {Light(), color.NRGBA{A: 0x40}}} {
+		live := theme.NewLive(c.th)
+		if got := ColorPickerKnobShadow.Get(live); got != knobShadowIn(c.want) || got.Color != KnobShadow.Get(live) {
+			t.Errorf("the knob's shadow is %+v, want it in %v", got, c.want)
+		}
 	}
-	hc := theme.NewLive(ForLook(Dark(), gunim.SystemLook{Contrast: &gunim.ContrastColors{Window: color.NRGBA{A: 0xff},
-		WindowText: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, Highlight: color.NRGBA{R: 0xff, G: 0xff, A: 0xff}}}))
-	if got := knobShadow(hc); got.Color.A != 0 {
+	hc := theme.NewLive(ForLook(Dark(), contrastLook))
+	if got := ColorPickerKnobShadow.Get(hc); got.Color.A != 0 {
 		t.Errorf("a contrast theme's knob casts %+v", got)
 	}
 	if got := quietOr(ColorPickerKnobHalo, hc, Ink.Get(hc), knobHalo); got != (color.NRGBA{R: 0xff, G: 0xff, A: 0xff}) {
 		t.Errorf("a contrast theme's halo is %v, want the highlight", got)
+	}
+}
+
+// contrastLook is a system look with a contrast theme of black, white and yellow.
+var contrastLook = gunim.SystemLook{Contrast: &gunim.ContrastColors{Window: color.NRGBA{A: 0xff},
+	WindowText: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, Highlight: color.NRGBA{R: 0xff, G: 0xff, A: 0xff}}}
+
+// The knob's shadow glides on every frame of a switch into a contrast theme and back out, and of a switch to a
+// theme that sets colorpicker.knob.shadow, at zooms 1 and 1.5: its colour, blur and offset each move by less than
+// a third of the way on any frame, and land on the theme's values.
+func TestAPickerKnobsShadowGlidesThroughASwitch(t *testing.T) {
+	own := paint.Shadow{Offset: geom.Pt(0, 3), Blur: 8, Spread: 2, Color: color.NRGBA{A: 0x90}}
+	for _, zoom := range []float32{1, 1.5} {
+		p := NewColorPicker(color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0xff})
+		w, run := stage(t, &frame{child: offAt(p), size: geom.Sz(240, 340)})
+		w.Offscreen().SetZoom(zoom)
+		u := stageUI(t, w, run)
+		run(30)
+		scale := w.Offscreen().Scale()
+		steps := []struct {
+			th   theme.Theme
+			want paint.Shadow
+		}{
+			{ForLook(Dark(), contrastLook), knobShadowIn(color.NRGBA{})},
+			{Dark(), knobShadowIn(color.NRGBA{A: 0x58})},
+			{Dark().With(theme.Set(ColorPickerKnobShadow, own)), own},
+			{Light(), knobShadowIn(color.NRGBA{A: 0x40})},
+		}
+		knob, _ := stripKnob(t, w.Offscreen().Ops(), u, p.hueBar, scale)
+		was := knob.Shadow
+		for i, step := range steps {
+			u.UseTheme(step.th)
+			moved := 0
+			for frame := range 90 {
+				run(1)
+				knob, _ := stripKnob(t, w.Offscreen().Ops(), u, p.hueBar, scale)
+				sh := knob.Shadow
+				if d := abs(int(sh.Color.A) - int(was.Color.A)); d > 0x30 {
+					t.Fatalf("zoom %v, switch %d, frame %d: the shadow's alpha jumps from %#x to %#x", zoom, i, frame, was.Color.A, sh.Color.A)
+				}
+				if abs32(sh.Blur-was.Blur) > 2 || abs32(sh.Offset.Y-was.Offset.Y) > 1 || abs32(sh.Spread-was.Spread) > 1 {
+					t.Fatalf("zoom %v, switch %d, frame %d: the shadow jumps from %+v to %+v", zoom, i, frame, was, sh)
+				}
+				if sh != was {
+					moved++
+				}
+				was = sh
+			}
+			if was != step.want {
+				t.Fatalf("zoom %v, switch %d: the shadow lands on %+v, want %+v", zoom, i, was, step.want)
+			}
+			if moved < 3 {
+				t.Errorf("zoom %v, switch %d: the shadow moved on %d frames, want it to glide", zoom, i, moved)
+			}
+		}
 	}
 }
 
@@ -428,5 +490,125 @@ func TestAFieldsPrefixStandsBeforeItsText(t *testing.T) {
 	run(2)
 	if pre.caret != 0 {
 		t.Fatalf("a click on the prefix puts the caret at %d", pre.caret)
+	}
+}
+
+// In a popup, letting go of a drag on the opacity field and a screen reader setting it commit and leave the popup
+// open. Enter commits and closes it.
+func TestThePickersOpacityFieldClosesThePopupOnlyOnEnter(t *testing.T) {
+	p, w, run, _, committed := pickerStage(t, color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0x80})
+	closes := 0
+	p.done = func(*gunim.UI) { closes++ }
+	u := stageUI(t, w, run)
+	if p.alpNum.Value() != 50 {
+		t.Fatalf("the opacity field starts at %v", p.alpNum.Value())
+	}
+	r, _ := u.Bounds(p.alpNum)
+	c := r.Center()
+	pressDrag(w, run, c, c.Add(geom.Pt(0, -10)), c.Add(geom.Pt(0, -20)), c.Add(geom.Pt(0, -30)))
+	w.Input(input.PointerUp{Pos: c.Add(geom.Pt(0, -30)), Button: input.ButtonPrimary, Time: time.Now()})
+	run(2)
+	if p.alpNum.Value() <= 50 || len(*committed) != 1 {
+		t.Fatalf("a drag up leaves the field at %v with %d commits", p.alpNum.Value(), len(*committed))
+	}
+	if closes != 0 {
+		t.Fatal("letting go of a drag on the opacity field closes the popup")
+	}
+	if !p.alpNum.AccessAct(access.Request{SetValue: true, Value: 70}, u) || p.Value().A != 0xb3 || len(*committed) != 2 {
+		t.Fatalf("a screen reader's 70 gives alpha %#x and %d commits", p.Value().A, len(*committed))
+	}
+	if closes != 0 {
+		t.Fatal("a screen reader setting the opacity closes the popup")
+	}
+	u.Focus(p.alpNum)
+	p.alpNum.SetText("", u)
+	w.Input(input.TextInput{Text: "60"})
+	run(1)
+	key(w, run, input.KeyEnter, 0)
+	if closes != 1 || p.Value().A != 0x99 || len(*committed) != 3 {
+		t.Fatalf("Enter after 60 closes %d times, gives alpha %#x and %d commits", closes, p.Value().A, len(*committed))
+	}
+}
+
+// A number typed with more places than the field writes is held to them as it is committed, so the value is the
+// one the field shows.
+func TestANumberFieldCommitsTheValueItShows(t *testing.T) {
+	n := NewNumberField(0, 100)
+	var heard float64
+	n.OnCommit = func(v float64, _ *gunim.UI) gunim.Intent { heard = v; return nil }
+	w, run := stage(t, &frame{child: Column(n), size: geom.Sz(200, 60)})
+	u := stageUI(t, w, run)
+	u.Focus(n)
+	n.SetText("", u)
+	w.Input(input.TextInput{Text: "50.5"})
+	run(1)
+	key(w, run, input.KeyEnter, 0)
+	if n.Value() != 51 || heard != 51 || n.Text() != "51" {
+		t.Fatalf("50.5 committed gives %v, heard %v, written %q; want 51", n.Value(), heard, n.Text())
+	}
+}
+
+// A "#" typed or pasted into the hex field goes, since the field writes its own.
+func TestThePickersHexFieldDropsATypedHash(t *testing.T) {
+	p, w, run, _, _ := pickerStage(t, color.NRGBA{R: 0x11, G: 0x22, B: 0x33, A: 0xff})
+	u := stageUI(t, w, run)
+	u.Focus(p.hex)
+	p.hex.SetText("", u)
+	w.Input(input.TextInput{Text: "#5B8CFF"})
+	run(1)
+	if p.hex.Text() != "5B8CFF" || p.Value() != (color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0xff}) {
+		t.Fatalf("pasting #5B8CFF leaves %q and picks %v", p.hex.Text(), p.Value())
+	}
+}
+
+// The swatch takes the keyboard and a screen reader's press only while it shows the old colour. Bringing the old
+// colour back by the keyboard moves the keyboard on to the hex field.
+func TestThePickersSwatchIsAStopOnlyWhileItShowsTheOldColour(t *testing.T) {
+	p, w, run, _, _ := pickerStage(t, color.NRGBA{R: 0xff, A: 0xff})
+	u := stageUI(t, w, run)
+	if p.swatch.Focusable() {
+		t.Fatal("an unchanged swatch takes the keyboard")
+	}
+	if a := p.swatch.Access(); a.Role == access.RoleButton || len(a.Actions) > 0 || a.Name != "Colour #FF0000" {
+		t.Fatalf("an unchanged swatch says %+v", a)
+	}
+	if p.swatch.AccessAct(access.Request{Action: access.ActionPress}, u) {
+		t.Fatal("an unchanged swatch takes a screen reader's press")
+	}
+	u.Focus(p.hueBar)
+	key(w, run, input.KeyTab, 0)
+	key(w, run, input.KeyTab, 0)
+	if u.Focused() != gunim.Node(p.hex) {
+		t.Fatalf("Tab past the strips lands on %T, want the hex field", u.Focused())
+	}
+	u.Focus(p.plane)
+	key(w, run, input.KeyLeft, input.ModShift)
+	if !p.swatch.Focusable() || p.swatch.Access().Name != "Back to #FF0000" {
+		t.Fatalf("a changed swatch takes the keyboard %v, and says %q", p.swatch.Focusable(), p.swatch.Access().Name)
+	}
+	u.Focus(p.swatch)
+	key(w, run, input.KeySpace, 0)
+	if p.Value() != p.Original() || u.Focused() != gunim.Node(p.hex) {
+		t.Fatalf("Space on the swatch gives %v and leaves the keyboard on %T", p.Value(), u.Focused())
+	}
+}
+
+// A screen reader hears the colour in upper case: the picker, its hex field with the "#", and a colour button.
+func TestAScreenReaderHearsTheHexInUpperCase(t *testing.T) {
+	c := color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0x80}
+	p := NewColorPicker(c)
+	if got := p.Access().Value; got != "#5B8CFF80" {
+		t.Errorf("the picker says %q", got)
+	}
+	if got := p.hex.Access().Value; got != "#5B8CFF" {
+		t.Errorf("the hex field says %q", got)
+	}
+	if got := NewColorButton(c).Access().Value; got != "#5B8CFF80" {
+		t.Errorf("the button says %q", got)
+	}
+	f := NewTextField()
+	f.Prefix = "$"
+	if got := f.Access().Value; got != "" {
+		t.Errorf("an empty field with a prefix says %q", got)
 	}
 }

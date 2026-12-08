@@ -41,7 +41,8 @@ type TextField struct {
 	// Icon shows at the start of the field in the placeholder's colour, such as icon.Search.
 	Icon *icon.Icon
 	// Prefix is written before the text in the placeholder's colour, such as the "#" before a colour in hex. It stays
-	// apart from what the user types: the caret keeps to the text, and Text holds the text alone.
+	// apart from what the user types: the caret keeps to the text, and Text holds the text alone. It stands at the
+	// field's start whatever Align says. A screen reader hears it before the text.
 	Prefix string
 	// Clearable shows an X at the end while the field has text. Clicking it or pressing Escape empties the field.
 	Clearable bool
@@ -159,6 +160,8 @@ type TextField struct {
 	phRun, ghostRun, unitRun shapedText
 	// prefixRun is Prefix, shaped once.
 	prefixRun shapedText
+	// keysAsked says a number field built on the field has asked Keys about the key it handles now.
+	keysAsked bool
 
 	// size is the field's size at its last layout, and lead and trail the room before and after the text. trailAt
 	// glides to trail, so text that Align puts against the end or in the middle glides as parts after it, such as
@@ -307,7 +310,7 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 	if _, lost := e.(input.FocusLost); t.Disabled && !lost {
 		return t.handleDisabled(e, u, nil)
 	}
-	if k, ok := e.(input.KeyPress); ok && t.Keys != nil && t.Keys(k, u) {
+	if k, ok := e.(input.KeyPress); ok && t.Keys != nil && !t.keysAsked && t.Keys(k, u) {
 		return true
 	}
 	_, away := e.(input.WindowFocusLost)
