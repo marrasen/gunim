@@ -18,6 +18,7 @@ var (
 	cWin        = hex("#111318")
 	cPanel      = hex("#1a1d24")
 	cRaised     = hex("#20242d")
+	cHover      = hex("#262a34")
 	cField      = hex("#0f1115")
 	cLine       = hex("#262a33")
 	cLineStrong = hex("#323844")
@@ -67,7 +68,11 @@ func appTheme() theme.Theme {
 		// List and Reorder.
 		theme.Set(widget.ListSpacing, 2),
 		theme.Set(widget.RowRadius, 7),
-		theme.Set(widget.ListSelected, cAccentSoft),
+		theme.Set(widget.RowHover, cRowHover),
+		theme.Set(widget.RowCursor, cFocus),
+		theme.Set(widget.ReorderLift, cHover),
+		theme.Set(widget.ReorderLiftEdge, cLineStrong),
+		theme.Set(widget.ReorderSlot, cLine),
 
 		// Table. The header's tokens are shared with DataGrid, and the rows' with every view of rows.
 		theme.Set(widget.TableRowHeight, 29),
@@ -99,9 +104,6 @@ func appTheme() theme.Theme {
 		theme.Set(widget.TileGap, 8),
 		theme.Set(widget.TilePadding, 0),
 		theme.Set(widget.TileRadius, 9),
-		theme.Set(widget.TileHover, cRowHover),
-		theme.Set(widget.TileSelected, cAccentSoft),
-		theme.Set(widget.TileCursor, cFocus),
 
 		// Histogram.
 		theme.Set(widget.HistogramFill, cField),
