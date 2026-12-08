@@ -232,6 +232,9 @@ func (a *atspi) publish(aw *atspiWindow, t *access.Tree) {
 			if o.Value != n.Value {
 				a.emit(p, "Object.PropertyChange", "accessible-value", 0, dbus.MakeVariant(n.Value))
 			}
+		} else if n.Role == access.RoleAlert {
+			// An alert is read as it appears: a screen reader presents an alert that starts showing.
+			a.emit(aw.path(n.ID), "Object.StateChanged", "showing", 1, dbus.MakeVariant(int32(0)))
 		}
 		for _, k := range n.Children {
 			diff(k)

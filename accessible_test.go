@@ -83,3 +83,83 @@ func TestEveryPartOfAGreatManyHasItsOwnID(t *testing.T) {
 		t.Fatalf("a press on part %d reached part %d", want, m.pushed)
 	}
 }
+
+// says is a node that says info, round the nodes in kids.
+type says struct {
+	info access.Info
+	kids []Node
+}
+
+func (s *says) Children() []Node                                    { return s.kids }
+func (s *says) Layout(c Constraints, _ Frame, k Children) geom.Size { return layKids(c, k) }
+func (s *says) Paint(p *paint.Painter, _ Frame, _ geom.Size, k Children) {
+	for i := range k.Len() {
+		k.At(i).Paint(p)
+	}
+}
+func (s *says) Access() access.Info { return s.info }
+
+// layKids lays out each child in c's largest size, and takes it.
+func layKids(c Constraints, kids Children) geom.Size {
+	for i := range kids.Len() {
+		kids.At(i).Layout(Tight(c.Max))
+	}
+	return c.Max
+}
+
+// A node that says it is a leaf reads with its parts and none of the nodes inside it, and one that says nothing and
+// is a leaf leaves out everything inside it; a node that only says nothing hands its children to the node above.
+func TestALeafLeavesOutTheNodesInsideIt(t *testing.T) {
+	image := func(name string) Node { return &says{info: access.Info{Role: access.RoleImage, Name: name}} }
+	menu := &says{info: access.Info{Role: access.RoleMenu, Leaf: true,
+		Parts: []access.Info{{Role: access.RoleMenuItem, Name: "Anna"}}}, kids: []Node{image("Anna")}}
+	hidden := &says{info: access.Info{Role: access.RoleNone, Leaf: true}, kids: []Node{image("Erik")}}
+	through := &says{info: access.Info{Role: access.RoleNone}, kids: []Node{image("Sara")}}
+	w := newTestWindow()
+	w.ui.Insert(w.ui.Root(), &says{info: access.Info{Role: access.RoleGroup, Name: "All"},
+		kids: []Node{menu, hidden, through}})
+	w.Offscreen().ListenForAccess()
+	run(w, 2)
+	var all *access.Node
+	var walk func(n *access.Node)
+	walk = func(n *access.Node) {
+		if n.Name == "All" {
+			all = n
+		}
+		for _, k := range n.Children {
+			walk(k)
+		}
+	}
+	walk(w.Offscreen().AccessTree().Root)
+	if all == nil || len(all.Children) != 2 {
+		t.Fatalf("the group holds %+v, want the menu and Sara's image", all)
+	}
+	m, sara := all.Children[0], all.Children[1]
+	if m.Role != access.RoleMenu || len(m.Children) != 1 || m.Children[0].Role != access.RoleMenuItem {
+		t.Fatalf("the menu holds %+v, want its item alone", m.Children)
+	}
+	if sara.Role != access.RoleImage || sara.Name != "Sara" {
+		t.Fatalf("the node saying nothing handed up %+v, want Sara's image", sara)
+	}
+}
+
+// takes is a node that takes the keyboard and says info.
+type takes struct{ says }
+
+func (*takes) Focusable() bool { return true }
+
+// The focus on a node the tree leaves out, inside a leaf, is on the leaf, the nearest node round it in the tree.
+func TestTheFocusInsideALeafIsOnTheLeaf(t *testing.T) {
+	field := &takes{says{info: access.Info{Role: access.RoleTextField, Name: "Search"}}}
+	leaf := &says{info: access.Info{Role: access.RoleMenu, Name: "People", Leaf: true}, kids: []Node{field}}
+	w := newTestWindow()
+	w.ui.Insert(w.ui.Root(), leaf)
+	w.Offscreen().ListenForAccess()
+	run(w, 2)
+	w.ui.Focus(field)
+	run(w, 2)
+	tree := w.Offscreen().AccessTree()
+	if tree.Focus == nil || tree.Focus.Name != "People" || !tree.Focus.Focused {
+		t.Fatalf("the focus is on %+v, want the menu round the field", tree.Focus)
+	}
+}

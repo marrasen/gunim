@@ -74,7 +74,8 @@ const (
 // [PinKeyPressed] and glows under the finger; inside something that scrolls, it waits to light as every control
 // does. The delete key is a plain icon until it is held. [PinPad.SetWaiting] shakes the row of dots, for a wrong
 // PIN, and shows the wait in their place in the red of an error, [PinWaitInk]: a ring that drains, and
-// [PinWaitWords], "Wrong PIN. Try again in 3 s", counting down. The pad takes no digits until the wait is over.
+// [PinWaitWords], "Wrong PIN. Try again in 3 s", counting down. The pad takes no digits until the wait is over. A
+// screen reader hears the wait as it starts, as an alert, and the time left in the pad's description.
 //
 // The digits live in one array as long as the PIN, made once, and are wiped in place as they are deleted, cleared
 // or handed over, so no copy of them is left behind in memory the pad let go of.
@@ -104,7 +105,7 @@ type PinPad struct {
 	// deleteName is the delete key's name for a screen reader, in the theme of the last layout.
 	deleteName string
 	waitText   shapedText
-	// waitFormat is PinWaitWords in the theme of the last frame painted.
+	// waitFormat is PinWaitWords in the theme of the last layout.
 	waitFormat string
 	// dots fill from 0 to 1 as a digit is typed; lit lights each key while it is pressed.
 	dots []*anim.Float
@@ -409,7 +410,7 @@ func (p *PinPad) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	}
 	p.follow(th)
 	p.fit()
-	p.deleteName = PinDelete.Get(th)
+	p.deleteName, p.waitFormat = PinDelete.Get(th), PinWaitWords.Get(th)
 	gap, least, want := PinKeyGap.Get(th), PinKeyLeast.Get(th), PinKeySize.Get(th)
 	row := PinDotRow.Get(th)
 	h := want
@@ -559,6 +560,15 @@ func (p *PinPad) waitWords(th *theme.Live) string {
 	return fmt.Sprintf(words, max(left, 1))
 }
 
+// waitStart is PinWaitWords as the wait starts, with all of its seconds, in the theme of the last layout.
+func (p *PinPad) waitStart() string {
+	words := p.waitFormat
+	if words == "" {
+		words = PinWaitWords.Default()
+	}
+	return fmt.Sprintf(words, max(int(math.Ceil(p.span.Seconds())), 1))
+}
+
 // keyName is key i's name for a screen reader.
 func (p *PinPad) keyName(i int) string {
 	switch i {
@@ -593,6 +603,11 @@ func (p *PinPad) Access() access.Info {
 			k.State = access.StateDisabled
 		}
 		info.Parts = append(info.Parts, k)
+	}
+	if p.waiting {
+		// The wait is an alert, after the keys, read once as it appears: its words say the whole wait, and stay
+		// still as the description counts down.
+		info.Parts = append(info.Parts, access.Info{Role: access.RoleAlert, Name: p.waitStart(), Bounds: p.dotRow})
 	}
 	return p.accessHeld(info)
 }
