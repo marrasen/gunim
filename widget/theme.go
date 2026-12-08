@@ -117,6 +117,11 @@ var (
 	// ButtonIconHover colours a plain button's icon under the pointer, held, or while its menu shows. Unset, it is
 	// the label's ink.
 	ButtonIconHover = theme.Foreground("button.icon.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// ButtonDangerIcon colours the icon of a [ButtonDanger] button that shows an icon alone and no fill at rest, as a
+	// danger [IconButton] does, while it rests. Under the pointer the button fills with [ButtonDangerHover], and the
+	// icon glides to [ButtonStrongInk] on it, as on a filled danger button. Unset, it is [ButtonQuietInk], the red a
+	// theme draws danger's words in on its own grounds.
+	ButtonDangerIcon = theme.Foreground("button.danger.icon", color.NRGBA{R: 0xef, G: 0x6b, B: 0x62, A: 0xff})
 	// ButtonActiveInk colours the label, the icon and the chevron of a button with Active set. Unset, it is [Accent]
 	// taken toward [Ink] as little as reads at 4.5:1 on the active fill and its hover, over the window's, a card's, a
 	// toolbar's, a panel's and a dialog's fill. The default is what the dark theme draws so.
@@ -173,6 +178,10 @@ var (
 	DialogBodyGap = theme.Length("dialog.body.gap", 6)
 	// DialogProblemIcon is the size of the alert icon before what stands in the way of confirming a dialog.
 	DialogProblemIcon = theme.Length("dialog.problem.icon", 14)
+	// DialogProblemSize is the size of the words that say what stands in the way of confirming a dialog, a little
+	// under the body's, so the form above them leads. Unset, it is [FieldErrorSize], the size a
+	// field's own problem shows at.
+	DialogProblemSize = theme.FontSize("dialog.problem.size", 0)
 	// DialogGrow is the scale a dialog grows from as it arrives, and shrinks to as it goes.
 	DialogGrow  = theme.Number("dialog.grow", 0.94)
 	DialogWidth = theme.Length("dialog.width", 420)
@@ -477,7 +486,10 @@ var (
 	// ScrollbarTrack is the strip under the thumb while the pointer is on the bar: ScrollbarGrabWidth wide, with
 	// ScrollbarInset either side of the thumb, down the view's whole height.
 	ScrollbarTrack = theme.Color("scroll.bar.track", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c})
-	ScrollbarWidth = theme.Length("scroll.bar.width", 6)
+	// ScrollbarTrackEdge is a 1 px line down the track's inner side, toward the content, as CSS's box-shadow: inset
+	// 1px 0 0 draws it. It comes and goes with the track. Clear, the default, draws none.
+	ScrollbarTrackEdge = theme.Color("scroll.bar.track.edge", color.NRGBA{})
+	ScrollbarWidth     = theme.Length("scroll.bar.width", 6)
 	// ScrollbarGrabWidth is how wide the bar grows while the pointer is
 	// on it.
 	ScrollbarGrabWidth = theme.Length("scroll.bar.grab.width", 10)

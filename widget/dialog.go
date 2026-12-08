@@ -182,6 +182,10 @@ type Dialog struct {
 	slots map[*Button]*dialogButton
 }
 
+// dialogProblemSize is the size of the words under a dialog's body: [DialogProblemSize] where a theme sets it, and
+// else [FieldErrorSize].
+var dialogProblemSize = DialogProblemSize.Or(FieldErrorSize)
+
 // dialogStep is how far an arrow key with Alt moves the panel, in
 // logical pixels.
 const dialogStep = 24
@@ -192,7 +196,7 @@ func NewDialog(title string) *Dialog {
 	d := &Dialog{Title: title, in: anim.NewFloat(0), shake: anim.NewFloat(0), problemIn: anim.NewFloat(0), problemRoom: anim.NewFloat(0),
 		moveX: anim.NewFloat(0), moveY: anim.NewFloat(0)}
 	d.problem = NewLabel("")
-	d.problem.Color = DialogProblem
+	d.problem.Color, d.problem.Size = DialogProblem, dialogProblemSize
 	d.head = newPanelHead(func(u *gunim.UI) gunim.Intent {
 		d.dismiss(u)
 		return nil
