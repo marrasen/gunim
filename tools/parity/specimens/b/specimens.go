@@ -435,7 +435,8 @@ func dropSpecimen() specimen {
 	}
 	// A drag rests on the middle zone; then, in a second shot, on the third, which refuses it.
 	return specimen{name: "dropzone", w: 760, h: 240, build: build, phases: []phase{
-		{input: []input.Event{down(380, 236), move(380, 226), move(380, 180), move(379, 130), move(380, 128)}},
+		// The strip runs from 212 to 220, under the zones; the drag starts there, below them.
+		{input: []input.Event{down(380, 216), move(380, 232), move(380, 180), move(379, 130), move(380, 128)}},
 		{input: []input.Event{move(500, 128), move(624, 130), move(625, 128)}, keep: geom.Rc(502, 30, 258, 210)},
 	}}
 }
@@ -466,7 +467,7 @@ func histogramSpecimen() specimen {
 	h := widget.NewHistogram()
 	empty := widget.NewHistogram()
 	{
-		no := weighted(label("No photo", widget.Ink), widget.MediumFont)
+		no := weighted(label("No photo", inkSoft), widget.MediumFont)
 		hint := small("Open a photo to see its levels.", inkQuiet)
 		f := widget.Column(glyph(icon.ImageOff, 24, inkQuiet), no, hint)
 		f.Gap, f.Cross = theme.Fixed[float32](6), widget.CrossCenter
@@ -476,7 +477,13 @@ func histogramSpecimen() specimen {
 		head := spread(8, weighted(label("Histogram", widget.Ink), widget.BoldFont), small("ISO 200 · f/2.8 · 1/250", inkQuiet))
 		root := sheet(
 			cell("Photo", card(col(8, head, h), 320, 0, 12)),
-			cell("Empty", card(empty, 220, 146, 12)),
+			// The empty histogram is the card itself, as the HTML's empty state is a bare card.
+			cell("Empty", widget.NewThemed(widget.NewSized(empty, 220, 146), theme.Make("specimen.histogram.empty",
+				theme.Set(widget.HistogramFill, cPanel),
+				theme.Set(widget.HistogramEdge, cLine),
+				theme.Set(widget.HistogramRadius, 10),
+				theme.Set(widget.HistogramHeight, 146),
+			))),
 		)
 		return root, func(u *gunim.UI) { h.SetCounts(counts(), u) }
 	}
@@ -536,7 +543,8 @@ func scrollSpecimen() specimen {
 		for i, n := range names {
 			num := weighted(label(twoDigits(i+1), widget.Ink), widget.MediumFont)
 			b := widget.NewBox(row(8, num, label(n, inkSoft)))
-			b.Height, b.Edge, b.Sides = 31, line, widget.EdgeBottom
+			// 30 px tall, its rule inside, as CSS's border-box draws the HTML's.
+			b.Height, b.Edge, b.Sides = 30, line, widget.EdgeBottom
 			b.Padding, b.Align = pad(0, 14, 1, 14), widget.AtLeft
 			lines = append(lines, b)
 		}
@@ -546,8 +554,8 @@ func scrollSpecimen() specimen {
 	build := func() (gunim.Node, func(*gunim.UI)) {
 		root := sheet(cell("Bar at rest", card(rest, 260, 236, 0)), cell("Bar on hover", card(hot, 260, 236, 0)))
 		return root, func(*gunim.UI) {
-			rest.ScrollTo(62, anim.Snappy)
-			hot.ScrollTo(62, anim.Snappy)
+			rest.ScrollTo(60, anim.Snappy)
+			hot.ScrollTo(60, anim.Snappy)
 		}
 	}
 	// The pointer rests on the second view's bar, by its right edge.

@@ -62,7 +62,14 @@ func small(s string, ink theme.Token[color.NRGBA]) *widget.Label {
 	return l
 }
 
-// errored is n with the red ring an app gives a field whose value is wrong, and the reason under it.
+// problem is f with its Problem set to why: a red edge, an alert at its end, and why under it.
+func problem(f *widget.TextField, why string) *widget.TextField {
+	f.Problem = why
+	return f
+}
+
+// errored is n with the red ring an app gives a field whose value is wrong, and the reason under it, for a number
+// field, whose HTML shows no alert.
 func errored(n gunim.Node, why string) gunim.Node {
 	return col(6, scoped(n, "specimen.error", theme.Set(widget.FieldBorder, cRed)), small(why, inkRed))
 }
@@ -113,7 +120,9 @@ func fieldSpecimen() specimen {
 			return wide(f, fw)
 		}},
 		{caption: "Error", build: func() gunim.Node {
-			return wide(errored(field("anna@", "Email"), "Enter a whole address."), fw)
+			f := field("anna@", "Email")
+			f.Problem = "Enter a whole address."
+			return wide(f, fw)
 		}},
 		{caption: "Icon and clear", build: func() gunim.Node {
 			f := field("pair", "Search shares")
@@ -145,7 +154,7 @@ func fieldSpecimen() specimen {
 // number is a field of milliseconds holding 48.
 func number() *widget.NumberField {
 	n := widget.NewNumberField(0, 100)
-	n.Suffix = " ms"
+	n.Suffix, n.Steppers = " ms", true
 	n.SetValue(48, nil)
 	return n
 }
@@ -164,7 +173,7 @@ func numberSpecimen() specimen {
 		}},
 		{caption: "Error", build: func() gunim.Node {
 			n := widget.NewNumberField(0, 100)
-			n.Suffix = " ms"
+			n.Suffix, n.Steppers = " ms", true
 			n.SetText("250 ms", nil)
 			return wide(errored(n, "0 to 100 ms."), 148)
 		}},
@@ -220,7 +229,9 @@ func completeSpecimen() specimen {
 				if err := typed(d, o); err != nil {
 					return err
 				}
-				time.Sleep(d.settle)
+				if err := d.idle(); err != nil {
+					return err
+				}
 				return d.hover(o.Add(geom.Pt(120, 70)))
 			}},
 	}, 2, 430, 300, 0)
@@ -266,7 +277,21 @@ func fileGrid() gunim.Node {
 		return nil
 	}
 	g.SetRows(len(files), nil)
-	return widget.NewSized(g, 400, 236)
+	// The HTML's table: 32 px rows and header on the panel's fill, 12 px in from the sides, a 10 px round corner,
+	// and the accent's 1 px ring while it has the keyboard. The header's type and the icon gap are the app's.
+	return scoped(widget.NewSized(g, 400, 236), "specimen.typeahead",
+		theme.Set(widget.GridRowHeight, 32),
+		theme.Set(widget.GridTextSize, 13),
+		theme.Set(widget.GridCellPadding, 12),
+		theme.Set(widget.TableHeaderHeight, 32),
+		theme.Set(widget.TableHeaderFill, cPanel),
+		theme.Set(widget.TableHeaderRule, cLine),
+		theme.Set(widget.TableHeader, cInk3),
+		theme.Set(widget.RowSelect, cAccentSoft),
+		theme.Set(widget.FocusGroupWidth, 1),
+		theme.Set(widget.FocusGroupInk, cAccent),
+		theme.Set(widget.FocusGroupRadius, 10),
+	)
 }
 
 func typeaheadSpecimen() specimen {
@@ -344,7 +369,7 @@ func labelSpecimen() specimen {
 			l.Selectable = true
 			return wide(l, 300)
 		}, act: func(d *driver, o geom.Point) error {
-			if err := d.press(o.Add(geom.Pt(98, 9))); err != nil {
+			if err := d.press(o.Add(geom.Pt(101, 9))); err != nil {
 				return err
 			}
 			if err := d.hover(o.Add(geom.Pt(160, 27))); err != nil {
@@ -399,7 +424,7 @@ func form() gunim.Node {
 	notes.Rows = 3
 	f := widget.NewForm().
 		Add("Name", field("Anna Berg", "Full name")).
-		Add("Email", errored(field("anna@", "name@example.com"), "Enter a whole address.")).
+		Add("Email", problem(field("anna@", "name@example.com"), "Enter a whole address.")).
 		Add("Port", col(6, port, small("Between 1024 and 65535.", inkQuiet))).
 		Add("Relay", widget.NewDropdown([]widget.MenuItem{{Label: "relay.example.com", Icon: icon.Server}})).
 		Add("Notes", notes)
@@ -459,14 +484,18 @@ func keyboardSpecimen() specimen {
 			if err := d.tab(); err != nil {
 				return err
 			}
-			time.Sleep(2 * d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			return d.press(o.Add(geom.Pt(64, 202)))
 		}},
 		{caption: "Shift on", build: keyboard, act: func(d *driver, o geom.Point) error {
 			if err := d.tab(); err != nil {
 				return err
 			}
-			time.Sleep(2 * d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			return d.click(o.Add(geom.Pt(47, 252)))
 		}},
 	}, 2, 650, 386, 0)
@@ -534,19 +563,25 @@ func emojiSpecimen() specimen {
 			if err := open(d, o); err != nil {
 				return err
 			}
-			time.Sleep(d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			// A second move lands once the list has laid out its rows.
 			if err := d.hover(o.Add(geom.Pt(128, 188))); err != nil {
 				return err
 			}
-			time.Sleep(d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			return d.hover(o.Add(geom.Pt(130, 190)))
 		}},
 		{caption: "Searching “heart”", build: emojiOpener, act: func(d *driver, o geom.Point) error {
 			if err := open(d, o); err != nil {
 				return err
 			}
-			time.Sleep(d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			return d.typ("heart")
 		}},
 	}, 2, 450, 540, 0)
@@ -578,7 +613,9 @@ func paletteSpecimen() specimen {
 			if err := open(d, o); err != nil {
 				return err
 			}
-			time.Sleep(d.settle)
+			if err := d.idle(); err != nil {
+				return err
+			}
 			return d.typ("set")
 		}},
 	}, 2, 640, 470, 0)

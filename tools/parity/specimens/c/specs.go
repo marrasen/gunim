@@ -109,9 +109,13 @@ func then(wait time.Duration, acts ...func(d *driver, o geom.Point) error) func(
 // page is a stand-in for an app's page behind a part that covers it: a few lines of text on the window's ground.
 func backdrop(lines ...string) gunim.Node {
 	kids := make([]gunim.Node, 0, 1+len(lines))
-	kids = append(kids, strong("Sharing", 15))
+	title := strong("Sharing", 15)
+	title.LineHeight = 20
+	kids = append(kids, title)
 	for _, l := range lines {
-		kids = append(kids, label(l, inkSoft))
+		line := label(l, inkSoft)
+		line.LineHeight = 18
+		kids = append(kids, line)
 	}
 	b := widget.NewBox(col(8, kids...))
 	b.Padding = theme.Fixed(geom.Uniform(16))
@@ -146,7 +150,9 @@ func dialogSpecimen() specimen {
 			d := widget.NewDialog("Rename share")
 			f := widget.NewTextField()
 			f.SetText("pairing-anna", nil)
-			d.Body = col(6, small("Name", inkSoft), f)
+			// The field the check failed on is edged in red, as the HTML's is; the dialog says why under it.
+			bad := widget.NewThemed(f, theme.Make("specimen.error", theme.Set(widget.FieldBorder, cRed)))
+			d.Body = col(6, small("Name", inkSoft), bad)
 			d.Check = func() string { return "A share named pairing-anna already exists." }
 			d.SetButtons("Rename", "Cancel")
 			return sized(d, dw, dh)
@@ -202,13 +208,18 @@ func sheetSpecimen() specimen {
 			return sized(widget.NewOverlay(backdropWith(s)), sw, sh)
 		}},
 	}, 2, 420, 560, 0)
+	// A sheet shades the whole window; the shot keeps its stage, as the HTML shades only the stage.
+	for i := range cells {
+		cells[i].keep = geom.Rc(16, 40, sw, sh)
+	}
 	return specimen{name: "sheet", w: 840, h: 560, cells: cells}
 }
 
-// backdropWith is the stand-in page with over mounted over it, as an app inserts a sheet over its root.
+// backdropWith is the stand-in page with over mounted over it, as an app inserts a sheet over its root. The sheet's
+// list ends where the sheet does, cut off as the HTML's is, with no fade at its edges.
 func backdropWith(over gunim.Node) gunim.Node {
 	o := widget.NewOverlay(backdrop("Anna Berg joined 2 minutes ago.", "3 windows are shared.", "The relay is in Stockholm."))
-	o.Add(over, widget.AtTopLeft, geom.Point{})
+	o.Add(widget.NewThemed(over, theme.Make("specimen.sheet", theme.Set(widget.ScrollFade, 0))), widget.AtTopLeft, geom.Point{})
 	return o
 }
 
@@ -532,7 +543,8 @@ func menuButtonSpecimen() specimen {
 		{caption: "Disabled", build: mb(func(b *widget.MenuButton) { b.Disabled = true })},
 		{caption: "Active filter", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon, b.Active = "2 kinds", icon.ListFilter, true })},
 		{caption: "Icon only", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon = "", icon.Ellipsis })},
-		{caption: "Open", build: mb(nil), act: clickAt(50, 17)},
+		// Open, with the pointer on "Oldest first", the row the HTML lights.
+		{caption: "Open", build: mb(nil), act: then(150*time.Millisecond, clickAt(50, 17), hoverAt(60, 88), hoverAt(62, 89))},
 	}, 6, 180, 100, 0)
 	cells[6].x, cells[6].y, cells[6].w, cells[6].h = 0, 100, 1080, 240
 	return specimen{name: "menubutton", w: 1080, h: 340, cells: cells}
