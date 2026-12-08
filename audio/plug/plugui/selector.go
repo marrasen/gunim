@@ -177,7 +177,7 @@ func (s *Selector) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 func (s *Selector) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	ink, accent := widget.Ink.Get(th), widget.Accent.Get(th)
-	defer s.grey.faint(p, box)()
+	defer s.grey.faint(p, th, box)()
 	if len(s.cells) > 0 {
 		// The ring runs round the lamps' grid, 6 out from the middle of the lamps at its corners.
 		g := geom.Rect{Min: s.cells[0].Min, Max: s.cells[len(s.cells)-1].Max}

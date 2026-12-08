@@ -340,9 +340,9 @@ func (r *SliderRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	th := f.Theme
 	// The active fill fades as the slider's own layer does, beneath it.
 	dim := min(max(r.Slider.dim.Value(), 0), 1)
-	paintActiveFaded(p, th, box, r.active.Value(), 1-(1-faintOpacity)*dim)
+	paintActiveFaded(p, th, box, r.active.Value(), faintShows(th, dim))
 	kids.At(1).Paint(p)
-	defer Faint(p, box, dim)()
+	defer Faint(p, th, box, dim)()
 	kids.At(0).Paint(p)
 	kids.At(2).Paint(p)
 	off := r.off.Value()

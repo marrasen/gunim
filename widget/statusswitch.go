@@ -46,10 +46,29 @@ var (
 	// the track while the switch is off. It fades out as the switch turns
 	// on. Zero, the default, draws none.
 	StatusSwitchTrackEdge = theme.Length("statusswitch.track.edge", 0)
-	// StatusSwitchBreath is how faint the knob gets as it breathes while
-	// busy, from 0 to 1, and StatusSwitchBreathTime one breath.
-	StatusSwitchBreath     = theme.Length("statusswitch.breath", 0.45)
-	StatusSwitchBreathTime = theme.Length("statusswitch.breath.time", 2)
+	// StatusSwitchKnobOff is the knob's colour while the switch is off.
+	// Unset, it is [Knob] a quarter of the way to [SwitchOff], quieter
+	// than the knob of a switch that is on.
+	StatusSwitchKnobOff = theme.Color("statusswitch.knob.off", color.NRGBA{R: 0xc2, G: 0xc5, B: 0xcd, A: 0xff})
+	// StatusSwitchSpinner is the size of the ring that turns before the
+	// words while busy, StatusSwitchSpinnerWidth its line's width, and
+	// StatusSwitchSpinnerGap the room between it and the words.
+	StatusSwitchSpinner      = theme.Length("statusswitch.spinner", 12)
+	StatusSwitchSpinnerWidth = theme.Length("statusswitch.spinner.width", 1.5)
+	StatusSwitchSpinnerGap   = theme.Length("statusswitch.spinner.gap", 5)
+	// StatusSwitchSpinnerTrack is how much of the state's colour the
+	// ring under the spinner's arc takes, from 0 to 1.
+	StatusSwitchSpinnerTrack = theme.Number("statusswitch.spinner.track", 0.3)
+	// StatusSwitchBusyKnob is how much of the knob shows while busy, from
+	// 0 to 1.
+	StatusSwitchBusyKnob = theme.Number("statusswitch.busy.knob", 0.6)
+)
+
+// statusTurn is how long the busy spinner takes to go round once, and
+// statusArc how much of the ring its arc covers.
+const (
+	statusTurn = 800 * time.Millisecond
+	statusArc  = 0.25
 )
 
 // StatusSwitch says how something is, in words in a rounded chip of the
@@ -59,8 +78,10 @@ var (
 //
 // The knob slides as the state changes, and the chip's colour fades from
 // one state's to the next. A press squashes the knob; under the pointer
-// the chip lightens. While busy, as for something on its way on, the
-// knob breathes.
+// the chip lightens. While busy, as for something on its way on, a
+// small ring turns before the words and the knob dims: the chip widens
+// to make room for the ring as it fades in, and narrows as it fades
+// out. With motion off the ring stands still.
 //
 // A click, or Space or Enter with the keyboard on it, runs OnChange
 // with the state asked for; a key held down asks once. The app sets the
@@ -96,12 +117,24 @@ type StatusSwitch struct {
 	size          geom.Size
 	text          shapedText
 	laid          bool
+	// spin runs from 0 to 1 as the switch turns busy: the spinner fades
+	// in and its room opens. room is the spinner's room with its gap, as
+	// of the last layout, and grew how far the last step widened the chip.
+	spin       *anim.Float
+	room, grew float32
+	// since is when the spinner began to turn, so its turn follows the
+	// frame clock; turns says it turns, painted that the switch was
+	// painted since the last step, and arc holds the spinner's points.
+	since          time.Time
+	turns, painted bool
+	arc            []paint.RibbonPoint
 }
 
 // NewStatusSwitch returns a status switch saying label, off.
 func NewStatusSwitch(label string) *StatusSwitch {
-	s := &StatusSwitch{Control: newControl(), Label: label, knob: anim.NewFloat(0), tone: anim.NewFloat(1)}
-	s.Add(s.knob, s.tone)
+	s := &StatusSwitch{Control: newControl(), Label: label, knob: anim.NewFloat(0), tone: anim.NewFloat(1),
+		spin: anim.NewFloat(0)}
+	s.Add(s.knob, s.tone, s.spin)
 	return s
 }
 
@@ -118,11 +151,13 @@ func (s *StatusSwitch) SetChecked(on bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// Busy reports whether the knob breathes.
+// Busy reports whether the switch shows work under way.
 func (s *StatusSwitch) Busy() bool { return s.busy }
 
-// SetBusy has the knob breathe, as for something on its way, or rest,
-// and sends no intent. u may be nil.
+// SetBusy shows work under way, as for something on its way, with a
+// ring that turns before the words, or ends it, and sends no intent.
+// Once laid out, the ring fades in or out; before, it is there at once.
+// u may be nil.
 func (s *StatusSwitch) SetBusy(busy bool, u *gunim.UI) {
 	if s.busy == busy {
 		return
@@ -130,6 +165,26 @@ func (s *StatusSwitch) SetBusy(busy bool, u *gunim.UI) {
 	s.busy = busy
 	u.Invalidate()
 }
+
+// Step implements [gunim.Animator]: the spinner keeps drawing while it
+// turns and is painted. One out of sight lets the window rest.
+func (s *StatusSwitch) Step(dt time.Duration) bool {
+	turning := s.turns && s.painted
+	if dt > 0 {
+		s.painted = false
+	}
+	was := s.spin.Value()
+	moving := s.Control.Step(dt)
+	s.grew = (s.spin.Value() - was) * s.room
+	return moving || turning
+}
+
+// SizeMoved implements [gunim.SizeMover]: the chip widens as the spinner
+// fades in, and narrows as it fades out.
+func (s *StatusSwitch) SizeMoved() geom.Size { return geom.Sz(s.grew, 0) }
+
+// spinShown is how far the spinner has faded in, from 0 to 1.
+func (s *StatusSwitch) spinShown() float32 { return min(max(s.spin.Value(), 0), 1) }
 
 // Children implements [gunim.Composite]: Extra, when set.
 func (s *StatusSwitch) Children() []gunim.Node {
@@ -171,10 +226,15 @@ func (s *StatusSwitch) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	if s.checked {
 		to = 1
 	}
+	busy := anim.OnOff(s.busy)
 	if !s.laid {
 		s.knob.Jump(to)
+		s.spin.Jump(busy)
 	} else {
 		s.knob.Animate(to, Settle.Get(th))
+		if s.spin.Target() != busy {
+			s.spin.Animate(busy, Settle.Get(th))
+		}
 	}
 	// The colour fades from the last state's to this one's.
 	if ink := s.target(th); !s.inked || ink != s.now {
@@ -188,7 +248,8 @@ func (s *StatusSwitch) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	}
 	s.laid = true
 	pad, gap, tw := StatusSwitchPadding.Get(th), StatusSwitchGap.Get(th), StatusSwitchTrackWidth.Get(th)
-	w := pad + tw + pad
+	s.room = StatusSwitchSpinner.Get(th) + StatusSwitchSpinnerGap.Get(th)
+	w := pad + tw + pad + s.room*s.spinShown()
 	var extra geom.Size
 	if s.Extra != nil {
 		extra = kids.At(0).Layout(gunim.Constraints{Max: geom.Sz(c.Max.W, StatusSwitchHeight.Get(th))})
@@ -218,13 +279,18 @@ func (s *StatusSwitch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kid
 	s.paintRing(p, r, radius, th)
 	pad, gap := StatusSwitchPadding.Get(th), StatusSwitchGap.Get(th)
 	tw, tht := StatusSwitchTrackWidth.Get(th), StatusSwitchTrackHeight.Get(th)
-	x := box.W - pad - tw
+	spin := s.spinShown()
+	room := s.room * spin
+	x, lead := box.W-pad-tw, pad
 	if s.Bare && s.Extra == nil {
-		x = (box.W - tw) / 2
+		lead = (box.W - tw - room) / 2
+		x = lead + room
 	}
+	s.paintSpinner(p, f, geom.Pt(lead+StatusSwitchSpinner.Get(th)/2, box.H/2), ink, spin)
+	lead += room
 	if !s.Bare {
 		run := s.words(th)
-		run.PaintFaded(p, geom.Pt(pad, box.H/2-run.Height()/2), ink, max(x-pad-gap, 0), TextFade.Get(th))
+		run.PaintFaded(p, geom.Pt(lead, box.H/2-run.Height()/2), ink, max(x-lead-gap, 0), TextFade.Get(th))
 	}
 	if s.Extra != nil {
 		kids.At(0).Paint(p)
@@ -246,10 +312,45 @@ func (s *StatusSwitch) fill(ink color.NRGBA, th *theme.Live) color.NRGBA {
 	return ink
 }
 
+// paintSpinner draws the busy spinner centred on c, shown of the way
+// faded in: a faint ring, and over it an arc of the ring in ink that
+// turns once each statusTurn while motion is on. It counts as painted
+// only where the clips round it let it show, so a busy switch scrolled
+// out of sight lets the window rest.
+func (s *StatusSwitch) paintSpinner(p *paint.Painter, f gunim.Frame, c geom.Point, ink color.NRGBA, shown float32) {
+	th := f.Theme
+	d := StatusSwitchSpinner.Get(th)
+	seen, told := p.Visible()
+	s.painted = !told || c.X+d/2 > seen.Min.X && c.X-d/2 < seen.Max.X && c.Y+d/2 > seen.Min.Y && c.Y-d/2 < seen.Max.Y
+	s.turns = shown > 0.001 && theme.Scale.Get(th) > 0
+	if !s.turns {
+		s.since = time.Time{}
+	}
+	if shown <= 0.001 {
+		return
+	}
+	w := StatusSwitchSpinnerWidth.Get(th)
+	r := d/2 - w/2
+	track := paint.Faded(ink, shown*min(max(StatusSwitchSpinnerTrack.Get(th), 0), 1))
+	p.RRectStroke(geom.Rc(c.X-r, c.Y-r, 2*r, 2*r), r, paint.Fill{}, paint.Stroke{Width: w, Color: track})
+	// At rest the arc is centred on the top, as a ring whose top border alone is coloured.
+	turn := float32(-math.Pi * statusArc)
+	if s.turns {
+		if s.since.IsZero() {
+			s.since = f.Now
+		}
+		turn += 2 * math.Pi * float32(f.Now.Sub(s.since)%statusTurn) / float32(statusTurn)
+	}
+	s.arc = arc(s.arc[:0], c, r, w, statusArc, paint.Faded(ink, shown))
+	defer p.Push(paint.Rotate(turn, c))()
+	p.Ribbon(s.arc)
+}
+
 // paintSwitch draws the switch in track, as a [Switch] draws its own:
 // the track the state's colour while on and the switch's off colour
 // while off, edged in the state's colour by [StatusSwitchTrackEdge]; the
-// knob squashed by a press, and breathing while busy.
+// knob squashed by a press, [StatusSwitchKnobOff] while off, and dimmed
+// while busy.
 func (s *StatusSwitch) paintSwitch(p *paint.Painter, f gunim.Frame, track geom.Rect, ink color.NRGBA) {
 	th := f.Theme
 	on := min(max(s.knob.Value(), 0), 1)
@@ -261,17 +362,15 @@ func (s *StatusSwitch) paintSwitch(p *paint.Painter, f gunim.Frame, track geom.R
 	d := h - 2*inset
 	stretch := d * 0.3 * s.squash.Value()
 	kx := track.Min.X + inset + (track.Size().W-2*inset-d-stretch)*on
-	knob := Knob.Get(th)
-	if s.busy {
-		// Breathing, a breath each StatusSwitchBreathTime seconds.
-		period := float64(max(StatusSwitchBreathTime.Get(th), 0.1))
-		phase := math.Mod(float64(f.Now.UnixMilli())/1000, period) / period
-		deep := 1 - float32(math.Abs(1-2*phase))*min(max(StatusSwitchBreath.Get(th), 0), 1)
-		knob.A = uint8(float32(knob.A) * deep)
-		f.RedrawAt(f.Now.Add(time.Second / 30))
-	}
+	knob := anim.Mix(anim.ColorCodec, knobOff(th), Knob.Get(th), on)
+	knob = paint.Faded(knob, 1-(1-min(max(StatusSwitchBusyKnob.Get(th), 0), 1))*s.spinShown())
 	p.ShadowRRect(geom.Rc(kx, track.Min.Y+inset, d+stretch, d), d/2, paint.Solid(knob),
 		paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: KnobShadow.Get(th)})
+}
+
+// knobOff is [StatusSwitchKnobOff], or [Knob] a quarter of the way to [SwitchOff].
+func knobOff(th *theme.Live) color.NRGBA {
+	return StatusSwitchKnobOff.GetOr(th, anim.Mix(anim.ColorCodec, Knob.Get(th), SwitchOff.Get(th), 0.25))
 }
 
 // Handle implements [gunim.Handler]: a click, or Space or Enter with

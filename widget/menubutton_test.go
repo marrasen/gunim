@@ -299,8 +299,8 @@ func TestADisabledButtonFadesOnce(t *testing.T) {
 				}
 			}
 		}
-		if layer < faintOpacity-0.001 || layer > faintOpacity+0.001 || !filled {
-			t.Fatalf("%q disabled shows at %v, want %v, its fill whole %v", b.Label, layer, float32(faintOpacity), filled)
+		if layer < FaintOpacity.Default()-0.001 || layer > FaintOpacity.Default()+0.001 || !filled {
+			t.Fatalf("%q disabled shows at %v, want %v, its fill whole %v", b.Label, layer, float32(FaintOpacity.Default()), filled)
 		}
 	}
 }

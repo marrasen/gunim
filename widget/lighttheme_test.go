@@ -46,6 +46,8 @@ var bothThemes = map[string]bool{
 	"grid.mark.fill": true,
 	// The type-ahead chip's colours, which follow MenuFill, MenuBorder, MenuHint and Ink unless a theme sets them.
 	"typeahead.fill": true, "typeahead.edge": true, "typeahead.hint": true, "typeahead.ink": true,
+	// A status switch's knob while off, which follows Knob and SwitchOff unless a theme sets it.
+	"statusswitch.knob.off": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.

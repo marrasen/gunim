@@ -113,7 +113,7 @@ func (p *Power) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 func (p *Power) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	mid := geom.Pt(box.W/2, box.H/2)
-	defer p.grey.faint(pt, box)()
+	defer p.grey.faint(pt, th, box)()
 	// The ring hugs the lamp, so it stays clear of a section's title beside it.
 	widget.FocusRing(pt, geom.Rc(mid.X-6, mid.Y-6, 12, 12), 6, p.grey.ring(p.ring.Value()), th)
 	defer pt.Push(paint.Scale(1-0.12*p.squash.Value(), mid))()
