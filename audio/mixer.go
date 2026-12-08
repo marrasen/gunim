@@ -86,8 +86,8 @@ type Mixer struct {
 	// news are the voices with news to tell, of an end or a turn: the
 	// teller, a goroutine running while voices play, tells it, as
 	// mixing touches no channel. It is an allocation of its own, which
-	// the teller holds, so news outlives a mixer dropped before it is
-	// told.
+	// the teller holds, so a voice on it keeps the mixer alive until its
+	// news is told.
 	news    *atomic.Pointer[Voice]
 	telling atomic.Bool
 	// closed says Close was called; own is held by a mix, or by Close as it drops the voices.
@@ -1004,8 +1004,8 @@ func (v *Voice) finish() {
 
 // Done is closed when the voice has ended or stopped, a moment after
 // the mixer mixes its end, even where the mixer and the voice are
-// dropped since. A voice still playing when its mixer is dropped is
-// done only at [Mixer.Close].
+// dropped since. A voice still playing when its mixer is dropped
+// without [Mixer.Close] stays open for ever.
 func (v *Voice) Done() <-chan struct{} { return v.done }
 
 // Err returns the error that ended the voice early, if any.
