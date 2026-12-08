@@ -76,7 +76,7 @@ func (c *pollCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	th := f.Theme
 	w := min(cs.Max.W, pollMaxW)
 	inner := w - 2*pollPad
-	c.question = widget.BoldFont.Get(th).Layout(c.p.Question, text.Style{Size: widget.TextSize.Get(th)}, inner)
+	c.question = widget.BoldFont.Get(th).Layout(c.p.Question, f.TextStyle(widget.TextSize.Get(th)), inner)
 	y := pollPad + c.question.Size.H + pollGap
 	for k := range kids.All {
 		k.Layout(gunim.Tight(geom.Sz(inner, pollOptionH)))

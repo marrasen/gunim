@@ -147,7 +147,7 @@ func TestALinksIconGoesAfterItsWords(t *testing.T) {
 	if len(ms) != 1 {
 		t.Fatalf("the link drew %d masks, want its icon", len(ms))
 	}
-	run := l.run(nil)
+	run := l.line(gunim.Frame{Scale: 1}).Lines[0].Run
 	if x, want := ms[0].Rect.Min.X, run.Advance+IconGap.Default(); x != want {
 		t.Fatalf("the icon starts at %v, want %v, after the words", x, want)
 	}

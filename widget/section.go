@@ -239,7 +239,7 @@ func (h *sectionHead) style(f gunim.Frame) text.Style {
 	if size <= 0 {
 		size = TextSize.Get(f.Theme)
 	}
-	return text.Style{Size: size, Scale: f.Scale}
+	return f.TextStyle(size)
 }
 
 // lead is where the title starts: past the padding, the chevron and the gap after it.

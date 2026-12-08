@@ -280,8 +280,10 @@ where it lands. `SetEmpty` gives either one a node to show while it holds nothin
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
 MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
 
-**Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
-round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
+**Text set as a design sets it.** A widget that lays out text starts its `text.Style` from `f.TextStyle(size)`, which
+carries `f.Scale`, so line metrics round to device pixels as Chrome rounds them and the same text steps the same in
+every widget. `Face.LineStep` gives the step for a part drawn beside a line. A test fails on any `text.Style{` written
+out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
 `text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
@@ -396,7 +398,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
   scale 1.75. Spacing is on a grid of 8.
 - **Type.** Inter, built into the program, in four sizes only: `FigureSize` (40) for one big figure on a screen,
   `HeadingSize` (24) for titles, `TextSize` (17) for body text and `CaptionSize` (14) for captions. Titles and
-  figures are semibold (`BoldFont`), everything else regular.
+  figures are semibold (`BoldFont`). The words on controls are medium (`MediumFont`): a button's, a badge's, a
+  check box's and a switch's label, the chosen tab and a PIN's digits. Body text is regular.
 - **Contrast.** Text reads at 4.5:1 or more on what it sits on, a caption too (`CaptionInk`), and an edge that shows
   where a control is, a field's border or a key's, at 3:1 or more. `TestTheTouchKitMeetsItsContrast` checks the
   kit's own, in both themes.
@@ -420,9 +423,13 @@ The kit's own widgets:
 - `Stack` pushes and pops screens. A swipe from the left edge drags the top one off, and lets go on a spring with
   the finger's speed.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
-  are handed over. `SetWaiting` holds it after a wrong PIN.
+  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
+  take `pinpad.key.font`, and Delete is a plain icon until it is held.
 - `Keyboard` is a keyboard on the screen, under the content, for a screen with none of its own. It slides up while a
-  field has the focus, and types into it through the same edits a phone's keyboard makes, through `UI.Type`.
+  field has the focus, and types into it through the same edits a phone's keyboard makes, through `UI.Type`. Shift
+  on is a filled key (`keyboard.shift.fill`, `keyboard.shift.ink`).
+- A key held on either glides to its pressed fill, `pinpad.key.pressed` or `keyboard.key.pressed`. Unset, that is the
+  key's own fill a tenth of the way to `Ink`, so a press reads in a theme whose hover is a shade off its rest.
 - `HoldButton` acts only once held down for a second, for the gravest changes, on top of a PIN. It fills from start
   to end as it is held, and shows a tick once it has acted. A screen reader's press acts at once; the PIN is the
   guard there.

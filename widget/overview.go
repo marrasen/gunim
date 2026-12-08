@@ -8,7 +8,6 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
-	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -190,7 +189,7 @@ func (o *Overview) paintReadout(p *paint.Painter, f gunim.Frame, box geom.Size) 
 		return
 	}
 	th := f.Theme
-	para := o.readoutText.layout(faceIn(Font, th), s, text.Style{Size: TooltipSize.Get(th)}, 0)
+	para := o.readoutText.layout(faceIn(Font, th), s, f.TextStyle(TooltipSize.Get(th)), 0)
 	pad := float32(6)
 	w, h := para.Size.W+2*pad, para.Size.H+2*pad
 	y := (float32(o.hover) + 0.5) * box.H / float32(len(o.Bands))

@@ -890,7 +890,7 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	}
 	p.ShadowRRect(panel, radius, paint.Solid(DialogFill.Get(th)), top)
 	if d.Strip {
-		d.paintBar(p, th, panel, radius)
+		d.paintBar(p, f, panel, radius)
 	} else {
 		d.paintHead(p, th, panel)
 	}
@@ -1093,8 +1093,10 @@ func (d *Dialog) paintHead(p *paint.Painter, th *theme.Live, panel geom.Rect) {
 
 // title lays the title out on one line, for a panel width wide, after
 // the icon: the text a window's title bar shows, in its size.
-func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
-	style := text.Style{Size: titleSize(th), MaxLines: 1}
+func (d *Dialog) title(f gunim.Frame, width float32) text.Paragraph {
+	th := f.Theme
+	style := f.TextStyle(titleSize(th))
+	style.MaxLines = 1
 	return d.titleText.layout(titleFace(th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
 }
 
@@ -1103,7 +1105,8 @@ func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
 // title bar, cut to the panel's round top corners, and the icon and
 // title centred in it. No line sets it off: its fill, darker than the
 // panel's, does.
-func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, radius float32) {
+func (d *Dialog) paintBar(p *paint.Painter, f gunim.Frame, panel geom.Rect, radius float32) {
+	th := f.Theme
 	if !d.hasBar() {
 		return
 	}
@@ -1125,7 +1128,7 @@ func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, rad
 			p.RRect(strip, 0, paint.Solid(MenubarFill.Get(th)))
 		}()
 	}
-	title := d.title(th, panel.Size().W)
+	title := d.title(f, panel.Size().W)
 	room := d.iconRoom(th)
 	x := float32(math.Round(float64(strip.Min.X + (strip.Size().W-room-title.Size.W)/2)))
 	y := float32(math.Round(float64(strip.Min.Y + (h-title.Size.H)/2)))

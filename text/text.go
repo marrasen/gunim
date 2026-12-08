@@ -737,6 +737,15 @@ func (f *Face) lineBox(st Style) (ascent, descent, step, top float32) {
 	return a / px, d / px, step / px, half / px
 }
 
+// LineStep returns how far apart [Face.Layout] sets lines of f in st, in
+// logical pixels: Chrome's rounded `line-height: normal`, or st's
+// LineHeight or LineScale. [LayoutSpans] steps a line of one span in f
+// the same.
+func (f *Face) LineStep(st Style) float32 {
+	_, _, step, _ := f.lineBox(st)
+	return step
+}
+
 // pixel is st's device pixels per logical pixel: its Scale, or 1.
 func (st Style) pixel() float32 {
 	if !(st.Scale > 0) {
