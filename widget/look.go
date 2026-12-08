@@ -109,6 +109,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.HotLight, LinkInk),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		// A scroll bar's track is the window under the thumb.
+		set(none, ScrollbarTrack),
 		set(scrim, Scrim),
 	} {
 		entries = append(entries, group...)
@@ -123,7 +125,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
 			BandFill, TileHover, TileSelected, TreeHover, TreeSelected, CodeLineFill, PressGlow, HoldGlow},
-		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, GridRule, BandEdge,
+		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover, GridRule, BandEdge,
 			TileCursor},
 		entries: entries,
 	}
