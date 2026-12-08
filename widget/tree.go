@@ -130,8 +130,9 @@ func NewTree() *Tree {
 //
 // It costs time in the length of the part of keys that changed, and only a walk of the rest, so a branch opens and
 // shuts quickly in a tree of a hundred thousand rows. For a screen reader the tree reads a row's Depth from Item
-// as the row arrives or its key changes place. A row that goes to another branch takes a new place in keys, or a
-// new key.
+// again as the row arrives, as its key changes place and while the row is built, as rows in view and a little
+// beyond are: a row indented or outdented there in place reads its new place. A row out of view whose Depth
+// changes while it keeps its place in keys needs a new key.
 func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	lo, tail := keySpan(t.keys, keys)
 	hi, khi := len(t.keys)-tail, len(keys)-tail
@@ -178,6 +179,10 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	for _, r := range t.list.live {
 		if tr, ok := r.child.(*treeRow); ok {
 			tr.at = follow(tr.key, tr.at, tr.at >= 0 && tr.at < len(t.keys) && t.keys[tr.at] == tr.key)
+			// A row in view may have been indented or outdented in place: read its depth again.
+			if tr.at >= 0 && tr.at < len(t.depths) {
+				t.depths[tr.at] = -1
+			}
 		}
 	}
 	t.keys = append(t.keys[:0], keys...)

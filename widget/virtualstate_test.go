@@ -264,57 +264,21 @@ func TestAVirtualListRowDroppedAsItGrowsKeepsItsWholeRoom(t *testing.T) {
 	}
 }
 
-// Keys changed at random, in one place or many, with duplicates, while rows still move, keep the list whole: on
-// every frame its order holds the keys, first of each duplicate, with the rows leaving among them, and each built
-// row knows its place.
+// Keys changed at random, in one place or many, with duplicates, up to three times before a frame, while rows still
+// move, keep the list whole: on every frame its order holds the keys, first of each duplicate, with the rows leaving
+// among them, each built row knows its place, and each row not built takes the room a count afresh gives it, or
+// waits to be counted again at the next layout.
 func TestAVirtualListKeepsItsOrderThroughChangesAtRandom(t *testing.T) {
 	w, l, run := newVirtual(t, keys(300), 40)
+	gunim.RegisterPatch(w, "v", func(_ gunim.Node, p doPatch, u *gunim.UI) { p.fn(u) })
 	rng := rand.New(rand.NewPCG(7, 9))
 	cur := keys(300)
 	fresh := 0
 	for step := range 300 {
-		next := slices.Clone(cur)
-		at := rng.IntN(len(next) + 1)
-		switch rng.IntN(6) {
-		case 0: // a branch opens
-			n := 1 + rng.IntN(40)
-			add := make([]Key, 0, n)
-			for range n {
-				fresh++
-				add = append(add, Key(fmt.Sprint("n", fresh)))
-			}
-			next = slices.Insert(next, at, add...)
-		case 1: // a branch shuts
-			next = slices.Delete(next, at, min(len(next), at+1+rng.IntN(40)))
-		case 2: // a few rows move
-			for range 1 + rng.IntN(5) {
-				i, j := rng.IntN(len(next)), rng.IntN(len(next))
-				next[i], next[j] = next[j], next[i]
-			}
-		case 3: // a sort
-			rng.Shuffle(len(next), func(i, j int) { next[i], next[j] = next[j], next[i] })
-		case 4: // a key twice
-			if len(next) > 0 {
-				next = slices.Insert(next, at, next[rng.IntN(len(next))])
-			}
-		case 5: // the view moves
-			l.jumpToY(float32(rng.IntN(len(next)*46 + 1)))
+		for range 1 + rng.IntN(3) {
+			cur = change(t, rng, w, l, cur, &fresh)
 		}
-		if len(next) == 0 {
-			next = keys(10)
-		}
-		if err := w.Client().Update("v", shownKeys{next}); err != nil {
-			t.Fatal(err)
-		}
-		var want []Key
-		seen := map[Key]bool{}
-		for _, k := range next {
-			if !seen[k] {
-				seen[k] = true
-				want = append(want, k)
-			}
-		}
-		cur = want
+		want := cur
 		for f := range 1 + rng.IntN(8) {
 			run(1)
 			var got []Key
@@ -341,6 +305,100 @@ func TestAVirtualListKeepsItsOrderThroughChangesAtRandom(t *testing.T) {
 					t.Fatalf("step %d frame %d: row %s thinks it is at %d", step, f, k, r.at)
 				}
 			}
+			// A row dropped from view in this frame's layout waits, counted again at the next, in from:to.
+			for j, k := range l.order {
+				_, built := l.live[k]
+				_, place := l.spacers[k]
+				waits := l.whole || l.dirty && j >= l.from && j < l.to
+				if want := l.entryFor(k, l.gap); !built && !place && !waits && l.entry[j] != want {
+					t.Fatalf("step %d frame %d: row %s, not built, takes %v, want %v", step, f, k, l.entry[j], want)
+				}
+			}
 		}
 	}
+}
+
+// A row indented or outdented in place, with the same keys in the same places, reads its new level and place among
+// its branch's rows, and so do the rows round it, on every frame after.
+func TestATreeRowOutdentedInPlaceReadsItsNewPlace(t *testing.T) {
+	depth := map[Key]int{"A": 0, "x": 1, "B": 0}
+	tr := NewTree()
+	tr.Item = func(k Key) TreeItem {
+		return TreeItem{Text: string(k), Depth: depth[k], Branch: k == "A", Open: k == "A"}
+	}
+	ks := []Key{"A", "x", "B"}
+	tr.SetKeys(ks, nil)
+	w, run := stage(t, &frame{child: tr, size: geom.Sz(300, 200)})
+	w.Offscreen().ListenForAccess()
+	run(2)
+	type place struct{ level, pos, size int }
+	check := func(when string, want map[string]place) {
+		t.Helper()
+		for i := range 10 {
+			run(1)
+			for _, item := range findAll(w.Offscreen().AccessTree().Root, access.RoleTreeItem) {
+				got := place{item.Level, item.PosInSet, item.SetSize}
+				if got != want[item.Name] {
+					t.Fatalf("%s, frame %d: %s reads level %d, %d of %d, want %+v", when, i, item.Name, got.level,
+						got.pos, got.size, want[item.Name])
+				}
+			}
+		}
+	}
+	check("at first", map[string]place{"A": {1, 1, 2}, "x": {2, 1, 1}, "B": {1, 2, 2}})
+	depth["x"] = 0
+	do(t, w, func(u *gunim.UI) { tr.SetKeys(slices.Clone(ks), u) })
+	check("outdented", map[string]place{"A": {1, 1, 3}, "x": {1, 2, 3}, "B": {1, 3, 3}})
+	depth["x"] = 1
+	do(t, w, func(u *gunim.UI) { tr.SetKeys(slices.Clone(ks), u) })
+	check("indented again", map[string]place{"A": {1, 1, 2}, "x": {2, 1, 1}, "B": {1, 2, 2}})
+}
+
+// change hands the list keys changed at random from cur, and returns them as the list should hold them: the first
+// of each duplicate.
+func change(t *testing.T, rng *rand.Rand, w *gunim.Window, l *VirtualList, cur []Key, fresh *int) []Key {
+	t.Helper()
+	next := slices.Clone(cur)
+	at := rng.IntN(len(next) + 1)
+	switch rng.IntN(6) {
+	case 0: // a branch opens
+		n := 1 + rng.IntN(40)
+		add := make([]Key, 0, n)
+		for range n {
+			*fresh++
+			add = append(add, Key(fmt.Sprint("n", *fresh)))
+		}
+		next = slices.Insert(next, at, add...)
+	case 1: // a branch shuts
+		next = slices.Delete(next, at, min(len(next), at+1+rng.IntN(40)))
+	case 2: // a few rows move
+		for range 1 + rng.IntN(5) {
+			i, j := rng.IntN(len(next)), rng.IntN(len(next))
+			next[i], next[j] = next[j], next[i]
+		}
+	case 3: // a sort
+		rng.Shuffle(len(next), func(i, j int) { next[i], next[j] = next[j], next[i] })
+	case 4: // a key twice
+		if len(next) > 0 {
+			next = slices.Insert(next, at, next[rng.IntN(len(next))])
+		}
+	case 5: // the view moves
+		l.jumpToY(float32(rng.IntN(len(next)*46 + 1)))
+	}
+	if len(next) == 0 {
+		next = keys(10)
+	}
+	// A patch each, as updates to the view would be taken together, the last alone.
+	if err := w.Client().Patch("v", doPatch{func(u *gunim.UI) { l.SetKeys(next, u) }}); err != nil {
+		t.Fatal(err)
+	}
+	var want []Key
+	seen := map[Key]bool{}
+	for _, k := range next {
+		if !seen[k] {
+			seen[k] = true
+			want = append(want, k)
+		}
+	}
+	return want
 }

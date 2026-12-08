@@ -310,6 +310,15 @@ func reroom[T any](s []T, lo, hi, n int) []T {
 	return s
 }
 
+// indexOf returns the index in the order of k, or -1: at once for a built row or a key the list does not hold.
+func (l *VirtualList) indexOf(k Key) int {
+	hint := 0
+	if r, ok := l.live[k]; ok {
+		hint = r.at
+	}
+	return l.find(k, hint)
+}
+
 // find returns the index in the order of k, looking out from hint, where it was last seen, or -1.
 func (l *VirtualList) find(k Key, hint int) int {
 	if _, ok := l.member[k]; !ok {
@@ -566,11 +575,7 @@ func (l *VirtualList) keepRevealed(u *gunim.UI) {
 	if l.revealKey == "" {
 		return
 	}
-	hint := 0
-	if r, ok := l.live[l.revealKey]; ok {
-		hint = r.at
-	}
-	i := l.find(l.revealKey, hint)
+	i := l.indexOf(l.revealKey)
 	if i < 0 || l.gone[l.revealKey] {
 		l.revealKey = ""
 		return
@@ -736,7 +741,7 @@ func (l *VirtualList) stickTo(content, viewport float32) float32 {
 // or as near as the list's end allows. Rows leaving above it count for
 // the room they still take.
 func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
-	i := slices.Index(l.order, key)
+	i := l.indexOf(key)
 	if i < 0 || l.gone[key] {
 		return
 	}
@@ -781,8 +786,11 @@ func (l *VirtualList) drawn(key Key) (top, h float32, ok bool) {
 	if r, ok := l.live[key]; ok {
 		return r.y.Value() - off, r.height.Value(), true
 	}
-	i := slices.Index(l.order, key)
-	if i < 0 || l.dirty || i >= len(l.entry) {
+	if l.dirty {
+		return 0, 0, false
+	}
+	i := l.indexOf(key)
+	if i < 0 || i >= len(l.entry) {
 		return 0, 0, false
 	}
 	return float32(l.tops.sum(i)) - off, l.height(key), true
@@ -900,7 +908,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	}
 
 	if !l.laidOut && l.openAt != "" {
-		if i := slices.Index(l.order, l.openAt); i >= 0 {
+		if i := l.indexOf(l.openAt); i >= 0 {
 			l.jumpToY(float32(l.tops.sum(i)))
 		}
 	}
