@@ -602,12 +602,15 @@ type sideRow struct {
 	// 0 to 1, and drawn the ink it was last drawn in.
 	inked          *anim.Float
 	inkFrom, drawn color.NRGBA
+	// title fades the title from the words before to a new one, once
+	// the row is laid out.
+	title *textSwap
 }
 
 func newSideRow(s *SidePages, it SideItem) *sideRow {
 	r := &sideRow{s: s, badge: NewBadge(""), faint: anim.NewFloat(0), inked: anim.NewFloat(1),
-		indent: anim.NewFloat(0), folds: map[gunim.Node]*Fold{}}
-	r.Add(r.faint, r.inked, r.indent)
+		indent: anim.NewFloat(0), folds: map[gunim.Node]*Fold{}, title: newTextSwap()}
+	r.Add(r.faint, r.inked, r.indent, r.title)
 	r.icon, r.words = &sideIcon{r: r}, &sideWords{r: r}
 	r.inner = Row()
 	r.inner.Cross, r.inner.Gap, r.inner.PartGaps = CrossCenter, SideRowGap, true
@@ -892,6 +895,8 @@ func (r *sideRow) Access() access.Info {
 type sideWords struct {
 	r                *sideRow
 	titleRun, subRun shapedText
+	// wasRun is the title before, while it fades out.
+	wasRun shapedText
 	// tip shows the title and the line under it whole when either is
 	// cut short, while the pointer rests on them.
 	tip PartTip
@@ -914,16 +919,22 @@ func (w *sideWords) Handle(e input.Event, u *gunim.UI) bool {
 // two reports whether the words take two lines.
 func (w *sideWords) two() bool { return !w.r.it.Heading && (w.r.it.Sub != "" || w.r.it.Head) }
 
-// runs are the title and the line under it, shaped in th.
-func (w *sideWords) runs(th *theme.Live) (title, sub text.Run) {
-	face, size := Font, TextSize
+// titleFace is the face and the size the title is set in.
+func (w *sideWords) titleFace(th *theme.Live) (face *text.Face, size float32) {
+	f, sz := Font, TextSize
 	switch {
 	case w.r.it.Heading:
-		face = BoldFont
+		f = BoldFont
 	case w.r.it.Head:
-		face, size = BoldFont, SideHeadSize
+		f, sz = BoldFont, SideHeadSize
 	}
-	title = w.titleRun.shape(faceIn(face, th), w.r.it.Title, size.Get(th))
+	return faceIn(f, th), sz.Get(th)
+}
+
+// runs are the title and the line under it, shaped in th.
+func (w *sideWords) runs(th *theme.Live) (title, sub text.Run) {
+	face, size := w.titleFace(th)
+	title = w.titleRun.shape(face, w.r.it.Title, size)
 	if w.two() {
 		sub = w.subRun.shape(faceIn(Font, th), w.r.it.Sub, SideSubSize.Get(th))
 	}
@@ -939,13 +950,17 @@ func (w *sideWords) cut(th *theme.Live, width float32) bool {
 
 // Layout implements [gunim.Node]: as wide as the longer line, and as
 // tall as the lines with the theme's [Gap] between them.
+//
+// A new title fades in as the one before fades out, and the width
+// glides from the one to the other.
 func (w *sideWords) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	title, sub := w.runs(f.Theme)
+	wide := w.r.title.set(w.r.it.Title, "", geom.Sz(title.Advance, title.Height()), f.Theme, false).W
 	h := title.Height()
 	if w.two() {
 		h += Gap.Get(f.Theme) + sub.Height()
 	}
-	return c.Constrain(geom.Sz(max(title.Advance, sub.Advance), h))
+	return c.Constrain(geom.Sz(max(wide, sub.Advance), h))
 }
 
 // Paint implements [gunim.Node]: each line fading out over [TextFade]
@@ -954,7 +969,12 @@ func (w *sideWords) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	th := f.Theme
 	title, sub := w.runs(th)
 	fade := TextFade.Get(th)
-	title.PaintFaded(p, geom.Point{}, w.r.ink(th, false), box.W, fade)
+	ink := w.r.ink(th, false)
+	if a := w.r.title.wasShown(); a > 0 {
+		face, size := w.titleFace(th)
+		w.wasRun.shape(face, w.r.title.was, size).PaintFaded(p, geom.Point{}, faded(ink, a), box.W, fade)
+	}
+	title.PaintFaded(p, geom.Point{}, faded(ink, w.r.title.nowShown()), box.W, fade)
 	if w.two() {
 		sub.PaintFaded(p, geom.Pt(0, title.Height()+Gap.Get(th)), SideFaint.Get(th), box.W, fade)
 	}
