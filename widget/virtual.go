@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -71,9 +72,12 @@ type VirtualList struct {
 	build func(Key) gunim.Node
 
 	// order is the keys in display order, including rows leaving;
-	// gone marks those leaving.
+	// gone marks those leaving, and left marks them by their place in order.
 	order []Key
 	gone  map[Key]bool
+	left  []bool
+	// member holds every key in order, so SetKeys finds a key it was given before without a walk of the order.
+	member map[Key]struct{}
 	// heights holds each row's height from the last time it was laid
 	// out, spacing left out.
 	heights map[Key]float32
@@ -99,6 +103,12 @@ type VirtualList struct {
 	// indexed counts the counts of the whole list, which cost time in its length.
 	indexed int
 
+	// Picked, when set, says whether key's row is selected, and Cursor is the row under the keys' cursor, "" for
+	// none. A row whose node is a [RowStater] learns from them, and from the pointer over it, its [RowState], on the
+	// frame it changes and once as the row is built. Set them from a view's update function, which brings a layout.
+	Picked func(key Key) bool
+	Cursor Key
+
 	// entry holds each row's height and the spacing after it, in
 	// order, and tops sums them, so finding the row at an offset and
 	// the offset of a row are quick however long the list. dirty says
@@ -107,6 +117,10 @@ type VirtualList struct {
 	tops  fenwick
 	dirty bool
 	gap   float32
+	// whole says every entry needs counting at the next layout. Otherwise only entry[from:to] does: SetKeys counts
+	// only the part of the order that changed, so a branch opened in a long tree costs what the branch does.
+	whole    bool
+	from, to int
 }
 
 // spacer is the room a moved row left, closing from full as the row grows in at its new place, and drawing the row
@@ -126,6 +140,8 @@ type spacer struct {
 	top float32
 	// laid says the last layout reached the place.
 	laid bool
+	// at is the place's index in the order, from the last layout or change of the order.
+	at int
 }
 
 // spacerHeight is how tall sp is now.
@@ -192,15 +208,133 @@ func closing(spacing, h float32, r *row) float32 {
 	return spacing
 }
 
-// index builds entry and tops from the order and the known heights.
+// index builds entry and tops from the order and the known heights: the entries SetKeys left to count, or all of
+// them when whole.
 func (l *VirtualList) index() {
-	l.indexed++
-	l.entry = l.entry[:0]
-	for _, k := range l.order {
-		l.entry = append(l.entry, l.entryFor(k, l.gap))
+	if l.whole || len(l.entry) != len(l.order) {
+		l.indexed++
+		l.entry = l.entry[:0]
+		for _, k := range l.order {
+			l.entry = append(l.entry, l.entryFor(k, l.gap))
+		}
+	} else {
+		for i := l.from; i < l.to; i++ {
+			l.entry[i] = l.entryFor(l.order[i], l.gap)
+		}
 	}
+	l.whole, l.from, l.to = false, 0, 0
 	l.tops.reset(l.entry)
 	l.dirty = false
+}
+
+// splice puts mid in place of order[lo:hi], with left saying which of mid are leaving. The entries of mid are
+// counted at the next layout, and the places of the rows and of the spacers after them move with them.
+func (l *VirtualList) splice(lo, hi int, mid []Key, left []bool) {
+	d := len(mid) - (hi - lo)
+	for _, k := range l.order[lo:hi] {
+		delete(l.member, k)
+	}
+	for _, k := range mid {
+		l.member[k] = struct{}{}
+	}
+	aligned := len(l.entry) == len(l.order) && len(l.order) > 0
+	l.order = reroom(l.order, lo, hi, len(mid))
+	copy(l.order[lo:], mid)
+	l.left = reroom(l.left, lo, hi, len(mid))
+	copy(l.left[lo:], left)
+	if aligned {
+		l.entry = reroom(l.entry, lo, hi, len(mid))
+		switch {
+		case l.whole:
+		case l.from < l.to:
+			// The part left to count grows to take in mid, and what was after hi moves with it.
+			from, to := l.from, l.to
+			if from >= hi {
+				from += d
+			} else if from > lo {
+				from = lo
+			}
+			if to >= hi {
+				to += d
+			} else if to > lo {
+				to = lo + len(mid)
+			}
+			l.from, l.to = min(from, lo), max(to, lo+len(mid))
+		default:
+			l.from, l.to = lo, lo+len(mid)
+		}
+	} else {
+		l.whole = true
+	}
+	for _, r := range l.live {
+		if r.at >= hi {
+			r.at += d
+		}
+	}
+	for _, sp := range l.spacers {
+		if sp.at >= hi {
+			sp.at += d
+		}
+	}
+	l.dirty = true
+}
+
+// recount has the next layout count entry[i] again.
+func (l *VirtualList) recount(i int) {
+	if !l.whole {
+		if l.from < l.to {
+			l.from, l.to = min(l.from, i), max(l.to, i+1)
+		} else {
+			l.from, l.to = i, i+1
+		}
+	}
+	l.dirty = true
+}
+
+// cut takes order[i] out.
+func (l *VirtualList) cut(i int) { l.splice(i, i+1, nil, nil) }
+
+// reroom makes s[lo:hi] n long, moving what follows it, and returns s. The n places at lo hold what they held or
+// zero.
+func reroom[T any](s []T, lo, hi, n int) []T {
+	switch d := n - (hi - lo); {
+	case d > 0:
+		end := len(s)
+		s = slices.Grow(s, d)[:end+d]
+		copy(s[hi+d:], s[hi:end])
+	case d < 0:
+		copy(s[hi+d:], s[hi:])
+		clear(s[len(s)+d:])
+		s = s[:len(s)+d]
+	}
+	return s
+}
+
+// indexOf returns the index in the order of k, or -1: at once for a built row or a key the list does not hold.
+func (l *VirtualList) indexOf(k Key) int {
+	hint := 0
+	if r, ok := l.live[k]; ok {
+		hint = r.at
+	}
+	return l.find(k, hint)
+}
+
+// find returns the index in the order of k, looking out from hint, where it was last seen, or -1.
+func (l *VirtualList) find(k Key, hint int) int {
+	if _, ok := l.member[k]; !ok {
+		return -1
+	}
+	n := len(l.order)
+	hint = min(max(hint, 0), n-1)
+	for d := 0; hint-d >= 0 || hint+d < n; d++ {
+		if i := hint + d; i < n && l.order[i] == k {
+			return i
+		}
+		if i := hint - d; d > 0 && i >= 0 && l.order[i] == k {
+			return i
+		}
+	}
+	return -1
 }
 
 // entryFor is the room row k takes with spacing after it, from its
@@ -245,10 +379,10 @@ func (f *fenwick) add(i int, d float64) {
 	}
 }
 
-// sum returns the sum of the first n values.
+// sum returns the sum of the first n values, or of all of them for n past the end.
 func (f *fenwick) sum(n int) float64 {
 	s := 0.0
-	for i := n - 1; i >= 0; i = (i & (i + 1)) - 1 {
+	for i := min(n, len(f.t)) - 1; i >= 0; i = (i & (i + 1)) - 1 {
 		s += f.t[i]
 	}
 	return s
@@ -284,6 +418,7 @@ func NewVirtualList(build func(Key) gunim.Node) *VirtualList {
 		build:     build,
 		swap:      anim.NewFloat(0),
 		gone:      map[Key]bool{},
+		member:    map[Key]struct{}{},
 		heights:   map[Key]float32{},
 		live:      map[Key]*row{},
 		animate:   map[Key]bool{},
@@ -311,19 +446,21 @@ func (l *VirtualList) Row(key Key) (gunim.Node, bool) {
 // update function. Rows already built stay built and spring to their
 // new places; a new item in view grows in, and a removed one in view
 // collapses. Changes out of view take effect at once.
+//
+// It costs time in the length of the part of the keys that changed, and
+// only a walk of the rest, so opening a branch of a long tree costs what
+// the branch does.
 func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
-	staying := make(map[Key]bool, len(keys))
-	next := make([]Key, 0, len(keys))
-	for _, k := range keys {
-		if staying[k] {
-			continue // a duplicate key: the first one wins
-		}
-		staying[k] = true
-		next = append(next, k)
-	}
 	first := len(l.order) == 0
+	lo, hi, khi := l.changed(keys)
+	known, staying, next, ok := l.taken(keys, lo, hi, khi)
+	if !ok {
+		// A key from the part that stays comes again in the part that changes: all of it changes.
+		lo, hi, khi = 0, len(l.order), len(keys)
+		known, staying, next, _ = l.taken(keys, lo, hi, khi)
+	}
 	leaving := map[Key]bool{}
-	for _, k := range l.order {
+	for _, k := range l.order[lo:hi] {
 		if _, ok := l.spacers[k]; ok {
 			// A place a moved row left goes on closing.
 			leaving[k] = true
@@ -348,18 +485,18 @@ func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
 		}
 		delete(l.heights, k)
 	}
-	known := make(map[Key]bool, len(l.order))
-	for _, k := range l.order {
-		known[k] = true
-	}
-	prev := l.moveRows(next, staying, leaving, u)
+	prev := l.moveRows(next, staying, leaving, lo, hi, u)
+	// An item removed with no row built goes at once.
+	prev = slices.DeleteFunc(prev, func(k Key) bool { return !staying[k] && !leaving[k] })
 	// Items before what was the first re-arm OnReachStart, and with HoldOnPrepend come at once.
 	head := 0
-	for head < len(next) && !known[next[head]] {
-		head++
-	}
-	if head == len(next) {
-		head = 0
+	if lo == 0 {
+		for head < len(next) && !known[next[head]] {
+			head++
+		}
+		if head == len(next) && hi == len(l.order) {
+			head = 0
+		}
 	}
 	if head > 0 {
 		l.reached = false
@@ -372,9 +509,59 @@ func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
 			l.animate[k] = true
 		}
 	}
-	l.order = mergeOrder(prev, next, leaving)
-	l.dirty = true
+	mid := mergeOrder(prev, next, leaving)
+	left := make([]bool, len(mid))
+	for j, k := range mid {
+		left[j] = l.gone[k]
+	}
+	l.splice(lo, hi, mid, left)
+	for j, k := range mid {
+		if r, ok := l.live[k]; ok {
+			r.at = lo + j
+		}
+		if sp, ok := l.spacers[k]; ok {
+			sp.at = lo + j
+		}
+	}
 	u.Invalidate()
+}
+
+// taken returns the keys of order[lo:hi], the part of the order that changes, as known, and the keys that take its
+// place, keys[lo:khi], as next and as staying, a duplicate key left out: the first one wins. False says a key of
+// keys[lo:khi] is in the order outside lo:hi.
+func (l *VirtualList) taken(keys []Key, lo, hi, khi int) (known, staying map[Key]bool, next []Key, ok bool) {
+	known = make(map[Key]bool, hi-lo)
+	for _, k := range l.order[lo:hi] {
+		known[k] = true
+	}
+	staying = make(map[Key]bool, khi-lo)
+	next = make([]Key, 0, khi-lo)
+	for _, k := range keys[lo:khi] {
+		if staying[k] {
+			continue
+		}
+		if _, in := l.member[k]; in && !known[k] {
+			return nil, nil, nil, false
+		}
+		staying[k] = true
+		next = append(next, k)
+	}
+	return known, staying, next, true
+}
+
+// changed returns the part of the order that keys change, order[lo:hi], and the keys that take its place,
+// keys[lo:khi]. Before lo and after hi, the order holds keys as they are, with no row leaving. Each key is compared
+// once at most, with no map, so a long list that changes in one place costs only a walk.
+func (l *VirtualList) changed(keys []Key) (lo, hi, khi int) {
+	n := min(len(l.order), len(keys))
+	for lo < n && !l.left[lo] && l.order[lo] == keys[lo] {
+		lo++
+	}
+	s := 0
+	for s < n-lo && !l.left[len(l.order)-1-s] && l.order[len(l.order)-1-s] == keys[len(keys)-1-s] {
+		s++
+	}
+	return lo, len(l.order) - s, len(keys) - s
 }
 
 // RevealKey scrolls just far enough to show key's row whole, and keeps it shown where it stands until rows stop moving.
@@ -388,7 +575,7 @@ func (l *VirtualList) keepRevealed(u *gunim.UI) {
 	if l.revealKey == "" {
 		return
 	}
-	i := slices.Index(l.order, l.revealKey)
+	i := l.indexOf(l.revealKey)
 	if i < 0 || l.gone[l.revealKey] {
 		l.revealKey = ""
 		return
@@ -421,17 +608,24 @@ func (l *VirtualList) settled() bool {
 // a sort, lays out at once and cross-fades.
 const moveLimit = 3
 
-// moveRows finds the rows in view that next moves out of order, and returns the order with a closing spacer in place
-// of each, marked as leaving. The row itself grows in at its new place. The rows in view kept in order are the most
-// there can be. When more than moveLimit rows in view move, it returns the order as it is and starts a cross-fade.
-func (l *VirtualList) moveRows(next []Key, staying, leaving map[Key]bool, u *gunim.UI) []Key {
-	// Only rows in view move with motion, so only they count, and the work stays small however long the list.
+// moveRows finds the rows in view that next moves out of order, and returns order[lo:hi], the part of the order
+// that next takes the place of, with a closing spacer in place of each, marked as leaving. The row itself grows in
+// at its new place. The rows in view kept in order are the most there can be. When more than moveLimit rows in view
+// move, it returns that part as it is and starts a cross-fade. What it returns is a copy.
+func (l *VirtualList) moveRows(next []Key, staying, leaving map[Key]bool, lo, hi int, u *gunim.UI) []Key {
+	// Only rows in view move with motion, so only they count, and the work stays small however long the list. Rows
+	// before lo and after hi keep their order, so only the rows between can move.
 	at := make(map[Key]int, len(l.live))
-	for i, k := range l.order {
-		if _, ok := l.live[k]; ok && staying[k] && !l.gone[k] {
-			at[k] = i
+	for k, r := range l.live {
+		if !staying[k] || l.gone[k] {
+			continue
+		}
+		if i := l.find(k, r.at); i >= lo && i < hi {
+			r.at = i
+			at[k] = i - lo
 		}
 	}
+	prev := slices.Clone(l.order[lo:hi])
 	var seq []int
 	var seqKeys []Key
 	for _, k := range next {
@@ -453,17 +647,13 @@ func (l *VirtualList) moveRows(next []Key, staying, leaving map[Key]bool, u *gun
 		if len(seqKeys) > 0 {
 			l.crossFade(u)
 		}
-		return l.order
+		return prev
 	}
-	prev, cloned := l.order, false
 	for j, k := range seqKeys {
 		if kept[j] {
 			continue
 		}
 		r := l.live[k]
-		if !cloned {
-			prev, cloned = slices.Clone(l.order), true
-		}
 		l.moves++
 		gap := Key(fmt.Sprintf("%s\x00moved%d", k, l.moves))
 		for _, sp := range l.spacers {
@@ -551,7 +741,7 @@ func (l *VirtualList) stickTo(content, viewport float32) float32 {
 // or as near as the list's end allows. Rows leaving above it count for
 // the room they still take.
 func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
-	i := slices.Index(l.order, key)
+	i := l.indexOf(key)
 	if i < 0 || l.gone[key] {
 		return
 	}
@@ -596,8 +786,11 @@ func (l *VirtualList) drawn(key Key) (top, h float32, ok bool) {
 	if r, ok := l.live[key]; ok {
 		return r.y.Value() - off, r.height.Value(), true
 	}
-	i := slices.Index(l.order, key)
-	if i < 0 || l.dirty || i >= len(l.entry) {
+	if l.dirty {
+		return 0, 0, false
+	}
+	i := l.indexOf(key)
+	if i < 0 || i >= len(l.entry) {
 		return 0, 0, false
 	}
 	return float32(l.tops.sum(i)) - off, l.height(key), true
@@ -637,8 +830,9 @@ func (l *VirtualList) Step(dt time.Duration) bool {
 		}
 		delete(l.spacers, k)
 		delete(l.gone, k)
-		l.order = deleteKey(l.order, k)
-		l.dirty = true
+		if i := l.find(k, sp.at); i >= 0 {
+			l.cut(i)
+		}
 	}
 	return moving || again
 }
@@ -684,8 +878,9 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			if l.gone[k] {
 				delete(l.gone, k)
 				delete(l.heights, k)
-				l.order = deleteKey(l.order, k)
-				l.dirty = true
+				if i := l.find(k, r.at); i >= 0 {
+					l.cut(i)
+				}
 			}
 		}
 	}
@@ -694,12 +889,13 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		// Hold the first row in view where it is, unless the list is at
 		// its top, where a new item should push in where it shows.
 		anchor, at, ok := l.anchor()
+		l.whole = l.whole || spacing != l.gap
 		l.gap = spacing
 		l.index()
 		// A view just put somewhere stays there: the rows are new, and
 		// holding the old first row would move it off.
 		if ok && !l.jumped {
-			if i := slices.Index(l.order, anchor); i >= 0 {
+			if i := l.find(anchor, l.live[anchor].at); i >= 0 {
 				if d := float32(l.tops.sum(i)) - at; d != 0 {
 					l.shift(d)
 					// The rows move by as much, so none moves on screen.
@@ -712,7 +908,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	}
 
 	if !l.laidOut && l.openAt != "" {
-		if i := slices.Index(l.order, l.openAt); i >= 0 {
+		if i := l.indexOf(l.openAt); i >= 0 {
 			l.jumpToY(float32(l.tops.sum(i)))
 		}
 	}
@@ -756,7 +952,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 					}
 				}
 				if sp, ok := l.spacers[k]; ok {
-					sp.top, sp.laid = y-onPixels(offset, f.Scale), true
+					sp.top, sp.laid, sp.at = y-onPixels(offset, f.Scale), true, i
 				}
 				y += l.entry[i]
 				continue
@@ -777,8 +973,10 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			children[r] = kids.Build(r)
 		}
 		keep[k] = true
+		r.at = i
 		kid := children[r]
 		r.presence = kid.Presence()
+		l.tell(r)
 		size := kid.Layout(gunim.Constraints{Min: geom.Sz(width, 0), Max: geom.Sz(width, 0)})
 		if !l.gone[k] {
 			l.heights[k] = r.inner
@@ -803,12 +1001,17 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		kid.Place(geom.Pt(0, r.y.Value()-onPixels(offset, f.Scale)))
 		y += l.entry[i]
 	}
-	// Rows that have scrolled away go at once.
+	// Rows that have scrolled away go at once. One dropped as it grew or shrank takes the room of its whole height
+	// from the next layout, which holds what is in view still.
 	for k, r := range l.live {
 		if !keep[k] && !l.gone[k] {
 			r.instant = true
 			kids.Drop(r)
 			delete(l.live, k)
+			if i := r.at; i >= 0 && i < len(l.entry) && l.order[i] == k && l.entryFor(k, spacing) != l.entry[i] {
+				l.recount(i)
+				l.again = true
+			}
 		}
 	}
 	content := max(0, float32(l.tops.sum(len(l.order)))-spacing)
@@ -839,6 +1042,31 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	l.still = false
 	l.laidOut = true
 	return own
+}
+
+// tell tells r's item its state, where it is a [RowStater], as the state changes and once as the row is built.
+func (l *VirtualList) tell(r *row) {
+	st, ok := r.child.(RowStater)
+	if !ok {
+		return
+	}
+	var s RowState
+	if k := r.key; !l.gone[k] {
+		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k)}
+	}
+	if s != r.state || !r.told {
+		r.state, r.told = s, true
+		st.RowState(s)
+	}
+}
+
+// AccessOrder implements [gunim.AccessOrderer]: a screen reader walks the rows in the order of the keys, as they
+// stand on screen, whatever order they were built in.
+func (l *VirtualList) AccessOrder(child gunim.Node) int {
+	if r, ok := child.(*row); ok {
+		return r.at
+	}
+	return math.MaxInt
 }
 
 // Paint implements [gunim.Node].
@@ -906,13 +1134,4 @@ func (l *VirtualList) paintPlace(p *paint.Painter, sp *spacer, box geom.Size, f 
 	})()
 	defer p.Push(paint.Translate(geom.Pt(-16*(1-t), 0)))()
 	p.Replay(&sp.rec)
-}
-
-func deleteKey(keys []Key, k Key) []Key {
-	for i, o := range keys {
-		if o == k {
-			return append(keys[:i], keys[i+1:]...)
-		}
-	}
-	return keys
 }

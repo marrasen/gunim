@@ -2,6 +2,7 @@ package gunim
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/marrasen/gunim/access"
@@ -242,4 +243,55 @@ func find(n *access.Node, name string) *access.Node {
 		}
 	}
 	return nil
+}
+
+// ordered is a node that says info and orders its children for a screen reader by their names, last first.
+type ordered struct{ says }
+
+func (o *ordered) AccessOrder(child Node) int {
+	if s, ok := child.(*says); ok {
+		return -int(s.info.Name[0])
+	}
+	if s, ok := child.(*ordered); ok {
+		return -int(s.info.Name[0])
+	}
+	return 0
+}
+
+// An AccessOrderer's children reach a screen reader in its order, whatever order they joined the tree in, and so
+// do the children of one inside another.
+func TestAnAccessOrdererListsItsChildrenInItsOrder(t *testing.T) {
+	image := func(name string) Node { return &says{info: access.Info{Role: access.RoleImage, Name: name}} }
+	inner := &ordered{says{info: access.Info{Role: access.RoleGroup, Name: "b"},
+		kids: []Node{image("x"), image("z"), image("y")}}}
+	outer := &ordered{says{info: access.Info{Role: access.RoleGroup, Name: "All"},
+		kids: []Node{image("a"), inner, image("c")}}}
+	w := newTestWindow()
+	w.ui.Insert(w.ui.Root(), outer)
+	w.Offscreen().ListenForAccess()
+	run(w, 2)
+	var all *access.Node
+	var walk func(n *access.Node)
+	walk = func(n *access.Node) {
+		if n.Name == "All" {
+			all = n
+		}
+		for _, k := range n.Children {
+			walk(k)
+		}
+	}
+	walk(w.Offscreen().AccessTree().Root)
+	names := func(n *access.Node) string {
+		out := make([]string, 0, len(n.Children))
+		for _, k := range n.Children {
+			out = append(out, k.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	if all == nil || names(all) != "c b a" {
+		t.Fatalf("the group reads %q, want c b a", names(all))
+	}
+	if got := names(all.Children[1]); got != "z y x" {
+		t.Fatalf("the group inside reads %q, want z y x", got)
+	}
 }

@@ -52,7 +52,7 @@ func TestATreeRowGoneBeforeItsReleaseIsNotActivated(t *testing.T) {
 	apply()
 	for i := range 3 {
 		run(1)
-		if _, held := tr.index["a/1"]; held {
+		if seek(tr.keys, "a/1", 0) >= 0 {
 			t.Fatalf("frame %d: a/1 is still held after a shut", i)
 		}
 	}
