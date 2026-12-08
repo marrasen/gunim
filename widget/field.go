@@ -47,6 +47,10 @@ type TextField struct {
 	// Height, when set, is the field's height in place of the theme's [FieldHeight], for a compact field in a dense
 	// list.
 	Height theme.Token[float32]
+	// Bare draws no box: no fill, edge, focus halo, or the tints of hover, press, a problem or being disabled. It is
+	// for a field set in something that draws its own, as the query row of a [Palette]. The caret still shows where
+	// the keyboard is, and a problem's words still show under the field.
+	Bare bool
 	// Secret shows each character as a dot, as a password field does,
 	// keeps the text off the clipboard, and gives a screen reader no
 	// value to read. An eye at the end of the field shows the text in
@@ -631,7 +635,9 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if t.pressed != nil {
 		look.pressed = t.pressed.Value()
 	}
-	paintFieldBox(p, th, geom.Rect{Max: field.Point()}, look)
+	if !t.Bare {
+		paintFieldBox(p, th, geom.Rect{Max: field.Point()}, look)
+	}
 	defer t.faint(p, box)()
 	t.trouble.paint(p, th, field.H, box.W, box)
 
