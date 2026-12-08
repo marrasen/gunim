@@ -35,6 +35,9 @@ func (h *oneHolder) Layout(c Constraints, _ Frame, kids Children) geom.Size {
 	if kids.At(-1).Node() != nil || kids.At(kids.Len()).Node() != nil {
 		panic("At outside the list gave a node")
 	}
+	if kids.Of(h.child).Node() != h.node || kids.Of(&oneHolder{}).Node() != nil {
+		panic("Of gave the wrong child")
+	}
 	return c.Max
 }
 

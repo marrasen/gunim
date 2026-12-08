@@ -706,6 +706,19 @@ func (c Children) At(i int) Child {
 	return Child{n: c.ns[i], f: c.f}
 }
 
+// Of returns the child that is n, or an empty child, as [Children.At]
+// gives past the end, where n is not among them. A node that keeps its
+// children in fixed slots, as a main view and a side panel, finds each by
+// its node: once one leaves, the rest move up a place.
+func (c Children) Of(n Node) Child {
+	for _, s := range c.ns {
+		if s.node == n {
+			return Child{n: s, f: c.f}
+		}
+	}
+	return Child{f: c.f}
+}
+
 // All ranges over the children in order.
 func (c Children) All(yield func(Child) bool) {
 	for _, n := range c.ns {

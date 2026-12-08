@@ -95,6 +95,9 @@ func hasAccessName(n *access.Node, name string) bool {
 // panicked with an index out of range in Children.At.
 func TestAWidgetOutlivesItsChildLeaving(t *testing.T) {
 	still := func(gunim.Frame) (any, bool) { return "still", true }
+	// hidden is a node the wrapper keeps out of sight, as a closed drawer's panel: it stays undrawn once the child has
+	// left, and the wrapper's other children keep their places.
+	var hidden gunim.Node
 	cases := []struct {
 		name string
 		wrap func(child gunim.Node) gunim.Node
@@ -114,7 +117,10 @@ func TestAWidgetOutlivesItsChildLeaving(t *testing.T) {
 		{"Hero", func(c gunim.Node) gunim.Node { return NewHero("tag", c) }},
 		{"PullRefresh", func(c gunim.Node) gunim.Node { return NewPullRefresh(c) }},
 		{"BottomSheet", func(c gunim.Node) gunim.Node { return NewBottomSheet("Sheet", c) }},
-		{"Drawer main", func(c gunim.Node) gunim.Node { return NewDrawer(c, NewLabel("panel")) }},
+		{"Drawer main", func(c gunim.Node) gunim.Node {
+			hidden = NewLabel("panel")
+			return NewDrawer(c, hidden)
+		}},
 		{"Drawer panel", func(c gunim.Node) gunim.Node {
 			d := NewDrawer(NewLabel("main"), c)
 			d.SetOpen(true, nil)
@@ -137,6 +143,7 @@ func TestAWidgetOutlivesItsChildLeaving(t *testing.T) {
 					t.Fatalf("a frame panicked: %v", r)
 				}
 			}()
+			hidden = nil
 			l := newLeaver()
 			w := gunimtest.New(t, geom.Sz(800, 600), nil)
 			w.PaintWhenLooked(false)
@@ -154,6 +161,9 @@ func TestAWidgetOutlivesItsChildLeaving(t *testing.T) {
 			run(60)
 			if a, ok := leaverDrawn(w); !ok || a != 255 {
 				t.Fatalf("settled, the leaver is drawn %v at alpha %d", ok, a)
+			}
+			if r, ok := u.Bounds(hidden); hidden != nil && ok {
+				t.Fatalf("settled, the hidden %T is drawn at %v", hidden, r)
 			}
 			if !u.Focus(l) {
 				t.Fatal("the leaver takes no focus")
@@ -192,6 +202,9 @@ func TestAWidgetOutlivesItsChildLeaving(t *testing.T) {
 				}
 				if u.Focused() == l {
 					t.Fatalf("frame %d after the exit: the leaver keeps focus", i)
+				}
+				if r, ok := u.Bounds(hidden); hidden != nil && ok {
+					t.Fatalf("frame %d after the exit: the hidden %T is drawn at %v", i, hidden, r)
 				}
 			}
 			if hasAccessName(w.Access().Root, "leaver") {
