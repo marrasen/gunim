@@ -97,6 +97,11 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// A title bar's and a menu bar's inks, rules and held buttons, made from Ink, MenubarFill, DividerInk and the hover
+	// fills unless a theme sets them, and the close glyph, white on red in both.
+	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
+	"window.close.pressed": true, "window.close.hot.ink": true, "titlebar.title.ink": true, "titlebar.rule": true,
+	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
 	// A section header's chevron and fills, which follow Ink unless a theme sets them.
 	"section.chevron.ink": true, "section.hover": true, "section.press": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.

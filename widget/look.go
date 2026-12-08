@@ -113,6 +113,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
+		// A title bar's and a menu bar's inks and rules, at full strength.
+		set(c.WindowText, WindowButtonInk, WindowButtonHotInk, TitleBarTitleInk, MenubarInk, MenubarHotInk,
+			TitleBarRule, MenubarRule),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
@@ -147,7 +150,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, PaletteMark,
+			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
