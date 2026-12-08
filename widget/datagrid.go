@@ -37,7 +37,12 @@ var (
 	GridChipRadius = theme.Length("grid.chip.radius", 4)
 	// GridIconGap is the space between a span's icon and its text.
 	GridIconGap = theme.Length("grid.icon.gap", 4)
-	// GridBarWidth is the width of the scrollbar's track.
+	// GridBarWidth is the width of the scrollbar's track, the room the
+	// grid keeps for it beside the columns. The thumb in it takes the
+	// scroll bar's tokens: ScrollbarColor, and under the pointer
+	// ScrollbarHover over ScrollbarTrack, ScrollbarWidth wide growing to
+	// ScrollbarGrabWidth, ScrollbarInset from the edge, and at least
+	// ScrollbarMinLength long. It keeps inside the track.
 	GridBarWidth = theme.Length("grid.bar.width", 10)
 )
 
@@ -238,6 +243,9 @@ type DataGrid struct {
 	// though the focus rings do not.
 	curY, curIn *anim.Float
 	keyed       bool
+	// barHot lights and widens the scrollbar's thumb from 0 to 1 while
+	// the pointer is on its track or drags it.
+	barHot *anim.Float
 	// runs are the rows selected with Multi, and anchor the row a
 	// selection with Shift runs from.
 	runs   [][2]int
@@ -359,6 +367,7 @@ func NewDataGrid(columns ...GridColumn) *DataGrid {
 		away:      anim.NewFloat(0),
 		curY:      anim.NewFloat(0),
 		curIn:     anim.NewFloat(0),
+		barHot:    anim.NewFloat(0),
 	}
 }
 
@@ -600,6 +609,9 @@ func (g *DataGrid) Step(dt time.Duration) bool {
 		}
 	}
 	if g.away != nil && g.away.Step(dt) {
+		moving = true
+	}
+	if g.barHot != nil && g.barHot.Step(dt) {
 		moving = true
 	}
 	g.aimCursor(g.th)
@@ -1262,23 +1274,51 @@ func (g *DataGrid) barRect(th *theme.Live) (track, thumb geom.Rect, ok bool) {
 	}
 	bw := GridBarWidth.Get(th)
 	track = geom.Rc(g.view.W-bw, g.header, bw, g.view.H-g.header)
-	length := max(24, track.Size().H*float32(vis/float64(g.rows)))
+	hot := g.barHotness()
+	rest, grab := ScrollbarWidth.Get(th), ScrollbarGrabWidth.Get(th)
+	w := min(rest+(grab-rest)*hot, bw)
+	// The thumb keeps its inset from the edge while the track has room for it, and gives it up as it widens.
+	inset := min(ScrollbarInset.Get(th), max(0, (bw-w)/2))
+	length := min(track.Size().H, max(ScrollbarMinLength.Get(th), track.Size().H*float32(vis/float64(g.rows))))
 	span := track.Size().H - length
 	at := float32(g.top / (float64(g.rows) - vis))
-	thumb = geom.Rc(track.Min.X+2, track.Min.Y+span*max(0, min(at, 1)), bw-4, length)
+	thumb = geom.Rc(track.Max.X-inset-w, track.Min.Y+span*max(0, min(at, 1)), w, length)
 	return track, thumb, true
 }
 
+// barHotness is how far the pointer has lit and widened the thumb, from 0 to 1.
+func (g *DataGrid) barHotness() float32 {
+	if g.barHot == nil {
+		return 0
+	}
+	return min(max(g.barHot.Value(), 0), 1)
+}
+
+// paintBar draws the scrollbar as every scroll bar draws: the thumb, one rounded rectangle, and under the pointer
+// the track under it.
 func (g *DataGrid) paintBar(p *paint.Painter, th *theme.Live) {
-	_, thumb, ok := g.barRect(th)
+	track, thumb, ok := g.barRect(th)
 	if !ok {
 		return
 	}
-	col := ScrollbarColor.Get(th)
-	if g.drag == dragBar {
-		col.A = uint8(min(255, int(col.A)*2))
+	hot := g.barHotness()
+	if bg := fadeColor(ScrollbarTrack.Get(th), hot); bg.A > 0 {
+		p.RRect(track, 0, paint.Solid(bg))
 	}
+	col := blendColor(ScrollbarColor.Get(th), ScrollbarHover.Get(th), hot)
 	p.RRect(thumb, thumb.Size().W/2, paint.Solid(col))
+}
+
+// lightBar lights the thumb while the pointer is on the track or drags the thumb.
+func (g *DataGrid) lightBar(on bool, u *gunim.UI) {
+	to := float32(0)
+	if on || g.drag == dragBar {
+		to = 1
+	}
+	if g.barHot.Target() != to {
+		g.barHot.Animate(to, Quick.Get(u.Theme()))
+		u.Invalidate()
+	}
 }
 
 // Cursor implements [gunim.CursorShaper]: resize arrows over a column's
@@ -1473,12 +1513,17 @@ func (g *DataGrid) Handle(e input.Event, u *gunim.UI) bool {
 			g.send(g.OnResize(g.dragCol, g.Columns[g.dragCol].Width, u), u)
 		}
 		g.drag = dragNone
+		track, _, ok := g.barRect(th)
+		g.lightBar(ok && track.Contains(e.Pos), u)
 		u.Invalidate()
 		return true
 	case input.PointerLeave:
 		if g.hoverCol >= 0 {
 			g.hoverCol = -1
 			u.Invalidate()
+		}
+		if g.drag != dragBar {
+			g.lightBar(false, u)
 		}
 	case input.DragEnd:
 		g.lift = gridLift{}
@@ -1521,6 +1566,7 @@ func (g *DataGrid) press(e input.PointerDown, u *gunim.UI) bool {
 			g.JumpTo(float64(at)*(float64(g.rows)-g.Visible()), false, u)
 		}
 		g.drag, g.grab, g.grabFrom = dragBar, e.Pos.Y, g.top
+		g.lightBar(true, u)
 		u.Invalidate()
 		return true
 	}
@@ -1629,6 +1675,8 @@ func (g *DataGrid) move(e input.PointerMove, u *gunim.UI) bool {
 	}
 	g.tip.Handle(e, u, g, g.tipAt(e.Pos))
 	g.hoverAt(e.Pos, u)
+	track, _, ok := g.barRect(u.Theme())
+	g.lightBar(ok && track.Contains(e.Pos), u)
 	return false
 }
 
