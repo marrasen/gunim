@@ -348,7 +348,10 @@ func (v *viewer) key(e input.KeyPress, u *gunim.UI) bool {
 	mid := v.fit.Target().Center()
 	switch {
 	case e.Key == input.KeyEscape, e.Key == input.KeySpace, e.Key == input.KeyBackspace:
-		v.close(u)
+		// Held down, the key closes the viewer once, and leaves the one it opens from closed.
+		if !e.Repeat {
+			v.close(u)
+		}
 	case e.Key == input.KeyRight, e.Key == input.KeyDown, e.Key == input.KeyPageDown:
 		v.step(1, u)
 	case e.Key == input.KeyLeft, e.Key == input.KeyUp, e.Key == input.KeyPageUp:

@@ -886,7 +886,10 @@ func (l *List) multiKey(e input.KeyPress, u *gunim.UI) bool {
 		if !slices.Contains(keys, l.cursor) {
 			return false
 		}
-		l.pick(l.cursor, input.ModControl, u)
+		// Held down, the key flips the row once.
+		if !e.Repeat {
+			l.pick(l.cursor, input.ModControl, u)
+		}
 	case e.Mods == 0 && e.Key == input.KeyEscape:
 		was := l.SelectedKeys()
 		if len(was) == 0 {
@@ -1001,7 +1004,10 @@ func (l *List) key(e input.KeyPress, u *gunim.UI) bool {
 		if at < 0 || l.OnActivate == nil {
 			return false
 		}
-		act(u, l, gunim.CuePress, l.OnActivate, l.cursor)
+		// Held down, the key opens the row once.
+		if !e.Repeat {
+			act(u, l, gunim.CuePress, l.OnActivate, l.cursor)
+		}
 	default:
 		return false
 	}

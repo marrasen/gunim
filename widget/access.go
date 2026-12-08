@@ -65,6 +65,8 @@ func (b *Button) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || b.Disabled {
 		return false
 	}
+	// It presses as a key does, so it shows however it was reached.
+	b.keyPress(u, Bounce)
 	b.fire(u)
 	return true
 }
@@ -123,6 +125,7 @@ func (c *Checkbox) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || c.Disabled {
 		return false
 	}
+	c.keyPress(u, Bounce)
 	c.flip(c, u)
 	return true
 }
@@ -135,6 +138,7 @@ func (s *Switch) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || s.Disabled {
 		return false
 	}
+	s.keyPress(u, Bounce)
 	s.flip(s, u)
 	return true
 }

@@ -358,6 +358,26 @@ type TabSkipper interface {
 	SkipsTab()
 }
 
+// A Closer is a node whose subtree leaves the keyboard's order while it still shows, as a fold gliding shut does.
+// While Closing reports true, Tab passes the subtree by, a press inside it gives it no keyboard, and [UI.Focus] into
+// it does nothing. The keyboard leaves it before the next key and the next frame: for the place before it in Tab
+// order, as Shift+Tab goes, or for nowhere where nothing else takes it.
+type Closer interface {
+	Node
+	Closing() bool
+}
+
+// closing returns the outermost node round s, s too, that is a [Closer] closing, or nil.
+func (s *state) closing() *state {
+	var out *state
+	for a := s; a != nil; a = a.parent {
+		if c, ok := a.node.(Closer); ok && c.Closing() {
+			out = a
+		}
+	}
+	return out
+}
+
 // A TabGroup is a node whose [Focusable] nodes Tab visits as one stop: the one that last had the focus, or the first.
 // The group moves the focus among them itself, such as with the arrow keys, through [UI.FocusWithin]. The outermost
 // group round the focus hears [input.FocusRing], to show that it has the keyboard.

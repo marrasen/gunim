@@ -369,7 +369,8 @@ func (n *NumberField) Handle(e input.Event, u *gunim.UI) bool {
 			// The field's own Handle never sees Enter, so the
 			// submission is sent from here, where the node is the one
 			// the tree knows.
-			if n.OnCommit != nil {
+			// Held down, Enter commits once.
+			if n.OnCommit != nil && !e.Repeat {
 				send(u, n, n.OnCommit(n.value, u))
 			}
 			return true

@@ -274,7 +274,8 @@ func (c *emojiCard) Handle(e input.Event, u *gunim.UI) bool {
 	}
 	switch k.Key {
 	case input.KeyEnter, input.KeyKPEnter:
-		if c.first.Text != "" {
+		// Held down, Enter picks once.
+		if c.first.Text != "" && !k.Repeat {
 			c.p.pick(c.first.Text, u)
 		}
 	case input.KeyEscape:

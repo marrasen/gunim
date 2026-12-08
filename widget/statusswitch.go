@@ -381,6 +381,15 @@ func (s *StatusSwitch) Handle(e input.Event, u *gunim.UI) bool {
 	if s.Disabled {
 		return s.handleDisabled(e, u, nil)
 	}
+	if k, ok := e.(input.KeyPress); !ok || k.Mods == 0 {
+		act, took := s.keyAct(e, u, true, Bounce)
+		if act {
+			s.flip(u)
+		}
+		if took {
+			return true
+		}
+	}
 	if s.ringFollows(e, th) {
 		_, lost := e.(input.FocusLost)
 		return !lost
@@ -405,14 +414,6 @@ func (s *StatusSwitch) Handle(e input.Event, u *gunim.UI) bool {
 		s.held = false
 		s.squash.Animate(0, Bounce.Get(th))
 		if s.click.Release(e, over(e.Pos, s.size)) {
-			s.flip(u)
-		}
-	case input.KeyPress:
-		if e.Mods != 0 || e.Key != input.KeySpace && e.Key != input.KeyEnter && e.Key != input.KeyKPEnter {
-			return false
-		}
-		if !e.Repeat {
-			s.keyPress(u, Bounce)
 			s.flip(u)
 		}
 	default:
@@ -454,6 +455,7 @@ func (s *StatusSwitch) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || s.Disabled {
 		return false
 	}
+	s.keyPress(u, Bounce)
 	s.flip(u)
 	return true
 }

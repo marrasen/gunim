@@ -383,6 +383,10 @@ func (p *PinPad) key(e input.KeyPress, u *gunim.UI) bool {
 	case e.Key == input.KeyBackspace:
 		i = pinDelete
 	case e.Key == input.KeyEnter || e.Key == input.KeyKPEnter:
+		if e.Repeat {
+			// Held down, Enter hands the PIN over once.
+			return true
+		}
 		i = pinEnter
 	case e.Key == input.KeyEscape:
 		if len(p.digits) == 0 {

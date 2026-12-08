@@ -532,6 +532,8 @@ func (m *Menu) Key(k input.KeyPress, u *gunim.UI) bool {
 		m.openSub(m.hot, true, u)
 	case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
 		switch {
+		case k.Repeat:
+			// Held down, the key picks or opens once.
 		case m.hasSub(m.hot):
 			m.openSub(m.hot, true, u)
 		case m.enabled(m.hot) && m.OnPick != nil:
@@ -1462,7 +1464,13 @@ func (d *Dropdown) Handle(e input.Event, u *gunim.UI) bool {
 func (d *Dropdown) key(k input.KeyPress, u *gunim.UI) bool {
 	if !d.IsOpen() {
 		switch k.Key {
-		case input.KeySpace, input.KeyEnter, input.KeyKPEnter, input.KeyDown, input.KeyUp:
+		case input.KeySpace, input.KeyEnter, input.KeyKPEnter:
+			// Held down, the key opens the list once.
+			if !k.Repeat {
+				d.open(u)
+			}
+			return true
+		case input.KeyDown, input.KeyUp:
 			d.open(u)
 			return true
 		default:

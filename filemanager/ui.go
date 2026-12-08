@@ -323,6 +323,10 @@ func (b *browser) Handle(e input.Event, u *gunim.UI) bool {
 	case k.Key == input.KeyF5:
 		cmd = CmdRefresh
 	case k.Key == input.KeySpace && !shift:
+		if k.Repeat {
+			// Held down, Space opens the viewer once.
+			return true
+		}
 		cmd = CmdViewer
 	case k.Key == input.KeyF2:
 		if in := b.side.editFocused(u); in != nil {

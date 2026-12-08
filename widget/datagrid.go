@@ -1934,7 +1934,10 @@ func (g *DataGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		// Space selects the row the keyboard was moved to with Ctrl.
 		g.keyed = true
 		g.typed.tookSpace()
-		g.toggleRow(g.selected, u)
+		// Held down, the key flips the row once.
+		if !e.Repeat {
+			g.toggleRow(g.selected, u)
+		}
 		return true
 	}
 	page := max(1, int(g.Visible())-1)
@@ -1971,7 +1974,10 @@ func (g *DataGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		if g.selected < 0 || g.OnActivate == nil {
 			return false
 		}
-		act(u, g, gunim.CuePress, g.OnActivate, g.selected)
+		// Held down, the key opens the row once.
+		if !e.Repeat {
+			act(u, g, gunim.CuePress, g.OnActivate, g.selected)
+		}
 	case input.KeyEscape:
 		if !g.TakesEscape(u) {
 			return false
@@ -2047,7 +2053,9 @@ func (g *DataGrid) cursorKey(e input.KeyPress, u *gunim.UI) bool {
 			return false
 		}
 		g.keyed = true
-		g.toggleRow(g.selected, u)
+		if !e.Repeat {
+			g.toggleRow(g.selected, u)
+		}
 		return true
 	}
 	if e.Key == input.KeyPageUp || e.Key == input.KeyPageDown || g.rows == 0 {

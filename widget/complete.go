@@ -199,6 +199,10 @@ func (a *TextArea) completionKey(k input.KeyPress, u *gunim.UI) bool {
 			a.closeCompletion()
 			return false
 		}
+		if k.Repeat {
+			// Held down, the key takes the word once.
+			return true
+		}
 		return a.accept(max(c.menu.Highlighted(), 0), u)
 	case input.KeyEscape:
 		a.dismissedAt = c.start

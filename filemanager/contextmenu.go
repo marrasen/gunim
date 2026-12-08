@@ -672,7 +672,10 @@ func (v *dndView) keys(e input.KeyPress, u *gunim.UI) bool {
 		u.Send(v.b, Command{Name: CmdNewWindow})
 		return true
 	case alt && (e.Key == input.KeyEnter || e.Key == input.KeyKPEnter):
-		u.Send(v.b, Command{Name: CmdProperties})
+		// Held down, the keys open the properties once.
+		if !e.Repeat {
+			u.Send(v.b, Command{Name: CmdProperties})
+		}
 		return true
 	case ctrl && shift && e.Key == input.KeyC:
 		if v.b.shell.Pane {

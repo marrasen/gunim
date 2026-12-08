@@ -519,6 +519,8 @@ func (u *UI) keyEvent(ev any) bool {
 		return true
 	}
 	if ev, ok := ev.(input.Event); ok {
+		// The keyboard leaves what has started to close before the key reaches it.
+		u.leaveClosing()
 		target := u.focus
 		if target == nil {
 			target = u.appRoot()
@@ -706,14 +708,32 @@ func (u *UI) tab(ev input.Event) {
 // when forward is false. It wraps around at either end, and scrolls the
 // node into view through every [Revealer] around it. It counts from the
 // node with the focus, though that node takes the focus no longer, as a
-// control disabled while it had it.
+// control disabled while it had it, or one in a [Closer] closing. It passes a Closer closing by.
 func (u *UI) FocusNext(forward bool) {
+	if next := u.nextFocus(forward); next != nil {
+		u.Focus(next.node)
+		u.revealState(next)
+	}
+}
+
+// nextFocus returns where [UI.FocusNext] moves the keyboard, or nil where it stays.
+func (u *UI) nextFocus(forward bool) *state {
 	var order []*state
 	// stale is the node with the focus, in order to count from, where it takes the focus no longer.
 	var stale *state
 	var walk func(s *state)
 	walk = func(s *state) {
-		if s.presence == Exiting || (s != u.root && s.drawn != u.seq) {
+		if s.presence == Exiting {
+			return
+		}
+		if c, ok := s.node.(Closer); ok && c.Closing() {
+			// What closes is passed by; the keyboard still in it counts from there.
+			if u.focus != nil && u.focus.within(s) {
+				order, stale = append(order, u.focus), u.focus
+			}
+			return
+		}
+		if s != u.root && s.drawn != u.seq {
 			return
 		}
 		// A scope with a modal of its own offers the modal in place of what is under it.
@@ -754,7 +774,7 @@ func (u *UI) FocusNext(forward bool) {
 		walk(u.root)
 	}
 	if len(order) == 0 {
-		return
+		return nil
 	}
 	at := -1
 	for i, s := range order {
@@ -774,10 +794,24 @@ func (u *UI) FocusNext(forward bool) {
 		next = (at - 1 + len(order)) % len(order)
 	}
 	if order[next] == stale {
+		return nil
+	}
+	return order[next]
+}
+
+// leaveClosing moves the keyboard out of a [Closer] closing round it: to the place before it in Tab order, or
+// nowhere where there is none.
+func (u *UI) leaveClosing() {
+	if u.focus == nil || u.focus.closing() == nil {
 		return
 	}
-	u.Focus(order[next].node)
-	u.revealState(order[next])
+	// Tab order goes by what the last frame drew.
+	u.paintOwed()
+	if next := u.nextFocus(false); next != nil {
+		u.Focus(next.node)
+		return
+	}
+	u.Focus(nil)
 }
 
 // tabStop is where Tab stops in group g: the node in it with the focus, or the one that last had it, or the first.
@@ -802,6 +836,9 @@ func (u *UI) focusables(s *state) []*state {
 	var walk func(s *state)
 	walk = func(s *state) {
 		if s.presence == Exiting || s.drawn != u.seq {
+			return
+		}
+		if c, ok := s.node.(Closer); ok && c.Closing() {
 			return
 		}
 		if f, ok := s.node.(Focusable); ok && f.Focusable() {

@@ -221,7 +221,10 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 	case input.KeyPress:
 		switch e.Key {
 		case input.KeyEnter, input.KeySpace:
-			f.open(u)
+			// Held down, the key opens the calendar once.
+			if !e.Repeat {
+				f.open(u)
+			}
 		case input.KeyUp:
 			f.set(AddDays(f.value, -1), u)
 		case input.KeyDown:

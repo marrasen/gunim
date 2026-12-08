@@ -593,7 +593,10 @@ func (c *paletteCard) Handle(e input.Event, u *gunim.UI) bool {
 	case input.KeyPageDown:
 		c.move(c.shown, u)
 	case input.KeyEnter, input.KeyKPEnter:
-		c.pick(k.Mods.Has(input.ModControl), u)
+		// Held down, Enter picks once.
+		if !k.Repeat {
+			c.pick(k.Mods.Has(input.ModControl), u)
+		}
 	case input.KeyEscape:
 		c.p.Close(u)
 	default:
@@ -625,8 +628,9 @@ func (c *paletteCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	if c.p.Esc != "" {
 		c.escW = keycapsWidth(th, c.esc.shape(keycapFace(th), c.p.Esc, PaletteKeySize.Get(th))) + FieldPadding.Get(th)
 	}
-	c.queryH = kids.At(0).Layout(gunim.Tight(geom.Sz(max(inner-c.escW, 1), PaletteQueryHeight.Get(th)))).H
-	kids.At(0).Place(geom.Pt(c.margin+c.pad, c.margin))
+	field, list := kids.Of(c.field), kids.Of(c.list)
+	c.queryH = field.Layout(gunim.Tight(geom.Sz(max(inner-c.escW, 1), PaletteQueryHeight.Get(th)))).H
+	field.Place(geom.Pt(c.margin+c.pad, c.margin))
 	top := c.queryH
 	if c.p.Status != "" {
 		// The status line sits under the query row.
@@ -641,10 +645,10 @@ func (c *paletteCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	step := c.rowH + c.spacing
 	c.shown = int(min(paletteRows, max(1, (tall-2*c.margin-2*c.pad-c.queryH-paletteStatus(th))/step)))
 	lh := min(max(0, c.height.Value()), float32(c.shown)*step)
-	kids.At(1).Layout(gunim.Tight(geom.Sz(inner, lh)))
+	list.Layout(gunim.Tight(geom.Sz(inner, lh)))
 	// The room round the list grows with it, so a palette that finds nothing is its query row alone.
 	gap := min(c.pad, lh)
-	kids.At(1).Place(geom.Pt(c.margin+c.pad, c.margin+top+gap))
+	list.Place(geom.Pt(c.margin+c.pad, c.margin+top+gap))
 	h := top + gap + lh + gap
 	c.card = geom.Rc(c.margin, c.margin, w, h)
 	// Where the window can show what is behind it, it is kept at the

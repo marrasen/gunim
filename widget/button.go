@@ -93,8 +93,9 @@ type Button struct {
 	// opened says the button holds its open look, as SetOpen sets it, and open glides the look in and out.
 	opened bool
 	open   *anim.Float
-	// tone fades the colours from kind was to kind is, so a primary or
-	// danger button comes up from the plain button's colours.
+	// tone fades the colours from look was to look is, so a primary or
+	// danger button comes up from the plain button's colours. A look is a
+	// kind as [Button.look] gives it.
 	tone    *anim.Float
 	was, is ButtonKind
 	click   Clicker
@@ -190,18 +191,13 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 		if b.click.Release(e, over(e.Pos, b.size)) {
 			b.fire(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter && e.Key != input.KeyKPEnter {
-			return false
+	case input.KeyPress, input.KeyRelease:
+		// Keyboard activation runs the same squash, so the button looks pressed however it was reached.
+		act, took := b.keyAct(e, u, true, Bounce)
+		if act {
+			b.fire(u)
 		}
-		if e.Repeat {
-			// Held down, the key presses once.
-			return true
-		}
-		// Keyboard activation runs the same squash, so the button
-		// looks pressed however it was reached.
-		b.keyPress(u, Bounce)
-		b.fire(u)
+		return took
 	case input.FocusGained:
 		// In a group, the button with the keyboard is the one the group
 		// has selected, lit however the keyboard came: the arrows, or
@@ -220,6 +216,7 @@ func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		b.ring.Animate(ringTo(e), RingFade.Get(th))
 	case input.FocusLost:
+		b.keyAct(e, u, true, Bounce)
 		b.ring.Animate(0, RingFade.Get(th))
 		b.walked.Animate(0, Settle.Get(th))
 	default:
@@ -296,8 +293,9 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	}
 	b.follow(th)
 	b.size = c.Constrain(geom.Sz(w, h))
-	if b.Kind != b.is {
-		b.was, b.is = b.is, b.Kind
+	// The colours follow the look, so a danger button that turns Ghost, or gets or loses its label, fades too.
+	if look := b.look(b.Kind); look != b.is {
+		b.was, b.is = b.is, look
 		b.tone.Jump(0)
 		b.tone.Animate(1, anim.Tween{Duration: toneTime})
 	}
@@ -355,8 +353,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		b.paintRing(p, r, radius, th)
 	}
 
-	fromRest, fromHover, fromInk, fromEdge := kindColours(b.look(b.was))
-	rest, hover, ink, edgeTok := kindColours(b.look(b.is))
+	fromRest, fromHover, fromInk, fromEdge := kindColours(b.was)
+	rest, hover, ink, edgeTok := kindColours(b.is)
 	t := min(max(b.tone.Value(), 0), 1)
 	mix := func(from, to theme.Token[color.NRGBA]) color.NRGBA {
 		return anim.Mix(anim.ColorCodec, from.Get(th), to.Get(th), t)

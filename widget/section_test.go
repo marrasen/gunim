@@ -253,6 +253,7 @@ func TestASectionOpensAndShutsFromTheKeyboard(t *testing.T) {
 		st.w.Input(input.KeyPress{Key: input.KeySpace})
 		st.w.Input(input.KeyPress{Key: input.KeySpace, Repeat: true})
 		st.w.Input(input.KeyPress{Key: input.KeySpace, Repeat: true})
+		st.w.Input(input.KeyRelease{Key: input.KeySpace})
 		st.run(1)
 		if !st.s.Open() {
 			t.Fatalf("zoom %v: a held Space left the body shut", zoom)
@@ -398,9 +399,10 @@ func TestASectionPaintsInsideItsBox(t *testing.T) {
 	t.Fatal("drew no title")
 }
 
-// Tab and a click into the body as it starts to shut leave the keyboard there for one frame at most: on every frame
-// after, at zoom 1 and 1.5, it is on the header, and Space shuts or opens the section, leaving the checkbox as it was.
-func TestTheKeyboardLeavesASectionsBodyAsItShuts(t *testing.T) {
+// Tab and a click into the body as it starts to shut pass the body by: on every frame after, at zoom 1 and 1.5, Tab
+// has put the keyboard on the button after the section, and a click has left it on the header, where Space opens the
+// section again. The checkbox in the body stays as it was.
+func TestTheKeyboardPassesASectionsBodyByAsItShuts(t *testing.T) {
 	for _, zoom := range []float32{1, 1.5} {
 		for _, how := range []string{"Tab", "click"} {
 			st := stageSection(t, zoom, theme.Theme{})
@@ -409,8 +411,10 @@ func TestTheKeyboardLeavesASectionsBodyAsItShuts(t *testing.T) {
 			if st.s.Open() {
 				t.Fatalf("zoom %v: Space left the body open", zoom)
 			}
+			want := gunim.Node(st.s.head)
 			if how == "Tab" {
 				tab(st.w, st.run, 0)
+				want = st.after
 			} else {
 				box := st.bounds(t, st.tick)
 				click(st.w, box.Min.X+8, box.Center().Y)
@@ -418,13 +422,13 @@ func TestTheKeyboardLeavesASectionsBodyAsItShuts(t *testing.T) {
 			}
 			for i := range 60 {
 				st.run(1)
-				if f := st.focused(t); f != gunim.Node(st.s.head) {
-					t.Fatalf("zoom %v: %s while shutting, frame %d: the keyboard is on %T, want the header", zoom, how, i, f)
+				if f := st.focused(t); f != want {
+					t.Fatalf("zoom %v: %s while shutting, frame %d: the keyboard is on %T, want %T", zoom, how, i, f, want)
 				}
 			}
 			ticked := st.tick.Checked()
 			key(st.w, st.run, input.KeySpace, 0)
-			if !st.s.Open() || st.tick.Checked() != ticked {
+			if st.s.Open() != (how == "click") || st.tick.Checked() != ticked {
 				t.Fatalf("zoom %v: %s: Space after the shut: section open %v, checkbox flipped %v",
 					zoom, how, st.s.Open(), st.tick.Checked() != ticked)
 			}

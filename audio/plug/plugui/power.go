@@ -49,6 +49,8 @@ type Power struct {
 	// squash is how far it is pressed in; held says a press is on it, and size is how big it was laid out.
 	squash *anim.Float
 	held   bool
+	// keys follows Space and Enter on it.
+	keys widget.ActKey
 	// grey is how far it has faded as Disabled turns on.
 	grey  greying
 	click widget.Clicker
@@ -153,6 +155,18 @@ func (p *Power) Focusable() bool { return !p.Disabled }
 func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 	p.tip.Handle(e, u, p, p.tooltip())
 	p.grey.track(e)
+	if p.Disabled && p.keys.Held() {
+		// Greyed with Space down, the press ends and acts on nothing.
+		p.keys.Drop()
+		p.squash.Animate(0, widget.Bounce.Get(u.Theme()))
+	} else if !p.Disabled {
+		if act, took := pressKeys(&p.keys, p.squash, p.held, e, u); took {
+			if act {
+				p.toggle(u)
+			}
+			return true
+		}
+	}
 	if followRing(p.ring, e, u) {
 		return true
 	}
@@ -188,11 +202,6 @@ func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 		if p.click.Release(e, over(e.Pos, p.size)) {
 			p.toggle(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter {
-			return false
-		}
-		p.toggle(u)
 	default:
 		return false
 	}

@@ -557,7 +557,10 @@ func (h *sectionHead) Handle(e input.Event, u *gunim.UI) bool {
 		case e.Mods != 0:
 			return false
 		case e.Key == input.KeyEnter, e.Key == input.KeyKPEnter, e.Key == input.KeySpace:
-			u.Send(h, h.sec.s.toggle(h.sec.id))
+			// Held down, the key opens or shuts the section once.
+			if !e.Repeat {
+				u.Send(h, h.sec.s.toggle(h.sec.id))
+			}
 		default:
 			return false
 		}

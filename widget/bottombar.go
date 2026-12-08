@@ -598,7 +598,10 @@ func (s *barStrip) Handle(e input.Event, u *gunim.UI) bool {
 		case input.KeyEnd:
 			s.moveCursor(n-1, u)
 		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
-			s.b.choose(s.cursor, u)
+			// Held down, the key chooses once.
+			if !e.Repeat {
+				s.b.choose(s.cursor, u)
+			}
 		default:
 			return false
 		}

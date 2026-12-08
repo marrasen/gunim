@@ -219,19 +219,15 @@ func (l *Link) Handle(e input.Event, u *gunim.UI) bool {
 			l.fire(u)
 		}
 		return true
-	case input.KeyPress:
-		if e.Key != input.KeyEnter && e.Key != input.KeyKPEnter && e.Key != input.KeySpace {
-			return false
+	case input.KeyPress, input.KeyRelease:
+		// A key presses the link as the pointer does, and lets it go.
+		act, took := l.keyAct(e, u, true, Settle)
+		if act {
+			l.fire(u)
 		}
-		if e.Repeat {
-			// Held down, the key follows the link once.
-			return true
-		}
-		// A key presses the link as the pointer does, for as long as a quick tap shows, and lets it go.
-		l.keyPress(u, Settle)
-		l.fire(u)
-		return true
+		return took
 	}
+	l.keyAct(e, u, true, Settle)
 	return l.ringFollows(e, u.Theme())
 }
 
@@ -250,6 +246,7 @@ func (l *Link) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || l.Disabled {
 		return false
 	}
+	l.keyPress(u, Settle)
 	l.fire(u)
 	return true
 }

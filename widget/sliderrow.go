@@ -279,7 +279,7 @@ func (r *SliderRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		r.hot.Animate(0, Settle.Get(th))
 	}
 
-	label, slider, value := kids.At(0), kids.At(1), kids.At(2)
+	label, slider, value := kids.Of(r.labelText), kids.Of(r.Slider), kids.Of(r.value)
 	ls := label.Layout(gunim.Loose(geom.Sz(lw, h)))
 	label.Place(geom.Pt(0, (h-ls.H)/2))
 	sw := max(0, w-lw-vw-rw-2*gap)
@@ -341,10 +341,10 @@ func (r *SliderRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	// The active fill fades as the slider's own layer does, beneath it.
 	dim := min(max(r.Slider.dim.Value(), 0), 1)
 	paintActiveFaded(p, th, box, r.active.Value(), faintShows(th, dim))
-	kids.At(1).Paint(p)
+	kids.Of(r.Slider).Paint(p)
 	defer Faint(p, th, box, dim)()
-	kids.At(0).Paint(p)
-	kids.At(2).Paint(p)
+	kids.Of(r.labelText).Paint(p)
+	kids.Of(r.value).Paint(p)
 	off := r.off.Value()
 	if off < 0.01 {
 		return

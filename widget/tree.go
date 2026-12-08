@@ -257,12 +257,13 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) || e.Mods.Has(input.ModSuper) {
 			return false
 		}
-		return t.key(e.Key, u)
+		return t.key(e, u)
 	}
 	return false
 }
 
-func (t *Tree) key(k input.Key, u *gunim.UI) bool {
+func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
+	k := e.Key
 	i, on := t.index[t.cursor]
 	if !on {
 		i = min(t.at, len(t.keys)-1)
@@ -314,7 +315,10 @@ func (t *Tree) key(k input.Key, u *gunim.UI) bool {
 		if !on {
 			return false
 		}
-		t.activate(t.cursor, u)
+		// Held down, the key opens the row once.
+		if !e.Repeat {
+			t.activate(t.cursor, u)
+		}
 	default:
 		return false
 	}
@@ -335,11 +339,13 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	own := c.Max
 	t.rowH = TreeRowHeight.Get(f.Theme)
 	t.list.Estimate = t.rowH
-	kids.At(0).Layout(gunim.Tight(own))
-	kids.At(0).Place(geom.Point{})
-	if kids.Len() > 1 {
-		kids.At(1).Layout(gunim.Tight(own))
-		kids.At(1).Place(geom.Point{})
+	list := kids.Of(t.list)
+	list.Layout(gunim.Tight(own))
+	list.Place(geom.Point{})
+	if t.blank != nil {
+		e := kids.Of(t.blank)
+		e.Layout(gunim.Tight(own))
+		e.Place(geom.Point{})
 	}
 	t.laid = true
 	_, on := t.index[t.cursor]

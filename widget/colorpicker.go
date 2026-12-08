@@ -780,12 +780,19 @@ func (q *pickSwatch) Handle(e input.Event, u *gunim.UI) bool {
 		if q.click.Release(e, 0) {
 			q.restore(u)
 		}
-	case input.KeyPress:
-		if e.Mods != 0 || (e.Key != input.KeySpace && e.Key != input.KeyEnter && e.Key != input.KeyKPEnter) {
+	case input.KeyPress, input.KeyRelease:
+		if k, ok := e.(input.KeyPress); ok && k.Mods != 0 {
 			return false
 		}
-		q.restore(u)
+		act, took := q.keyAct(e, u, true, Settle)
+		if act {
+			q.restore(u)
+		}
+		if !took {
+			return false
+		}
 	default:
+		q.keyAct(e, u, true, Settle)
 		if !q.ringFollows(e, th) {
 			return false
 		}
@@ -1054,7 +1061,10 @@ func (b *ColorButton) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		switch e.Key {
 		case input.KeySpace, input.KeyEnter, input.KeyKPEnter, input.KeyDown:
-			b.Open(u)
+			// Held down, the key opens the picker once.
+			if !e.Repeat {
+				b.Open(u)
+			}
 		default:
 			return false
 		}
