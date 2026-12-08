@@ -225,6 +225,8 @@ func Light() theme.Theme {
 		theme.Set(CardRadius, 16),
 		theme.Set(CardPadding, geom.Insets{Top: 14, Right: 16, Bottom: 14, Left: 20}),
 		theme.Set(ScrollbarColor, color.NRGBA{A: 0x40}),
+		theme.Set(ScrollbarHover, color.NRGBA{A: 0x80}),
+		theme.Set(ScrollbarTrack, color.NRGBA{A: 0x0a}),
 		theme.Set(Gap, 12),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FieldFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
@@ -295,6 +297,7 @@ func Light() theme.Theme {
 		theme.Set(LinkInk, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(TableStrong, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(SplitHot, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
+		theme.Set(SplitHandle, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
 		theme.Set(GridCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
 		theme.Set(TableCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
@@ -347,11 +350,26 @@ var (
 
 // Scroll tokens.
 var (
+	// ScrollbarColor is the bar's thumb while it shows: while the content moves, and while the pointer is over the
+	// view.
 	ScrollbarColor = theme.Color("scroll.bar", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x50})
+	// ScrollbarRest is the thumb at rest, ScrollbarWidth wide. Clear, the default, hides the bar at rest, as a phone
+	// does. A quiet colour keeps a thin thumb in view, as a desktop app's list shows that it scrolls.
+	ScrollbarRest = theme.Color("scroll.bar.rest", color.NRGBA{})
+	// ScrollbarHover is the thumb while the pointer is on the bar or drags it.
+	ScrollbarHover = theme.Color("scroll.bar.hover", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xa0})
+	// ScrollbarTrack is the strip under the thumb while the pointer is on the bar: ScrollbarGrabWidth wide, with
+	// ScrollbarInset either side of the thumb, down the view's whole height.
+	ScrollbarTrack = theme.Color("scroll.bar.track", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c})
 	ScrollbarWidth = theme.Length("scroll.bar.width", 6)
 	// ScrollbarGrabWidth is how wide the bar grows while the pointer is
 	// on it.
 	ScrollbarGrabWidth = theme.Length("scroll.bar.grab.width", 10)
+	// ScrollbarInset is the room between the thumb and the view's edge. The strip the pointer takes for the bar is
+	// ScrollbarGrabWidth and this room on both sides of the thumb.
+	ScrollbarInset = theme.Length("scroll.bar.inset", 2)
+	// ScrollbarMinLength is the shortest the thumb gets, however long the content.
+	ScrollbarMinLength = theme.Length("scroll.bar.min.length", 24)
 	// ScrollLine is how far an arrow key scrolls.
 	ScrollLine = theme.Length("scroll.line", 40)
 	// ScrollFade is how far in from its edge what scrolls fades where more of it lies past that edge: a scroll view,

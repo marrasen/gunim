@@ -13,13 +13,24 @@ import (
 
 // Split tokens.
 var (
-	// SplitGap is the room between a Split's panes, which the pointer
-	// grabs to move the divider.
+	// SplitGap is the room between a Split's panes, the divider's line
+	// down its middle: 1 for panes that meet at a line.
 	SplitGap = theme.Length("split.gap", 6)
+	// SplitHit is how wide the strip is that the pointer grabs to move
+	// the divider, centred on the gap. It reaches over the panes' edges
+	// where it is wider than the gap, and is never narrower than it.
+	SplitHit = theme.Length("split.hit", 6)
 	// SplitLine and SplitHot are the divider's colour at rest, and
-	// while the pointer is on it or drags it.
+	// while the pointer is on it or drags it, or it has the keyboard's ring.
 	SplitLine = theme.Color("split.line", color.NRGBA{R: 0x2c, G: 0x31, B: 0x3d, A: 0xff})
 	SplitHot  = theme.Color("split.hot", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// SplitHandle is the grip at the divider's middle, which fades in
+	// while the pointer is on the divider or drags it, and while it has
+	// the keyboard's ring. SplitHandleLength runs along the divider and
+	// SplitHandleWidth across it; a width of 0 leaves the grip out.
+	SplitHandle       = theme.Color("split.handle", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	SplitHandleLength = theme.Length("split.handle.length", 28)
+	SplitHandleWidth  = theme.Length("split.handle.width", 5)
 )
 
 // splitMin is the smallest a pane gets while the divider is dragged.
@@ -37,10 +48,12 @@ const splitMin = 48
 // it, such as a terminal fitting its text to its size, is resized once
 // as the slide ends, and not on every frame of it. At a share of 0 or 1 the divider
 // narrows away and one pane has all the space. A double click on the
-// divider evens the panes out.
+// divider evens the panes out. The pointer takes the divider over a
+// strip [SplitHit] wide, which may reach past a thin line's gap, and
+// a grip fades in at its middle while the pointer is on it.
 //
-// The divider takes the keyboard by Tab, between the two panes, and a
-// ring fades in round it. The arrow keys along the split glide it a step,
+// The divider takes the keyboard by Tab, between the two panes, and its
+// grip and a ring round the grip fade in. The arrow keys along the split glide it a step,
 // a fiftieth of the space, and with Shift a tenth; Home and End take it
 // as far as a drag can, and Enter evens the panes out. Each move sends
 // OnCommit, as letting go of a drag does.
@@ -81,9 +94,10 @@ type Split struct {
 	grab float32
 	over bool
 	// length is the space along the split the last layout had, gap the
-	// room the divider took, and own the split's size.
-	length, gap float32
-	own         geom.Size
+	// room the divider took, hit the strip the pointer takes it by, and
+	// own the split's size.
+	length, gap, hit float32
+	own              geom.Size
 }
 
 // NewSplit returns first and second split evenly.
@@ -222,6 +236,8 @@ func (s *Split) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	}
 	full := SplitGap.Get(f.Theme)
 	s.gap = s.room(full)
+	// The strip the pointer takes the divider by narrows away with the gap, and is never narrower than it.
+	s.hit = max(s.room(max(SplitHit.Get(f.Theme), full)), s.gap)
 	a := s.firstLength()
 	b := max(0, s.length-s.gap-a)
 	if s.sliding {
@@ -325,9 +341,13 @@ func (s *Split) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 	if s.gap < 0.5 {
 		return
 	}
-	line := SplitLine.Get(f.Theme)
-	if t := min(max(s.hot.Value(), 0), 1); t > 0 {
-		line = mixColor(line, SplitHot.Get(f.Theme), t)
+	th := f.Theme
+	hot := min(max(s.hot.Value(), 0), 1)
+	ring := min(max(s.bar.ring.Value(), 0), 1)
+	// The line lights under the pointer and with the keyboard's ring; it widens only under the pointer.
+	line := SplitLine.Get(th)
+	if lit := max(hot, ring); lit > 0 {
+		line = mixColor(line, SplitHot.Get(th), lit)
 	}
 	at := s.firstLength() + s.gap/2
 	width := 1 + s.hot.Value()
@@ -336,13 +356,45 @@ func (s *Split) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 		r = geom.Rc(0, at-width/2, box.W, width)
 	}
 	p.RRect(r, 0, paint.Solid(line))
+	grip, ok := s.grip(th, box)
+	if !ok {
+		return
+	}
+	if col := fadeColor(SplitHandle.Get(th), max(hot, ring)); col.A > 0 {
+		p.RRect(grip, min(grip.Size().W, grip.Size().H)/2, paint.Solid(col))
+	}
+	s.paintRing(p, grip, ring, th)
 }
 
-// inGap reports whether p, in the split's space, is on the divider.
+// grip returns the grip at the middle of the divider, in the split's space, and false where the theme leaves it
+// out.
+func (s *Split) grip(th *theme.Live, box geom.Size) (geom.Rect, bool) {
+	across := SplitHandleWidth.Get(th)
+	if across <= 0 {
+		return geom.Rect{}, false
+	}
+	at := s.firstLength() + s.gap/2
+	if s.Axis == Vertical {
+		along := min(SplitHandleLength.Get(th), box.W)
+		return geom.Rc(box.W/2-along/2, at-across/2, along, across), true
+	}
+	along := min(SplitHandleLength.Get(th), box.H)
+	return geom.Rc(at-across/2, box.H/2-along/2, across, along), true
+}
+
+// paintRing draws the keyboard's ring round the divider's grip, at t of its strength.
+func (s *Split) paintRing(p *paint.Painter, grip geom.Rect, t float32, th *theme.Live) {
+	FocusRing(p, grip, min(grip.Size().W, grip.Size().H)/2, t, th)
+}
+
+// inGap reports whether p, in the split's space, is on the divider: inside the strip the pointer takes it by.
 func (s *Split) inGap(p geom.Point) bool {
-	a := s.firstLength()
+	if s.gap < 0.5 {
+		return false
+	}
+	mid := s.firstLength() + s.gap/2
 	at := s.along(p)
-	return s.gap >= 0.5 && at >= a && at < a+s.gap
+	return at >= mid-s.hit/2 && at < mid+s.hit/2
 }
 
 // Cursor implements [gunim.CursorShaper]: resize arrows over the
@@ -487,7 +539,7 @@ func (s *Split) moved(u *gunim.UI) {
 }
 
 // splitBar is a split's divider as the keyboard knows it: a node in the gap between the panes that takes the keys
-// and shows a ring round the divider's line. The split itself takes the pointer there.
+// and fades the ring in and out. The split itself takes the pointer there, and draws the grip and the ring round it.
 type splitBar struct {
 	s    *Split
 	ring *anim.Float
@@ -519,10 +571,8 @@ func (b *splitBar) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) 
 	return c.Min
 }
 
-// Paint implements [gunim.Node]: the ring round the divider's line.
-func (b *splitBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
-	FocusRing(p, geom.Rect{Max: box.Point()}, min(box.W, box.H)/2, b.ring.Value(), f.Theme)
-}
+// Paint implements [gunim.Node]: nothing, as the split draws the divider, its grip and the ring over the panes.
+func (b *splitBar) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) {}
 
 // mixColor blends from a toward b by t, from 0 to 1.
 func mixColor(a, b color.NRGBA, t float32) color.NRGBA {
