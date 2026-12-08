@@ -10,6 +10,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 )
@@ -279,5 +280,40 @@ func TestABusyStatusSwitchIsCheap(t *testing.T) {
 	}
 	if bad := spills(ops, s.size, 3); len(bad) > 0 {
 		t.Fatalf("a busy switch draws outside its box: %v", bad)
+	}
+}
+
+// A busy switch keeps a window drawing while its spinner shows. Scrolled out of sight, it lets the window rest, as
+// a switch that is not busy does; scrolled back, it turns again.
+func TestABusyStatusSwitchScrolledOutOfSightLetsTheWindowRest(t *testing.T) {
+	for _, busy := range []bool{false, true} {
+		s := NewStatusSwitch("connecting")
+		s.SetBusy(busy, nil)
+		sc := NewScroll(Column(topRow(s), newSpot(300, 2000)))
+		w := gunimtest.New(t, geom.Sz(300, 400), nil)
+		// Every frame paints, as on a screen: what showed is what was painted.
+		w.PaintWhenLooked(false)
+		gunim.RegisterView(w, "page", func(struct{}) gunim.Node { return sc }, nil)
+		if err := w.Client().Mount(gunim.Root, "page", "page", struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+		run := func(n int) bool {
+			for range n {
+				w.Frame(time.Second / 60)
+			}
+			return w.Still()
+		}
+		if still := run(30); still == busy {
+			t.Fatalf("busy %v, in sight: the window is still %v", busy, still)
+		}
+		sc.ScrollTo(1000, Quick.Default())
+		if !run(60) {
+			t.Fatalf("busy %v, scrolled 1000 px out of sight: the window is not still", busy)
+		}
+		sc.ScrollTo(0, Quick.Default())
+		run(60)
+		if still := run(5); still == busy {
+			t.Fatalf("busy %v, scrolled back into sight: the window is still %v", busy, still)
+		}
 	}
 }

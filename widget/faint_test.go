@@ -104,12 +104,19 @@ func deleteIcon(t *testing.T, w *gunim.Window, p *PinPad) *paint.MaskOp {
 	return nil
 }
 
-// The delete key's icon is PinIconSize, 22 by default, near the digits' size, at zoom 1 and 1.5; a theme sets
-// another size, and a key smaller than the icon holds it whole.
+// The delete key's icon is PinIconSize, 22 by default, near the digits' size, and 24 under the touch kit, as its
+// other icons, at zoom 1 and 1.5; a theme sets another size, and a key smaller than the icon holds it whole.
 func TestAPinPadsDeleteIconTakesItsOwnSize(t *testing.T) {
 	for _, zoom := range []float32{1, 1.5} {
 		t.Run(fmt.Sprint(zoom), func(t *testing.T) {
-			p, w, _, run := pinStage(t)
+			tp, tw, _, trun := pinStage(t)
+			tw.Offscreen().SetZoom(zoom)
+			trun(2)
+			if s := deleteIcon(t, tw, tp).Rect.Size(); s != geom.Sz(24, 24) {
+				t.Fatalf("under the touch kit, the delete icon is %v, want 24 by 24, as its other icons", s)
+			}
+			p := NewPinPad(4, "Unlock")
+			w, run := stage(t, &frame{child: p, size: geom.Sz(360, 420)})
 			w.Offscreen().SetZoom(zoom)
 			u := stageUI(t, w, run)
 			run(2)

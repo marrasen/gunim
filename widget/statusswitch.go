@@ -314,10 +314,14 @@ func (s *StatusSwitch) fill(ink color.NRGBA, th *theme.Live) color.NRGBA {
 
 // paintSpinner draws the busy spinner centred on c, shown of the way
 // faded in: a faint ring, and over it an arc of the ring in ink that
-// turns once each statusTurn while motion is on.
+// turns once each statusTurn while motion is on. It counts as painted
+// only where the clips round it let it show, so a busy switch scrolled
+// out of sight lets the window rest.
 func (s *StatusSwitch) paintSpinner(p *paint.Painter, f gunim.Frame, c geom.Point, ink color.NRGBA, shown float32) {
 	th := f.Theme
-	s.painted = true
+	d := StatusSwitchSpinner.Get(th)
+	seen, told := p.Visible()
+	s.painted = !told || c.X+d/2 > seen.Min.X && c.X-d/2 < seen.Max.X && c.Y+d/2 > seen.Min.Y && c.Y-d/2 < seen.Max.Y
 	s.turns = shown > 0.001 && theme.Scale.Get(th) > 0
 	if !s.turns {
 		s.since = time.Time{}
@@ -325,7 +329,7 @@ func (s *StatusSwitch) paintSpinner(p *paint.Painter, f gunim.Frame, c geom.Poin
 	if shown <= 0.001 {
 		return
 	}
-	d, w := StatusSwitchSpinner.Get(th), StatusSwitchSpinnerWidth.Get(th)
+	w := StatusSwitchSpinnerWidth.Get(th)
 	r := d/2 - w/2
 	track := paint.Faded(ink, shown*min(max(StatusSwitchSpinnerTrack.Get(th), 0), 1))
 	p.RRectStroke(geom.Rc(c.X-r, c.Y-r, 2*r, 2*r), r, paint.Fill{}, paint.Stroke{Width: w, Color: track})
