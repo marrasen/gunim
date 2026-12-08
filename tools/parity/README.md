@@ -40,6 +40,12 @@ DISPLAY=:88 go run ./tools/parity
 
 It also prints the mean grey difference of the two renders, from 0 (the same) to 255.
 
+## Widget specimens
+
+`specimens/` holds the sheets of the widget audit (#561): each widget in its states, in HTML and from the stock
+widget, at 1x and 2x. `specimens/b` has part B (lists, tables, trees, tiles, drop zones, progress, scroll bars and
+splits); see its README.
+
 ## Text ink
 
 `ink/` measures text weight alone. It draws twelve lines of Inter at 11, 13, 14 and 16 px in three colour schemes:
