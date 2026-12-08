@@ -264,11 +264,11 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 		b.wrapped, b.maxLines = false, 0
 		if b.Wrap && b.Label != "" && bounded(c.Max.W) && w > c.Max.W {
 			pad := b.wrapPad(th, h)
-			para := b.wrap(th, c.Max.W)
+			para := b.wrap(f, c.Max.W)
 			if room := c.Max.H - 2*pad; bounded(c.Max.H) && para.Size.H > room && para.LineHeight > 0 {
 				// Only the lines that fit, the last ending in "…".
 				b.maxLines = max(int(room/para.LineHeight), 1)
-				para = b.wrap(th, c.Max.W)
+				para = b.wrap(f, c.Max.W)
 			}
 			b.wrapped = len(para.Lines) > 1
 			if b.wrapped {
@@ -300,12 +300,15 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 
 // wrap lays the label out on more lines, in a button width wide, with the padding Paint leaves, and no more than
 // maxLines lines.
-func (b *Button) wrap(th *theme.Live, width float32) text.Paragraph {
+func (b *Button) wrap(f gunim.Frame, width float32) text.Paragraph {
+	th := f.Theme
 	room := width - 2*min(b.padding(th), width/4) - b.chevronRoom(th)
 	if b.Icon != nil {
 		room -= b.iconSize(th) + b.gap(th)
 	}
-	return b.lines.layout(b.face(th), b.Label, text.Style{Size: TextSize.Get(th), Align: text.AlignCenter, MaxLines: b.maxLines}, max(room, 1))
+	st := f.TextStyle(TextSize.Get(th))
+	st.Align, st.MaxLines = text.AlignCenter, b.maxLines
+	return b.lines.layout(b.face(th), b.Label, st, max(room, 1))
 }
 
 // wrapPad is the room above and below a wrapped label: what a button of one line h high leaves round its line.
@@ -440,7 +443,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		x += s + b.gap(th)
 	}
 	if b.wrapped && b.Label != "" && x < end {
-		para := b.wrap(th, box.W)
+		para := b.wrap(f, box.W)
 		if b.Icon == nil {
 			x = (box.W - chev - para.Size.W) / 2
 		}

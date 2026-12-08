@@ -273,8 +273,10 @@ where it lands. `SetEmpty` gives either one a node to show while it holds nothin
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
 MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
 
-**Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
-round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
+**Text set as a design sets it.** A widget that lays out text starts its `text.Style` from `f.TextStyle(size)`, which
+carries `f.Scale`, so line metrics round to device pixels as Chrome rounds them and the same text steps the same in
+every widget. `Face.LineStep` gives the step for a part drawn beside a line. A test fails on any `text.Style{` written
+out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
 `text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.

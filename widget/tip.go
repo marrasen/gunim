@@ -160,9 +160,9 @@ func (t *Tip) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.
 		widest = max(min(widest, t.wide-pad.Left-pad.Right-2*t.margin), tipNarrowest)
 	}
 	var words geom.Size
-	words, t.wrapped = t.lay(th, &t.run, &t.para, t.words, widest)
+	words, t.wrapped = t.lay(f, &t.run, &t.para, t.words, widest)
 	if t.turn.Value() < 1 {
-		_, t.wasWrapped = t.lay(th, &t.wasRun, &t.wasPara, t.was, widest)
+		_, t.wasWrapped = t.lay(f, &t.wasRun, &t.wasPara, t.was, widest)
 	}
 	// The card ends on whole pixels, so its edges and the arrow on one meet with no seam.
 	w := ceilPixels(words.W+pad.Left+pad.Right, f.Scale)
@@ -199,13 +199,15 @@ func ceilPixels(v, scale float32) float32 {
 
 // lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size and whether it
 // wraps.
-func (t *Tip) lay(th *theme.Live, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
-	face, size := faceIn(Font, th), TooltipSize.Get(th)
+func (t *Tip) lay(f gunim.Frame, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
+	face, size := faceIn(Font, f.Theme), TooltipSize.Get(f.Theme)
 	r := run.shape(face, s, size)
 	if r.Advance <= widest {
 		return geom.Sz(r.Advance, r.Height()), false
 	}
-	return para.wrap(face, s, size, widest, tipLines).Size, true
+	st := f.TextStyle(size)
+	st.MaxLines = tipLines
+	return para.layout(face, s, st, widest).Size, true
 }
 
 // Paint implements [gunim.Node].

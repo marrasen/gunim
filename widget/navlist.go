@@ -981,7 +981,8 @@ func (n *NavList) paintCaption(p *paint.Painter, f gunim.Frame, inks *navInks, i
 		}
 		words = t.upper
 	}
-	st := text.Style{Size: NavCaptionSize.Get(th), Tracking: NavCaptionTracking.Get(th), Scale: f.Scale}
+	st := f.TextStyle(NavCaptionSize.Get(th))
+	st.Tracking = NavCaptionTracking.Get(th)
 	run := t.label.shapeStyle(faceIn(BoldFont, th), words, st)
 	t.cut = run.Advance > right-x
 	if right > x {

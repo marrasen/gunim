@@ -74,7 +74,9 @@ func (c *previewCard) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Childr
 	}
 	c.site = widget.Font.Get(th).Shape(c.p.Site, SmallText.Get(th))
 	c.title = shapeFit(widget.BoldFont.Get(th), c.p.Title, widget.TextSize.Get(th), textW)
-	c.desc = widget.Font.Get(th).Layout(c.p.Description, text.Style{Size: SmallText.Get(th), MaxLines: cardLines}, textW)
+	desc := f.TextStyle(SmallText.Get(th))
+	desc.MaxLines = cardLines
+	c.desc = widget.Font.Get(th).Layout(c.p.Description, desc, textW)
 	y := float32(cardPad)
 	y += c.site.Height() + 2
 	y += c.title.Height() + 2

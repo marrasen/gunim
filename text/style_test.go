@@ -187,3 +187,71 @@ func TestUpperIsLocaleSafe(t *testing.T) {
 		}
 	}
 }
+
+// Spans set lines as Layout sets them: one span's text steps as Layout steps it at each scale, its baseline at the
+// same place, and a pixel line height puts the half of the leading above each line, rounded down to a device pixel,
+// at the tops Chrome measured for TestPixelLineHeightSetsLinesAsChrome.
+func TestSpansStepAsLayout(t *testing.T) {
+	const s = "One-time links expire after twenty four hours, and a new one is made on the next share."
+	f := Default()
+	for _, tc := range []struct {
+		lineHeight, lineScale, scale float32
+		tops                         []float32
+	}{
+		{0, 0, 1, nil}, {0, 0, 1.5, nil}, {0, 0, 2, nil}, {0, 1.4, 1, nil}, {0, 1.4, 2, nil},
+		{18, 0, 1, []float32{1, 19, 37}},
+		{19.5, 0, 1, []float32{1, 20.5, 40}},
+		{18, 0, 2, []float32{1, 19, 37}},
+		{19.5, 0, 2, []float32{2, 21.5, 41}},
+	} {
+		st := Style{Size: 13, LineHeight: tc.lineHeight, LineScale: tc.lineScale, Scale: tc.scale}
+		want := f.Layout(s, st, 200)
+		got := LayoutSpans([]Span{{Text: s, Face: f, Size: 13}}, st, 200)
+		if len(got.Lines) != len(want.Lines) {
+			t.Fatalf("%+v: spans set %d lines, Layout %d", st, len(got.Lines), len(want.Lines))
+		}
+		if got.Size.H != want.Size.H {
+			t.Errorf("%+v: spans are %v tall, Layout %v", st, got.Size.H, want.Size.H)
+		}
+		if f.LineStep(st) != want.LineHeight {
+			t.Errorf("%+v: LineStep is %v, and Layout steps %v", st, f.LineStep(st), want.LineHeight)
+		}
+		for i, l := range got.Lines {
+			w := want.Lines[i]
+			pc := l.Pieces[0]
+			if l.Height != want.LineHeight || pc.At.Y != w.At.Y || pc.Run.Ascent != w.Run.Ascent || pc.Run.Descent != w.Run.Descent {
+				t.Errorf("%+v: line %d is %v high with its box at %v, %v by %v, and Layout's %v high at %v, %v by %v",
+					st, i, l.Height, pc.At.Y, pc.Run.Ascent, pc.Run.Descent, want.LineHeight, w.At.Y, w.Run.Ascent, w.Run.Descent)
+			}
+			if i < len(tc.tops) && pc.At.Y != tc.tops[i] {
+				t.Errorf("%+v: line %d's box is at %v, and %v in Chrome", st, i, pc.At.Y, tc.tops[i])
+			}
+		}
+	}
+}
+
+// Tracked right-to-left text puts each letter's spacing on its right, as Chrome does: in Chrome, "שלום" in DejaVu
+// Sans at 16 px with 0.2 em has its first letter's ink 3 px in from the line's right edge, and its last letter's
+// against the left edge. So each glyph moves right by the spacing of the glyphs left of it, and the caret before
+// the first letter, at the right edge, sits one spacing past that letter.
+func TestTrackedRightToLeftSpacesAsChrome(t *testing.T) {
+	latin, _ := latinWithHebrew(t)
+	const s = "שלום"
+	plain := latin.Layout(s, Style{Size: 16}, 0).Lines[0].Run
+	tracked := latin.Layout(s, Style{Size: 16, Tracking: 0.2}, 0).Lines[0].Run
+	const space = 3.2
+	if len(plain.Glyphs) != 4 || len(tracked.Glyphs) != 4 {
+		t.Fatalf("%s set in %d and %d glyphs, want 4", s, len(plain.Glyphs), len(tracked.Glyphs))
+	}
+	for i, g := range tracked.Glyphs {
+		if want := plain.Glyphs[i].At.X + float32(i)*space; !near(g.At.X, want) {
+			t.Errorf("glyph %d, from the left, is at %v, want %v", i, g.At.X, want)
+		}
+	}
+	for i := range 5 {
+		// Rune i's caret is on the right of glyph 3-i, past its spacing.
+		if want := plain.CaretX(i) + float32(4-i)*space; !near(tracked.CaretX(i), want) {
+			t.Errorf("the caret before rune %d is at %v, want %v", i, tracked.CaretX(i), want)
+		}
+	}
+}

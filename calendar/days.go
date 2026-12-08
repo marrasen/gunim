@@ -209,6 +209,7 @@ type textKey struct {
 	lines    int
 	bold     bool
 	fontSize float32
+	scale    float32
 }
 
 // NewDays returns a grid of count days from first.
@@ -844,11 +845,11 @@ func (d *Days) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 		moving(p, box, d.slide.Value(), func() {
 			for _, k := range d.order {
 				if s := d.sprites[k]; s != nil && !s.long {
-					d.paintSprite(p, th, s)
+					d.paintSprite(p, f, s)
 				}
 			}
 			if !d.ghost.Target().Empty() && !d.ghostAllDay() {
-				d.paintGhost(p, th, d.ghost.Value().Add(geom.Pt(0, d.bodyTop()-d.scrollY())))
+				d.paintGhost(p, f, d.ghost.Value().Add(geom.Pt(0, d.bodyTop()-d.scrollY())))
 			}
 		})
 		// Now, faint across the days shown and bold across today.
@@ -891,7 +892,7 @@ func (d *Days) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 				if n == 0 {
 					continue
 				}
-				t := d.paragraph(th, strconv.Itoa(n)+" more", d.colW()-14, 1, true, EventText.Get(th))
+				t := d.paragraph(f, strconv.Itoa(n)+" more", d.colW()-14, 1, true, EventText.Get(th))
 				t.Paint(p, geom.Pt(d.colX(i)+9, r.Center().Y-t.Size.H/2), faint)
 			}
 		}
@@ -905,11 +906,11 @@ func (d *Days) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 		}
 		for _, k := range d.order {
 			if s := d.sprites[k]; s != nil && s.long {
-				d.paintSprite(p, th, s)
+				d.paintSprite(p, f, s)
 			}
 		}
 		if !d.ghost.Target().Empty() && d.ghostAllDay() {
-			d.paintGhost(p, th, d.ghost.Value())
+			d.paintGhost(p, f, d.ghost.Value())
 		}
 	})
 }
@@ -977,7 +978,8 @@ func eventColors(th *theme.Live, e Event, lift, wait float32) (fill, bar, ink, s
 
 // paintSprite draws an event as it moves: faded and a little shrunk while it comes in or goes out, and lifted with
 // a shadow under the pointer, while dragged, or chosen.
-func (d *Days) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
+func (d *Days) paintSprite(p *paint.Painter, f gunim.Frame, s *sprite) {
+	th := f.Theme
 	in := min(max(s.in.Value(), 0), 1)
 	if in <= 0.01 {
 		return
@@ -1017,18 +1019,18 @@ func (d *Days) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
 	size := EventText.Get(th)
 	w := r.Size().W - 12
 	if s.long {
-		t := d.paragraph(th, e.Title, w, 1, true, size)
+		t := d.paragraph(f, e.Title, w, 1, true, size)
 		t.Paint(p, geom.Pt(r.Min.X+9, r.Center().Y-t.Size.H/2), ink)
 		return
 	}
 	times := clock(e.Start.Hour(), e.Start.Minute()) + "–" + clock(e.End.Hour(), e.End.Minute())
-	line := d.paragraph(th, "Ag", w, 1, false, size).Size.H
+	line := d.paragraph(f, "Ag", w, 1, false, size).Size.H
 	if r.Size().H < 2*line+4 {
 		// Title and times on one line.
-		t := d.paragraph(th, e.Title, w, 1, true, size)
+		t := d.paragraph(f, e.Title, w, 1, true, size)
 		t.Paint(p, geom.Pt(r.Min.X+9, r.Min.Y+max((r.Size().H-t.Size.H)/2, 1)), ink)
 		if rest := w - t.Size.W - 8; rest > 40 {
-			tt := d.paragraph(th, times, rest, 1, false, size)
+			tt := d.paragraph(f, times, rest, 1, false, size)
 			tt.Paint(p, geom.Pt(r.Min.X+9+t.Size.W+8, r.Min.Y+max((r.Size().H-tt.Size.H)/2, 1)), sub)
 		}
 		return
@@ -1038,13 +1040,13 @@ func (d *Days) paintSprite(p *paint.Painter, th *theme.Live, s *sprite) {
 		// Too narrow to wrap words: one line, cut short.
 		lines = 1
 	}
-	t := d.paragraph(th, e.Title, w, lines, true, size)
+	t := d.paragraph(f, e.Title, w, lines, true, size)
 	t.Paint(p, geom.Pt(r.Min.X+9, r.Min.Y+4), ink)
 	subText := times
 	if e.Location != "" {
 		subText += " · " + e.Location
 	}
-	st := d.paragraph(th, subText, w, 1, false, size)
+	st := d.paragraph(f, subText, w, 1, false, size)
 	st.Paint(p, geom.Pt(r.Min.X+9, r.Min.Y+4+t.Size.H), sub)
 }
 
@@ -1061,7 +1063,8 @@ func stripes(p *paint.Painter, r geom.Rect, radius float32, c color.NRGBA, stren
 }
 
 // paintGhost draws the event being drawn out, in r.
-func (d *Days) paintGhost(p *paint.Painter, th *theme.Live, r geom.Rect) {
+func (d *Days) paintGhost(p *paint.Painter, f gunim.Frame, r geom.Rect) {
+	th := f.Theme
 	in := min(max(d.ghostIn.Value(), 0), 1)
 	if in <= 0.01 {
 		return
@@ -1080,13 +1083,14 @@ func (d *Days) paintGhost(p *paint.Painter, th *theme.Live, r geom.Rect) {
 		return
 	}
 	t := clock(g.start.Hour(), g.start.Minute()) + "–" + clock(g.end.Hour(), g.end.Minute())
-	s := d.paragraph(th, t, r.Size().W-12, 1, true, EventText.Get(th))
+	s := d.paragraph(f, t, r.Size().W-12, 1, true, EventText.Get(th))
 	s.Paint(p, geom.Pt(r.Min.X+9, r.Min.Y+4), widget.Ink.Get(th))
 }
 
 // paragraph lays s out, bold or not, w wide in up to lines lines, keeping it for the next frame.
-func (d *Days) paragraph(th *theme.Live, s string, w float32, lines int, bold bool, size float32) text.Paragraph {
-	k := textKey{s: s, w: w, lines: lines, bold: bold, fontSize: size}
+func (d *Days) paragraph(f gunim.Frame, s string, w float32, lines int, bold bool, size float32) text.Paragraph {
+	th := f.Theme
+	k := textKey{s: s, w: w, lines: lines, bold: bold, fontSize: size, scale: f.Scale}
 	if d.textsFrom.Moved() {
 		clear(d.texts)
 	}
@@ -1097,7 +1101,9 @@ func (d *Days) paragraph(th *theme.Live, s string, w float32, lines int, bold bo
 	if bold {
 		face = widget.BoldFont.Get(th)
 	}
-	t := face.Layout(s, text.Style{Size: size, MaxLines: lines}, max(w, 1))
+	st := f.TextStyle(size)
+	st.MaxLines = lines
+	t := face.Layout(s, st, max(w, 1))
 	if d.texts == nil {
 		d.texts = map[textKey]text.Paragraph{}
 	}

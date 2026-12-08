@@ -85,7 +85,8 @@ type Link struct {
 	// non-nil result is sent to the application as the link's intent.
 	OnClick func(u *gunim.UI) gunim.Intent
 
-	shaped shapedText
+	// whole is the text on one line, as a [Label] sets it.
+	whole laidText
 	// laid is the text cut to its box, ending in an ellipsis, for a link
 	// given less room than its text takes.
 	laid laidText
@@ -103,8 +104,9 @@ func NewLink(s string) *Link {
 	return l
 }
 
-func (l *Link) run(th *theme.Live) text.Run {
-	return l.shaped.shape(faceIn(l.Face, th), l.Text, l.textSize(th))
+// line returns the link's text set on one line in f, uncut.
+func (l *Link) line(f gunim.Frame) text.Paragraph {
+	return l.whole.layout(faceIn(l.Face, f.Theme), l.Text, l.style(f), 0)
 }
 
 // textSize is the link's text size in th.
@@ -115,12 +117,19 @@ func (l *Link) textSize(th *theme.Live) float32 {
 	return TextSize.Get(th)
 }
 
+// style is how the link sets its text in f, on one line.
+func (l *Link) style(f gunim.Frame) text.Style {
+	st := f.TextStyle(l.textSize(f.Theme))
+	st.MaxLines = 1
+	return st
+}
+
 // Layout implements [gunim.Node].
 func (l *Link) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	if l.Disabled {
 		l.click.Cancel()
 	}
-	s := l.run(f.Theme).Box()
+	s := l.line(f).Size
 	s.W += l.iconWidth(f.Theme)
 	l.box = c.Constrain(s)
 	l.follow(f.Theme)
@@ -145,7 +154,7 @@ func (l *Link) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	// The ring stands FocusPad out from the words, as round a box of their own.
 	pad := FocusPad.Get(th)
 	l.paintRing(p, geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-pad)), FocusRadius.Get(th), th)
-	run := l.run(th)
+	para := l.line(f)
 	dim := min(max(l.dim.Value(), 0), 1)
 	ink := mixColor(LinkColor(th, l.Visited, l.hover.Value(), l.squash.Value()), linkDisabledInk(th), dim)
 	gap := l.iconWidth(th)
@@ -153,23 +162,24 @@ func (l *Link) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	if l.IconAfter {
 		x = 0
 	}
-	wide := run.Advance
-	if run.Advance > box.W-gap+0.5 {
-		para := l.laid.layout(faceIn(l.Face, th), l.Text, text.Style{Size: l.textSize(th), MaxLines: 1},
-			max(box.W-gap, 0))
-		para.Paint(p, geom.Pt(x, 0), ink)
-		wide = para.Size.W
-	} else {
-		run.Paint(p, geom.Pt(x, 0), ink)
+	h := para.Size.H
+	if para.Size.W > box.W-gap+0.5 {
+		para = l.laid.layout(faceIn(l.Face, th), l.Text, l.style(f), max(box.W-gap, 0))
 	}
+	para.Paint(p, geom.Pt(x, 0), ink)
+	wide := para.Size.W
 	if l.Icon != nil {
 		s, at := l.textSize(th), float32(0)
 		if l.IconAfter {
 			at = wide + IconGap.Get(th)
 		}
-		drawIcon(p, th, l.Icon, geom.Rc(at, (run.Height()-s)/2, s, s), ink, 1)
+		drawIcon(p, th, l.Icon, geom.Rc(at, (h-s)/2, s, s), ink, 1)
 	}
-	LinkUnderline(p, th, x, run.Ascent, wide, ink, LinkUnderlineAlpha.Get(th)*max(l.hover.Value(), l.squash.Value())*(1-dim))
+	if len(para.Lines) > 0 {
+		ln := para.Lines[0]
+		LinkUnderline(p, th, x, ln.At.Y+ln.Run.Ascent, wide, ink,
+			LinkUnderlineAlpha.Get(th)*max(l.hover.Value(), l.squash.Value())*(1-dim))
+	}
 }
 
 // Cursor implements [gunim.CursorShaper].
