@@ -313,8 +313,15 @@ func (l *List) Access() access.Info { return access.Info{Role: access.RoleList} 
 func (l *VirtualList) Access() access.Info { return access.Info{Role: access.RoleList} }
 
 // Access implements [gunim.Accessible]: each of a list's rows is an
-// item, holding what its node says.
-func (r *row) Access() access.Info { return access.Info{Role: access.RoleListItem} }
+// item, holding what its node says, and selected while its list shows it
+// picked.
+func (r *row) Access() access.Info {
+	info := access.Info{Role: access.RoleListItem}
+	if r.state.Selected {
+		info.State |= access.StateSelected
+	}
+	return info
+}
 
 // Access implements [gunim.Accessible].
 func (s *Scroll) Access() access.Info { return access.Info{Role: access.RoleScrollArea} }

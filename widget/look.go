@@ -111,7 +111,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
-		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, ReorderShadow),
 		// A scroll bar's track is the window under the thumb.
 		set(none, ScrollbarTrack),
 		set(scrim, Scrim),

@@ -48,6 +48,12 @@ var bothThemes = map[string]bool{
 	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
 	// None, unless a theme draws one.
 	"tooltip.border": true,
+	// A list's selection and a tile grid's hover, selection, cursor, ring and check, which follow the row tokens,
+	// Accent and CheckMark unless a theme sets them.
+	"list.selected": true, "tiles.hover": true, "tiles.selected": true, "tiles.cursor": true, "tiles.ring": true,
+	"tiles.check": true, "tiles.check.ink": true,
+	// A lifted row's fill, edge and landing mark, made from Background and Ink unless a theme sets them.
+	"reorder.lift": true, "reorder.lift.edge": true, "reorder.slot": true,
 	// A histogram's ring, clear unless a theme draws one, and a progress bar's fill, which follows Accent unless a
 	// theme sets it.
 	"histogram.edge": true, "progress.fill": true,
@@ -64,6 +70,8 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
+	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

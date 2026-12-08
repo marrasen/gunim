@@ -251,6 +251,14 @@ clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip d
 NumberField draw theirs so too, with the focus halo as the same op's outer shadow (`paintFieldBox`), under `p.Still()`,
 since their states only fade colours.
 
+**Lists and tiles.** `List` and `TileGrid` draw their states under and over the app's own nodes. A row or a tile
+under the pointer sits on `row.hover`, and one picked on `list.selected` or `tiles.selected`, which follow
+`row.select`; a run of rows picked next to each other is one band. A tile selected also gets a ring of `tiles.ring`
+over it, round the picture `TileGrid.Picture` names, and with `Checks` a check mark. A node that implements
+`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A row lifted in
+a drag sits on a body of its own (`reorder.lift`, `reorder.lift.edge`, `reorder.shadow`), and `reorder.slot` outlines
+where it lands. `SetEmpty` gives either one a node to show while it holds nothing.
+
 **Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
 MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.

@@ -36,20 +36,52 @@ type listItem struct {
 	glyph theme.Token[color.NRGBA]
 }
 
-// listRow is a row as an app builds it: icon, title, and a count at the end, 10 px in.
-func listRow(it listItem, h, left float32) gunim.Node {
-	b := widget.NewBox(spread(10, glyph(it.icon, 16, it.glyph), label(string(it.key), it.ink), small(it.meta, inkQuiet)))
-	b.Height = h
-	b.Padding = pad(0, 10, 0, left)
-	return b
+// listRow is a row as an app builds it: icon, title, and a count at the end, 10 px in. It lights its title under
+// the pointer, and its title and icon while picked, as the list tells it.
+type listRow struct {
+	*widget.Box
+	it    listItem
+	title *widget.Label
+	icon  *widget.Icon
+}
+
+func newListRow(it listItem, h, left float32) *listRow {
+	r := &listRow{it: it, title: label(string(it.key), it.ink), icon: glyph(it.icon, 16, it.glyph)}
+	r.Box = widget.NewBox(spread(10, r.icon, r.title, small(it.meta, inkQuiet)))
+	r.Height = h
+	r.Padding = pad(0, 10, 0, left)
+	return r
+}
+
+// RowState implements [widget.RowStater].
+func (r *listRow) RowState(s widget.RowState) {
+	if r.it.ink.Key() == inkOff.Key() {
+		return
+	}
+	r.title.Color, r.icon.Color = r.it.ink, r.it.glyph
+	if s.Hot || s.Selected {
+		r.title.Color = widget.Ink
+	}
+	if s.Selected {
+		r.icon.Color = inkAccent
+	}
+}
+
+// emptyNote is what an empty list or grid shows: an icon, a title and a line under it.
+func emptyNote(i *icon.Icon, title, detail string) gunim.Node {
+	t := weighted(label(title, widget.Ink), widget.BoldFont)
+	d := small(detail, inkQuiet)
+	c := widget.Column(glyph(i, 24, inkQuiet), t, d)
+	c.Gap = theme.Fixed[float32](6)
+	c.Cross = widget.CrossCenter
+	return c
 }
 
 func listSpecimen() specimen {
 	items := []listItem{
 		{"Inbox", icon.Inbox, "12", inkSoft, inkQuiet},
 		{"Drafts", icon.FileText, "3", inkSoft, inkQuiet},
-		// The app knows the row it selected, and lights its title and icon.
-		{"Projects", icon.Folder, "48", widget.Ink, inkAccent},
+		{"Projects", icon.Folder, "48", inkSoft, inkQuiet},
 		{"Photos", icon.Image, "1,204", inkSoft, inkQuiet},
 		{"Music", icon.Music, "310", inkSoft, inkQuiet},
 		{"Videos", icon.Film, "27", inkSoft, inkQuiet},
@@ -58,6 +90,7 @@ func listSpecimen() specimen {
 	l := widget.NewList()
 	l.OnActivate = func(widget.Key, *gunim.UI) gunim.Intent { return nil }
 	empty := widget.NewList()
+	empty.SetEmpty(emptyNote(icon.Inbox, "No folders yet", "Folders you add show here."), nil)
 	build := func() (gunim.Node, func(*gunim.UI)) {
 		root := sheet(
 			cell("Rest · hover · selected · focused · disabled", card(l, 300, 0, 4)),
@@ -65,7 +98,7 @@ func listSpecimen() specimen {
 		)
 		return root, func(u *gunim.UI) {
 			widget.Sync(l, u, items, func(it listItem) widget.Key { return it.key },
-				func(it listItem) gunim.Node { return listRow(it, 32, 10) }, nil)
+				func(it listItem) gunim.Node { return newListRow(it, 32, 10) }, nil)
 			l.SetSelected("Projects", u)
 		}
 	}
@@ -89,7 +122,7 @@ func reorderSpecimen() specimen {
 	rest, moving := newList(), newList()
 	fill := func(l *widget.List, u *gunim.UI) {
 		widget.Sync(l, u, parts, func(p part) widget.Key { return widget.Key(p.key) }, func(p part) gunim.Node {
-			return listRow(listItem{widget.Key(p.key), icon.GripVertical, p.meta, widget.Ink, inkQuiet}, 36, 6)
+			return newListRow(listItem{widget.Key(p.key), icon.GripVertical, p.meta, widget.Ink, inkQuiet}, 36, 6)
 		}, nil)
 	}
 	build := func() (gunim.Node, func(*gunim.UI)) {
@@ -306,8 +339,11 @@ func tileSpecimen() specimen {
 		name.LineHeight = 18
 		body := widget.NewBox(col(6, thumb, name))
 		body.Padding = pad(6, 6, 6, 6)
-		return body
+		return &tileBody{Box: body, name: name}
 	}
+	// The ring and the check mark go round the picture, 6 px in.
+	g.Picture = func(_ int, size geom.Size) (geom.Rect, float32) { return geom.Rc(6, 6, size.W-12, 84), 6 }
+	g.Checks = true
 	g.HeaderHeight = 32
 	g.Header = func(group int) gunim.Node {
 		title, count := "Today", "5 photos"
@@ -330,6 +366,20 @@ func tileSpecimen() specimen {
 	return specimen{name: "tilegrid", w: 760, h: 380, build: build, phases: []phase{{input: []input.Event{
 		key(input.KeyTab), move(20+144+68, bodyTop+32+60),
 	}}}}
+}
+
+// tileBody is a tile as an app builds it, its caption lit while it is selected.
+type tileBody struct {
+	*widget.Box
+	name *widget.Label
+}
+
+// RowState implements [widget.RowStater].
+func (t *tileBody) RowState(s widget.RowState) {
+	t.name.Color = inkSoft
+	if s.Selected {
+		t.name.Color = widget.Ink
+	}
 }
 
 // ---- DropZone -------------------------------------------------------------------------------------------------
