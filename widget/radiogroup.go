@@ -133,9 +133,11 @@ type RadioGroup struct {
 
 // radioLook holds every value a card's measure reads.
 type radioLook struct {
-	w, size, detailScale, detailGap, gap, radio, ctlGap, tile, scale, line float32
-	pad                                                                    geom.Insets
-	bold, face                                                             *text.Face
+	w, size, detailScale, detailGap, gap, radio, ctlGap, tile float32
+	pad                                                       geom.Insets
+	bold, face                                                *text.Face
+	// label and detail are the styles the label and the detail are set in.
+	label, detail text.Style
 }
 
 // NewRadioGroup returns a group of items, the first chosen.
@@ -337,10 +339,13 @@ func (l radioLook) room(tile bool) float32 {
 // lookIn gathers the values a card's measure reads, for a card w wide in f.
 func lookIn(w float32, f gunim.Frame) radioLook {
 	th := f.Theme
-	return radioLook{w: w, size: TextSize.Get(th), detailScale: RadioDetailScale.Get(th),
+	l := radioLook{w: w, size: TextSize.Get(th), detailScale: RadioDetailScale.Get(th),
 		detailGap: RadioDetailGap.Get(th), gap: RadioGap.Get(th), radio: RadioSize.Get(th), ctlGap: ControlGap.Get(th),
-		tile: RadioTile.Get(th), scale: f.Scale, line: RadioLineHeight.Get(th), pad: RadioPadding.Get(th), bold: faceIn(BoldFont, th),
-		face: faceIn(Font, th)}
+		tile: RadioTile.Get(th), pad: RadioPadding.Get(th), bold: faceIn(BoldFont, th), face: faceIn(Font, th)}
+	l.label, l.detail = f.TextStyle(l.size), f.TextStyle(l.size*l.detailScale)
+	l.label.LineHeight = RadioLineHeight.Get(th)
+	l.detail.LineHeight = l.label.LineHeight
+	return l
 }
 
 // estimate is a card's height and gap before it is measured: one line of label.
@@ -356,10 +361,9 @@ func (g *RadioGroup) ensure(i int) {
 	g.measures++
 	l, it := g.look, g.items[i]
 	room := l.room(it.Icon != nil)
-	h := g.labels[i].layout(l.bold, it.Label, text.Style{Size: l.size, Scale: l.scale, LineHeight: l.line}, room).Size.H
+	h := g.labels[i].layout(l.bold, it.Label, l.label, room).Size.H
 	if it.Detail != "" {
-		st := text.Style{Size: l.size * l.detailScale, Scale: l.scale, LineHeight: l.line}
-		h += l.detailGap + g.details[i].layout(l.face, it.Detail, st, room).Size.H
+		h += l.detailGap + g.details[i].layout(l.face, it.Detail, l.detail, room).Size.H
 	}
 	h = max(h, l.radio)
 	if it.Icon != nil {

@@ -182,7 +182,9 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 	w, row, wordsH := mark.W, mark.H, mark.H
 	if t.Label != "" {
 		// Each line of the label stays whole; a line break starts a line of its own.
-		p := t.words.layout(face, t.Label, text.Style{Size: size, Scale: f.Scale, LineHeight: lh}, 0)
+		st := f.TextStyle(size)
+		st.LineHeight = lh
+		p := t.words.layout(face, t.Label, st, 0)
 		w = x + p.Size.W
 		row = max(row, p.LineHeight)
 		wordsH = max(row, (row-p.LineHeight)/2+p.Size.H)
@@ -202,7 +204,8 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 	t.full, t.row, t.wordsH = w, row, wordsH
 	h := wordsH
 	if detail != "" {
-		st := text.Style{Size: size * CheckDetailScale.Get(th), Scale: f.Scale, LineHeight: lh}
+		st := f.TextStyle(size * CheckDetailScale.Get(th))
+		st.LineHeight = lh
 		dr := room
 		if room > 0 {
 			dr = max(1, room-t.end)

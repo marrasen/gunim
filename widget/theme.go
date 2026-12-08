@@ -8,6 +8,7 @@ import (
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
@@ -103,6 +104,10 @@ var (
 	ButtonSmallPadding = theme.Length("button.small.padding", 10)
 	ButtonSmallRadius  = theme.Length("button.small.radius", 7)
 	ButtonSmallIcon    = theme.Length("button.small.icon", 14)
+	// ButtonChevron colours the chevron at the end of a [Button] with Chevron, as a [MenuButton] has, where a theme
+	// sets it. Unset, the chevron takes the label's ink 40% of the way to the button's fill: quieter than the words,
+	// so they lead, and readable on any theme's colours.
+	ButtonChevron = theme.Foreground("button.chevron", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// ButtonQuietFill, ButtonQuietHover, ButtonQuietInk and ButtonQuietEdge are the fill, the fill under the pointer,
 	// the ink and the ring of a [ButtonQuietDanger] button: red words and a red ring on a faint red, which fills in
 	// more under the pointer.
@@ -119,19 +124,39 @@ var (
 	// DialogBorderLines is how many lines the rule round a dialog has:
 	// 2 draws a double rule, as a text screen's double-line box does.
 	DialogBorderLines = theme.Number("dialog.border.lines", 1)
-	DialogShadow      = theme.Color("dialog.shadow", color.NRGBA{A: 0x80})
-	Scrim             = theme.Color("dialog.scrim", color.NRGBA{A: 0x66})
+	// DialogShadow is the colour of the shadow a floating part casts, such as a toast or a row lifted to move.
+	DialogShadow = theme.Color("dialog.shadow", color.NRGBA{A: 0x80})
+	// DialogShadows are the shadows a dialog casts, the first on top, as CSS lists them: a tight one that sets
+	// the panel's edge off, and a wide soft one that lifts it off the page. A theme sets none for a flat look.
+	// Where a theme sets DialogShadow and leaves DialogShadows, a dialog casts these in DialogShadow's colour,
+	// each as much fainter as that colour is than its default. They glide on a theme switch, as [ToastShadows] do.
+	DialogShadows = theme.Blended("dialog.shadows", []paint.Shadow{
+		{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x4d}},
+		{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x80}},
+	}, mixShadows)
+	Scrim = theme.Color("dialog.scrim", color.NRGBA{A: 0x66})
 	// DialogProblem colours what stands in the way of confirming a dialog.
 	DialogProblem = theme.Color("dialog.problem", color.NRGBA{R: 0xff, G: 0x8a, B: 0x80, A: 0xff})
-	// DialogDangerInk colours the icon of a danger dialog.
-	DialogDangerInk = theme.Color("dialog.danger", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0xff})
-	DialogRadius    = theme.Length("dialog.radius", 14)
-	DialogPadding   = theme.Length("dialog.padding", 20)
-	// DialogTitleSize was the size of the heading a dialog drew its
-	// title in. A dialog now shows its title in a title bar, in
-	// [TextSize], and nothing in gunim reads this.
-	DialogTitleSize = theme.FontSize("dialog.title.size", 17)
-	DialogWidth     = theme.Length("dialog.width", 420)
+	// DialogDangerInk colours the icon of a danger dialog, and DialogDangerTint the tile it stands on,
+	// DialogMarkSize wide and high with DialogMarkRadius corners. Where a theme leaves DialogDangerTint unset, it is
+	// DialogDangerInk, faint.
+	DialogDangerInk  = theme.Color("dialog.danger", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0xff})
+	DialogDangerTint = theme.Color("dialog.danger.tint", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0x24})
+	DialogMarkSize   = theme.Length("dialog.mark.size", 28)
+	DialogMarkRadius = theme.Length("dialog.mark.radius", 8)
+	DialogRadius     = theme.Length("dialog.radius", 14)
+	DialogPadding    = theme.Length("dialog.padding", 20)
+	// DialogTitleFont and DialogTitleSize set the title in a dialog's header. Unset, the font is [BoldFont], or
+	// [Font] where a theme sets Font and leaves BoldFont.
+	DialogTitleFont = theme.Choice[*text.Face]("dialog.title.font", nil)
+	DialogTitleSize = theme.FontSize("dialog.title.size", 15)
+	// DialogBodyGap is the room between a dialog's header and its body.
+	DialogBodyGap = theme.Length("dialog.body.gap", 6)
+	// DialogProblemIcon is the size of the alert icon before what stands in the way of confirming a dialog.
+	DialogProblemIcon = theme.Length("dialog.problem.icon", 14)
+	// DialogGrow is the scale a dialog grows from as it arrives, and shrinks to as it goes.
+	DialogGrow  = theme.Number("dialog.grow", 0.94)
+	DialogWidth = theme.Length("dialog.width", 420)
 	// DialogHeight is a dialog's height until its first layout, which
 	// sizes it to its title bar, body and buttons.
 	DialogHeight = theme.Length("dialog.height", 200)
@@ -149,10 +174,8 @@ var (
 var (
 	// ListSpacing is the gap between rows.
 	ListSpacing = theme.Length("list.spacing", 6)
-	// RowRadius rounds a row's clip.
-	RowRadius = theme.Length("list.row.radius", 4)
-	// ListSelected fills the row a [List] shows as picked.
-	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
+	// ListSelected fills the rows a [List] shows as picked. Unset, it is [RowSelect].
+	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
 )
 
 // setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
@@ -167,12 +190,82 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
 
+// iconQuiet is how strong an icon's ink is beside the words it goes with, where a theme gives the icon no ink of its
+// own: a menu item's icon, a chip's, and the cross that removes a chip at rest.
+const iconQuiet = 0.7
+
+// quietOr returns t in th where th sets it, and else ink at a of its strength: for a part drawn quieter than the
+// words beside it, in their ink, until a theme gives it a colour.
+func quietOr(t theme.Token[color.NRGBA], th *theme.Live, ink color.NRGBA, a float32) color.NRGBA {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return fadedBy(ink, a)
+}
+
 // colorOr returns t in th where th sets it, and else or.
 func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	if th.Sets(t.Key()) {
 		return t.Get(th)
 	}
 	return or.Get(th)
+}
+
+// quietInk is ink faded towards ground by fade, from 0 to 1, as CSS's secondary inks are: by less where that would
+// leave it under least, a contrast ratio, against ground, and not at all where ink itself is under it. The fade only
+// lowers ink's alpha, so ink drawn on ground shows the faded colour, and an ink fading through clear in a theme switch
+// fades the same way.
+func quietInk(ink, ground color.NRGBA, fade, least float64) color.NRGBA {
+	solid, g := opaque(ink), opaque(ground)
+	at := func(a float64) float64 { return contrastOf(overGround(solid, g, a), g) }
+	a := 1 - fade
+	if at(a) < least {
+		if at(1) <= least {
+			return ink
+		}
+		// The contrast grows with the alpha: find the least alpha that keeps it.
+		lo, hi := a, 1.0
+		for range 12 {
+			mid := (lo + hi) / 2
+			if at(mid) < least {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		a = hi
+	}
+	// Up, so rounding keeps the contrast.
+	ink.A = uint8(min(255, math.Ceil(float64(ink.A)*a-1e-9)))
+	return ink
+}
+
+// opaque is c with no transparency.
+func opaque(c color.NRGBA) color.NRGBA {
+	c.A = 0xff
+	return c
+}
+
+// overGround is c at alpha a laid over the opaque ground.
+func overGround(c, ground color.NRGBA, a float64) color.NRGBA {
+	mix := func(f, g uint8) uint8 { return uint8(math.Round(float64(f)*a + float64(g)*(1-a))) }
+	return color.NRGBA{R: mix(c.R, ground.R), G: mix(c.G, ground.G), B: mix(c.B, ground.B), A: 0xff}
+}
+
+// contrastOf is the contrast ratio of two opaque colours, from 1 to 21, as WCAG measures it.
+func contrastOf(a, b color.NRGBA) float64 {
+	lum := func(c color.NRGBA) float64 {
+		ch := func(v uint8) float64 {
+			s := float64(v) / 255
+			if s <= 0.03928 {
+				return s / 12.92
+			}
+			return math.Pow((s+0.055)/1.055, 2.4)
+		}
+		return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
+	}
+	la, lb := lum(a), lum(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
 // covered returns how much of a span at top, h tall, a span at at, h2 tall, covers, from 0 to 1.
@@ -216,6 +309,10 @@ func Light() theme.Theme {
 		theme.Set(DialogFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(DialogBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(DialogShadow, color.NRGBA{A: 0x40}),
+		theme.Set(DialogShadows, []paint.Shadow{
+			{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x1f}},
+			{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x33}},
+		}),
 		theme.Set(PanelFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(PanelBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(DividerInk, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
@@ -226,9 +323,7 @@ func Light() theme.Theme {
 		theme.Set(DialogWidth, 460),
 		theme.Set(DialogHeight, 220),
 		theme.Set(ListSpacing, 10),
-		theme.Set(ListSelected, color.NRGBA{R: 0xdc, G: 0xe6, B: 0xf7, A: 0xff}),
 		theme.Set(LogViewLead, color.NRGBA{R: 0x6b, G: 0x73, B: 0x85, A: 0xff}),
-		theme.Set(RowRadius, 10),
 		theme.Set(Background, color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf9, A: 0xff}),
 		theme.Set(Margin, geom.Uniform(24)),
 		theme.Set(CardFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
@@ -270,13 +365,14 @@ func Light() theme.Theme {
 		theme.Set(HistogramFill, color.NRGBA{R: 0x2a, G: 0x2e, B: 0x36, A: 0xff}),
 		theme.Set(Knob, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(KnobShadow, color.NRGBA{A: 0x40}),
+		theme.Set(ColorPickerKnobShadow, knobShadowIn(color.NRGBA{A: 0x40})),
 		theme.Set(FocusRadius, 8),
 		theme.Set(CheckRadius, 6),
 		theme.Set(ControlHeight, 32),
 		theme.Set(ToastInfoInk, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(ToastSuccessInk, color.NRGBA{R: 0x1f, G: 0x8a, B: 0x4c, A: 0xff}),
 		theme.Set(ToastWarningInk, color.NRGBA{R: 0xb7, G: 0x79, B: 0x1f, A: 0xff}),
-		theme.Set(ToastErrorInk, color.NRGBA{R: 0xd0, G: 0x3a, B: 0x35, A: 0xff}),
+		theme.Set(ToastErrorInk, color.NRGBA{R: 0xcc, G: 0x38, B: 0x33, A: 0xff}),
 		theme.Set(ToolbarFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(ToolbarBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ToolbarShadow, color.NRGBA{A: 0x28}),
@@ -290,6 +386,8 @@ func Light() theme.Theme {
 		// Quiet text: hints, headers, crumbs.
 		theme.Set(MenuHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(PaletteHint, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(PaletteKeyInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
+		theme.Set(PaletteKeyEdge, color.NRGBA{R: 0xc8, G: 0xce, B: 0xd8, A: 0xff}),
 		theme.Set(TableHeader, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
@@ -315,23 +413,16 @@ func Light() theme.Theme {
 		theme.Set(SplitHot, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(SplitHandle, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
-		theme.Set(GridCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
-		theme.Set(TableCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x30}),
-		theme.Set(PaletteMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
+		theme.Set(PaletteMarkInk, color.NRGBA{R: 0x1f, G: 0x5c, B: 0xc8, A: 0xff}),
 		theme.Set(OverviewMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xe6}),
 		theme.Set(OverviewBox, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x22}),
 		theme.Set(OverviewBoxEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x80}),
 		theme.Set(BandFill, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x2a}),
 		theme.Set(BandEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xd0}),
-		theme.Set(TileCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xc0}),
-		theme.Set(TileHover, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x14}),
-		theme.Set(TileSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x38}),
-		theme.Set(TreeHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
-		theme.Set(TreeSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x26}),
+		theme.Set(ReorderShadow, color.NRGBA{A: 0x29}),
 		theme.Set(TreeGuide, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x16}),
 		theme.Set(NavHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
 		theme.Set(NavSelected, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x12}),
-		theme.Set(TreeBranch, color.NRGBA{R: 0xc9, G: 0x8f, B: 0x1c, A: 0xff}),
 		// Code, in the colours of a light editor.
 		theme.Set(CodeEditorFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfc, A: 0xff}),
 		theme.Set(CodeGutterFill, color.NRGBA{R: 0xf0, G: 0xf2, B: 0xf6, A: 0xff}),
@@ -514,6 +605,19 @@ var (
 	// MenuDanger colours the text and icon of an item that destroys something, as "Delete share" does: a
 	// [MenuItem] with Danger.
 	MenuDanger = theme.Foreground("menu.danger", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	// MenuCheckInk colours the tick of a checked item where a theme sets it, as a design that draws it in the
+	// accent does, and else the tick takes its row's ink.
+	MenuCheckInk = theme.Foreground("menu.check.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenuIconInk colours an item's icon where a theme sets it. Else the icon takes its row's ink at 70% of its
+	// strength, so it reads under its words. A danger item's icon keeps [MenuDanger], and the hot row's icon
+	// follows [MenuHotInk] where a theme sets that. A [Dropdown] draws its chosen item's icon in the same ink.
+	MenuIconInk = theme.Foreground("menu.icon.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+	// MenuIconGap is the room between an item's icon and its words, in a menu and on a [Dropdown]. Its default, 0,
+	// follows [ControlGap], as a [NavList] row does.
+	MenuIconGap = theme.Length("menu.icon.gap", 0)
+	// MenuMinWidth is the narrowest a menu opened from a button gets, as a [MenuButton]'s or one
+	// [ContextMenu.ToggleBy] opens. The menu is at least as wide as the button too, and as wide as its items.
+	MenuMinWidth = theme.Length("menu.min.width", 180)
 	// MenuCaptionSize is the size of a caption over a group of items, in MenuCaptionFont, or the menu's [Font] where
 	// the theme leaves that nil. MenuCaptionTracking spaces its letters, in ems, as CSS's letter-spacing does, and
 	// MenuCaptionUpper shows it in capitals.
@@ -521,6 +625,12 @@ var (
 	MenuCaptionFont     = theme.Choice[*text.Face]("menu.caption.font", nil)
 	MenuCaptionTracking = theme.Number("menu.caption.tracking", 0)
 	MenuCaptionUpper    = theme.Choice("menu.caption.upper", false)
+	// MenuMarkFont sets the letters of an item that what was typed matched, as a [Completion]'s At marks them. It
+	// falls back to [BoldFont]. MenuMarkInk colours them where a theme sets it, and else they take the item's ink.
+	MenuMarkFont = theme.Choice[*text.Face]("menu.mark.font", nil)
+	MenuMarkInk  = theme.Foreground("menu.mark.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenuLeadSize is the width and height of the room an item's [MenuItem.Lead] is laid out in, such as an avatar.
+	MenuLeadSize = theme.TextRow("menu.lead.size", 20)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})
@@ -534,6 +644,9 @@ var (
 	// TooltipArrow is how far a tooltip's arrow stands out from its card, pointing at what it is about. Its base is
 	// twice as wide. Zero, the default, draws no arrow.
 	TooltipArrow = theme.Length("tooltip.arrow", 0)
+	// TooltipGap is the room between a tooltip and what it is about: from its arrow's point, or from its card's edge
+	// where it has no arrow. Under the pointer it is the room past the pointer's arrow.
+	TooltipGap = theme.Length("tooltip.gap", 4)
 
 	// DropdownFill fills a closed [Dropdown], and DropdownHover fills it under the pointer, where a theme sets them,
 	// and else [ButtonFill] and [ButtonHover]. DropdownChevron colours its chevron where a theme sets it, and else

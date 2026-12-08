@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
 
 type gridView struct{ First, Count int }
@@ -200,19 +202,26 @@ func TestPendingRowsKeepTheGridDrawing(t *testing.T) {
 	}
 }
 
-func TestAMarkLightsTheRunesItCovers(t *testing.T) {
+func TestAMarkUnderlinesTheRunesItCovers(t *testing.T) {
 	g := NewDataGrid(GridColumn{Title: "Message"})
 	g.Row = func(int) (GridRow, bool) {
 		return GridRow{Cells: [][]GridSpan{{{Text: "find the needle here", Marks: [][2]int{{9, 15}}}}}}, true
 	}
 	g.rows = 1
-	w, _ := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
+	// An accent of the app's own, apart from GridMark's default: the line follows the theme's accent.
+	green := color.NRGBA{R: 0x1f, G: 0x9f, B: 0x4a, A: 0xff}
+	th := theme.Make("app", theme.Set(Accent, green))
+	w, frames := stageLook(t, &frame{child: g, size: geom.Sz(400, 300)}, th, 1)
+	frames(1)
+	if want := colorOr(GridMark, Accent, theme.NewLive(th)); want != green || want == GridMark.Default() {
+		t.Fatalf("the mark's ink is %v, want the app's accent %v", want, green)
+	}
 	run := Font.Default().Shape("find the needle here", GridTextSize.Default())
 	want0, want1 := run.CaretX(9), run.CaretX(15)
 	found := false
 	for _, op := range w.Offscreen().Ops() {
 		r, ok := op.(*paint.RRectOp)
-		if !ok || r.Fill.Solid != GridMark.Default() {
+		if !ok || r.Fill.Solid != green {
 			continue
 		}
 		found = true
@@ -235,7 +244,7 @@ func TestEveryClickOnARowIsSent(t *testing.T) {
 	g.OnClick = func(row int, u *gunim.UI) gunim.Intent { return gridClicked{row} }
 	g.rows = 10
 	w, run := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
-	y := GridHeaderHeight.Default() + GridRowHeight.Default()*2 + 5
+	y := TableHeaderHeight.Default() + GridRowHeight.Default()*2 + 5
 	click(w, 50, y)
 	run(1)
 	click(w, 50, y)
@@ -556,7 +565,7 @@ func TestAFitColumnFitsItsText(t *testing.T) {
 	run(120)
 	size, pad := GridTextSize.Default(), GridCellPadding.Default()
 	fits := func(s string) float32 {
-		title := Font.Default().Shape("Size", size).Advance + sortArrow + 2
+		title := MediumFont.Default().Shape("Size", TableHeaderSize.Default()).Advance + IconSize.Default()*sortScale + sortGap
 		return max(title, Font.Default().Shape(s, size).Advance) + 2*pad
 	}
 	if got, want := g.ColumnWidth(1), fits("12 KB"); math.Abs(float64(got-want)) > 0.5 {

@@ -20,7 +20,7 @@ func TestAPictureShowsAnOpenMenu(t *testing.T) {
 	}
 	// The list's window takes its next frame once it reports the last shown, as a window on a display does.
 	for range 30 {
-		pw.Tick()
+		d.popup.Tick()
 		run(1)
 	}
 	img := gunimtest.Pixels(t, w)

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/marrasen/gunim/driver"
@@ -105,6 +107,39 @@ func (p *Popup) Offscreen() *driver.OffscreenWindow {
 	return d
 }
 
+// Tick has the popup's window report its last frame shown, as [driver.OffscreenWindow.Tick] does, and returns once the
+// report waits for the engine, so the next [Window.Frame] takes it: the window then takes that frame. A report made
+// with Offscreen().Tick alone goes to the engine on a goroutine of its own, and may reach it a frame late. Tick does
+// nothing before the popup's window opens, for a window on a display, and once the popup has closed and its window
+// takes no more reports from it, as when the window is kept as a spare. It must be called from the goroutine calling
+// Frame.
+//
+// Tick waits for one more report to reach the engine. Mixed with Offscreen().Tick on the same popup, it may return
+// on that earlier report, before its own.
+func (p *Popup) Tick() {
+	pw, stop := p.Offscreen(), p.s.stop
+	if pw == nil {
+		return
+	}
+	select {
+	case <-stop:
+		// The window's events go to the engine no more: nothing takes the report.
+		return
+	default:
+	}
+	n := p.s.reports.Load()
+	pw.Tick()
+	for p.s.reports.Load() == n {
+		select {
+		case <-stop:
+			// The window's events go to the engine no more.
+			return
+		default:
+			runtime.Gosched()
+		}
+	}
+}
+
 // Input hands the popup a platform event, as its window would, for a window driven with [Window.Frame]. It must be
 // called from the goroutine calling Frame, and positions are in the popup's window's space.
 func (p *Popup) Input(ev any) {
@@ -174,6 +209,8 @@ type surface struct {
 	// for input, goes to scratch, and the window is never given it.
 	painter, scratch paint.Painter
 	inFlight         bool
+	// reports counts the shown reports forward has passed to the engine, for Popup.Tick.
+	reports atomic.Uint64
 	// stale is set when a frame was recorded while one was in flight,
 	// and so never shown.
 	stale   bool
@@ -344,7 +381,9 @@ func (u *UI) framePopups(f Frame) {
 func (u *UI) framePopup(s *surface, f Frame) {
 	opener := s.root.opener
 	f = u.popupFrame(s, f)
+	zoomed := false
 	if s.dw != nil && s.zoom != u.zoom {
+		zoomed = true
 		setZoom(s.dw, u.zoom)
 		// Place the window again at the new zoom
 		s.zoom, s.size = u.zoom, geom.Size{}
@@ -399,6 +438,13 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			s.size, s.anchor = size, anchor
 		}
 	case size != s.size || anchor != s.anchor:
+		if s.inFlight && !zoomed {
+			// The window shows the frame in flight until it reports it shown. Placed now, it would show that
+			// frame at the new size and place, cut short or with room it never drew. This frame goes to scratch,
+			// and the next places the window and presents the frame drawn for it together. A window given a new
+			// zoom is placed at once, as its old place no longer holds at the new zoom.
+			break
+		}
 		if !u.placePopup(s, anchor, size) {
 			return
 		}
@@ -1052,6 +1098,7 @@ func (w *Window) forward(s *surface, dw driver.Window, stop <-chan struct{}) {
 			if !ok || !send(popupEvent{s: s, shown: true, from: dw}) {
 				return
 			}
+			s.reports.Add(1)
 		}
 	}
 }

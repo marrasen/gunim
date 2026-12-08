@@ -62,9 +62,9 @@ Checked() bool            SetChecked(on bool, u *gunim.UI)
 - Plain shown text, such as `Button.Label` or `Label.Text`, is an exported field.
 
 **Items as one struct each.** A list of items is a slice of structs, set with `SetItems` and read with `Items()`.
-Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Checked, Disabled, Caption, Danger, Break}`; `widget.Labels(...)`
-makes plain ones. Use one struct per item for anything that gives each item several facts; parallel slices of
-different lengths were a source of bugs.
+Menus use `[]MenuItem{Label, Hint, Icon, Swatch, Lead, Checked, Disabled, Caption, Danger, Break}`;
+`widget.Labels(...)` makes plain ones. Use one struct per item for anything that gives each item several facts;
+parallel slices of different lengths were a source of bugs.
 
 **Keys keep state on its item.** Where items can move, give the item struct a `Key`, as `NavItem.Key`. Then, as in
 `NavList`:
@@ -222,14 +222,24 @@ side.Fill, side.Edge, side.Sides = sideFill, widget.DividerInk, widget.EdgeRight
 page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
-**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
+**States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. In a column of rows, the
-chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades.
+
+**Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
+pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
+and rounded by `row.radius`, filled with `row.select` while the view has the keyboard and `row.select.idle`, a quiet
+grey, without it. The row the keys are on shows a ring inside its band, `FocusWidth` wide in `row.cursor`, while the
+view has the keyboard by Tab. That ring is the view's one focus mark: `GroupRing` shows only for a view with
+no cursor row, as an empty one. A colour a theme leaves unset comes from its `Ink`, `Accent` and focus ink, so a theme
+that sets only its base colours gets rows that match it. `widget.RowInk` gives an app's own rows the same colours.
+A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
+and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, and `Tree` draws one with `Bar`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
 the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
@@ -251,12 +261,22 @@ clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip d
 NumberField draw theirs so too, with the focus halo as the same op's outer shadow (`paintFieldBox`), under `p.Still()`,
 since their states only fade colours.
 
+**Lists and tiles.** `List` and `TileGrid` draw their states under and over the app's own nodes. A row or a tile
+under the pointer sits on `row.hover`, and one picked on `list.selected` or `tiles.selected`, which follow
+`row.select`; a run of rows picked next to each other is one band. A tile selected also gets a ring of `tiles.ring`
+over it, round the picture `TileGrid.Picture` names, and with `Checks` a check mark. A node that implements
+`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A row lifted in
+a drag sits on a body of its own (`reorder.lift`, `reorder.lift.edge`, `reorder.shadow`), and `reorder.slot` outlines
+where it lands. `SetEmpty` gives either one a node to show while it holds nothing.
+
 **Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
 MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
 
-**Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
-round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
+**Text set as a design sets it.** A widget that lays out text starts its `text.Style` from `f.TextStyle(size)`, which
+carries `f.Scale`, so line metrics round to device pixels as Chrome rounds them and the same text steps the same in
+every widget. `Face.LineStep` gives the step for a part drawn beside a line. A test fails on any `text.Style{` written
+out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
 `text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
@@ -371,7 +391,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
   scale 1.75. Spacing is on a grid of 8.
 - **Type.** Inter, built into the program, in four sizes only: `FigureSize` (40) for one big figure on a screen,
   `HeadingSize` (24) for titles, `TextSize` (17) for body text and `CaptionSize` (14) for captions. Titles and
-  figures are semibold (`BoldFont`), everything else regular.
+  figures are semibold (`BoldFont`). The words on controls are medium (`MediumFont`): a button's, a badge's, a
+  check box's and a switch's label, the chosen tab and a PIN's digits. Body text is regular.
 - **Contrast.** Text reads at 4.5:1 or more on what it sits on, a caption too (`CaptionInk`), and an edge that shows
   where a control is, a field's border or a key's, at 3:1 or more. `TestTheTouchKitMeetsItsContrast` checks the
   kit's own, in both themes.
@@ -395,9 +416,13 @@ The kit's own widgets:
 - `Stack` pushes and pops screens. A swipe from the left edge drags the top one off, and lets go on a spring with
   the finger's speed.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
-  are handed over. `SetWaiting` holds it after a wrong PIN.
+  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
+  take `pinpad.key.font`, and Delete is a plain icon until it is held.
 - `Keyboard` is a keyboard on the screen, under the content, for a screen with none of its own. It slides up while a
-  field has the focus, and types into it through the same edits a phone's keyboard makes, through `UI.Type`.
+  field has the focus, and types into it through the same edits a phone's keyboard makes, through `UI.Type`. Shift
+  on is a filled key (`keyboard.shift.fill`, `keyboard.shift.ink`).
+- A key held on either glides to its pressed fill, `pinpad.key.pressed` or `keyboard.key.pressed`. Unset, that is the
+  key's own fill a tenth of the way to `Ink`, so a press reads in a theme whose hover is a shade off its rest.
 - `HoldButton` acts only once held down for a second, for the gravest changes, on top of a PIN. It fills from start
   to end as it is held, and shows a tick once it has acted. A screen reader's press acts at once; the PIN is the
   guard there.
@@ -409,12 +434,13 @@ The kit's own widgets:
 Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
 
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
-  dot on the icon's corner. A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
+  dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is
   shorter. It is a modal: mount it over the window's root, as a `Dialog`, and it takes the keyboard and gives it back
-  as it closes. A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
+  as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
+  up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.

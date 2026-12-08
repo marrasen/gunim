@@ -298,7 +298,7 @@ func TestSidePagesKeepFocusAsARowChanges(t *testing.T) {
 }
 
 // rowInk is the colour of the first words painted in the row with key k.
-func rowInk(t *testing.T, w *gunim.Window, s *SidePages, u *gunim.UI, k Key) color.NRGBA {
+func sideRowInk(t *testing.T, w *gunim.Window, s *SidePages, u *gunim.UI, k Key) color.NRGBA {
 	t.Helper()
 	box := rowBox(t, s, u, k)
 	for _, op := range w.Offscreen().Ops() {
@@ -326,7 +326,7 @@ func TestSidePagesFaintFades(t *testing.T) {
 	was := float32(1)
 	for i := range 60 {
 		run(1)
-		v := far(rowInk(t, w, s, u, "c"))
+		v := far(sideRowInk(t, w, s, u, "c"))
 		if v > was+0.01 || (i == 0 && v < 0.5) {
 			t.Fatalf("frame %d: the title %v of the way from faint, was %v", i, v, was)
 		}
@@ -339,7 +339,7 @@ func TestSidePagesFaintFades(t *testing.T) {
 	s.SetItems(items, u)
 	for i := range 60 {
 		run(1)
-		v := far(rowInk(t, w, s, u, "c"))
+		v := far(sideRowInk(t, w, s, u, "c"))
 		if v < was-0.01 || (i == 0 && v > 0.5) {
 			t.Fatalf("frame %d: the title coming back %v of the way from faint, was %v", i, v, was)
 		}

@@ -46,7 +46,7 @@ func (c *WindowControls) Access() access.Info {
 	if c.size.W <= 0 {
 		return info
 	}
-	bw := c.width()
+	bw := c.laidWidth()
 	for i, b := range c.buttons() {
 		var name string
 		switch b {

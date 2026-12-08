@@ -93,6 +93,8 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuCaptionTracking, 0.04),
 		theme.Set(widget.MenuCaptionUpper, true),
 		theme.Set(widget.MenuDanger, cRed),
+		theme.Set(widget.MenuIconInk, cInk2),
+		theme.Set(widget.MenuIconGap, 10),
 		theme.Set(widget.CheckSize, 16),
 		theme.Set(widget.CheckRadius, 4),
 		theme.Set(widget.CheckFont, widget.BoldFont.Default()),
@@ -130,6 +132,9 @@ func appTheme() theme.Theme {
 		theme.Set(widget.ChipGap, 7),
 		theme.Set(widget.ChipPadding, 10),
 		theme.Set(widget.ChipEdge, cLine),
+		theme.Set(widget.ChipIconInk, cInk),
+		theme.Set(widget.ChipCrossInk, cInk3),
+		theme.Set(widget.ChipCrossHover, cInk),
 		theme.Set(widget.SegmentedTrack, cField),
 		theme.Set(widget.SegmentedHeight, 32),
 		theme.Set(widget.SegmentedPadding, 14),
@@ -169,6 +174,12 @@ func appTheme() theme.Theme {
 		// CSS's 5 px padding round a 16 px line, of which Inter's ascent and descent take 14.5
 		theme.Set(widget.TooltipPadding, geom.Insets{Top: 5.7, Right: 8, Bottom: 5.7, Left: 8}),
 		theme.Set(widget.TooltipArrow, 5),
+		// The mockup's card stands 8 px over the button, its 5 px arrow in that room.
+		theme.Set(widget.TooltipGap, 3),
+		// The search field's key hint, as the mockup's .kbd: 11 px words in ink-3 on a 16 px key ringed in line-strong.
+		theme.Set(widget.PaletteKeyInk, cInk3),
+		theme.Set(widget.PaletteKeyEdge, cLineStrong),
+		theme.Set(widget.PaletteKeyHeight, 16),
 		theme.Set(widget.DropdownFill, cField),
 		theme.Set(widget.DropdownHover, cField),
 		theme.Set(widget.DropdownChevron, cInk3),
@@ -343,11 +354,13 @@ func titleBar() gunim.Node {
 
 	sp := widget.NewSpacer()
 	bar := fill(row(6, menu,
-		scoped(term, "sharing.tab", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, color.NRGBA{})),
+		scoped(term, "sharing.tab", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, color.NRGBA{}),
+			theme.Set(widget.ChipInk, cInk2), theme.Set(widget.ChipIconInk, cInk2)),
 		scoped(share, "sharing.tab.on", theme.Set(widget.ChipEdge, cLineStrong)),
 		add, sp,
 		scoped(remote, "sharing.pill", theme.Set(widget.ChipFill, cPanel), theme.Set(widget.ChipHeight, 24),
-			theme.Set(widget.ChipSize, 12), theme.Set(widget.ChipGap, 6)),
+			theme.Set(widget.ChipSize, 12), theme.Set(widget.ChipGap, 6), theme.Set(widget.ChipInk, cInk2),
+			theme.Set(widget.ChipIconInk, cInk2)),
 		// The live pill matches the pill beside it: 24 px high, 10 px at its ends, 12 px words.
 		scoped(live, "sharing.pill.live", theme.Set(widget.BadgeHeight, 24), theme.Set(widget.BadgePadding, 10),
 			theme.Set(widget.BadgeSize, 12), theme.Set(widget.BadgeDotGap, 6))), sp)
@@ -381,7 +394,7 @@ func sidebar() gunim.Node {
 	), 2, 6, 14, 6)
 
 	search := widget.NewTextField()
-	search.Placeholder, search.Icon = "Search shares", icon.Search
+	search.Placeholder, search.Icon, search.KeyHint = "Search shares", icon.Search, "Ctrl K"
 
 	// One list holds every group, so one row is chosen. Captions head the groups, with the room the mockup's .gap
 	// gives above them, and the row about Anna is a caption drawn by a node of its own.
@@ -441,12 +454,14 @@ func header() gunim.Node {
 	return pad(col(4, tall(titleRow, 32), status), 20, 28, 0, 28)
 }
 
-// page is the Access tab: the four sections, scrolled.
-func page() gunim.Node {
-	sections := col(0, sectionReach(), sectionWho(), sectionLinks(), sectionGet())
+// page is the Access tab: the four sections, scrolled. newLink is the "New link" button, which the tooltip points
+// at.
+func page(newLink gunim.Node) (scroll *widget.Scroll, content gunim.Node) {
+	sections := col(0, sectionReach(), sectionWho(newLink), sectionLinks(), sectionGet())
 	// The page's controls stand 12 px from their words; the sidebar's rows keep 10.
 	gap := widget.NewThemed(sections, theme.Make("sharing.page", theme.Set(widget.ControlGap, 12)))
-	return widget.NewScroll(pad(gap, 20, 28, 32, 28))
+	content = pad(gap, 20, 28, 32, 28)
+	return widget.NewScroll(content), content
 }
 
 // tabs is the row of tabs over the page, a bar alone, as the page under it is the app's. Its titles are ink-2 and
@@ -488,7 +503,9 @@ func sectionReach() gunim.Node {
 	choices.Axis = widget.Horizontal
 	choices.Tooltip = "Where they reach it"
 	relay := widget.NewDropdown([]widget.MenuItem{{Label: "relay.example.com", Icon: icon.Server, Hint: "12 ms · Stockholm"}})
-	body := col(0, choices, pad(sized(label("Relay", inkSoft), 12), 14, 0, 6, 0), relay)
+	// The closed drop-down's icon is ink-3, quieter than the menu's.
+	relayed := scoped(relay, "sharing.relay", theme.Set(widget.MenuIconInk, cInk3))
+	body := col(0, choices, pad(sized(label("Relay", inkSoft), 12), 14, 0, 6, 0), relayed)
 	return section("Where they reach it", "How another kakel finds this one.", body, false)
 }
 
@@ -519,15 +536,15 @@ func smallButton(i *icon.Icon, s string) gunim.Node {
 	return b
 }
 
-func sectionWho() gunim.Node {
+func sectionWho(newLink gunim.Node) gunim.Node {
 	anna := widget.NewChip("", "Anna Berg")
 	anna.Lead = avatar("Anna Berg", cAvatar)
 	add := widget.NewChip("", "Add a person")
 	add.Icon = icon.Plus
 	add.SetCross(false, nil)
-	// The mockup's add chip is a ring on no fill.
+	// The mockup's add chip is a ring on no fill, its words and icon in ink-2.
 	adding := scoped(add, "sharing.add", theme.Set(widget.ChipFill, color.NRGBA{}), theme.Set(widget.ChipEdge, cLineStrong),
-		theme.Set(widget.ChipPadding, 8))
+		theme.Set(widget.ChipPadding, 8), theme.Set(widget.ChipInk, cInk2), theme.Set(widget.ChipIconInk, cInk2))
 
 	words := sized(label("QW7P-3XKD", widget.Ink), 15)
 	words.Face = widget.MonoFont
@@ -540,7 +557,7 @@ func sectionWho() gunim.Node {
 		option("People you know", "Their kakel's key, remembered when you let them in.", row(8, anna, adding), nil, true),
 		option("A code", "Typed into Connect to Another kakel. Lasts until you make a new one.",
 			row(10, code, smallButton(icon.Copy, "Copy"), smallButton(icon.RefreshCw, "New code")), nil, false),
-		option("One-time links", "Each lets one person in, once.", nil, smallButton(icon.Link, "New link"), false),
+		option("One-time links", "Each lets one person in, once.", nil, newLink, false),
 		option("Ask me each time", "kakel asks before anyone gets in, known people too.", nil, nil, false),
 	)
 	return section("Who may come in", "Any of these lets a person in. Turn off the ones you don't use.", body, false)
@@ -604,28 +621,62 @@ func moreMenu() *widget.Menu {
 	return m
 }
 
+// sharing is the screen and the parts of it the app finds again once it is laid out.
+type sharing struct {
+	root *widget.Overlay
+	// tip is the tooltip over newLink, the "New link" button.
+	tip     *widget.Tip
+	newLink gunim.Node
+	// scroll is the Access page's view and content what it scrolls.
+	scroll  *widget.Scroll
+	content gunim.Node
+}
+
 // screen is the whole window: the title bar over the sidebar and the page, and the open menu and the tooltip over
 // "New link" over them where the mockup has them. The menu's card stands 28 px in from the right and 136 px down. A
 // real app opens the menu from its button.
-func screen() gunim.Node {
-	access := page()
+func screen() *sharing {
+	s := &sharing{newLink: smallButton(icon.Link, "New link"), tip: newLinkTip()}
+	s.scroll, s.content = page(s.newLink)
+	access := s.scroll
 	main := col(0, header(), pad(tabs(), 16, 0, 0, 0), access, footer())
 	main.Grow(access, 1)
 	body := row(0, sidebar(), main).Grow(main, 1)
 	body.Cross = widget.CrossStretch
 	page := col(0, titleBar(), body)
 	page.Grow(body, 1)
-	// The menu's and the tooltip's boxes hold their cards with the margin for their shadows round them.
+	// The menu's and the tooltip's boxes hold their cards with the margin for their shadows round them. The tooltip
+	// starts where the mockup's stands in the window, and anchorTip moves it over the button once the button is drawn.
 	m := widget.MenuMargin.Default()
-	return widget.NewOverlay(page).
+	s.root = widget.NewOverlay(page).
 		Add(moreMenu(), widget.AtTopRight, geom.Pt(-28+m, 136-m)).
-		Add(newLinkTip(), widget.AtTopRight, geom.Pt(-28+m, 545-m))
+		Add(s.tip, widget.AtTopRight, geom.Pt(-28+m, 545-m))
+	return s
 }
 
-// newLinkTip is the tooltip over "New link", its card's right edge 28 px in from the window's and its top 545 px
-// down, its arrow pointing down at the button 27 px in from the card's right. A real app shows it as the pointer
-// rests on the button; here it stays, as the mockup draws it.
-func newLinkTip() gunim.Node {
+// anchorTip puts the tooltip over the "New link" button where it was last drawn, as the mockup's tooltip stands:
+// its card's right edge on the button's, and its arrow's point [widget.TooltipGap] over the button's top. It reports
+// whether the button and the tooltip have been drawn.
+func (s *sharing) anchorTip(u *gunim.UI) bool {
+	b, ok := u.Bounds(s.newLink)
+	if !ok {
+		return false
+	}
+	box, ok := u.Bounds(s.tip)
+	if !ok {
+		return false
+	}
+	th := u.Theme()
+	m := s.tip.PopupPadding().Left
+	card := box.Size().H - 2*m
+	at := geom.Pt(b.Max.X-box.Size().W+m, b.Min.Y-widget.TooltipGap.Get(th)-widget.TooltipArrow.Get(th)-card-m)
+	s.root.Place(s.tip, widget.AtTopLeft, at, nil)
+	return true
+}
+
+// newLinkTip is the tooltip over "New link", its arrow pointing down at the button 27 px in from the card's right. A
+// real app shows it as the pointer rests on the button; here it stays, as the mockup draws it.
+func newLinkTip() *widget.Tip {
 	tip := widget.NewTip("Works once, for 15 minutes")
 	tip.Arrow, tip.ArrowAt = widget.TipArrowDown, -27
 	return tip

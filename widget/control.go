@@ -293,6 +293,16 @@ func (c *Control) handleDisabled(e input.Event, u *gunim.UI, shut func(*gunim.UI
 	return true
 }
 
+// ringFor shows or hides the control's focus ring as e says, for a menu the control opened, which holds the keyboard
+// for it. Inside a group, the group's ring shows where the keyboard is, and the control's stays off.
+func (c *Control) ringFor(e input.FocusRing, th *theme.Live) {
+	if e.On && e.Grouped {
+		c.ring.Animate(0, RingFade.Get(th))
+		return
+	}
+	c.ring.Animate(ringTo(e), RingFade.Get(th))
+}
+
 // faint draws what follows as faint as the control is disabled, and returns what ends it.
 func (c *Control) faint(p *paint.Painter, box geom.Size) func() { return Faint(p, box, c.dim.Value()) }
 

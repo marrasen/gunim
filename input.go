@@ -365,7 +365,10 @@ func (u *UI) handleRaw(root *state, ev any) {
 		if c := u.capture; c != nil {
 			u.capture = nil
 			u.deliver(c, mk(u.localHeld(c, e.Pos)))
-			u.updateHover(root, e.Pos, e.Time)
+			if !e.Touch {
+				// A finger has no hover, and a lifted one is nowhere: no node hears it enter.
+				u.updateHover(root, e.Pos, e.Time)
+			}
 			u.shapePointer(root, e.Pos)
 			return
 		}

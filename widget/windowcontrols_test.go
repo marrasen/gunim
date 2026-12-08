@@ -15,6 +15,10 @@ import (
 
 // The buttons minimize, maximize and close the window, and the
 // maximize button is reported to the system.
+
+// windowButtonWidth and compactButtonWidth are each button's width in a theme that leaves them as they are.
+var windowButtonWidth, compactButtonWidth = WindowButtonWidth.Default(), WindowButtonCompactWidth.Default()
+
 func TestWindowControlsWorkTheWindow(t *testing.T) {
 	c := NewWindowControls()
 	w := gunimtest.New(t, geom.Sz(600, 300), nil)

@@ -122,6 +122,8 @@ type Menu struct {
 	// cover lets the menu cover its anchor, as a context menu covers the point pressed: it slides up the screen to fit,
 	// and keeps to the screen's whole height rather than the taller side of its anchor.
 	cover bool
+	// button says the menu opened from a button: it is at least [MenuMinWidth] wide.
+	button bool
 
 	// sub is the submenu open, or nil. parent is the menu this one is the submenu of, or nil, and side the room the
 	// screen leaves beside the parent's item, from FitPopup.
@@ -137,13 +139,18 @@ type Menu struct {
 	waitFor int
 	// leaving says the menu is on its way out, and opens no submenu.
 	leaving bool
+	// leads are the leads of the rows in view, and built those of them among the menu's children at its last layout.
+	// gone is a scratch list of the leads that go.
+	leads, built, gone []gunim.Node
 }
 
 // menuRow is an item's text and hint, shaped. cut says the last paint cut the text or the hint short, so the row's
 // tooltip gives them whole.
 type menuRow struct {
 	label, hint shapedText
-	cut         bool
+	// marked is the label with the letters typed marked, for an item the list marks.
+	marked markedText
+	cut    bool
 	// capitals is a caption's text in capitals, made from capitalsOf, where the theme shows captions so.
 	capitals, capitalsOf string
 }
@@ -168,6 +175,10 @@ type MenuItem struct {
 	// Swatch shows a dot of a colour before the label, where there is no icon, as for a choice of calendars by
 	// their colours. A colour with no alpha shows none.
 	Swatch color.NRGBA
+	// Lead is a node before the label in place of an icon, such as an [Avatar], laid out in a square of
+	// [MenuLeadSize] while its row is in view. A node leads one item of one menu at a time; a [Dropdown]'s face
+	// leaves it out.
+	Lead gunim.Node
 	// Checked puts a tick before the item.
 	Checked bool
 	// Disabled dims the item, and the pointer and the keys pass it by.
@@ -221,6 +232,10 @@ type menuList struct {
 	ticks, icons bool
 	// hinted are the items with a hint or a submenu, whose width it adds to.
 	hinted []int
+	// leads says an item has a lead. marks holds the letters to mark in each item's label, for a list of suggestions
+	// for what was typed, or nil.
+	leads bool
+	marks [][]int
 	// keys lists the items by their access keys, made on the first key typed.
 	keys map[rune][]int
 }
@@ -234,7 +249,7 @@ func newMenuList(items []MenuItem) *menuList {
 		it := &items[i]
 		// Most items are plain lines, with none of these.
 		if it.Hint != "" || it.Icon != nil || it.Swatch != (color.NRGBA{}) || it.Checked || it.Caption || it.Break ||
-			len(it.subItems()) > 0 {
+			len(it.subItems()) > 0 || it.Lead != nil {
 			if it.Break && i > 0 {
 				l.lines = append(l.lines, i)
 			}
@@ -246,17 +261,26 @@ func newMenuList(items []MenuItem) *menuList {
 			}
 			ticks = ticks || it.Checked
 			icons = icons || it.Icon != nil || it.Swatch.A > 0
+			l.leads = l.leads || it.Lead != nil
 		}
 	}
 	l.ticks, l.icons = ticks, icons
 	return l
 }
 
+// marked returns the letters to mark in item i's label, or nil.
+func (l *menuList) marked(i int) []int {
+	if i < len(l.marks) {
+		return l.marks[i]
+	}
+	return nil
+}
+
 // menuWidth is what a list of items was measured from: the list, the face and size, whether the access keys' marks
 // were left out, and whether the labels alone were, with no hints.
 type menuWidth struct {
 	list       *menuList
-	face       *text.Face
+	face, mark *text.Face
 	size       float32
 	access     bool
 	labelsOnly bool
@@ -304,6 +328,17 @@ func (m *Menu) Items() []MenuItem { return m.list.items }
 // highlight stays on its item where that is still enabled, and the view and the highlight come back among the rows
 // at once.
 func (m *Menu) SetItems(items []MenuItem) { m.setList(newMenuList(items)) }
+
+// setMarked makes items the menu's items, the letters in marks marked in each item's label, as a list of suggestions
+// marks what was typed.
+func (m *Menu) setMarked(items []MenuItem, marks [][]int) {
+	l := newMenuList(items)
+	l.marks = marks
+	m.setList(l)
+}
+
+// Children implements [gunim.Composite]: the menu builds its items' leads as their rows come into view.
+func (m *Menu) Children() []gunim.Node { return nil }
 
 // setList makes l the menu's list.
 func (m *Menu) setList(l *menuList) {
@@ -818,9 +853,12 @@ const menuSubRoom = 28
 
 // measure returns the width of the widest item's text with its hint, in face at size. It measures the items again
 // only when they, the face or the size change.
-func (m *Menu) measure(face *text.Face, size float32, caption captionLook) float32 {
+func (m *Menu) measure(face, mark *text.Face, size float32, caption captionLook) float32 {
 	l := m.list
 	key := menuWidth{list: l, face: face, size: size, access: m.AccessKeys, labelsOnly: len(l.hinted) == 0}
+	if l.marks != nil {
+		key.mark = mark
+	}
 	if len(l.heads) > 0 {
 		key.caption = caption
 	}
@@ -832,8 +870,14 @@ func (m *Menu) measure(face *text.Face, size float32, caption captionLook) float
 	for _, i := range l.heads {
 		m.widestHead = max(m.widestHead, caption.face.ShapeStyle(caption.text(m.label(i)), caption.style).Advance)
 	}
+	var marked markedText
 	measure := func(i int) {
 		line := face.Shape(m.label(i), size).Advance
+		if at := l.marked(i); at != nil {
+			// The marked letters are set heavier, and wider.
+			marked.shape(face, mark, m.label(i), at, size)
+			line = max(line, marked.advance)
+		}
 		if len(l.items[i].subItems()) > 0 {
 			line += menuSubRoom
 		} else if h := l.items[i].Hint; h != "" {
@@ -858,7 +902,7 @@ func (m *Menu) measure(face *text.Face, size float32, caption captionLook) float
 const menuMeasured = 64
 
 // Layout implements [gunim.Node].
-func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	m.square = f.InPopup() && !f.Transparent
 	m.margin = 0
@@ -872,9 +916,12 @@ func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom
 		m.iconSpace = max(m.iconSpace, m.parent.iconSpace)
 	}
 	face := faceIn(Font, th)
-	words := m.measure(face, TextSize.Get(th), captionLookIn(th, face))
+	words := m.measure(face, markFace(MenuMarkFont, th), TextSize.Get(th), captionLookIn(th, face))
 	// A caption runs from the row's edge, over the room for ticks and icons.
 	w := max(m.MinWidth, max(m.gut+m.iconSpace+words, m.widestHead)+2*MenuRowPadding.Get(th))
+	if m.button {
+		w = max(w, MenuMinWidth.Get(th))
+	}
 	y := m.content()
 	h := y + 2*m.pad
 	limit := c.Max.H
@@ -910,11 +957,66 @@ func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom
 		m.scroll.jumpToY(m.scroll.clamp(m.top(m.hot) - (m.scroll.viewport-m.row)/2))
 	}
 	m.glide = true
+	m.layLeads(kids, th)
 	m.followPointer()
 	m.placeSub()
 	// A tooltip showing follows new items under the resting pointer, and closes where they are no longer cut.
 	m.cutTip.Retext(m.tipWords())
 	return c.Constrain(geom.Sz(w+2*m.margin, h+2*m.margin))
+}
+
+// layLeads builds the leads of the rows in view and drops those of rows gone from view. It lays out each in a square
+// of MenuLeadSize, and places it in the middle of its room before its row's text.
+func (m *Menu) layLeads(kids gunim.Children, th *theme.Live) {
+	if !m.list.leads && len(m.leads) == 0 {
+		return
+	}
+	from, to := m.inView()
+	if !m.list.leads {
+		from, to = 0, 0
+	}
+	m.leads = m.leads[:0]
+	for i := from; i < to; i++ {
+		if n := m.list.items[i].Lead; n != nil && !slices.Contains(m.leads, n) {
+			m.leads = append(m.leads, n)
+		}
+	}
+	// The children are what the tree holds, so a menu taken out and put back builds its leads again.
+	size, x := MenuLeadSize.Get(th), m.card.Min.X+MenuRowPadding.Get(th)+m.gut
+	m.built, m.gone = m.built[:0], m.gone[:0]
+	for k := range kids.All {
+		n, leaving := k.Node(), k.Presence() == gunim.Exiting
+		switch {
+		case !slices.Contains(m.leads, n):
+			if !leaving {
+				m.gone = append(m.gone, n)
+			}
+		case !leaving:
+			m.built = append(m.built, n)
+		}
+		m.layLead(k, from, to, size, x)
+	}
+	for _, n := range m.gone {
+		kids.Drop(n)
+	}
+	// A lead missing, or on its way out, is built: one leaving comes back.
+	for _, n := range m.leads {
+		if !slices.Contains(m.built, n) {
+			m.layLead(kids.Build(n), from, to, size, x)
+		}
+	}
+}
+
+// layLead lays out the lead k in a square size wide, and places it by its row's text, from x. Its row is among the
+// rows in view, which run from the row at index from up to the one before index to.
+func (m *Menu) layLead(k gunim.Child, from, to int, size, x float32) {
+	got := k.Layout(gunim.Loose(geom.Sz(size, size)))
+	for i := from; i < to; i++ {
+		if m.list.items[i].Lead == k.Node() {
+			k.Place(geom.Pt(x+(size-got.W)/2, m.rowY(i)+(m.row-got.H)/2))
+			return
+		}
+	}
 }
 
 // newRows takes new items. The highlight goes to the nearest enabled item at or above it, and the view back among
@@ -960,7 +1062,7 @@ func (m *Menu) rowText(i int) *menuRow {
 }
 
 // Paint implements [gunim.Node].
-func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Children) {
+func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
 	th := f.Theme
 	card := m.card
 	radius := MenuRadius.Get(th)
@@ -974,33 +1076,17 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	}
 	// Settled in, the menu is drawn as it is, with no layer and no scale, so it stays crisp.
 	moving := m.in.Active() || t < 1
-	switch {
-	case m.bare:
+	if m.square {
+		radius = 0
+	}
+	if m.bare {
 		if moving {
 			defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: min(1, max(0, t))})()
 		}
-		if m.square {
-			radius = 0
-		}
-	case m.square:
-		// A popup's window that cannot blend shows the menu at once, filling it.
-		radius = 0
-		p.RRect(card, 0, paint.Solid(MenuFill.Get(th)))
-		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
-	default:
-		// Fade in and unfold from the top edge, which is the edge that
-		// meets the anchor when the menu opens below it.
-		if moving {
-			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: card.Max.Add(geom.Pt(m.margin, m.margin))}, Opacity: min(1, max(0, t))})()
-			top := geom.Pt(card.Center().X, card.Min.Y)
-			defer p.Push(paint.Scale(0.96+0.04*t, top))()
-		}
-		p.ShadowRRect(card, radius, paint.Solid(MenuFill.Get(th)), paint.Shadow{
-			Offset: geom.Pt(0, 3),
-			Blur:   m.margin * 0.6,
-			Color:  MenuShadow.Get(th),
-		})
-		p.RRectStroke(card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
+	} else {
+		// A popup's window that cannot blend shows the menu at once, filling it. Elsewhere the card fades in and
+		// unfolds from the top edge, which is the edge that meets the anchor when the menu opens below it.
+		defer paintCard(p, th, card, m.margin, t, moving, m.square)()
 	}
 	unstill()
 
@@ -1031,6 +1117,22 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 	pad := MenuRowPadding.Get(th)
 	face, size := faceIn(Font, th), TextSize.Get(th)
 	look, danger := captionLookIn(th, face), MenuDanger.Get(th)
+	// An icon is quieter than its words, and follows the hot row's ink where a theme sets one.
+	icons := menuIconInk(th, ink)
+	hotIcons := icons
+	if th.Sets(MenuHotInk.Key()) {
+		hotIcons = hotInk
+	}
+	iconInk := func(i int, it *MenuItem) color.NRGBA {
+		c := anim.Mix(anim.ColorCodec, icons, hotIcons, onHot(i))
+		if it.Danger {
+			c = danger
+		}
+		if !m.enabled(i) {
+			c.A /= 3
+		}
+		return c
+	}
 	from, to := m.inView()
 	at, _ := slices.BinarySearch(m.list.lines, from)
 	unstill = func() {}
@@ -1045,6 +1147,13 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 		p.RRect(geom.Rc(card.Min.X+pad, y, card.Size().W-2*pad, 1), 0, paint.Solid(MenuBorder.Get(th)))
 	}
 	unstill()
+	// The leads of the rows in view, scrolled and faded with them. A lead whose row has gone shows no more.
+	for k := range kids.All {
+		if slices.Contains(m.leads, k.Node()) {
+			k.Paint(p)
+		}
+	}
+	markFont, markInk, marksInk := markFace(MenuMarkFont, th), MenuMarkInk.Get(th), th.Sets(MenuMarkInk.Key())
 	// The room for an item's text, less its hint's
 	room := card.Size().W - 2*pad - m.gut - m.iconSpace - bar
 	for i := from; i < to; i++ {
@@ -1080,14 +1189,24 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 			}
 		}
 		if it.Checked {
+			tick := col
+			if th.Sets(MenuCheckInk.Key()) {
+				tick = MenuCheckInk.Get(th)
+				if !m.enabled(i) {
+					tick.A /= 3
+				}
+			}
 			s := IconSize.Get(th)
-			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), col, 1)
+			drawIcon(p, th, icon.Check, geom.Rc(card.Min.X+pad+(m.gut-s)/2, m.rowY(i)+(m.row-s)/2, s, s), tick, 1)
 		}
 		x := card.Min.X + pad + m.gut
-		if it.Icon != nil {
+		switch {
+		case it.Lead != nil:
+			// The lead is a child, drawn above with the others.
+		case it.Icon != nil:
 			s := IconSize.Get(th)
-			drawIcon(p, th, it.Icon, geom.Rc(x, m.rowY(i)+(m.row-s)/2, s, s), col, 1)
-		} else if it.Swatch.A > 0 {
+			drawIcon(p, th, it.Icon, geom.Rc(x, m.rowY(i)+(m.row-s)/2, s, s), iconInk(i, it), 1)
+		case it.Swatch.A > 0:
 			paintSwatch(p, th, it.Swatch, geom.Pt(x, m.rowY(i)+m.row/2))
 		}
 		fits := room
@@ -1113,6 +1232,24 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, _ gunim.Child
 				h.Paint(p, geom.Pt(card.Max.X-pad-bar-h.Advance, m.rowY(i)+(m.row-h.Height())/2), rowHint)
 				fits -= menuHintGap + h.Advance
 			}
+		}
+		if at := m.list.marked(i); at != nil {
+			// The letters typed, set in their own weight, and their own ink where the theme gives one.
+			r.marked.shape(face, markFont, m.label(i), at, size)
+			mark := col
+			if marksInk {
+				mark = markInk
+				if th.Sets(MenuHotInk.Key()) {
+					// On the theme's own hot fill the letters take its ink, as the rest of the row does.
+					mark = anim.Mix(anim.ColorCodec, markInk, hotInk, lit)
+				}
+				if !m.enabled(i) {
+					mark.A /= 3
+				}
+			}
+			r.cut = r.marked.advance > fits
+			r.marked.paint(p, geom.Pt(x+m.iconSpace, m.rowY(i)+(m.row-r.marked.height())/2), fits, col, mark, color.NRGBA{})
+			continue
 		}
 		run := full
 		if run.Advance > fits {
@@ -1147,10 +1284,27 @@ func (m *Menu) iconRoom(th *theme.Live) float32 { return m.list.iconRoom(th) }
 
 // iconRoom is the room icons take before the items' text, when any item has one or a swatch.
 func (l *menuList) iconRoom(th *theme.Live) float32 {
-	if l.icons {
-		return IconSize.Get(th) + IconGap.Get(th)
+	switch {
+	case l.leads:
+		return max(IconSize.Get(th), MenuLeadSize.Get(th)) + menuIconGap(th)
+	case l.icons:
+		return IconSize.Get(th) + menuIconGap(th)
 	}
 	return 0
+}
+
+// menuIconGap is the room between an item's icon and its words: [MenuIconGap], or [ControlGap] where that is 0.
+func menuIconGap(th *theme.Live) float32 {
+	if g := MenuIconGap.Get(th); g > 0 {
+		return g
+	}
+	return ControlGap.Get(th)
+}
+
+// menuIconInk is the ink of an item's icon beside words in ink: [MenuIconInk] where a theme sets it, and else ink,
+// quieter.
+func menuIconInk(th *theme.Live, ink color.NRGBA) color.NRGBA {
+	return quietOr(MenuIconInk, th, ink, iconQuiet)
 }
 
 // paintSwatch draws a dot of c in the room of an icon whose left edge's middle is at.
@@ -1504,7 +1658,7 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		case d.iconSpace == 0:
 		case it.Icon != nil:
 			s := IconSize.Get(th)
-			drawIcon(p, th, it.Icon, geom.Rc(x, (box.H-s)/2, s, s), Ink.Get(th), 1)
+			drawIcon(p, th, it.Icon, geom.Rc(x, (box.H-s)/2, s, s), menuIconInk(th, Ink.Get(th)), 1)
 		case it.Swatch.A > 0:
 			paintSwatch(p, th, it.Swatch, geom.Pt(x, box.H/2))
 		}
@@ -1582,9 +1736,12 @@ type ContextMenu struct {
 	size geom.Size
 	// by is the button the menu open was opened from, held in its open look, or nil.
 	by Opener
+	// stay keeps the menu open after a pick, and flips the item's tick, for a [MenuButton] with StayOpen.
+	stay bool
 }
 
-// Opener is a control that holds an open look while a menu it opened shows: [Button] and [IconButton].
+// Opener is a control that holds an open look while a menu it opened shows: [Button], [IconButton] and
+// [MenuButton].
 type Opener interface {
 	gunim.Node
 	SetOpen(on bool, u *gunim.UI)
@@ -1611,6 +1768,15 @@ func (c *ContextMenu) SetItems(items []MenuItem) {
 // Children implements [gunim.Composite].
 func (c *ContextMenu) Children() []gunim.Node { return []gunim.Node{c.child} }
 
+// AccessFocus implements [gunim.AccessFocusHolder]: while a menu opened from a button by ToggleBy holds the keyboard,
+// a screen reader hears the button has it.
+func (c *ContextMenu) AccessFocus() gunim.Node {
+	if c.by == nil {
+		return nil
+	}
+	return c.by
+}
+
 // Focusable implements [gunim.Focusable]. The context menu takes focus
 // only while its menu is open.
 func (c *ContextMenu) Focusable() bool { return c.popup != nil && c.popup.Open() }
@@ -1625,21 +1791,31 @@ func (c *ContextMenu) Handle(e input.Event, u *gunim.UI) bool {
 		if c.Prepare != nil && !c.Prepare(e.Pos, u) {
 			return false
 		}
-		c.show(geom.Rect{Min: e.Pos, Max: e.Pos}, u)
+		c.show(geom.Rect{Min: e.Pos, Max: e.Pos}, nil, u)
 	case input.KeyPress:
 		if !c.Focusable() {
 			return false
 		}
 		switch e.Key {
-		case input.KeyEscape, input.KeyTab:
-			if e.Key == input.KeyEscape && c.menu.Key(e, u) {
+		case input.KeyEscape:
+			if c.menu.Key(e, u) {
 				// A submenu closed, and the menu stays.
 				break
 			}
 			u.Cue(gunim.CueClose, c)
 			c.close(u)
+		case input.KeyTab:
+			// The menu closes, giving the keyboard back, and Tab moves it on from there.
+			u.Cue(gunim.CueClose, c)
+			c.close(u)
+			return false
 		default:
 			c.menu.Key(e, u)
+		}
+	case input.FocusRing:
+		// The button the menu was opened from shows the ring for it: the keyboard is still the button's.
+		if r, ok := c.by.(ringShower); ok {
+			r.ringFor(e, u.Theme())
 		}
 	case input.FocusLost:
 		if c.by == nil {
@@ -1667,7 +1843,7 @@ func (c *ContextMenu) Open(at geom.Point, u *gunim.UI) {
 	if c.Prepare != nil && !c.Prepare(at, u) {
 		return
 	}
-	c.show(geom.Rect{Min: at, Max: at}, u)
+	c.show(geom.Rect{Min: at, Max: at}, nil, u)
 }
 
 // Toggle closes the menu where it is open, and opens it otherwise, as a
@@ -1684,7 +1860,7 @@ func (c *ContextMenu) Toggle(at geom.Point, u *gunim.UI) {
 	if c.Prepare != nil && !c.Prepare(at, u) {
 		return
 	}
-	c.show(geom.Rect{Min: geom.Pt(at.X, 0), Max: geom.Pt(max(at.X, c.size.W), at.Y)}, u)
+	c.show(geom.Rect{Min: geom.Pt(at.X, 0), Max: geom.Pt(max(at.X, c.size.W), at.Y)}, nil, u)
 }
 
 // ToggleFrom closes the menu where anchor opened it, and otherwise opens it below anchor, in the context menu's space,
@@ -1698,7 +1874,8 @@ func (c *ContextMenu) ToggleFrom(anchor geom.Rect, u *gunim.UI) {
 	if c.Prepare != nil && !c.Prepare(geom.Pt(anchor.Min.X, anchor.Max.Y), u) {
 		return
 	}
-	c.show(anchor, u)
+	c.show(anchor, nil, u)
+	c.fromButton(anchor)
 }
 
 // ToggleBy closes the menu where o opened it, and otherwise opens it below o, a button inside the context menu, as
@@ -1720,18 +1897,36 @@ func (c *ContextMenu) ToggleBy(o Opener, u *gunim.UI) {
 	if c.Prepare != nil && !c.Prepare(geom.Pt(anchor.Min.X, anchor.Max.Y), u) {
 		return
 	}
-	c.show(anchor, u)
-	c.by = o
+	c.show(anchor, o, u)
+	c.fromButton(anchor)
 	o.SetOpen(true, u)
 }
 
-func (c *ContextMenu) show(anchor geom.Rect, u *gunim.UI) {
+// ringShower is a control that shows the focus ring for a menu it opened, while the menu holds the keyboard.
+type ringShower interface {
+	ringFor(e input.FocusRing, th *theme.Live)
+}
+
+// fromButton makes the menu open, opened from a button at anchor, at least as wide as the button and as
+// [MenuMinWidth].
+func (c *ContextMenu) fromButton(anchor geom.Rect) {
+	c.menu.MinWidth, c.menu.button = anchor.Size().W, true
+}
+
+// show opens the menu at anchor, from the button by, or nil.
+func (c *ContextMenu) show(anchor geom.Rect, by Opener, u *gunim.UI) {
 	c.close(u)
+	c.by = by
 	m := NewMenu(nil)
 	m.setList(c.list)
 	m.cover = true
 	m.OnPick = func(i int, u *gunim.UI) gunim.Intent {
-		c.close(u)
+		if c.stay {
+			c.list.items[i].Checked = !c.list.items[i].Checked
+			c.SetItems(c.list.items)
+		} else {
+			c.close(u)
+		}
 		if c.OnPick != nil {
 			send(u, c, c.OnPick(i, u))
 		}
@@ -1810,6 +2005,9 @@ type Tooltip struct {
 func NewTooltip(child gunim.Node, s string) *Tooltip {
 	return &Tooltip{Text: s, Delay: tipDelay, child: child}
 }
+
+// pointerTall is how far the pointer's arrow reaches down from its tip, which a tooltip that opens under it clears.
+const pointerTall = 18
 
 // tipDelay is how long the pointer rests on a node before its tooltip shows.
 const tipDelay = 600 * time.Millisecond
@@ -1974,10 +2172,13 @@ func (t *tipper) show(u *gunim.UI) {
 	// Below the pointer, clear of it, or above it where the screen runs
 	// out.
 	t.card = newPoppedTip(t.text)
-	anchor := geom.Rect{Min: t.at.Sub(geom.Pt(0, 4)), Max: t.at.Add(geom.Pt(0, 22))}
-	if TooltipArrow.Get(u.Theme()) > 0 {
+	// The card keeps the gap and its arrow's length clear of the pointer's tip above, and of its arrow below.
+	th := u.Theme()
+	room := TooltipGap.Get(th) + TooltipArrow.Get(th)
+	anchor := geom.Rect{Min: t.at.Sub(geom.Pt(0, room)), Max: t.at.Add(geom.Pt(0, pointerTall+room))}
+	if TooltipArrow.Get(th) > 0 {
 		// The card's arrow stands over the pointer.
-		anchor.Min.X -= arrowIn(u.Theme())
+		anchor.Min.X -= arrowIn(th)
 	}
 	t.popup = u.OpenPopup(t.owner, t.card, gunim.PopupOptions{Anchor: anchor})
 }

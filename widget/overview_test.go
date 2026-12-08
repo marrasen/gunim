@@ -112,14 +112,14 @@ func TestTheOverviewReadoutStaysInTheWindowAtItsLeftEdge(t *testing.T) {
 
 func TestAnOverviewLeavesRoomAboveItForAHeader(t *testing.T) {
 	w, g, o, run := newOverviewStage(t, 1000)
-	o.Top = GridHeaderHeight
+	o.Top = TableHeaderHeight
 	run(1)
 	click(w, 410, 300-1)
 	run(1)
 	if want := 1000 - g.Visible(); g.Top() != want {
 		t.Fatalf("after a press at the bottom, the top is row %v, want %v", g.Top(), want)
 	}
-	click(w, 410, GridHeaderHeight.Default()+1)
+	click(w, 410, TableHeaderHeight.Default()+1)
 	run(1)
 	if g.Top() != 0 {
 		t.Fatalf("after a press at the top of the strip, below the header, the top is row %v, want 0", g.Top())

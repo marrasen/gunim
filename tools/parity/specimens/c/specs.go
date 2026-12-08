@@ -176,13 +176,11 @@ func sheetSpecimen() specimen {
 		return sized(row(12, i, label(s, ink), sp, small(hint, inkQuiet)).Grow(sp, 1), sw-32, 40)
 	}
 	rowOf := func(ic *icon.Icon, s, hint string) gunim.Node { return tinted(ic, s, hint, widget.Ink, inkSoft) }
-	// The sheet sets its title in from the edge, and its body at the edge: an app pads its rows.
+	// The sheet lines its body up with its title.
 	rows := func(kids ...gunim.Node) gunim.Node {
 		c := col(0, kids...)
 		c.Cross = widget.CrossStretch
-		b := widget.NewBox(c)
-		b.Padding = theme.Fixed(geom.Insets{Top: 0, Right: 16, Bottom: 12, Left: 16})
-		return b
+		return c
 	}
 	list := func() gunim.Node {
 		return rows(
@@ -224,16 +222,15 @@ func drawerSpecimen() specimen {
 	}
 	build := func(open bool) func() gunim.Node {
 		return func() gunim.Node {
-			panel := widget.NewBox(col(12,
-				strong("Members", 13),
+			panel := widget.NewBox(col(16,
 				member("Anna Berg", "Host"),
 				member("Johan Ek", "Can type"),
 				member("Sara Lind", "Watching"),
 			))
-			panel.Padding = theme.Fixed(geom.Insets{Top: 16, Right: 16, Bottom: 16, Left: 16})
-			panel.Fill = theme.Fixed(cSide)
+			panel.Padding = theme.Fixed(geom.Insets{Top: 14, Right: 16, Bottom: 16, Left: 16})
 			d := widget.NewDrawer(backdrop("Anna Berg joined 2 minutes ago.", "3 windows are shared.", "The relay is in Stockholm."), panel)
 			d.Width = theme.Fixed[float32](220)
+			d.Title, d.Count = "Members", "3"
 			if open {
 				d.SetOpen(true, nil)
 			}
@@ -398,25 +395,19 @@ func bottombarSpecimen() specimen {
 func foldSpecimen() specimen {
 	section := func(open bool) func() gunim.Node {
 		return func() gunim.Node {
-			chev := widget.NewIcon(icon.ChevronDown, "")
-			chev.Color = inkQuiet
-			if !open {
-				chev = widget.NewIcon(icon.ChevronRight, "")
-				chev.Color = inkQuiet
-			}
-			sp := widget.NewSpacer()
-			head := row(8, chev, strong("Advanced", 13), sp, small("3 settings", inkQuiet)).Grow(sp, 1)
 			a := widget.NewCheckbox("Send keystrokes as they are typed")
 			b := widget.NewCheckbox("Let guests resize my windows")
 			c := widget.NewCheckbox("Keep the session after I leave")
-			// The rows stand under the heading's words, past the chevron.
 			rows := widget.NewBox(col(0, a, b, c))
-			rows.Padding = theme.Fixed(geom.Insets{Left: 24, Bottom: 2})
-			f := widget.NewFold(rows, open)
-			body := col(10, sized(head, 440-28, 24), f)
-			body.PartGaps = true
-			card := widget.NewCard(body)
+			// A checkbox row stands 6 px of room under its box, so with the card's 4 the body ends 12 px under the last
+			// box, as the HTML's does.
+			rows.Padding = theme.Fixed(geom.Insets{Bottom: 2})
+			// The section stands its body under the title's words, past the chevron.
+			sec := widget.NewSection("Advanced", rows, open)
+			sec.Trail = small("3 settings", inkQuiet)
+			card := widget.NewCard(sec)
 			card.Edge = theme.Fixed(cLine)
+			card.Padding = theme.Fixed(geom.Uniform(4))
 			return sized(card, 440, 0)
 		}
 	}
@@ -521,6 +512,8 @@ func menuButtonSpecimen() specimen {
 	mb := func(set func(b *widget.MenuButton)) func() gunim.Node {
 		return func() gunim.Node {
 			b := widget.NewMenuButton("Newest first", items())
+			// The design sets a menu button's label in the regular weight, beside buttons in SemiBold.
+			b.Face = theme.Fixed(text.Inter(text.Regular, false))
 			if set != nil {
 				set(b)
 			}
@@ -532,8 +525,8 @@ func menuButtonSpecimen() specimen {
 		{caption: "Hover", build: mb(nil), act: hoverAt(50, 17)},
 		{caption: "Focused", build: mb(nil), act: tabbed},
 		{caption: "Disabled", build: mb(func(b *widget.MenuButton) { b.Disabled = true })},
-		{caption: "Active filter", build: mb(func(b *widget.MenuButton) { b.Title, b.Icon, b.Active = "2 kinds", icon.ListFilter, true })},
-		{caption: "Icon only", build: mb(func(b *widget.MenuButton) { b.Title, b.Icon = "", icon.Ellipsis })},
+		{caption: "Active filter", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon, b.Active = "2 kinds", icon.ListFilter, true })},
+		{caption: "Icon only", build: mb(func(b *widget.MenuButton) { b.Label, b.Icon = "", icon.Ellipsis })},
 		{caption: "Open", build: mb(nil), act: clickAt(50, 17)},
 	}, 6, 180, 100, 0)
 	cells[6].x, cells[6].y, cells[6].w, cells[6].h = 0, 100, 1080, 240
