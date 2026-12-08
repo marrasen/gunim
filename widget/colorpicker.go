@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -26,8 +27,26 @@ var (
 	ColorPickerGap = theme.Length("colorpicker.gap", 10)
 	// ColorPickerRadius rounds the square, the strips and the swatches.
 	ColorPickerRadius = theme.Length("colorpicker.radius", 6)
-	// ColorPickerKnob is the size of the knobs on the square and the strips.
-	ColorPickerKnob = theme.Length("colorpicker.knob", 14)
+	// ColorPickerKnob is the size of the knobs on the square and the strips,
+	// ColorPickerKnobInset how far in from a knob's rim its colour shows, and
+	// ColorPickerKnobGrow how much wider a knob grows while the pointer is
+	// on its square or strip.
+	ColorPickerKnob      = theme.Length("colorpicker.knob", 14)
+	ColorPickerKnobInset = theme.Length("colorpicker.knob.inset", 2.5)
+	ColorPickerKnobGrow  = theme.Length("colorpicker.knob.grow", 2)
+	// ColorPickerKnobShadow is the shadow a knob casts. Unset, it is 1 px
+	// down, blurred 3, in [KnobShadow]. It glides through a theme switch.
+	ColorPickerKnobShadow = theme.Blended("colorpicker.knob.shadow", paint.Shadow{}, mixShadow)
+	// ColorPickerKnobHalo rings a knob, ColorPickerKnobHaloWidth wide, while
+	// the pointer is on its square or strip, fading in on the hover spring.
+	// Unset, it is [Ink] at 14%.
+	ColorPickerKnobHalo      = theme.Color("colorpicker.knob.halo", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x24})
+	ColorPickerKnobHaloWidth = theme.Length("colorpicker.knob.halo.width", 4)
+	// ColorPickerEdge rings the square, the strips and the swatch inside
+	// their edge, ColorPickerEdgeWidth wide, so each shows against a panel
+	// of its own colour. Unset, it is [Ink] at 10%.
+	ColorPickerEdge      = theme.Color("colorpicker.edge", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1a})
+	ColorPickerEdgeWidth = theme.Length("colorpicker.edge.width", 1)
 	// ColorPickerChecker is the size of the squares of the checks shown
 	// through a colour that is not opaque, and ColorPickerCheckLight and
 	// ColorPickerCheckDark their colours.
@@ -36,33 +55,90 @@ var (
 	ColorPickerCheckDark  = theme.Color("colorpicker.check.dark", color.NRGBA{R: 0x4c, G: 0x51, B: 0x5c, A: 0xff})
 	// ColorChipWidth and ColorChipHeight are the size of the chip a
 	// [ColorButton] with Hex shows its colour in, ColorChipRadius rounds
-	// it, and ColorHexSize is the size of the hex beside it.
+	// it, and ColorHexSize is the size of the hex beside it. ColorHexInk is
+	// the hex's ink; unset, it is [Placeholder].
 	ColorChipWidth  = theme.Length("colorbutton.chip.width", 28)
 	ColorChipHeight = theme.Length("colorbutton.chip.height", 20)
 	ColorChipRadius = theme.Length("colorbutton.chip.radius", 5)
 	ColorHexSize    = theme.FontSize("colorbutton.hex.size", 12)
+	ColorHexInk     = theme.Foreground("colorbutton.hex.ink", color.NRGBA{R: 0x7b, G: 0x82, B: 0x91, A: 0xff})
 )
 
+// knobHalo is how strong a knob's halo is beside [Ink], where the theme
+// leaves [ColorPickerKnobHalo] unset, and pickEdge the same for
+// [ColorPickerEdge].
+const (
+	knobHalo = 0.14
+	pickEdge = 0.10
+)
+
+// mixShadow is the shadow p of the way from one shadow to another.
+func mixShadow(from, to paint.Shadow, p float32) paint.Shadow {
+	if p >= 1 {
+		return to
+	}
+	if p <= 0 {
+		return from
+	}
+	return paint.Shadow{
+		Offset:  geom.Pt(from.Offset.X+(to.Offset.X-from.Offset.X)*p, from.Offset.Y+(to.Offset.Y-from.Offset.Y)*p),
+		Blur:    from.Blur + (to.Blur-from.Blur)*p,
+		Spread:  from.Spread + (to.Spread-from.Spread)*p,
+		Color:   anim.Mix(anim.ColorCodec, from.Color, to.Color, p),
+		Outside: to.Outside,
+	}
+}
+
+// knobShadow is the shadow a picker's knob casts in th.
+func knobShadow(th *theme.Live) paint.Shadow {
+	if th.Sets(ColorPickerKnobShadow.Key()) {
+		return ColorPickerKnobShadow.Get(th)
+	}
+	return paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: KnobShadow.Get(th)}
+}
+
+// pickEdgeOf is the ring inside the edge of a picker's square, strips and
+// swatch in th, as an inset shadow.
+func pickEdgeOf(th *theme.Live) paint.Shadow {
+	return paint.Shadow{Spread: ColorPickerEdgeWidth.Get(th), Color: quietOr(ColorPickerEdge, th, Ink.Get(th), pickEdge)}
+}
+
+// hexDigits is c's red, green and blue in hex, upper case, with no "#".
+func hexDigits(c color.NRGBA) string { return fmt.Sprintf("%02X%02X%02X", c.R, c.G, c.B) }
+
+// hexUpper is c in hex, upper case, as [theme.Hex] writes it.
+func hexUpper(c color.NRGBA) string {
+	if c.A == 0xff {
+		return "#" + hexDigits(c)
+	}
+	return fmt.Sprintf("#%s%02X", hexDigits(c), c.A)
+}
+
 // ColorPicker picks a colour: a square of saturation across and
-// brightness up, a strip of hues under it, a strip of opacity, and a
-// field for the colour written in hex. A swatch beside the field shows
-// the colour the picker started with beside the one picked.
+// brightness up, a strip of hues under it, a strip of opacity, and a row
+// under them of a swatch, a field for the colour in hex and a field for
+// its opacity in percent. The swatch shows the colour picked. Once that
+// differs from the colour the picker started with, the old colour slides
+// in at the swatch's left.
 //
-// A press on the square or a strip moves its knob there, and a drag
-// carries it along; the knobs glide to a colour set from outside or by
-// a key. With the keyboard on the square, the arrow keys move its knob,
-// a hundredth of the way, a tenth with Shift. On a strip, Left and
-// Right do the same, and Home and End go to its ends. The hex field
-// takes "#rgb", "#rrggbb" and "#rrggbbaa", and Enter in it commits. The
-// swatch of the old colour, clicked or pressed with Space or Enter,
-// brings it back.
+// A knob lights as the pointer comes onto its square or strip: it grows
+// and a halo rings it. A press on the square or a strip moves its knob
+// there, and a drag carries it along; the knobs glide to a colour set
+// from outside or by a key. With the keyboard on the square, the arrow
+// keys move its knob, a hundredth of the way, a tenth with Shift. On a
+// strip, Left and Right do the same, and Home and End go to its ends.
+// The hex field shows the colour in upper case after a "#", and takes
+// "rgb", "rrggbb" and "rrggbbaa", with or without the "#"; the first two
+// keep the opacity. The opacity field takes a number from 0 to 100.
+// Enter in either commits. The swatch, once it shows the old colour,
+// brings it back when clicked or pressed with Space or Enter.
 type ColorPicker struct {
 	anim.Group
 	// Label names the picker for a screen reader, as the label beside
 	// it does on screen.
 	Label string
-	// Opaque leaves out the strip of opacity, for a colour that is
-	// always opaque. The picked colour's alpha is then always full.
+	// Opaque leaves out the strip and the field of opacity, for a colour
+	// that is always opaque. The picked colour's alpha is then always full.
 	Opaque bool
 	// OnChange runs on the UI goroutine as the user changes the colour,
 	// on every step of a drag and each key typed in the hex field. It
@@ -92,7 +168,10 @@ type ColorPicker struct {
 	alpBar *pickStrip
 	swatch *pickSwatch
 	hex    *TextField
+	alpNum *NumberField
 	laid   bool
+	// pctRoom is "100%" shaped in the opacity field's face, which sets its width.
+	pctRoom shapedText
 	// done, set by a [ColorButton], closes the popup the picker is in.
 	done func(u *gunim.UI)
 }
@@ -105,43 +184,78 @@ func NewColorPicker(c color.NRGBA) *ColorPicker {
 	p.plane = &pickPlane{Control: newControl(), p: p}
 	p.hueBar = &pickStrip{Control: newControl(), p: p}
 	p.alpBar = &pickStrip{Control: newControl(), p: p, opacity: true}
-	p.swatch = &pickSwatch{Control: newControl(), p: p}
+	p.swatch = &pickSwatch{Control: newControl(), p: p, split: anim.NewFloat(0)}
+	p.swatch.Add(p.swatch.split)
 	p.hex = NewTextField()
-	p.hex.Placeholder, p.hex.Face = "Hex colour", MonoFont
+	p.hex.Placeholder, p.hex.Face, p.hex.Prefix = "Hex colour", MonoFont, "#"
 	p.hex.OnChange = func(s string, u *gunim.UI) gunim.Intent {
-		if typed, err := theme.ParseHex(s); err == nil {
+		if typed, err := p.typedHex(s); err == nil {
 			p.setColor(typed, Quick.Get(u.Theme()), false, u)
 		}
 		return nil
 	}
 	p.hex.OnCommit = func(s string, u *gunim.UI) gunim.Intent {
-		typed, err := theme.ParseHex(s)
+		typed, err := p.typedHex(s)
 		if err != nil {
 			u.Cue(gunim.CueError, p.hex)
 			p.hex.Flash()
-			p.hex.SetText(theme.Hex(p.Value()), u)
+			p.hex.SetText(hexDigits(p.Value()), u)
 			return nil
 		}
 		p.setColor(typed, Quick.Get(u.Theme()), true, u)
 		p.commit(u)
-		if p.done != nil {
-			u.Cue(gunim.CueClose, p)
-			p.done(u)
+		p.close(u)
+		return nil
+	}
+	p.alpNum = NewNumberField(0, 100)
+	p.alpNum.Suffix = "%"
+	p.alpNum.Placeholder, p.alpNum.Face = "Opacity", MonoFont
+	p.alpNum.OnChange = func(v float64, u *gunim.UI) gunim.Intent {
+		p.pick(p.h, p.s, p.v, float32(v/100), Quick.Get(u.Theme()), u)
+		return nil
+	}
+	p.alpNum.OnCommit = func(v float64, u *gunim.UI) gunim.Intent {
+		p.pick(p.h, p.s, p.v, float32(v/100), Quick.Get(u.Theme()), u)
+		p.commit(u)
+		if !p.alpNum.Dragging() {
+			p.close(u)
 		}
 		return nil
 	}
-	// Escape in the field closes the popup the picker is in, as it does
+	// Escape in a field closes the popup the picker is in, as it does
 	// anywhere else in the picker.
-	p.hex.Keys = func(e input.KeyPress, u *gunim.UI) bool {
-		if e.Key != input.KeyEscape || e.Mods != 0 || p.done == nil {
+	escape := func(e input.KeyPress, u *gunim.UI) bool {
+		// Escape in a drag of the opacity field puts the value back first.
+		if e.Key != input.KeyEscape || e.Mods != 0 || p.done == nil || p.alpNum.drag.held {
 			return false
 		}
-		u.Cue(gunim.CueClose, p)
-		p.done(u)
+		p.close(u)
 		return true
 	}
+	p.hex.Keys, p.alpNum.Keys = escape, escape
 	p.SetValue(c, nil)
 	return p
+}
+
+// close closes the popup a [ColorButton] opened the picker in, if any.
+func (p *ColorPicker) close(u *gunim.UI) {
+	if p.done != nil {
+		u.Cue(gunim.CueClose, p)
+		p.done(u)
+	}
+}
+
+// typedHex reads a colour typed in the hex field. One written without
+// opacity keeps the picker's.
+func (p *ColorPicker) typedHex(s string) (color.NRGBA, error) {
+	c, err := theme.ParseHex(s)
+	if err != nil {
+		return c, err
+	}
+	if len(strings.TrimPrefix(strings.TrimSpace(s), "#")) != 8 {
+		c.A = p.Value().A
+	}
+	return c, nil
 }
 
 // Value returns the colour picked.
@@ -188,7 +302,7 @@ func (p *ColorPicker) setColor(c color.NRGBA, m anim.Motion, text bool, u *gunim
 	}
 	p.pick(h, s, v, float32(c.A)/255, m, u)
 	if text {
-		p.hex.SetText(theme.Hex(p.Value()), u)
+		p.hex.SetText(hexDigits(p.Value()), u)
 	}
 }
 
@@ -198,6 +312,9 @@ func (p *ColorPicker) setColor(c color.NRGBA, m anim.Motion, text bool, u *gunim
 func (p *ColorPicker) pick(h, s, v, a float32, m anim.Motion, u *gunim.UI) {
 	was := p.Value()
 	p.h, p.s, p.v, p.a = clamp01(h), clamp01(s), clamp01(v), clamp01(a)
+	if pct := float64(percent(p.a)); p.alpNum.Value() != pct && (u == nil || !u.HasFocus(p.alpNum)) {
+		p.alpNum.SetValue(pct, u)
+	}
 	if m == nil {
 		p.hue.Jump(p.h)
 		p.sv.Jump(geom.Pt(p.s, p.v))
@@ -220,7 +337,7 @@ func (p *ColorPicker) pick(h, s, v, a float32, m anim.Motion, u *gunim.UI) {
 // field.
 func (p *ColorPicker) moved(h, s, v, a float32, m anim.Motion, u *gunim.UI) {
 	p.pick(h, s, v, a, m, u)
-	p.hex.SetText(theme.Hex(p.Value()), u)
+	p.hex.SetText(hexDigits(p.Value()), u)
 }
 
 // commit tells the application the colour a gesture ended on.
@@ -231,9 +348,10 @@ func (p *ColorPicker) commit(u *gunim.UI) {
 }
 
 // Children implements [gunim.Composite]: the square, the strips, the
-// swatch and the hex field, in the order Tab goes through them.
+// swatch, the hex field and the opacity field, in the order Tab goes
+// through them.
 func (p *ColorPicker) Children() []gunim.Node {
-	return []gunim.Node{p.plane, p.hueBar, p.alpBar, p.swatch, p.hex}
+	return []gunim.Node{p.plane, p.hueBar, p.alpBar, p.swatch, p.hex, p.alpNum}
 }
 
 // Layout implements [gunim.Node]. The picker is [ColorPickerSize] wide,
@@ -261,14 +379,28 @@ func (p *ColorPicker) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		put(2, geom.Rc(0, y, w, strip))
 		y += strip + gap
 	}
-	sw := min(2*fh, w/2)
+	// The swatch is square, the opacity field holds "100%", and the hex
+	// field takes the rest.
+	sw := min(fh, w/4)
 	put(3, geom.Rc(0, y, sw, fh))
-	put(4, geom.Rc(sw+gap, y, max(0, w-sw-gap), fh))
-	// The field shows the colour written out in full once the keyboard
-	// has left it, whatever was typed there.
-	if u := f.UI(); u != nil && !u.HasFocus(p.hex) {
-		if want := theme.Hex(p.Value()); p.hex.Text() != want {
+	hexW := max(0, w-sw-gap)
+	if p.Opaque {
+		put(5, geom.Rc(w, y, 0, 0))
+	} else {
+		pw := p.pctRoom.shape(faceIn(MonoFont, th), "100%", TextSize.Get(th)).Advance + 2*FieldPadding.Get(th)
+		pw = min(pw, hexW/2)
+		hexW = max(0, hexW-pw-gap)
+		put(5, geom.Rc(w-pw, y, pw, fh))
+	}
+	put(4, geom.Rc(sw+gap, y, hexW, fh))
+	// The fields show the colour written out in full once the keyboard
+	// has left them, whatever was typed there.
+	if u := f.UI(); u != nil {
+		if want := hexDigits(p.Value()); !u.HasFocus(p.hex) && p.hex.Text() != want {
 			p.hex.SetText(want, u)
+		}
+		if want := float64(percent(p.a)); !u.HasFocus(p.alpNum) && p.alpNum.Value() != want {
+			p.alpNum.SetValue(want, u)
 		}
 	}
 	return c.Constrain(geom.Sz(w, y+fh))
@@ -277,7 +409,7 @@ func (p *ColorPicker) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 // Paint implements [gunim.Node].
 func (p *ColorPicker) Paint(pt *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
 	for i := range kids.Len() {
-		if i == 2 && p.Opaque {
+		if (i == 2 || i == 5) && p.Opaque {
 			continue
 		}
 		kids.At(i).Paint(pt)
@@ -328,6 +460,8 @@ func (q *pickPlane) Handle(e input.Event, u *gunim.UI) bool {
 	th := u.Theme()
 	p := q.p
 	switch e := e.(type) {
+	case input.PointerEnter, input.PointerLeave:
+		q.lightKnob(th)
 	case input.PointerDown:
 		if e.Button != input.ButtonPrimary {
 			return false
@@ -346,6 +480,7 @@ func (q *pickPlane) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		q.held = false
+		q.lightKnob(th)
 		p.commit(u)
 	case input.KeyPress:
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) {
@@ -379,6 +514,21 @@ func (q *pickPlane) Handle(e input.Event, u *gunim.UI) bool {
 	return true
 }
 
+// lightKnob lights the knob of a picker's square or strip while the pointer
+// is on it or holds it, and lets the light go as both end: a knob dragged
+// off its strip stays lit until it is let go.
+func (c *Control) lightKnob(th *theme.Live) {
+	lit := anim.OnOff(c.over || c.held)
+	if c.hover.Target() == lit {
+		return
+	}
+	if lit == 1 {
+		c.hover.Animate(1, Quick.Get(th))
+	} else {
+		c.hover.Animate(0, Settle.Get(th))
+	}
+}
+
 // pickStep is how far an arrow key moves a knob: a hundredth of the
 // way, a tenth with Shift.
 func pickStep(m input.Mods) float32 {
@@ -409,7 +559,9 @@ func (q *pickPlane) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	none := white
 	none.A = 0
 	pt.RRect(r, radius, paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Max.X, r.Min.Y), Start: white, End: none}})
-	pt.RRect(r, radius, paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Min.X, r.Max.Y), Start: color.NRGBA{}, End: color.NRGBA{A: 0xff}}})
+	// The black toward the bottom carries the ring inside the edge.
+	pt.DrawRRect(paint.RRectOp{Rect: r, Radius: radius, Inset: [2]paint.Shadow{pickEdgeOf(th)},
+		Fill: paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Min.X, r.Max.Y), Start: color.NRGBA{}, End: color.NRGBA{A: 0xff}}}})
 	at := q.p.sv.Value()
 	paintPickKnob(pt, th, geom.Pt(at.X*box.W, (1-at.Y)*box.H), hsvColor(q.p.hue.Value(), at.X, at.Y, 1), q.hover.Value())
 }
@@ -463,6 +615,8 @@ func (q *pickStrip) Handle(e input.Event, u *gunim.UI) bool {
 	q.showTip(e, u, q)
 	th := u.Theme()
 	switch e := e.(type) {
+	case input.PointerEnter, input.PointerLeave:
+		q.lightKnob(th)
 	case input.PointerDown:
 		if e.Button != input.ButtonPrimary {
 			return false
@@ -479,6 +633,7 @@ func (q *pickStrip) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		q.held = false
+		q.lightKnob(th)
 		q.p.commit(u)
 	case input.KeyPress:
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) {
@@ -541,11 +696,13 @@ func (q *pickStrip) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 		c := hsvColor(p.hue.Value(), p.sv.Value().X, p.sv.Value().Y, 1)
 		none := c
 		none.A = 0
-		pt.RRect(r, radius, paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Max.X, r.Min.Y), Start: none, End: c}})
+		pt.DrawRRect(paint.RRectOp{Rect: r, Radius: radius, Inset: [2]paint.Shadow{pickEdgeOf(th)},
+			Fill: paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Max.X, r.Min.Y), Start: none, End: c}}})
 		t, knob = p.alpha.Value(), c
 	} else {
 		red := hsvColor(0, 1, 1, 1)
-		pt.RRect(r, radius, paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Max.X, r.Min.Y), Start: red, End: red, Stops: hueStops}})
+		pt.DrawRRect(paint.RRectOp{Rect: r, Radius: radius, Inset: [2]paint.Shadow{pickEdgeOf(th)},
+			Fill: paint.Fill{Gradient: &paint.Gradient{From: r.Min, To: geom.Pt(r.Max.X, r.Min.Y), Start: red, End: red, Stops: hueStops}}})
 		t = p.hue.Value()
 		knob = hsvColor(t, 1, 1, 1)
 	}
@@ -579,12 +736,15 @@ func (q *pickStrip) AccessAct(r access.Request, u *gunim.UI) bool {
 	return true
 }
 
-// pickSwatch shows the colour a picker started with beside the one
-// picked, and brings the old one back when pressed.
+// pickSwatch shows the colour picked. Once that differs from the colour
+// the picker started with, the old colour slides in at its left, and a
+// press brings it back.
 type pickSwatch struct {
 	Control
 	p     *ColorPicker
 	click Clicker
+	// split runs from 0 to 1 as the old colour slides in.
+	split *anim.Float
 }
 
 // Handle implements [gunim.Handler].
@@ -630,44 +790,54 @@ func (q *pickSwatch) restore(u *gunim.UI) {
 	p.commit(u)
 }
 
-// Layout implements [gunim.Node].
+// Layout implements [gunim.Node]. The old colour slides in on Quick once
+// the colour picked differs from it, and out as they meet again; the
+// first layout puts it in place.
 func (q *pickSwatch) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	first := !q.laid
 	q.follow(f.Theme)
+	if on := anim.OnOff(q.p.Value() != q.p.was); first {
+		q.split.Jump(on)
+	} else if q.split.Target() != on {
+		q.split.Animate(on, Quick.Get(f.Theme))
+	}
 	h := FieldHeight.Get(f.Theme)
-	return c.Constrain(geom.Sz(2*h, h))
+	return c.Constrain(geom.Sz(h, h))
 }
 
-// Paint implements [gunim.Node]: the old colour on the left, the new on
-// the right, over checks.
+// Paint implements [gunim.Node]: the colour picked over checks, the old
+// colour at the left as it slides in, and a ring inside the edge.
 func (q *pickSwatch) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	r := geom.Rect{Max: box.Point()}
 	radius := ColorPickerRadius.Get(th)
 	q.paintRing(pt, r, radius, th)
 	paintChecks(pt, th, r, radius)
-	half := box.W / 2
 	now := hsvColor(q.p.hue.Value(), q.p.sv.Value().X, q.p.sv.Value().Y, q.p.alpha.Value())
 	if q.p.Opaque {
 		now.A = 0xff
 	}
-	old := q.p.was
-	// The old half lightens under the pointer, as a button does.
-	old = anim.Mix(anim.ColorCodec, old, anim.Mix(anim.ColorCodec, old, Ink.Get(th), 0.2), q.hover.Value())
 	pt.RRect(r, radius, paint.Solid(now))
-	func() {
-		defer pt.Layer(paint.LayerOpts{Bounds: geom.Rc(0, 0, half, box.H), Opacity: 1, Clip: true})()
-		pt.RRect(r, radius, paint.Solid(old))
-	}()
-	// A line between the two, and a border round both, so either shows
-	// against the panel and the other whatever their colours.
-	border := FieldBorder.Get(th)
-	pt.RRect(geom.Rc(half-0.5, 0, 1, box.H), 0, paint.Solid(border))
-	pt.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: border})
+	if split := clamp01(q.split.Value()); split > 0.001 {
+		old := q.p.was
+		// The old colour lightens under the pointer, as a button does.
+		old = anim.Mix(anim.ColorCodec, old, anim.Mix(anim.ColorCodec, old, Ink.Get(th), 0.2), q.hover.Value())
+		w := box.W / 2 * split
+		func() {
+			defer pt.Layer(paint.LayerOpts{Bounds: geom.Rc(0, 0, w, box.H), Opacity: 1, Clip: true})()
+			pt.RRect(r, radius, paint.Solid(old))
+		}()
+		// A line between the two, so each shows against the other
+		// whatever their colours.
+		edge := pickEdgeOf(th)
+		pt.RRect(geom.Rc(w-edge.Spread/2, 0, edge.Spread, box.H), 0, paint.Solid(edge.Color))
+	}
+	pt.DrawRRect(paint.RRectOp{Rect: r, Radius: radius, Inset: [2]paint.Shadow{pickEdgeOf(th)}})
 }
 
 // Access implements [gunim.Accessible].
 func (q *pickSwatch) Access() access.Info {
-	return q.accessHeld(access.Info{Role: access.RoleButton, Name: "Back to " + theme.Hex(q.p.was),
+	return q.accessHeld(access.Info{Role: access.RoleButton, Name: "Back to " + hexUpper(q.p.was),
 		Actions: []string{access.ActionPress}})
 }
 
@@ -680,13 +850,22 @@ func (q *pickSwatch) AccessAct(r access.Request, u *gunim.UI) bool {
 	return true
 }
 
-// paintPickKnob draws a picker's knob at c, filled with fill, grown by
-// hover.
+// paintPickKnob draws a picker's knob at c, filled with fill, grown and
+// ringed by its halo as hover goes from 0 to 1.
 func paintPickKnob(pt *paint.Painter, th *theme.Live, c geom.Point, fill color.NRGBA, hover float32) {
-	d := ColorPickerKnob.Get(th) * (1 + 0.2*max(hover, 0))
+	d := ColorPickerKnob.Get(th) + ColorPickerKnobGrow.Get(th)*max(hover, 0)
 	r := geom.Rc(c.X-d/2, c.Y-d/2, d, d)
-	pt.ShadowRRect(r, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: KnobShadow.Get(th)})
-	in := r.Inset(geom.Uniform(2.5))
+	pt.ShadowRRect(r, d/2, paint.Solid(Knob.Get(th)), knobShadow(th))
+	if w, lit := ColorPickerKnobHaloWidth.Get(th), clamp01(hover); w > 0 && lit > 0.001 {
+		// The halo is a ring round the knob, over its shadow, as CSS's
+		// box-shadow: 0 0 0 w draws one.
+		halo := fadedBy(quietOr(ColorPickerKnobHalo, th, Ink.Get(th), knobHalo), lit)
+		if halo.A > 0 {
+			o := r.Inset(geom.Uniform(-w / 2))
+			pt.RRectStroke(o, o.Size().W/2, paint.Fill{}, paint.Stroke{Width: w, Color: halo})
+		}
+	}
+	in := r.Inset(geom.Uniform(min(max(ColorPickerKnobInset.Get(th), 0), d/2)))
 	pt.RRect(in, in.Size().W/2, paint.Solid(fill))
 }
 
@@ -721,9 +900,14 @@ type ColorButton struct {
 	// Opaque leaves out the picker's strip of opacity.
 	Opaque bool
 	// Hex shows the colour as a small chip with the colour written in
-	// hex before it, in the mono face, as a list of colours does. The
-	// whole of it is the button, clear until the pointer comes over it.
+	// hex after it, upper case, in the mono face, as a list of colours
+	// does. The whole of it is the button, clear until the pointer comes
+	// over it.
 	Hex bool
+	// HexFirst, with Hex, writes the hex before the chip, and puts the
+	// chip at the button's end, for a column that lines its chips up at
+	// its right.
+	HexFirst bool
 	// OnChange runs on the UI goroutine as the user changes the colour in
 	// the picker, on every step of a drag; OnCommit runs with the colour
 	// each gesture ends on. A non-nil result is sent to the application
@@ -862,10 +1046,10 @@ func (b *ColorButton) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Childre
 	}
 	if b.Hex {
 		face, size := faceIn(MonoFont, th), ColorHexSize.Get(th)
-		b.hexText.shape(face, theme.Hex(b.value), size)
+		b.hexText.shape(face, hexUpper(b.value), size)
 		room := b.hexRoom.shape(face, "#00000000", size).Advance
 		pad := ControlGap.Get(th)
-		b.size = c.Constrain(geom.Sz(pad+room+pad+ColorChipWidth.Get(th)+pad/2, ControlHeight.Get(th)))
+		b.size = c.Constrain(geom.Sz(pad+ColorChipWidth.Get(th)+pad+room+pad/2, ControlHeight.Get(th)))
 		return b.size
 	}
 	h := FieldHeight.Get(th)
@@ -893,8 +1077,9 @@ func (b *ColorButton) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ g
 }
 
 // paintHex draws the button with Hex: clear but for a fill under the
-// pointer, the hex at the right of its room, and the chip after it, its
-// edge drawn so a colour like the ground still shows.
+// pointer, the chip at its start and the hex after it, or with HexFirst
+// the hex at the right of its room and the chip after it. The chip's
+// edge is drawn so a colour like the ground still shows.
 func (b *ColorButton) paintHex(pt *paint.Painter, th *theme.Live, box geom.Size) {
 	r := geom.Rect{Max: box.Point()}
 	radius := FieldRadius.Get(th)
@@ -906,9 +1091,17 @@ func (b *ColorButton) paintHex(pt *paint.Painter, th *theme.Live, box geom.Size)
 	}
 	pad := ControlGap.Get(th)
 	cw, ch := ColorChipWidth.Get(th), ColorChipHeight.Get(th)
-	chip := geom.Rc(box.W-pad/2-cw, (box.H-ch)/2, cw, ch)
 	run := b.hexText.run
-	run.Paint(pt, geom.Pt(chip.Min.X-pad/2-run.Advance, (box.H-run.Height())/2), Placeholder.Get(th))
+	ink := colorOr(ColorHexInk, Placeholder, th)
+	ty := (box.H - run.Height()) / 2
+	var chip geom.Rect
+	if b.HexFirst {
+		chip = geom.Rc(box.W-pad/2-cw, (box.H-ch)/2, cw, ch)
+		run.Paint(pt, geom.Pt(chip.Min.X-pad/2-run.Advance, ty), ink)
+	} else {
+		chip = geom.Rc(pad, (box.H-ch)/2, cw, ch)
+		run.Paint(pt, geom.Pt(chip.Max.X+pad, ty), ink)
+	}
 	cr := ColorChipRadius.Get(th)
 	paintChecks(pt, th, chip, cr)
 	pt.RRectStroke(chip, cr, paint.Solid(b.value), paint.Stroke{Width: 1, Color: FieldBorder.Get(th)})

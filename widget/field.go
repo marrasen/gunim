@@ -40,6 +40,9 @@ type TextField struct {
 	Placeholder string
 	// Icon shows at the start of the field in the placeholder's colour, such as icon.Search.
 	Icon *icon.Icon
+	// Prefix is written before the text in the placeholder's colour, such as the "#" before a colour in hex. It stays
+	// apart from what the user types: the caret keeps to the text, and Text holds the text alone.
+	Prefix string
 	// Clearable shows an X at the end while the field has text. Clicking it or pressing Escape empties the field.
 	Clearable bool
 	// KeyHint is the shortcut that brings the keyboard to the field, such as "Ctrl K" on a search field. It shows at
@@ -154,6 +157,8 @@ type TextField struct {
 	caretW float32
 	// phRun, ghostRun and unitRun are the placeholder, the ghost and the unit, shaped once.
 	phRun, ghostRun, unitRun shapedText
+	// prefixRun is Prefix, shaped once.
+	prefixRun shapedText
 
 	// size is the field's size at its last layout, and lead and trail the room before and after the text. trailAt
 	// glides to trail, so text that Align puts against the end or in the middle glides as parts after it, such as
@@ -485,7 +490,7 @@ func (t *TextField) fit(th *theme.Live, w float32) fieldFits {
 	fits := fieldFits{icon: t.Icon != nil, clear: t.Clearable, eye: t.wantsEye(), steps: t.steps != nil,
 		alert: t.trouble.words != "" && t.steps == nil && FieldErrorIcon.Get(th) != nil, hint: t.hintShows(t.laidFocus())}
 	need := func() float32 {
-		n := 2*pad + IconSize.Get(th) + t.unitWidth(th)
+		n := 2*pad + IconSize.Get(th) + t.prefixWidth(th) + t.unitWidth(th)
 		for _, on := range []bool{fits.icon, fits.clear, fits.eye, fits.alert} {
 			if on {
 				n += part
@@ -530,7 +535,7 @@ func (t *TextField) hintRoom(th *theme.Live) float32 {
 // the eye and the steppers, as fit chose them.
 func (t *TextField) room(th *theme.Live) (lead, trail float32) {
 	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
-	lead, trail = pad, pad+t.unitWidth(th)
+	lead, trail = pad+t.prefixWidth(th), pad+t.unitWidth(th)
 	if t.hintHeld() {
 		trail += t.hintRoom(th)
 	}
@@ -546,6 +551,14 @@ func (t *TextField) room(th *theme.Live) (lead, trail float32) {
 		trail += NumberStepWidth.Get(th)
 	}
 	return lead, trail
+}
+
+// prefixWidth is how wide Prefix is, written before the text.
+func (t *TextField) prefixWidth(th *theme.Live) float32 {
+	if t.Prefix == "" {
+		return 0
+	}
+	return t.prefixRun.shape(faceIn(t.Face, th), t.Prefix, TextSize.Get(th)).Advance
 }
 
 // unitWidth is how wide the unit is, written after the text.
@@ -729,6 +742,13 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		u.Paint(p, geom.Pt(min(x+run.Advance, end), y), Placeholder.Get(th))
 	}
 	inner := geom.Rect{Min: geom.Pt(lead-pad/2, 0), Max: geom.Pt(field.W-trail+pad/2, field.H)}
+	if t.Prefix != "" {
+		// The prefix stands before the text, apart from it: in the placeholder's ink, and out of the caret's reach.
+		// The text keeps clear of it as it scrolls.
+		pre := t.prefixRun.shape(faceIn(t.Face, th), t.Prefix, TextSize.Get(th))
+		pre.Paint(p, geom.Pt(lead-pre.Advance, y), Placeholder.Get(th))
+		inner.Min.X = lead - t.caretW
+	}
 	if t.unit != "" {
 		// The text keeps clear of the unit.
 		inner.Max.X = field.W - trail + 0.5
