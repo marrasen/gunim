@@ -96,7 +96,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
-			ToastHover),
+			ToastHover, TypeAheadFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
 		// A chip's fill is a button's face, so its words take the button's text.
 		set(c.ButtonText, ButtonInk, ChipInk),
@@ -107,8 +107,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
-			DrawerEdge, SheetHandle,
+			DrawerEdge, SheetHandle, SectionChevronInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
@@ -148,10 +149,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
-			FieldErrorHalo},
+			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, ColorPickerKnobHalo},
+			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo},
 		entries: entries,
 	}
 }

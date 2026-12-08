@@ -36,6 +36,10 @@ var bothThemes = map[string]bool{
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
+	// A grid's mark line follows Accent, and its fill is clear, unless a theme sets them.
+	"grid.mark.fill": true,
+	// The type-ahead chip's colours, which follow MenuFill, MenuBorder, MenuHint and Ink unless a theme sets them.
+	"typeahead.fill": true, "typeahead.edge": true, "typeahead.hint": true, "typeahead.ink": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.
@@ -93,6 +97,8 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// A section header's chevron and fills, which follow Ink unless a theme sets them.
+	"section.chevron.ink": true, "section.hover": true, "section.press": true,
 	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
 	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
