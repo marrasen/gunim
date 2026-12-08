@@ -1,0 +1,136 @@
+package widget
+
+import (
+	"image/color"
+	"time"
+
+	"github.com/marrasen/gunim/anim"
+	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
+	"github.com/marrasen/gunim/theme"
+)
+
+// fieldLook is how far a text field's box is in each of its states, each from 0 to 1: the pointer over it, the
+// keyboard on it, a problem shown, disabled, pressed to drag, and flashed.
+type fieldLook struct {
+	hover, focus, problem, dim, pressed, flash float32
+}
+
+// paintFieldBox draws a text field's box over r in one op: its fill, its edge inside it, and while it has the keyboard
+// a halo outside it, as CSS's box-shadow: inset 0 0 0 1px, 0 0 0 3px. The states only fade the colours, so the box stays
+// on whole pixels throughout.
+func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
+	unit := func(v float32) float32 { return min(max(v, 0), 1) }
+	mix := func(a, b color.NRGBA, t float32) color.NRGBA { return anim.Mix(anim.ColorCodec, a, b, unit(t)) }
+	accent := Accent.Get(th)
+	fill := FieldFill.Get(th)
+	edge := mix(FieldBorder.Get(th), FieldBorderHover.Get(th), l.hover)
+	edge = mix(edge, accent, max(l.focus, l.pressed, l.flash))
+	edge = mix(edge, FieldError.Get(th), l.problem)
+	if lit := unit(l.pressed); lit > 0 {
+		tint := FieldPressed.Get(th)
+		a := float32(tint.A) / 0xff
+		tint.A = 0xff
+		fill = mix(fill, tint, a*lit)
+	}
+	if lit := unit(l.flash); lit > 0 {
+		fill = mix(fill, accent, 0.35*lit)
+	}
+	fill = mix(fill, FieldDisabledFill.Get(th), l.dim)
+	edge = mix(edge, FieldDisabledEdge.Get(th), l.dim)
+
+	op := paint.RRectOp{Rect: r, Radius: FieldRadius.Get(th), Fill: paint.Solid(fill)}
+	if w := FieldBorderWidth.Get(th); w > 0 && edge.A > 0 {
+		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
+	}
+	halo := mix(FieldFocusHalo.Get(th), FieldErrorHalo.Get(th), l.problem)
+	halo.A = uint8(float32(halo.A)*unit(l.focus)*(1-unit(l.dim)) + 0.5)
+	if w := FieldFocusWidth.Get(th); w > 0 && halo.A > 0 {
+		op.Shadow = paint.Shadow{Spread: w, Color: halo, Outside: true}
+	}
+	defer p.Still()()
+	p.DrawRRect(op)
+}
+
+// fieldProblem is the problem a text field shows: a red edge, and the words under the field. It grows in as the
+// problem is set and shrinks away as it is cleared, keeping the last words while they fade.
+type fieldProblem struct {
+	// on runs from 0 to 1 as the problem shows. words are the words shown, kept while they fade out.
+	on    *anim.Float
+	words string
+	// room is how tall the words' row is, taken under the field, and grew how far the last step moved on.
+	room, grew float32
+	shaped     shapedText
+	ell        shapedText
+}
+
+func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0)} }
+
+// step moves the problem's spring and reports whether it moved.
+func (f *fieldProblem) step(dt time.Duration) bool {
+	was := f.on.Value()
+	moving := f.on.Step(dt)
+	f.grew = (f.on.Value() - was) * f.room
+	return moving
+}
+
+// follow aims the problem at problem, from Layout: at once on the first layout, and gliding after.
+func (f *fieldProblem) follow(problem string, laid bool, th *theme.Live) {
+	if problem != "" {
+		f.words = problem
+	}
+	to := anim.OnOff(problem != "")
+	switch {
+	case !laid:
+		f.on.Jump(to)
+	case f.on.Target() != to:
+		f.on.Animate(to, Quick.Get(th))
+	}
+	if f.on.Value() <= 0 && to == 0 {
+		f.words = ""
+	}
+	f.room = 0
+	if f.words != "" {
+		f.room = FieldErrorGap.Get(th) + f.run(th).Height()
+	}
+}
+
+// run returns the problem's words shaped.
+func (f *fieldProblem) run(th *theme.Live) text.Run {
+	return f.shaped.shape(Font.Get(th), f.words, FieldErrorSize.Get(th))
+}
+
+// below is how much room the words take under the field now.
+func (f *fieldProblem) below() float32 { return f.room * min(max(f.on.Value(), 0), 1) }
+
+// shown is how far the problem shows, from 0 to 1.
+func (f *fieldProblem) shown() float32 { return min(max(f.on.Value(), 0), 1) }
+
+// paint draws the words under a field top tall and w wide, in a node box tall, cut to fit.
+func (f *fieldProblem) paint(p *paint.Painter, th *theme.Live, top, w float32, box geom.Size) {
+	on := f.shown()
+	if f.words == "" || on <= 0.01 || box.H-top < 1 {
+		return
+	}
+	run := fitRun(f.run(th), &f.ell, w)
+	ink := FieldErrorInk.Get(th)
+	ink.A = uint8(float32(ink.A)*on + 0.5)
+	at := geom.Pt(0, top+FieldErrorGap.Get(th)*on)
+	if at.Y+run.Height() > box.H+0.5 {
+		// Short of room, as while the row grows in: the words show as far as it reaches.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: geom.Pt(0, top), Max: box.Point()}, Opacity: 1, Clip: true})()
+	}
+	run.Paint(p, at, ink)
+}
+
+// paintIcon draws the problem's icon in r, fading with it.
+func (f *fieldProblem) paintIcon(p *paint.Painter, th *theme.Live, r geom.Rect) {
+	on := f.shown()
+	if on <= 0.01 {
+		return
+	}
+	ink := FieldErrorInk.Get(th)
+	ink.A = uint8(float32(ink.A)*on + 0.5)
+	drawIcon(p, th, FieldErrorIcon.Get(th), r, ink, 1)
+}

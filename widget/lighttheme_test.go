@@ -52,6 +52,8 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// The focus rings' inks, which follow Accent unless a theme sets them.
+	"focus.ink": true, "focus.group.ink": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
