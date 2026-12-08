@@ -143,7 +143,14 @@ func (t *TitleBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	for k := range kids.All {
 		k.Paint(p)
 	}
-	if !under {
+	PaintTitleRule(p, f, box)
+}
+
+// PaintTitleRule draws a title bar's rule ([TitleBarRule]) across the bottom of box, as [TitleBar] does, for a title
+// bar the application builds from [WindowTitle] and [WindowControls]. Paint it after the bar's parts. Over an
+// application that draws under the bar it draws nothing; see [gunim.WindowOptions.UnderTitleBar].
+func PaintTitleRule(p *paint.Painter, f gunim.Frame, box geom.Size) {
+	if !f.UnderTitleBar() {
 		paintRule(p, f.Theme, box, colorOr(TitleBarRule, DividerInk, f.Theme))
 	}
 }

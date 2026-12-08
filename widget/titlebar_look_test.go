@@ -298,6 +298,15 @@ func TestTheBarsDrawARuleUnderThem(t *testing.T) {
 			}
 		}
 	}
+	// A menu bar inside another's row leaves its rule to that row.
+	b := NewMenubar(BarMenu{Title: "File", Items: Labels("New")})
+	b.NoRule = true
+	spy := &opsSpy{child: b, size: geom.Sz(400, 30)}
+	_, run := stage(t, spy)
+	run(2)
+	if got := ruleUnder(spy.ops, 400, 30); len(got) != 0 {
+		t.Errorf("a menu bar with NoRule draws %v under it", got)
+	}
 }
 
 // barStageAt mounts a menubar of File, Edit and View over a field, at zoom, and returns the window, the bar and a

@@ -99,6 +99,9 @@ type Menubar struct {
 	Subtitle string
 	// Compact keeps the menus behind one button.
 	Compact bool
+	// NoRule leaves out the rule under the bar ([MenubarRule]), for a bar inside another's row, such as a menu
+	// button in a toolbar, or a title in a title bar of the application's own, which draws its own rule.
+	NoRule bool
 	// OnPick runs on the UI goroutine with the menu and the item picked,
 	// once the menu has closed. It may act in the window through u; a
 	// non-nil result is sent to the application as the bar's intent.
@@ -871,7 +874,9 @@ func (b *Menubar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 		p.RRect(geom.Rc(b.lightX.Value(), menubarLightInset, b.lightW.Value(), box.H-2*menubarLightInset),
 			MenubarHotRadius.Get(th), paint.Solid(c))
 	}
-	defer paintRule(p, th, box, colorOr(MenubarRule, DividerInk, th))
+	if !b.NoRule {
+		defer paintRule(p, th, box, colorOr(MenubarRule, DividerInk, th))
+	}
 	pad := MenubarPadding.Get(th)
 	rest, hot := fieldColor(MenubarInk, th, menubarInk), inkOr(MenubarHotInk, th)
 	if b.Compact {

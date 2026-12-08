@@ -125,14 +125,15 @@ type titleBar struct {
 func newTitleBar(b *browser) *titleBar {
 	t := &titleBar{b: b}
 	t.bar = &menuButton{Menubar: widget.NewMenubar(t.build(Shell{})...), b: b}
-	t.bar.Compact = true
+	// A button in the path bar, and the title in the title head, which draws the rule under the whole head.
+	t.bar.Compact, t.bar.NoRule = true, true
 	t.bar.OnPick = func(m, i int, u *gunim.UI) gunim.Intent {
 		t.pick(m, i, u)
 		return nil
 	}
 	t.head = &titleHead{name: &titleText{Menubar: widget.NewMenubar(), b: b},
 		controls: &titleControls{WindowControls: widget.NewWindowControls(), b: b}}
-	t.head.name.Title = "Files"
+	t.head.name.Title, t.head.name.NoRule = "Files", true
 	return t
 }
 
@@ -244,6 +245,7 @@ func (h *titleHead) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	for k := range kids.All {
 		k.Paint(p)
 	}
+	widget.PaintTitleRule(p, f, box)
 }
 
 // build makes the bar's menus for a window as s says, and sets the

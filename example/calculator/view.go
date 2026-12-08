@@ -313,6 +313,7 @@ func (t *titleBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	for k := range kids.All {
 		k.Paint(p)
 	}
+	widget.PaintTitleRule(p, f, box)
 }
 
 // switchTrack fills the track of the switch between the calculator and the graph.
