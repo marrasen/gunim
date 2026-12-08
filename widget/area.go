@@ -508,7 +508,9 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	if start, end := min(caret, anchor), max(caret, anchor); start != end && focus > 0 {
 		sel := Selection.Get(th)
 		sel.A = uint8(float32(sel.A) * min(focus, 1))
-		a.para.spans(start, end, from, to, func(r geom.Rect) { p.RRect(r.Add(o), 3, paint.Solid(sel)) })
+		shape := NewSelectionShape(p, th, sel)
+		a.para.spans(start, end, from, to, func(r geom.Rect) { shape.Line(r.Add(o)) })
+		shape.Done()
 	}
 	a.para.Paint(p, o, Ink.Get(th))
 	if len(a.preedit) > 0 {
@@ -530,11 +532,11 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 
 // paraSpans calls fn with the rectangle, in the paragraph's space, that
 // runes start to end cover on each line they touch. A span that carries
-// on past a line's end covers a little more, standing for the line
-// break.
+// on past a newline covers a little more, standing for the line break;
+// past a line that wraps it ends with the line's letters.
 func paraSpans(p text.Paragraph, start, end int, fn func(geom.Rect)) {
 	const lineBreak = 6
-	for _, l := range p.Lines {
+	for k, l := range p.Lines {
 		s0, s1 := max(start, l.Run.Start), min(end, l.Run.End)
 		if s0 > s1 || (s0 == s1 && end <= l.Run.End) {
 			continue
@@ -543,7 +545,8 @@ func paraSpans(p text.Paragraph, start, end int, fn func(geom.Rect)) {
 		if x0 > x1 {
 			x0, x1 = x1, x0
 		}
-		if end > l.Run.End {
+		wraps := k+1 < len(p.Lines) && p.Lines[k+1].Run.Start == l.Run.End
+		if end > l.Run.End && !wraps {
 			x1 += lineBreak
 		}
 		fn(geom.Rc(l.At.X+x0, l.At.Y, x1-x0, l.Run.Height()))

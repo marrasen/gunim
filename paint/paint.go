@@ -109,6 +109,11 @@ type Painter struct {
 	// edges holds the points of every area this frame records, and
 	// prevEdges those of the frame before, as points does a ribbon's.
 	edges, prevEdges []AreaPoint
+	// dashAt and dashPts are where a dashed outline's points lie along
+	// it, and the points, kept from frame to frame so a dashed outline
+	// allocates nothing; see dashed.
+	dashAt  []float32
+	dashPts []RibbonPoint
 	// floats holds painting put off until the rest of the frame is
 	// done; see Float.
 	floats []func(*Painter)
@@ -1007,6 +1012,15 @@ func mix(a, b color.NRGBA, t float32) color.NRGBA {
 type Stroke struct {
 	Width float32
 	Color color.NRGBA
+	// Dash breaks the outline into dashes Dash long, with gaps Gap long
+	// between them, both measured along its middle line, as CSS's dashed
+	// border does. Zero draws it whole, and a zero Gap is as long as
+	// Dash. Round a closed outline the dashes and gaps stretch a little,
+	// all alike, so a whole number of them fits and they meet evenly
+	// where it closes. The painter records a dashed outline as one
+	// [RibbonOp] after the shape, with soft dash ends, so a renderer
+	// sees no dash.
+	Dash, Gap float32
 }
 
 // RRectOp draws a rounded rectangle, optionally stroked, optionally
@@ -1117,6 +1131,13 @@ func (p *Painter) RRect(r geom.Rect, radius float32, f Fill) {
 func (p *Painter) RRectStroke(r geom.Rect, radius float32, f Fill, s Stroke) {
 	t := p.at()
 	r = p.snapRect(r, radius, s.Width, t)
+	if s.Dash > 0 {
+		if f.Solid.A > 0 || f.Gradient != nil {
+			p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Transform: t, Blend: p.blendNow()}), r)
+		}
+		p.dashed(r, radius, s, p.blendNow())
+		return
+	}
 	half := s.Width / 2
 	p.record(p.takeRRect(RRectOp{Rect: r, Radius: radius, Fill: f, Stroke: s, Transform: t, Blend: p.blendNow()}),
 		geom.Rect{Min: geom.Pt(r.Min.X-half, r.Min.Y-half), Max: geom.Pt(r.Max.X+half, r.Max.Y+half)})
@@ -1141,6 +1162,10 @@ func (p *Painter) ShadowRRect(r geom.Rect, radius float32, f Fill, sh Shadow) {
 func (p *Painter) DrawRRect(op RRectOp) {
 	op.Transform = p.at()
 	op.Rect = p.snapRect(op.Rect, op.Radius, op.Stroke.Width, op.Transform)
+	if s := op.Stroke; s.Dash > 0 {
+		op.Stroke = Stroke{}
+		defer p.dashed(op.Rect, op.Radius, s, p.blendFor(op.Blend))
+	}
 	b := op.Rect
 	half := op.Stroke.Width / 2
 	b = geom.Rect{Min: geom.Pt(b.Min.X-half, b.Min.Y-half), Max: geom.Pt(b.Max.X+half, b.Max.Y+half)}

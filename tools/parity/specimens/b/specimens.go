@@ -336,7 +336,8 @@ func tileSpecimen() specimen {
 
 func dropSpecimen() specimen {
 	zone := func(refuse bool) *widget.DropZone {
-		ring := widget.NewBox(glyph(icon.Upload, 16, inkSoft))
+		up := glyph(icon.Upload, 16, inkSoft)
+		ring := widget.NewBox(up)
 		ring.Fill, ring.Radius, ring.Width, ring.Height, ring.Align = raised, theme.Fixed[float32](20), 40, 40, widget.AtCenter
 		ringPad := widget.NewBox(ring)
 		ringPad.Padding, ringPad.Align = pad(0, 0, 6, 0), widget.AtCenter
@@ -345,11 +346,24 @@ func dropSpecimen() specimen {
 		f := widget.Column(ringPad, title, detail)
 		f.Gap, f.Cross = theme.Fixed[float32](4), widget.CrossCenter
 		body := widget.NewBox(f)
-		body.Fill, body.Edge, body.EdgeWidth = panelFill, lineStr, theme.Fixed[float32](1.5)
-		body.Radius, body.Width, body.Height, body.Align = theme.Fixed[float32](10), 226, 168, widget.AtCenter
+		body.Width, body.Height, body.Align = 226, 168, widget.AtCenter
 		z := widget.NewDropZone(body)
+		z.Outlined = true
 		z.Spot = func(input.Drop, *gunim.UI) (widget.DropSpot, bool) {
 			return widget.DropSpot{Key: refuse, Rect: geom.Rc(0, 0, 226, 168), Radius: 10, Refused: refuse}, true
+		}
+		// The child says what a drop would do: the ring lights, and a refused drop shows a ban and red words.
+		z.OnOver = func(s widget.DropSpot, over bool, u *gunim.UI) gunim.Intent {
+			switch {
+			case !over:
+				up.Icon, up.Color, ring.Fill, title.Color = icon.Upload, inkSoft, raised, widget.Ink
+			case s.Refused:
+				up.Icon, up.Color, ring.Fill, title.Color = icon.Ban, inkRed, theme.Fixed(rgba(239, 91, 82, 0.16)), inkRed
+			default:
+				up.Icon, up.Color, ring.Fill, title.Color = icon.Upload, inkAccent, theme.Fixed(rgba(91, 140, 255, 0.22)), widget.Ink
+			}
+			u.Invalidate()
+			return nil
 		}
 		return z
 	}
@@ -394,6 +408,13 @@ func counts() (out [3][256]uint32) {
 func histogramSpecimen() specimen {
 	h := widget.NewHistogram()
 	empty := widget.NewHistogram()
+	{
+		no := weighted(label("No photo", widget.Ink), widget.MediumFont)
+		hint := small("Open a photo to see its levels.", inkQuiet)
+		f := widget.Column(glyph(icon.ImageOff, 24, inkQuiet), no, hint)
+		f.Gap, f.Cross = theme.Fixed[float32](6), widget.CrossCenter
+		empty.Empty = f
+	}
 	build := func() (gunim.Node, func(*gunim.UI)) {
 		head := spread(8, weighted(label("Histogram", widget.Ink), widget.BoldFont), small("ISO 200 · f/2.8 · 1/250", inkQuiet))
 		root := sheet(
@@ -429,8 +450,12 @@ func progressSpecimen() specimen {
 		p := widget.NewProgressBar()
 		p.Indeterminate = b.ind
 		pbs = append(pbs, p)
-		// A bar in another colour than the accent takes a theme of its own.
-		themed := widget.NewThemed(p, theme.Make("specimen.bar."+b.title, theme.Set(widget.Accent, b.accent)))
+		// A bar in another colour than the accent takes a fill of its own; a paused one is disabled.
+		if b.accent != cAccent && b.title != "Paused" {
+			p.Fill = theme.Fixed(b.accent)
+		}
+		p.Disabled = b.title == "Paused"
+		themed := p
 		rows = append(rows, col(8, spread(8, label(b.title, b.ink), small(b.value, b.quiet)), themed))
 	}
 	build := func() (gunim.Node, func(*gunim.UI)) {

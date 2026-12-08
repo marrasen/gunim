@@ -47,7 +47,6 @@ var (
 	raised    = theme.Color("specimen.raised", cRaised)
 	winFill   = theme.Color("specimen.win", cWin)
 	line      = theme.Color("specimen.line", cLine)
-	lineStr   = theme.Color("specimen.line.strong", cLineStrong)
 	zebra     = theme.Color("specimen.zebra", cZebra)
 	chipInfo  = theme.Color("specimen.chip.info", rgba(255, 255, 255, 0.06))
 	chipWarn  = theme.Color("specimen.chip.warn", rgba(229, 165, 75, 0.14))
@@ -107,23 +106,33 @@ func appTheme() theme.Theme {
 		// Histogram.
 		theme.Set(widget.HistogramFill, cField),
 		theme.Set(widget.HistogramHeight, 96),
-		theme.Set(widget.HistogramRed, cRed),
-		theme.Set(widget.HistogramGreen, cGreen),
-		theme.Set(widget.HistogramBlue, cAccent),
+		theme.Set(widget.HistogramRed, rgba(239, 91, 82, 0.55)),
+		theme.Set(widget.HistogramGreen, rgba(63, 191, 127, 0.55)),
+		theme.Set(widget.HistogramBlue, rgba(91, 140, 255, 0.6)),
+		theme.Set(widget.HistogramEdge, cLine),
+		theme.Set(widget.DropZoneFill, cPanel),
+		theme.Set(widget.DropZoneEdge, cLineStrong),
+		theme.Set(widget.ProgressFillDisabled, cInk3),
 
 		// Progress.
 		theme.Set(widget.ProgressTrack, rgba(255, 255, 255, 0.08)),
 		theme.Set(widget.ProgressHeight, 6),
 
-		// Scroll: the HTML fades nothing at the edges.
+		// Scroll: the HTML fades nothing at the edges, keeps a quiet thumb at rest 3 px in from the edge, and lights
+		// it over a faint 14 px track under the pointer.
 		theme.Set(widget.ScrollbarWidth, 6),
 		theme.Set(widget.ScrollbarGrabWidth, 8),
+		theme.Set(widget.ScrollbarInset, 3),
+		theme.Set(widget.ScrollbarRest, rgba(255, 255, 255, 0.16)),
+		theme.Set(widget.ScrollbarHover, rgba(255, 255, 255, 0.34)),
+		theme.Set(widget.ScrollbarTrack, rgba(255, 255, 255, 0.03)),
 		theme.Set(widget.ScrollFade, 0),
 
-		// Split: the panes meet at a 1 px line, as the HTML's do.
+		// Split: the panes meet at a 1 px line, as the HTML's do, with a 5 by 28 grip in the accent.
 		theme.Set(widget.SplitGap, 1),
 		theme.Set(widget.SplitLine, cLineStrong),
 		theme.Set(widget.SplitHot, cAccent),
+		theme.Set(widget.SplitHandle, cAccent),
 	)
 }
 
