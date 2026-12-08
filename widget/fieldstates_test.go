@@ -10,6 +10,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -218,18 +219,18 @@ func glide(t *testing.T, zoom float32, f gunim.Node, problem func(string), words
 		wasH = r.Size().H
 		switch frame {
 		case 39:
-			if box.Inset[0].Color != FieldError.Get(th) || box.Shadow.Color != FieldErrorHalo.Get(th) {
+			if box.Inset[0].Color != FieldError.Get(th) || box.Shadow.Color != fieldColor(FieldErrorHalo, th, errorHalo) {
 				t.Errorf("%T, zoom %v: with a problem and the keyboard, the edge is %v and the halo %v, want %v and %v",
-					f, zoom, box.Inset[0].Color, box.Shadow.Color, FieldError.Get(th), FieldErrorHalo.Get(th))
+					f, zoom, box.Inset[0].Color, box.Shadow.Color, FieldError.Get(th), fieldColor(FieldErrorHalo, th, errorHalo))
 			}
 			if h, room := r.Size().H, words(); room < 10 || h < rest+room-1 || h > rest+room+1 {
 				t.Errorf("%T, zoom %v: with a problem the field is %v tall, want %v and the words' %v", f, zoom, h,
 					rest, room)
 			}
 		case 119:
-			if box.Inset[0].Color != Accent.Get(th) || box.Shadow.Color != FieldFocusHalo.Get(th) {
+			if box.Inset[0].Color != Accent.Get(th) || box.Shadow.Color != fieldColor(FieldFocusHalo, th, focusHalo) {
 				t.Errorf("%T, zoom %v: focused, the edge is %v and the halo %v, want %v and %v", f, zoom,
-					box.Inset[0].Color, box.Shadow.Color, Accent.Get(th), FieldFocusHalo.Get(th))
+					box.Inset[0].Color, box.Shadow.Color, Accent.Get(th), fieldColor(FieldFocusHalo, th, focusHalo))
 			}
 			if h := r.Size().H; h != rest {
 				t.Errorf("%T, zoom %v: with the problem gone the field is %v tall, want %v", f, zoom, h, rest)
@@ -246,8 +247,8 @@ func TestTheEdgeLightsUnderThePointer(t *testing.T) {
 		th := stageUI(t, w, run).Theme()
 		w.Input(input.PointerMove{Pos: geom.Pt(40, 10)})
 		run(60)
-		if got := fieldBox(t, w.Offscreen().Ops()).Inset[0].Color; got != FieldBorderHover.Get(th) {
-			t.Errorf("%T: under the pointer the edge is %v, want %v", n, got, FieldBorderHover.Get(th))
+		if got := fieldBox(t, w.Offscreen().Ops()).Inset[0].Color; got != fieldColor(FieldBorderHover, th, hoverEdge) {
+			t.Errorf("%T: under the pointer the edge is %v, want %v", n, got, fieldColor(FieldBorderHover, th, hoverEdge))
 		}
 		w.Input(input.PointerMove{Pos: geom.Pt(290, 190)})
 		run(60)
@@ -309,6 +310,7 @@ func TestAProblemShowsUnderTheField(t *testing.T) {
 // A disabled field keeps its box whole in FieldDisabledFill and FieldDisabledEdge, outside the faint that fades its
 // text.
 func TestADisabledFieldKeepsItsBoxWhole(t *testing.T) {
+	var th *theme.Live
 	for _, n := range []interface {
 		gunim.Node
 		ctl() *Control
@@ -318,9 +320,9 @@ func TestADisabledFieldKeepsItsBoxWhole(t *testing.T) {
 		c.dim.Jump(1)
 		ops := painted(n, geom.Sz(200, 60))
 		box := fieldBox(t, ops)
-		if box.Fill.Solid != FieldDisabledFill.Default() || box.Inset[0].Color != FieldDisabledEdge.Default() {
+		if box.Fill.Solid != fieldColor(FieldDisabledFill, th, disabledFill) || box.Inset[0].Color != fieldColor(FieldDisabledEdge, th, quietEdge) {
 			t.Errorf("%T: disabled, the box is %v edged %v, want %v and %v", n, box.Fill.Solid, box.Inset[0].Color,
-				FieldDisabledFill.Default(), FieldDisabledEdge.Default())
+				fieldColor(FieldDisabledFill, th, disabledFill), fieldColor(FieldDisabledEdge, th, quietEdge))
 		}
 		for _, op := range ops {
 			if _, ok := op.(*paint.LayerOp); ok {
@@ -510,5 +512,124 @@ func TestTheCaretAndSelectionTakeTheirTokens(t *testing.T) {
 	}
 	if !caret || !sel {
 		t.Errorf("caret %v wide: %v; selection rounded 1.5: %v", 2.5, caret, sel)
+	}
+}
+
+// An app's theme that sets only a field's fill, edge and accent, dark on light, gets a hover edge, a halo, a disabled
+// look and a stepper line made from those, not the dark theme's.
+func TestAFieldsLookFollowsTheAppsTheme(t *testing.T) {
+	fill := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	border := color.NRGBA{R: 0xc4, G: 0xc8, B: 0xd0, A: 0xff}
+	accent := color.NRGBA{R: 0x1f, G: 0x6f, B: 0x3a, A: 0xff}
+	th := theme.NewLive(theme.Make("app", theme.Set(FieldFill, fill), theme.Set(FieldBorder, border),
+		theme.Set(Accent, accent)))
+	box := func(l fieldLook) *paint.RRectOp {
+		var p paint.Painter
+		paintFieldBox(&p, th, geom.Rc(0, 0, 200, 36), l)
+		return fieldBox(t, p.Ops())
+	}
+	near := func(what string, got, want color.NRGBA, by int) {
+		t.Helper()
+		if d := apart(got, want); d > by {
+			t.Errorf("%s is %v, %d from %v, want within %d", what, got, d, want, by)
+		}
+	}
+	hover := box(fieldLook{hover: 1}).Inset[0].Color
+	near("the hover edge", hover, border, 0x20)
+	if hover == border {
+		t.Errorf("the hover edge is the edge at rest, %v", hover)
+	}
+	halo := box(fieldLook{focus: 1}).Shadow.Color
+	if c := alpha(halo, 0xff); c != accent || halo.A < 0x30 || halo.A > 0x60 {
+		t.Errorf("the focus halo is %v, want the accent %v, faint", halo, accent)
+	}
+	off := box(fieldLook{dim: 1})
+	near("the disabled fill", off.Fill.Solid, fill, 0x10)
+	near("the disabled edge", off.Inset[0].Color, anim.Mix(anim.ColorCodec, border, fill, 0.5), 0x18)
+
+	n := NewNumberField(0, 100)
+	n.Steppers = true
+	n.SetValue(48, nil)
+	n.Layout(gunim.Loose(geom.Sz(160, 36)), gunim.Frame{Scale: 1, Theme: th}, gunim.Children{})
+	lines := 0
+	for _, op := range rrects(paintedIn(n, n.size, th)) {
+		if op.Rect.Size().W <= 1 || op.Rect.Size().H <= 1 {
+			lines++
+			near("the stepper line", op.Fill.Solid, anim.Mix(anim.ColorCodec, border, fill, 0.5), 0x18)
+		}
+	}
+	if lines != 2 {
+		t.Errorf("the steppers draw %d lines, want 2", lines)
+	}
+}
+
+// Clicks quick enough to count as a double, triple or fourth click each step the value, as a button counts each.
+func TestQuickStepperClicksEachStep(t *testing.T) {
+	n := NewNumberField(0, 100)
+	n.Steppers = true
+	n.SetValue(48, nil)
+	w, run := stage(t, &frame{child: Column(n), size: geom.Sz(160, 100)})
+	run(2)
+	up := geom.Pt(150, 6)
+	for clicks := 1; clicks <= 4; clicks++ {
+		w.Input(input.PointerDown{Pos: up, Button: input.ButtonPrimary, Clicks: clicks})
+		w.Input(input.PointerUp{Pos: up, Button: input.ButtonPrimary})
+		run(1)
+		if want := float64(48 + clicks); n.Value() != want {
+			t.Fatalf("click %d on the upper stepper leaves %v, want %v", clicks, n.Value(), want)
+		}
+	}
+}
+
+// A problem that comes or goes moves a field's text aside for its alert over a few frames, not in one: a number
+// field, aligned to its end, and a field centred.
+func TestTextMakesRoomForTheAlertOnEveryFrame(t *testing.T) {
+	n := NewNumberField(0, 100)
+	n.SetValue(48, nil)
+	f := NewTextField()
+	f.Align = text.AlignCenter
+	f.SetText("anna", nil)
+	for _, sub := range []struct {
+		node    gunim.Node
+		problem func(string)
+		share   float32
+	}{
+		{n, func(s string) { n.Problem = s }, 1},
+		{f, func(s string) { f.Problem = s }, 0.5},
+	} {
+		w, run := stage(t, &frame{child: Column(sub.node), size: geom.Sz(300, 200)})
+		u := stageUI(t, w, run)
+		ink := Ink.Get(u.Theme())
+		x := func() float32 {
+			for _, op := range w.Offscreen().Ops() {
+				if tx, ok := op.(*paint.TextOp); ok && tx.Color == ink && len(tx.Glyphs) > 0 {
+					return tx.Transform.C + tx.Glyphs[0].At.X
+				}
+			}
+			t.Fatalf("%T: no text drawn", sub.node)
+			return 0
+		}
+		run(2)
+		rest := x()
+		move := func(to string, want float32) {
+			sub.problem(to)
+			u.Invalidate()
+			was, most := x(), float32(0)
+			for range 60 {
+				run(1)
+				now := x()
+				most = max(most, float32(math.Abs(float64(now-was))))
+				was = now
+			}
+			if most >= 8 {
+				t.Errorf("%T: the text steps %v px in a frame as the problem %q comes", sub.node, most, to)
+			}
+			if math.Abs(float64(was-want)) > 0.5 {
+				t.Errorf("%T: the text lands at %v, want %v", sub.node, was, want)
+			}
+		}
+		room := (IconSize.Get(u.Theme()) + IconGap.Get(u.Theme())) * sub.share
+		move("Out of range.", rest-room)
+		move("", rest)
 	}
 }

@@ -25,7 +25,7 @@ func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
 	mix := func(a, b color.NRGBA, t float32) color.NRGBA { return anim.Mix(anim.ColorCodec, a, b, unit(t)) }
 	accent := Accent.Get(th)
 	fill := FieldFill.Get(th)
-	edge := mix(FieldBorder.Get(th), FieldBorderHover.Get(th), l.hover)
+	edge := mix(FieldBorder.Get(th), fieldColor(FieldBorderHover, th, hoverEdge), l.hover)
 	edge = mix(edge, accent, max(l.focus, l.pressed, l.flash))
 	edge = mix(edge, FieldError.Get(th), l.problem)
 	if lit := unit(l.pressed); lit > 0 {
@@ -37,20 +37,52 @@ func paintFieldBox(p *paint.Painter, th *theme.Live, r geom.Rect, l fieldLook) {
 	if lit := unit(l.flash); lit > 0 {
 		fill = mix(fill, accent, 0.35*lit)
 	}
-	fill = mix(fill, FieldDisabledFill.Get(th), l.dim)
-	edge = mix(edge, FieldDisabledEdge.Get(th), l.dim)
+	fill = mix(fill, fieldColor(FieldDisabledFill, th, disabledFill), l.dim)
+	edge = mix(edge, fieldColor(FieldDisabledEdge, th, quietEdge), l.dim)
 
 	op := paint.RRectOp{Rect: r, Radius: FieldRadius.Get(th), Fill: paint.Solid(fill)}
 	if w := FieldBorderWidth.Get(th); w > 0 && edge.A > 0 {
 		op.Inset[0] = paint.Shadow{Spread: w, Color: edge}
 	}
-	halo := mix(FieldFocusHalo.Get(th), FieldErrorHalo.Get(th), l.problem)
+	halo := mix(fieldColor(FieldFocusHalo, th, focusHalo), fieldColor(FieldErrorHalo, th, errorHalo), l.problem)
 	halo.A = uint8(float32(halo.A)*unit(l.focus)*(1-unit(l.dim)) + 0.5)
 	if w := FieldFocusWidth.Get(th); w > 0 && halo.A > 0 {
 		op.Shadow = paint.Shadow{Spread: w, Color: halo, Outside: true}
 	}
 	defer p.Still()()
 	p.DrawRRect(op)
+}
+
+// fieldColor is t where th sets it, and else what derive makes of the theme's own colours, so a field in an app's
+// theme that sets only its fill, edge and accent still matches them.
+func fieldColor(t theme.Token[color.NRGBA], th *theme.Live, derive func(*theme.Live) color.NRGBA) color.NRGBA {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return derive(th)
+}
+
+// alpha is c at alpha a, from 0 to 0xff.
+func alpha(c color.NRGBA, a uint8) color.NRGBA {
+	c.A = a
+	return c
+}
+
+// The colours of a field's states, made from the theme's own where it leaves their tokens unset.
+func hoverEdge(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Ink.Get(th), 0.12)
+}
+
+func focusHalo(th *theme.Live) color.NRGBA { return alpha(Accent.Get(th), 0x47) }
+
+func errorHalo(th *theme.Live) color.NRGBA { return alpha(FieldError.Get(th), 0x40) }
+
+func disabledFill(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, FieldFill.Get(th), Ink.Get(th), 0.06)
+}
+
+func quietEdge(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, FieldBorder.Get(th), FieldFill.Get(th), 0.4)
 }
 
 // fieldProblem is the problem a text field shows: a red edge, and the words under the field. It grows in as the

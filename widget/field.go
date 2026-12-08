@@ -131,10 +131,13 @@ type TextField struct {
 	// phRun, ghostRun and unitRun are the placeholder, the ghost and the unit, shaped once.
 	phRun, ghostRun, unitRun shapedText
 
-	// size is the field's size at its last layout, lead and trail the room before and after the text, and shift
-	// how far Align moves text shorter than the field from its start.
-	size               geom.Size
-	lead, trail, shift float32
+	// size is the field's size at its last layout, and lead and trail the room before and after the text. trailAt
+	// glides to trail, so text that Align puts against the end or in the middle glides as parts after it, such as
+	// a problem's alert, come and go; trailSet says it has been put there once.
+	size        geom.Size
+	lead, trail float32
+	trailAt     *anim.Float
+	trailSet    bool
 	// line is the text as shaped, kept up as it changes; dots are the
 	// dots a secret shows in its place, and wasSecret whether the line
 	// holds them.
@@ -164,6 +167,7 @@ func NewTextField() *TextField {
 		flash:    anim.NewFloat(0),
 		clearOn:  anim.NewFloat(0),
 		clearHot: anim.NewFloat(0),
+		trailAt:  anim.NewFloat(0),
 		trouble:  newFieldProblem(),
 		caretW:   FieldCaretWidth.Default(),
 	}
@@ -195,7 +199,13 @@ func (t *TextField) caretRect(i int) geom.Rect {
 
 // origin returns where the text starts, in the field's space: after
 // the room before it, moved by Align and by the scroll.
-func (t *TextField) origin() float32 { return t.lead + t.shift - t.scroll.Value() }
+func (t *TextField) origin() float32 { return t.lead + t.shift() - t.scroll.Value() }
+
+// shift returns how far Align moves text shorter than the field from its start, in the room after the text as it
+// glides.
+func (t *TextField) shift() float32 {
+	return alignShift(t.Align, t.size.W-t.lead-t.trailAt.Value()-t.line.Advance)
+}
 
 // hostIndex returns the rune a press at p in the field's space is before.
 func (t *TextField) hostIndex(p geom.Point, u *gunim.UI) int { return t.indexAt(p, u) }
@@ -240,7 +250,8 @@ const flashTime = 700 * time.Millisecond
 // Step implements [gunim.Animator].
 func (t *TextField) Step(dt time.Duration) bool {
 	moving := false
-	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot} {
+	for _, a := range []*anim.Float{t.focus, t.caretAt, t.selA, t.selB, t.scroll, t.flash, t.clearOn, t.clearHot,
+		t.trailAt} {
 		if a.Step(dt) {
 			moving = true
 		}
@@ -560,6 +571,13 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	// Aim the caret, the selection and the scroll. Each glides there.
 	run := t.run(th)
 	t.lead, t.trail = t.room(th)
+	switch {
+	case !t.trailSet:
+		t.trailAt.Jump(t.trail)
+		t.trailSet = true
+	case t.trailAt.Target() != t.trail:
+		t.trailAt.Animate(t.trail, Quick.Get(th))
+	}
 	inner := own.W - t.lead - t.trail
 	if on := anim.OnOff(t.clearable() && t.fits.clear); on != t.clearOn.Target() {
 		if on == 1 {
@@ -588,7 +606,6 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	scroll = max(0, min(scroll, run.Advance-inner))
 	t.aim(t.scroll, scroll, motion)
-	t.shift = alignShift(t.Align, inner-run.Advance)
 	t.edited = false
 	t.placeHandles(t)
 	return whole
@@ -624,7 +641,9 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	}
 
 	run := t.run(th)
-	x := lead + t.shift - t.scroll.Value()
+	x := lead + t.shift() - t.scroll.Value()
+	// The text and the unit keep to the room after them as it glides.
+	trail = max(t.trailAt.Value(), 0)
 	y := (field.H - run.Height()) / 2
 	if t.unit != "" {
 		// The unit follows the number, apart from it: in the placeholder's ink, and out of the caret's reach.

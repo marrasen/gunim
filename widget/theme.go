@@ -230,14 +230,8 @@ func Light() theme.Theme {
 		theme.Set(HeadingSize, 24),
 		theme.Set(FieldFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(FieldPressed, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x0c}),
-		theme.Set(FieldBorderHover, color.NRGBA{R: 0xa6, G: 0xaf, B: 0xbe, A: 0xff}),
-		theme.Set(FieldFocusHalo, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x40}),
 		theme.Set(FieldError, color.NRGBA{R: 0xd0, G: 0x3a, B: 0x35, A: 0xff}),
-		theme.Set(FieldErrorHalo, color.NRGBA{R: 0xd0, G: 0x3a, B: 0x35, A: 0x33}),
 		theme.Set(FieldErrorInk, color.NRGBA{R: 0xc0, G: 0x30, B: 0x2a, A: 0xff}),
-		theme.Set(FieldDisabledFill, color.NRGBA{R: 0xee, G: 0xf0, B: 0xf4, A: 0xff}),
-		theme.Set(FieldDisabledEdge, color.NRGBA{R: 0xdd, G: 0xe1, B: 0xe8, A: 0xff}),
-		theme.Set(NumberStepLine, color.NRGBA{R: 0xdd, G: 0xe1, B: 0xe8, A: 0xff}),
 		theme.Set(SegmentedTrack, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(FieldBorder, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(TabCountFill, color.NRGBA{A: 0x0f}),
@@ -402,14 +396,15 @@ var (
 	FieldPadding = theme.Length("field.padding", 10)
 	FieldRadius  = theme.Length("field.radius", 8)
 	// FieldBorderWidth is how wide the field's edge is, drawn inside it. FieldBorderHover is the edge's colour while
-	// the pointer is over the field.
+	// the pointer is over the field. Unset, it is [FieldBorder] an eighth of the way to [Ink].
 	FieldBorderWidth = theme.Length("field.border.width", 1)
 	FieldBorderHover = theme.Color("field.border.hover", color.NRGBA{R: 0x4c, G: 0x53, B: 0x64, A: 0xff})
 	// FieldFocusHalo is the soft band round a field that has the keyboard, FieldFocusWidth wide, outside its
-	// edge, as CSS's box-shadow: 0 0 0 3px. The edge turns [Accent] under it.
+	// edge, as CSS's box-shadow: 0 0 0 3px. The edge turns [Accent] under it. Unset, it is the accent at 28%.
 	FieldFocusHalo  = theme.Color("field.focus.halo", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x47})
 	FieldFocusWidth = theme.Length("field.focus.width", 3)
-	// FieldError is the edge of a field with a Problem, FieldErrorHalo its halo while it has the keyboard, and
+	// FieldError is the edge of a field with a Problem, FieldErrorHalo its halo while it has the keyboard (unset,
+	// FieldError at 25%), and
 	// FieldErrorInk the colour of the problem's words and icon under and in the field. FieldErrorSize is the size of
 	// those words, and FieldErrorGap the room above them.
 	FieldError     = theme.Color("field.error", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
@@ -420,7 +415,8 @@ var (
 	// FieldErrorIcon is the alert a field with a Problem shows at its end. Nil shows none.
 	FieldErrorIcon = theme.Choice("field.error.icon", icon.CircleAlert)
 	// FieldDisabledFill and FieldDisabledEdge are the fill and the edge of a disabled field, which stay whole while
-	// what it holds fades faint.
+	// what it holds fades faint. Unset, the fill is [FieldFill] a little toward [Ink], and the edge [FieldBorder]
+	// part way to FieldFill, quieter than an enabled field's.
 	FieldDisabledFill = theme.Color("field.disabled.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
 	FieldDisabledEdge = theme.Color("field.disabled.edge", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
 	// FieldCaretWidth is how wide the caret is, and FieldSelectionRadius how round the corners of a selection are.

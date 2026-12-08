@@ -21,6 +21,7 @@ import (
 var (
 	// NumberStepWidth is how wide the column of a number field's steppers is, NumberStepIcon how large its chevrons
 	// are, and NumberStepLine the colour of the lines that part the steppers from the number and from each other.
+	// Unset, NumberStepLine is [FieldBorder] part way to [FieldFill].
 	NumberStepWidth = theme.Length("number.step.width", 22)
 	NumberStepIcon  = theme.Length("number.step.icon", 12)
 	NumberStepLine  = theme.Color("number.step.line", color.NRGBA{R: 0x2a, G: 0x2f, B: 0x3a, A: 0xff})
@@ -124,7 +125,7 @@ type numberSteps struct {
 // and a chevron in each half.
 func (s *numberSteps) paint(p *paint.Painter, th *theme.Live, col geom.Rect) {
 	edge := FieldBorderWidth.Get(th)
-	line := paint.Solid(NumberStepLine.Get(th))
+	line := paint.Solid(fieldColor(NumberStepLine, th, quietEdge))
 	mid := (col.Min.Y + col.Max.Y) / 2
 	defer p.Still()()
 	p.RRect(geom.Rc(col.Min.X, col.Min.Y+edge, 1, col.Size().H-2*edge), 0, line)
@@ -184,7 +185,9 @@ func NewNumberField(lo, hi float64) *NumberField {
 	n := &NumberField{TextField: NewTextField(), Min: lo, Max: hi, value: lo, pressed: anim.NewFloat(0)}
 	n.Align = text.AlignEnd
 	n.TextField.pressed = n.pressed
-	n.stepper = numberSteps{hot: [2]*anim.Float{anim.NewFloat(0), anim.NewFloat(0)}, down: -1}
+	// Every click on a stepper steps, the quick second of a double click too, as a button counts them.
+	n.stepper = numberSteps{hot: [2]*anim.Float{anim.NewFloat(0), anim.NewFloat(0)}, down: -1,
+		click: Clicker{Repeats: true}}
 	n.Add(n.pressed, n.stepper.hot[0], n.stepper.hot[1])
 	n.SetText(n.format(lo), nil)
 	n.TextField.OnChange = func(s string, u *gunim.UI) gunim.Intent {
