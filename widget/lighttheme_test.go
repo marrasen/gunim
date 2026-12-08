@@ -61,6 +61,11 @@ var bothThemes = map[string]bool{
 	"tab.rule": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
 	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
+	// The focus rings' inks, which follow Accent unless a theme sets them.
+	"focus.ink": true, "focus.group.ink": true,
+	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
+	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
+	"field.disabled.edge": true, "number.step.line": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

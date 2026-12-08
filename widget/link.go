@@ -142,7 +142,9 @@ func (l *Link) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	th := f.Theme
 	// The link's springs only fade its ink, its underline and its ring, so it stays on whole pixels.
 	defer p.Still()()
-	l.paintRing(p, geom.Rect{Max: box.Point()}, FocusRadius.Get(th), th)
+	// The ring stands FocusPad out from the words, as round a box of their own.
+	pad := FocusPad.Get(th)
+	l.paintRing(p, geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-pad)), FocusRadius.Get(th), th)
 	run := l.run(th)
 	dim := min(max(l.dim.Value(), 0), 1)
 	ink := mixColor(LinkColor(th, l.Visited, l.hover.Value(), l.squash.Value()), linkDisabledInk(th), dim)
