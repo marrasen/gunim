@@ -94,7 +94,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, FieldBorder, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk,
-			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, DialogProblem, DialogDangerInk,
+			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, DialogProblem, DialogDangerInk, MenuDanger,
 			DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
