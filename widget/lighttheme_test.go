@@ -42,6 +42,10 @@ var bothThemes = map[string]bool{
 	// FieldBorder, ButtonFill, Placeholder and Accent unless a theme sets them.
 	"radio.fill": true, "radio.edge": true, "radio.tile.fill": true, "radio.tile.ink": true,
 	"radio.tile.ink.chosen": true,
+	// A drop-down's fill and chevron, which follow ButtonFill, ButtonHover and Ink unless a theme sets them.
+	"dropdown.fill": true, "dropdown.hover": true, "dropdown.chevron": true,
+	// None, unless a theme draws one.
+	"tooltip.border": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,

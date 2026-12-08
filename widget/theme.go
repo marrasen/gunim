@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -154,11 +155,14 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 }
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
-func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
+func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
+
+// colorOr returns t in th where th sets it, and else or.
+func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	if th.Sets(t.Key()) {
 		return t.Get(th)
 	}
-	return Ink.Get(th)
+	return or.Get(th)
 }
 
 // covered returns how much of a span at top, h tall, a span at at, h2 tall, covers, from 0 to 1.
@@ -240,6 +244,7 @@ func Light() theme.Theme {
 		theme.Set(MenuRadius, 12),
 		theme.Set(TooltipFill, color.NRGBA{R: 0x1c, G: 0x20, B: 0x28, A: 0xf0}),
 		theme.Set(TooltipInk, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
+		theme.Set(MenuDanger, color.NRGBA{R: 0xc8, G: 0x34, B: 0x2c, A: 0xff}),
 		theme.Set(SwitchOff, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
 		theme.Set(SliderRestMark, color.NRGBA{R: 0x6a, G: 0x72, B: 0x80, A: 0xc0}),
 		theme.Set(SliderTickMark, color.NRGBA{R: 0xb4, G: 0xbc, B: 0xc8, A: 0xff}),
@@ -438,9 +443,18 @@ var (
 	MenuPadding    = theme.Length("menu.padding", 4)
 	MenuRowHeight  = theme.TextRow("menu.row.height", 28)
 	MenuRowPadding = theme.Length("menu.row.padding", 12)
-	// MenuMargin is the room a popup leaves around itself for its
-	// shadow.
+	// MenuMargin is the room a menu or a tooltip leaves around its card for its shadow, in a popup and in the tree.
 	MenuMargin = theme.Length("menu.margin", 14)
+	// MenuDanger colours the text and icon of an item that destroys something, as "Delete share" does: a
+	// [MenuItem] with Danger.
+	MenuDanger = theme.Foreground("menu.danger", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0xff})
+	// MenuCaptionSize is the size of a caption over a group of items, in MenuCaptionFont, or the menu's [Font] where
+	// the theme leaves that nil. MenuCaptionTracking spaces its letters, in ems, as CSS's letter-spacing does, and
+	// MenuCaptionUpper shows it in capitals.
+	MenuCaptionSize     = theme.FontSize("menu.caption.size", 12)
+	MenuCaptionFont     = theme.Choice[*text.Face]("menu.caption.font", nil)
+	MenuCaptionTracking = theme.Number("menu.caption.tracking", 0)
+	MenuCaptionUpper    = theme.Choice("menu.caption.upper", false)
 
 	TooltipFill    = theme.Color("tooltip.fill", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xf4})
 	TooltipInk     = theme.Foreground("tooltip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})
@@ -449,6 +463,18 @@ var (
 	TooltipPadding = theme.Insets("tooltip.padding", geom.Insets{Top: 4, Right: 8, Bottom: 5, Left: 8})
 	// TooltipMaxWidth is as wide as a tooltip's words run before they wrap.
 	TooltipMaxWidth = theme.Length("tooltip.max.width", 480)
+	// TooltipBorder is a line round a tooltip's card. Its default is clear.
+	TooltipBorder = theme.Color("tooltip.border", color.NRGBA{})
+	// TooltipArrow is how far a tooltip's arrow stands out from its card, pointing at what it is about. Its base is
+	// twice as wide. Zero, the default, draws no arrow.
+	TooltipArrow = theme.Length("tooltip.arrow", 0)
+
+	// DropdownFill fills a closed [Dropdown], and DropdownHover fills it under the pointer, where a theme sets them,
+	// and else [ButtonFill] and [ButtonHover]. DropdownChevron colours its chevron where a theme sets it, and else
+	// [Ink].
+	DropdownFill    = theme.Color("dropdown.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
+	DropdownHover   = theme.Color("dropdown.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
+	DropdownChevron = theme.Foreground("dropdown.chevron", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 )
 
 // Crossfade is the motion an [Image] fades with.
@@ -534,3 +560,12 @@ var (
 
 // HeroMotion is the motion a [Hero] flies with.
 var HeroMotion = theme.Spring("motion.hero", anim.Spring{Response: 0.42, Damping: 0.86})
+
+// wholePixels returns v rounded to whole device pixels at scale, so an edge v in from a box on whole pixels lands on
+// whole pixels too.
+func wholePixels(v, scale float32) float32 {
+	if scale <= 0 {
+		return v
+	}
+	return float32(math.Round(float64(v*scale))) / scale
+}

@@ -87,7 +87,12 @@ func appTheme() theme.Theme {
 		theme.Set(widget.MenuRadius, 10),
 		theme.Set(widget.MenuPadding, 5),
 		theme.Set(widget.MenuRowHeight, 32),
-		theme.Set(widget.MenuRowPadding, 10),
+		theme.Set(widget.MenuRowPadding, 15),
+		theme.Set(widget.MenuCaptionSize, 11),
+		theme.Set(widget.MenuCaptionFont, text.InterSemiBold()),
+		theme.Set(widget.MenuCaptionTracking, 0.04),
+		theme.Set(widget.MenuCaptionUpper, true),
+		theme.Set(widget.MenuDanger, cRed),
 		theme.Set(widget.CheckSize, 16),
 		theme.Set(widget.CheckRadius, 4),
 		theme.Set(widget.CheckFont, widget.BoldFont.Default()),
@@ -159,6 +164,14 @@ func appTheme() theme.Theme {
 		theme.Set(widget.NavBadgeDotGap, 5),
 		theme.Set(widget.TooltipFill, hex("#2e3440")),
 		theme.Set(widget.TooltipInk, cInk),
+		theme.Set(widget.TooltipBorder, hex("#3d4452")),
+		theme.Set(widget.TooltipSize, 12),
+		// CSS's 5 px padding round a 16 px line, of which Inter's ascent and descent take 14.5
+		theme.Set(widget.TooltipPadding, geom.Insets{Top: 5.7, Right: 8, Bottom: 5.7, Left: 8}),
+		theme.Set(widget.TooltipArrow, 5),
+		theme.Set(widget.DropdownFill, cField),
+		theme.Set(widget.DropdownHover, cField),
+		theme.Set(widget.DropdownChevron, cInk3),
 		theme.Set(widget.CardRadius, 10),
 		theme.Set(widget.CardFill, cPanel),
 		theme.Set(widget.BadgeHeight, 20),
@@ -413,13 +426,15 @@ func header() gunim.Node {
 	live.Ink, live.Dot = inkGreen, true
 	on := widget.NewSwitch("")
 	on.SetChecked(true, nil)
-	// The ··· button's menu is open: the mockup rings it in the accent.
+	// The ··· button's menu is open: it holds its open look, as ContextMenu.ToggleBy holds it in an app, which rings it
+	// in the accent as the mockup does.
 	more := widget.NewIconButton(icon.Ellipsis, "More")
 	more.Ghost = false
+	more.SetOpen(true, nil)
 
 	sp := widget.NewSpacer()
 	titleRow := fill(row(12, title, live, sp, label("Share on", inkSoft), on,
-		pad(scoped(more, "sharing.more", theme.Set(widget.ButtonEdge, cAccent)), 0, 0, 0, 6)), sp)
+		pad(more, 0, 0, 0, 6)), sp)
 	status := row(8, dot(theme.Token[color.NRGBA]{}, true), label("On through", inkSoft), strong("relay.example.com", widget.Ink),
 		label("·", inkQuiet), label("1 person in", inkSoft), label("·", inkQuiet), label("opened 2 hours ago", inkSoft))
 	status.Cross = widget.CrossCenter
@@ -582,15 +597,16 @@ func moreMenu() *widget.Menu {
 		{Label: "Copy invite link", Icon: icon.Link, Hint: "Ctrl L"},
 		{Label: "Duplicate", Icon: icon.CopyPlus},
 		{Label: "Share settings…", Icon: icon.Settings},
-		{Label: "Delete share", Icon: icon.Trash2, Break: true},
+		{Label: "Delete share", Icon: icon.Trash2, Break: true, Danger: true},
 	})
 	m.MinWidth = 236
 	m.Highlight(2)
 	return m
 }
 
-// screen is the whole window: the title bar over the sidebar and the page, and the open menu over them where the
-// mockup has it, 28 px in from the right and 136 px down. A real app opens the menu from its button.
+// screen is the whole window: the title bar over the sidebar and the page, and the open menu and the tooltip over
+// "New link" over them where the mockup has them. The menu's card stands 28 px in from the right and 136 px down. A
+// real app opens the menu from its button.
 func screen() gunim.Node {
 	access := page()
 	main := col(0, header(), pad(tabs(), 16, 0, 0, 0), access, footer())
@@ -599,5 +615,18 @@ func screen() gunim.Node {
 	body.Cross = widget.CrossStretch
 	page := col(0, titleBar(), body)
 	page.Grow(body, 1)
-	return widget.NewOverlay(page).Add(moreMenu(), widget.AtTopRight, geom.Pt(-28, 136))
+	// The menu's and the tooltip's boxes hold their cards with the margin for their shadows round them.
+	m := widget.MenuMargin.Default()
+	return widget.NewOverlay(page).
+		Add(moreMenu(), widget.AtTopRight, geom.Pt(-28+m, 136-m)).
+		Add(newLinkTip(), widget.AtTopRight, geom.Pt(-28+m, 545-m))
+}
+
+// newLinkTip is the tooltip over "New link", its card's right edge 28 px in from the window's and its top 545 px
+// down, its arrow pointing down at the button 27 px in from the card's right. A real app shows it as the pointer
+// rests on the button; here it stays, as the mockup draws it.
+func newLinkTip() gunim.Node {
+	tip := widget.NewTip("Works once, for 15 minutes")
+	tip.Arrow, tip.ArrowAt = widget.TipArrowDown, -27
+	return tip
 }

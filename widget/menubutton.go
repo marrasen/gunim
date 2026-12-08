@@ -213,6 +213,8 @@ func (b *MenuButton) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	if b.Active {
 		border = Accent.Get(th)
 	}
+	// The border turns to the accent while the menu is open.
+	border = anim.Mix(anim.ColorCodec, border, Accent.Get(th), min(max(b.turn.Value(), 0), 1))
 	p.RRectStroke(r, radius, paint.Solid(fill), paint.Stroke{Width: 1, Color: border})
 	b.paintGlow(p, r, radius, th)
 	pad := FieldPadding.Get(th)
@@ -245,6 +247,12 @@ func (b *MenuButton) paintIconOnly(p *paint.Painter, th *theme.Live, box geom.Si
 		fill := ButtonHover.Get(th)
 		fill.A = uint8(float32(fill.A) * min(on, 1))
 		p.RRect(r, radius, paint.Solid(fill))
+	}
+	if open := min(max(b.turn.Value(), 0), 1); open > 0.001 {
+		// A line in the accent inside the edge while the menu is open, as a button opened with SetOpen draws
+		edge := Accent.Get(th)
+		edge.A = uint8(float32(edge.A) * open)
+		p.RRectStroke(r.Inset(geom.Uniform(0.5)), max(radius-0.5, 0), paint.Fill{}, paint.Stroke{Width: 1, Color: edge})
 	}
 	s := IconSize.Get(th)
 	drawIcon(p, th, b.Icon, geom.Rc((box.W-s)/2, (box.H-s)/2, s, s), Ink.Get(th), 1)
