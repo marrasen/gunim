@@ -65,6 +65,9 @@ type NumberField struct {
 	// Decimals is how many places the value is written with. Zero
 	// writes whole numbers.
 	Decimals int
+	// TrimZeros leaves off the zeros at the end of the places, and the
+	// point with them, so a field of one place writes 15 and 15.5.
+	TrimZeros bool
 	// Suffix is written after the number, such as " ms", in the
 	// placeholder's colour. It stays apart from what the user types: the
 	// caret keeps to the number, and Text holds the number alone.
@@ -237,7 +240,11 @@ func (n *NumberField) clamp(v float64) float64 {
 }
 
 func (n *NumberField) format(v float64) string {
-	return strconv.FormatFloat(v, 'f', n.Decimals, 64)
+	s := strconv.FormatFloat(v, 'f', n.Decimals, 64)
+	if n.TrimZeros && strings.Contains(s, ".") {
+		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+	}
+	return s
 }
 
 // SetText replaces the text as [TextField.SetText] does. A Suffix at the end of s is left off, since the field

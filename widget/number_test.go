@@ -171,6 +171,21 @@ func TestNumberFieldWritesDecimalsAndASuffix(t *testing.T) {
 	}
 }
 
+func TestNumberFieldTrimsZerosAtTheEnd(t *testing.T) {
+	n := NewNumberField(0, 100)
+	n.Decimals, n.TrimZeros, n.Suffix = 2, true, " px"
+	for v, want := range map[float64]string{15: "15", 15.5: "15.5", 15.25: "15.25", 0: "0", 10: "10", 15.126: "15.13"} {
+		n.SetValue(v, nil)
+		if n.Text() != want {
+			t.Errorf("%v reads %q, want %q", v, n.Text(), want)
+		}
+	}
+	n.SetValue(16, nil)
+	if v := n.Access().Value; v != "16 px" {
+		t.Fatalf("a screen reader hears %q", v)
+	}
+}
+
 func TestParseNumber(t *testing.T) {
 	cases := []struct {
 		in   string

@@ -32,6 +32,7 @@ type control interface {
 // button that resets it, which shows only while the value is changed.
 type row struct {
 	key     string
+	field   Field
 	ctl     control
 	reset   *widget.IconButton
 	line    *line
@@ -42,15 +43,27 @@ type row struct {
 // out. A dense row, as All values has, shows the token's key under its
 // name in place of a sentence.
 func (e *Editor) newRow(info theme.Info, f Field, dense bool) *row {
-	r := &row{key: info.Key}
+	r := &row{key: info.Key, field: f}
 	label := f.Label
 	if label == "" {
 		label = Words(info.Key)
 	}
 	edit := func(v any, commit bool, src control, u *gunim.UI) { _ = e.edit(info.Key, v, commit, src, u) }
+	if f.Show != nil && f.Store != nil {
+		// The field shows a number worked out from the theme, and an
+		// edit stores the token's value that gives it.
+		edit = func(v any, commit bool, src control, u *gunim.UI) {
+			if n, ok := v.(float32); ok {
+				_ = e.edit(info.Key, f.Store(e.Theme(), n), commit, src, u)
+			}
+		}
+		e.derived = append(e.derived, r)
+	} else {
+		r.field.Show = nil
+	}
 	play := func(u *gunim.UI) { e.Play(info.Key, u) }
-	r.ctl = newControl(info, f, label, e.choices[info.Key], dense, edit, play)
-	r.ctl.show(e.value(info.Key), nil)
+	r.ctl = newControl(info, r.field, label, e.choices[info.Key], dense, edit, play)
+	r.ctl.show(e.shown(r), nil)
 
 	title := widget.NewLabel(label)
 	detail := widget.NewLabel(f.Detail)
@@ -196,6 +209,9 @@ type editFunc func(v any, commit bool, src control, u *gunim.UI)
 // shows a length or a number with a range as a field, where a row of
 // the Basics shows a slider.
 func newControl(info theme.Info, f Field, label string, choices []Preset, dense bool, edit editFunc, play func(*gunim.UI)) control {
+	if f.Show != nil {
+		return newNumberControl(info, f, label, dense, edit)
+	}
 	switch info.Kind {
 	case theme.KindSpring:
 		if f.Max > f.Min && !dense {
@@ -292,13 +308,23 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 		c.field.DragRate = fractionRate
 	}
 	if f.Step > 0 && !c.whole {
-		c.field.Increment = float64(f.Step)
+		// The field writes the places the step has, and none for a
+		// whole value: 15 and 15.5 for halves.
+		c.field.Increment, c.field.Decimals, c.field.TrimZeros = float64(f.Step), places(f.Step), true
+	}
+	if f.Unit != "" {
+		c.field.Suffix = " " + f.Unit
 	}
 	c.field.Tooltip, c.field.Placeholder = label, label
 	// While the field is dragged the edits are on the way, as a
 	// slider's are, and letting go keeps the one it ends at. A value
-	// typed is kept as it reads.
+	// typed is kept as it reads. One past the range waits until the
+	// field holds it to the range, as Enter or leaving does, so typing
+	// 16 over a text size draws no 1 on the way.
 	c.field.OnChange = func(v float64, u *gunim.UI) gunim.Intent {
+		if f.Max > f.Min && (v < float64(f.Min) || v > float64(f.Max)) {
+			return nil
+		}
 		if c.slider != nil {
 			c.slider.SetValue(float32(v), u)
 		}
@@ -328,7 +354,11 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 			return nil
 		}
 		c.field.Height = CompactHeight
-		r := widget.Row(&sized{child: c.slider, width: SliderWidth}, &sized{child: c.field, width: ValueWidth})
+		width := ValueWidth
+		if f.Unit != "" {
+			width = UnitWidth
+		}
+		r := widget.Row(&sized{child: c.slider, width: SliderWidth}, &sized{child: c.field, width: width})
 		r.Cross, r.Gap = widget.CrossCenter, NamesGap
 		c.view = r
 		return c
@@ -344,6 +374,18 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 // fractionRate is how far a field for a number that is not whole, and
 // has no range, moves for each pixel it is dragged.
 const fractionRate = 0.02
+
+// places returns how many places it takes to write step, up to 4: 1
+// for 0.5, 2 for 0.05 and 0.25.
+func places(step float32) int {
+	for n := range 4 {
+		p := math.Pow(10, float64(n))
+		if v := float64(step) * p; math.Abs(v-math.Round(v)) < 1e-4 {
+			return n
+		}
+	}
+	return 4
+}
 
 func (c *numberControl) node() gunim.Node  { return c.view }
 func (c *numberControl) below() gunim.Node { return nil }
