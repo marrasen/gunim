@@ -75,7 +75,7 @@ func (d *Drawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	d.laid = true
 	w := min(d.Width.Get(f.Theme), c.Max.W)
 	in := w * d.shown()
-	main, panel := kids.At(0), kids.At(1)
+	main, panel := kids.Of(d.main), kids.Of(d.panel)
 	main.Layout(gunim.Tight(geom.Sz(max(c.Max.W-in, 0), c.Max.H)))
 	main.Place(geom.Point{})
 	panel.Layout(gunim.Tight(geom.Sz(w, c.Max.H)))
@@ -85,7 +85,7 @@ func (d *Drawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 
 // Paint implements [gunim.Node].
 func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	kids.At(0).Paint(p)
+	kids.Of(d.main).Paint(p)
 	t := d.shown()
 	if t <= 0.01 {
 		return
@@ -94,7 +94,7 @@ func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	edge := max(box.W-w*t, 0)
 	area := geom.Rect{Min: geom.Pt(edge, 0), Max: box.Point()}
 	defer p.Layer(paint.LayerOpts{Bounds: area, Opacity: t, Clip: true})()
-	kids.At(1).Paint(p)
+	kids.Of(d.panel).Paint(p)
 	// The line along the panel's edge, over it.
 	p.RRect(geom.Rc(edge, 0, 1, box.H), 0, paint.Solid(MenuBorder.Get(f.Theme)))
 }

@@ -138,9 +138,9 @@ func (s *state) moving(seq uint64) bool { return movedLately(s.moved, seq) }
 func movedLately(at, seq uint64) bool { return at+1 >= seq }
 
 // still reports whether no node in s's subtree is moving, and all are
-// present.
+// present, and none lost a child in frame seq.
 func still(s *state, seq uint64) bool {
-	if s.presence != Present || s.moving(seq) {
+	if s.presence != Present || s.moving(seq) || s.lost == seq {
 		return false
 	}
 	for _, k := range s.kids {
