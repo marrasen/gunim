@@ -18,6 +18,8 @@ func dialogMasks(t *testing.T, set func(*Dialog)) (*Dialog, []*paint.MaskOp) {
 	var d *Dialog
 	gunim.RegisterView(w, "confirm", func(title string) *Dialog {
 		d = NewDialog(title)
+		// The strip's icon; dialoghead_test.go has the header's.
+		d.Strip = true
 		set(d)
 		return d
 	}, nil)

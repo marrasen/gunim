@@ -171,7 +171,7 @@ func noteSheet() *widget.BottomSheet {
 	for i := range 30 {
 		rows = append(rows, widget.NewButton(fmt.Sprintf("Share with friend %d", i+1)))
 	}
-	s := widget.NewBottomSheet("Share a note", widget.NewPad(widget.Column(rows...)))
+	s := widget.NewBottomSheet("Share a note", widget.Column(rows...))
 	s.OnDismiss = func(*gunim.UI) gunim.Intent {
 		log.Print("The sheet closes")
 		return nil
