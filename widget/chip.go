@@ -25,8 +25,8 @@ var (
 	// ChipIconInk colours a chip's icon where a theme sets it, and else the chip's ink at 70% of its strength.
 	ChipIconInk = theme.Foreground("chip.icon.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
 	// ChipCrossInk colours the cross that removes a chip at rest, and ChipCrossHover colours it while the pointer is
-	// on it. Where a theme leaves them unset, the cross is the chip's ink at half its strength, and brightens to the
-	// whole ink under the pointer.
+	// on it or the chip has the keyboard. Where a theme leaves them unset, the cross is the chip's ink at half its
+	// strength, and brightens to the whole ink.
 	ChipCrossInk   = theme.Foreground("chip.cross.ink", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	ChipCrossHover = theme.Foreground("chip.cross.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// ChipField colours a chip's field, the dim word before its label, such as the field a filter is on.
@@ -262,11 +262,11 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 }
 
 // crossInk is the cross's ink on a chip whose words are in ink: quiet at rest, and brightening as the pointer comes
-// over it.
+// over it or the keyboard's ring comes round it.
 func (c *Chip) crossInk(th *theme.Live, ink color.NRGBA) color.NRGBA {
 	rest := quietOr(ChipCrossInk, th, ink, 0.5)
 	hot := quietOr(ChipCrossHover, th, ink, 1)
-	return anim.Mix(anim.ColorCodec, rest, hot, min(max(c.hover.Value(), 0), 1))
+	return anim.Mix(anim.ColorCodec, rest, hot, min(max(c.hover.Value(), c.ring.Value(), 0), 1))
 }
 
 // paintKeys draws the chip as keys on a keyboard, then the cross after them on a soft round that warms under the pointer.

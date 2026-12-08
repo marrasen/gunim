@@ -125,3 +125,68 @@ func TestAFieldsKeyHintTakesTheKeycapTokens(t *testing.T) {
 		t.Fatalf("the hint drew %v, want one keycap 16 tall", l.caps)
 	}
 }
+
+// textClip returns the right edge of the clip the field with the key hint draws its text in, in the window's space:
+// the first clipping layer of whole opacity after the keycaps, as the field draws the hint before its text.
+func textClip(ops []paint.Op, th theme.Theme) (float32, bool) {
+	radius := PaletteKeyRadius.Get(theme.NewLive(th))
+	seen := false
+	for _, op := range ops {
+		switch op := op.(type) {
+		case *paint.RRectOp:
+			seen = seen || op.Inset[0].Spread > 0 && op.Radius == radius
+		case *paint.LayerOp:
+			if seen && op.Opts.Clip && op.Opts.Opacity == 1 {
+				return op.Transform.Apply(op.Opts.Bounds.Max).X, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// The placeholder never runs under the key hint: on every frame the hint shows, at zoom 1 and 1.5, the text's clip
+// ends left of the first keycap. The field takes the keyboard, so the hint fades out, then lets it go half way, so it
+// comes back.
+func TestAPlaceholderStaysClearOfTheKeyHintAsItFades(t *testing.T) {
+	th := Dark()
+	for _, zoom := range []float32{1, 1.5} {
+		f := NewTextField()
+		f.Placeholder, f.KeyHint = "Search shares and people everywhere", "Ctrl K"
+		other := NewTextField()
+		w, run := stageLook(t, &frame{child: Column(f, other), size: geom.Sz(260, 200)}, th, zoom)
+		run(2)
+		check := func(when string, frame int) {
+			t.Helper()
+			ops := w.Offscreen().Ops()
+			l := keyHintOf(ops, th)
+			if l.opacity <= 0 || len(l.caps) == 0 {
+				return
+			}
+			edge, ok := textClip(ops, th)
+			if !ok {
+				t.Fatalf("zoom %g, %s, frame %d: the field drew no clip for its text", zoom, when, frame)
+			}
+			if edge > l.caps[0].Min.X+1e-3 {
+				t.Fatalf("zoom %g, %s, frame %d: the text runs to %v, %v px into the key hint at %v, shown at %.2f",
+					zoom, when, frame, edge, edge-l.caps[0].Min.X, l.caps[0].Min.X, l.opacity)
+			}
+		}
+		check("at rest", 0)
+		click(w, f.size.W/2, f.size.H/2)
+		for i := range 40 {
+			run(1)
+			check("taking the keyboard", i)
+		}
+		click(w, f.size.W/2, f.size.H+f.size.H/2)
+		for i := range 40 {
+			if i == 3 {
+				click(w, f.size.W/2, f.size.H/2)
+			}
+			if i == 8 {
+				click(w, f.size.W/2, f.size.H+f.size.H/2)
+			}
+			run(1)
+			check("letting it go", i)
+		}
+	}
+}

@@ -243,3 +243,72 @@ func TestATooltipKeepsItsGapFromThePointer(t *testing.T) {
 		}
 	}
 }
+
+// In a contrast theme a chip's cross, its icon and its words stand out from the chip's fill: the cross and the icon
+// by 3:1 at rest, under the pointer and with the keyboard's ring, and the words by 4.5:1. A menu's icons stand out
+// from the menu by 3:1.
+func TestAChipsCrossAndIconsReadInAContrastTheme(t *testing.T) {
+	for name, th := range contrastThemes() {
+		live := theme.NewLive(th)
+		fill := ChipFill.Get(live)
+		chip := NewChip("", "Anna Berg")
+		chip.Icon = icon.User
+		w, run := stageLook(t, &frame{child: topRow(chip), size: geom.Sz(400, 40)}, th, 1)
+		run(2)
+		check := func(when string) {
+			t.Helper()
+			ops := w.Offscreen().Ops()
+			for _, ic := range []*icon.Icon{icon.X, icon.User} {
+				m := iconMask(t, ops, ic)
+				if m == nil {
+					t.Fatalf("%s, %s: the chip drew no %v", name, when, ic)
+				}
+				if r := ratio(onGround(m.Color, fill), fill); r < 3 {
+					t.Errorf("%s, %s: an icon in %v on the chip's %v is %.2f:1, want 3:1", name, when, m.Color, fill, r)
+				}
+			}
+			for _, op := range ops {
+				if tx, ok := op.(*paint.TextOp); ok {
+					if r := ratio(onGround(tx.Color, fill), fill); r < 4.5 {
+						t.Errorf("%s, %s: the words in %v on the chip's %v are %.2f:1, want 4.5:1", name, when, tx.Color, fill, r)
+					}
+				}
+			}
+		}
+		check("at rest")
+		w.Input(input.PointerMove{Pos: geom.Pt(chip.crossX, chip.size.H/2), Time: time.Now()})
+		run(60)
+		check("under the pointer")
+
+		m := NewMenu([]MenuItem{{Label: "Rename", Icon: icon.Pencil}})
+		mw, mrun := stageLook(t, &frame{child: topRow(m), size: geom.Sz(400, 200)}, th, 1)
+		mrun(30)
+		menu := MenuFill.Get(live)
+		if ic := iconMask(t, mw.Offscreen().Ops(), icon.Pencil); ic == nil {
+			t.Fatalf("%s: the menu drew no icon", name)
+		} else if r := ratio(onGround(ic.Color, menu), menu); r < 3 {
+			t.Errorf("%s: a menu icon in %v on %v is %.2f:1, want 3:1", name, ic.Color, menu, r)
+		}
+	}
+}
+
+// A chip with the keyboard brightens its cross as the pointer does, on every frame of the ring's arrival.
+func TestAChipsCrossBrightensWithTheKeyboard(t *testing.T) {
+	chip := NewChip("", "Anna Berg")
+	w, run := stageLook(t, &frame{child: topRow(chip), size: geom.Sz(400, 40)}, Dark(), 1)
+	run(2)
+	cross := func() color.NRGBA { return iconMask(t, w.Offscreen().Ops(), icon.X).Color }
+	rest := cross()
+	w.Input(input.KeyPress{Key: input.KeyTab})
+	was := rest.A
+	for f := range 60 {
+		run(1)
+		if a := cross().A; a < was {
+			t.Fatalf("frame %d: the cross dimmed from %d to %d as the ring came", f, was, a)
+		}
+		was = cross().A
+	}
+	if got := cross(); got != Ink.Default() {
+		t.Fatalf("with the keyboard the cross is %v, want the chip's whole ink %v", got, Ink.Default())
+	}
+}

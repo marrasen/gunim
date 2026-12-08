@@ -124,11 +124,13 @@ type TextField struct {
 	clearing bool
 	// hintOn runs from 0 to 1 as the key hint shows, hintKeys are its keys shaped, and hintW the room it takes with
 	// the gap before it, from the last layout: 0 while it is hidden or out of room. hintEnd is where its keys ended
-	// at the last layout that showed it, where it fades out.
+	// at the last layout that showed it, where it fades out. hintKept says the hint is fading out and keeps its room
+	// until it is gone, so the text never runs under it.
 	hintOn   *anim.Float
 	hintKeys keycaps
 	hintW    float32
 	hintEnd  float32
+	hintKept bool
 	// pressed, when set, runs from 0 to 1 as a widget built on the
 	// field is pressed, and tints it [FieldPressed]; caretless hides
 	// the caret meanwhile. A number field's drag sets them.
@@ -515,6 +517,9 @@ func (t *TextField) hintShows(focused bool) bool {
 	return t.KeyHint != "" && len(t.text) == 0 && len(t.preedit) == 0 && !focused
 }
 
+// hintHeld reports whether the key hint takes its room: while it fits and shows, and while it fades out.
+func (t *TextField) hintHeld() bool { return t.fits.hint || t.hintKept }
+
 // hintRoom is the room the key hint takes, with the gap before it.
 func (t *TextField) hintRoom(th *theme.Live) float32 {
 	keys := t.hintKeys.shape(keycapFace(th), t.KeyHint, PaletteKeySize.Get(th))
@@ -526,7 +531,7 @@ func (t *TextField) hintRoom(th *theme.Live) float32 {
 func (t *TextField) room(th *theme.Live) (lead, trail float32) {
 	pad, part := FieldPadding.Get(th), IconSize.Get(th)+IconGap.Get(th)
 	lead, trail = pad, pad+t.unitWidth(th)
-	if t.fits.hint {
+	if t.hintHeld() {
 		trail += t.hintRoom(th)
 	}
 	if t.fits.icon {
@@ -618,8 +623,10 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if t.fits.alert {
 		t.alertW = IconSize.Get(th) + IconGap.Get(th)
 	}
+	// A hint fading out keeps its room until it is gone.
+	t.hintKept = !t.fits.hint && t.KeyHint != "" && t.hintOn.Value() > hintGone
 	t.hintW = 0
-	if t.fits.hint {
+	if t.hintHeld() {
 		t.hintW = t.hintRoom(th)
 	}
 	if on := anim.OnOff(t.fits.hint); on != t.hintOn.Target() {
@@ -635,7 +642,7 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	// Aim the caret, the selection and the scroll. Each glides there.
 	run := t.run(th)
 	t.lead, t.trail = t.room(th)
-	if t.fits.hint {
+	if t.hintHeld() {
 		t.hintEnd = own.W - t.trail + t.unitW + t.hintW
 	}
 	switch {
@@ -726,6 +733,10 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		// The text keeps clear of the unit.
 		inner.Max.X = field.W - trail + 0.5
 	}
+	if t.hintW > 0 && t.hintOn.Value() > hintGone {
+		// The text keeps clear of the key hint while it shows, as the room after the text glides.
+		inner.Max.X = min(inner.Max.X, t.hintEnd-t.hintW+IconGap.Get(th)/2)
+	}
 	defer p.Layer(paint.LayerOpts{Bounds: inner, Opacity: 1, Clip: true})()
 
 	if len(t.text) == 0 && len(t.preedit) == 0 {
@@ -765,11 +776,14 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	}
 }
 
+// hintGone is how faint the key hint is when it counts as gone: it draws no more and lets its room go.
+const hintGone = 0.01
+
 // paintHint draws the key hint after the unit, fading with hintOn. It keeps its place as it fades out: the room it
 // leaves only goes once it is gone.
 func (t *TextField) paintHint(p *paint.Painter, th *theme.Live, field geom.Size) {
 	on := min(max(t.hintOn.Value(), 0), 1)
-	if on <= 0.01 || t.KeyHint == "" {
+	if on <= hintGone || t.KeyHint == "" {
 		return
 	}
 	keys := t.hintKeys.shape(keycapFace(th), t.KeyHint, PaletteKeySize.Get(th))

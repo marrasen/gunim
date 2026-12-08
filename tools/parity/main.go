@@ -89,9 +89,10 @@ func shootOne(ctx context.Context, a *gunim.App, path string, zoom float32, sett
 	if err := mount(w, func(_ *sharing, _ *gunim.UI, ok bool) { anchored <- ok }); err != nil {
 		return err
 	}
-	// Once the page is drawn, the tooltip moves over its button, and the pointer leaves the window. The X server's
-	// pointer rests at the screen's centre, inside a 2x window, where it would light what it is over and keep the
-	// page's scroll bar up. Parking it makes each shot start from no hover, whatever the shot before left.
+	// Once the page is drawn, the tooltip moves over its button, and the window hears that the pointer left it. The X
+	// server's pointer rests at the screen's centre, inside a 2x window, where it would light what it is over and keep
+	// the page's scroll bar up. The X pointer stays where it is; gunim's window takes it as outside, so each shot
+	// starts from no hover, whatever the shot before left.
 	if err := wait(ctx, settle/4); err != nil {
 		return err
 	}
