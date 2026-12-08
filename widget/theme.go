@@ -365,6 +365,7 @@ func Light() theme.Theme {
 		theme.Set(HistogramFill, color.NRGBA{R: 0x2a, G: 0x2e, B: 0x36, A: 0xff}),
 		theme.Set(Knob, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(KnobShadow, color.NRGBA{A: 0x40}),
+		theme.Set(ColorPickerKnobShadow, knobShadowIn(color.NRGBA{A: 0x40})),
 		theme.Set(FocusRadius, 8),
 		theme.Set(CheckRadius, 6),
 		theme.Set(ControlHeight, 32),
