@@ -61,6 +61,10 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
+	// which follow RowHover and Accent.
+	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
+	"tree.branch": true,
 	// The header's close button, the danger mark's tile, and a sheet's and a drawer's colours, which follow
 	// Placeholder, DialogDangerInk, DialogFill, DialogBorder, PanelFill, MenuBorder and the tab count's unless a
 	// theme sets them.
@@ -81,6 +85,8 @@ var bothThemes = map[string]bool{
 	"window.button.ink": true, "window.button.hot.ink": true, "window.button.pressed": true,
 	"window.close.pressed": true, "window.close.hot.ink": true, "titlebar.title.ink": true, "titlebar.rule": true,
 	"menubar.ink": true, "menubar.hot.ink": true, "menubar.rule": true,
+	// The row tokens, made from Ink, Accent and the focus ink unless a theme sets them.
+	"row.hover": true, "row.select": true, "row.select.idle": true, "row.cursor": true,
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
 	// badge, which follows ButtonDangerFill unless a theme sets it.
 	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,

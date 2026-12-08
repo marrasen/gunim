@@ -247,7 +247,7 @@ func newListingPage(b *browser, widths []float32) *listingPage {
 	g.OnDragEnd = func(e input.DragEnd, u *gunim.UI) gunim.Intent { return pg.b.dnd.dragEnded(e) }
 	pg.grid = g
 	pg.strip = widget.NewOverview(g)
-	pg.strip.Top = widget.GridHeaderHeight
+	pg.strip.Top = widget.TableHeaderHeight
 	pg.strip.Readout = pg.readout
 	pg.menu = pg.contextMenu(g, g.RowAt, g.SelectedRows)
 	pg.msg = widget.NewLabel("")
@@ -496,7 +496,7 @@ func (pg *listingPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	grid.Place(geom.Point{})
 	strip.Layout(gunim.Tight(geom.Sz(widget.OverviewWidth.Get(f.Theme), c.Max.H)))
 	strip.Place(geom.Pt(c.Max.W-sw, 0))
-	head := widget.GridHeaderHeight.Get(f.Theme)
+	head := widget.TableHeaderHeight.Get(f.Theme)
 	ms := msg.Layout(gunim.Loose(geom.Sz(max(0, c.Max.W-64), c.Max.H)))
 	msg.Place(geom.Pt((c.Max.W-ms.W)/2, head+max(24, (c.Max.H-head)/3-ms.H/2)))
 	bar.Layout(gunim.Tight(geom.Sz(c.Max.W, 2)))

@@ -52,12 +52,21 @@ func tint(c color.NRGBA) color.NRGBA {
 	return c
 }
 
+// hoverTint is c in half a tint, for a row's hover under the tint of its selection.
+func hoverTint(c color.NRGBA) color.NRGBA {
+	c.A = tintAlpha / 2
+	return c
+}
+
 // contrastGroups sorts the colours a contrast theme gives package widget's tokens by how they are drawn.
 type contrastGroups struct {
 	// solid are fills of the highlight that text or marks are drawn on, each with the ink for them.
 	solid []contrastPair
 	// tints are fills under the window's own text, in a tint of the highlight.
 	tints []theme.Token[color.NRGBA]
+	// hovers are the lights under the pointer of rows that also show a selection in a tint, in half that tint, so
+	// the selection reads above them.
+	hovers []theme.Token[color.NRGBA]
 	// marks are lines, edges and marks in the highlight, with nothing drawn on them.
 	marks []theme.Token[color.NRGBA]
 	// entries are the rest.
@@ -93,7 +102,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// Text, lines and status.
 		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
-			DialogBorder, PanelBorder, DividerInk, MenuBorder, FieldBorder, FieldBorderHover, FieldDisabledEdge,
+			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
@@ -117,7 +126,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
-		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill),
+		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill),
 		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
 		set(none, DialogDangerTint, DrawerCountFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
@@ -136,11 +145,12 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
-			BandFill, TileHover, TileSelected, TreeHover, TreeSelected, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
+			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
+			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo},
+		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor},
+			GridRule, BandEdge, TileCursor, RowCursor},
 		entries: entries,
 	}
 }
@@ -157,6 +167,9 @@ func Contrast(c gunim.ContrastColors) []theme.Entry {
 	}
 	for _, t := range g.tints {
 		out = append(out, theme.Set(t, tint(c.Highlight)))
+	}
+	for _, t := range g.hovers {
+		out = append(out, theme.Set(t, hoverTint(c.Highlight)))
 	}
 	for _, t := range g.marks {
 		out = append(out, theme.Set(t, c.Highlight))
