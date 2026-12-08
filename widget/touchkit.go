@@ -67,6 +67,7 @@ func Touch() []theme.Entry {
 		theme.Set(IconSize, 24),
 		theme.Set(IconGap, 8),
 		theme.Set(IconPadding, 12),
+		theme.Set(ToolbarButtonSize, 48),
 
 		theme.Set(FieldHeight, 48),
 		// A grey between the dark theme's and the light's, which edges a field at 3:1 or more on either.
