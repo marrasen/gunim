@@ -480,6 +480,9 @@ type Slider struct {
 	// Label names the slider for a screen reader, as the label beside it
 	// does on screen. A [SliderRow] names its slider by its own label.
 	Label string
+	// Format writes the value as a screen reader reads it and a [SliderRow] shows it, as "72%" or "-3.0 dB". Nil
+	// writes the number, with as many decimals as Snap has. A SliderRow's own Format comes first.
+	Format func(v float32) string
 	// Snap rounds the value to multiples of itself, counted from Min;
 	// zero leaves it free.
 	Snap float32
@@ -526,8 +529,9 @@ type Slider struct {
 	// at is the knob's place, 0 to 1 along the track.
 	at   *anim.Float
 	size geom.Size
-	// row is the label of the row the slider is in, which names it where Label is empty.
-	row string
+	// row is the row the slider is in, whose label names it where Label is empty, and whose readout is its value
+	// for a screen reader.
+	row *SliderRow
 	// tickRuns holds each tick's label, shaped, and tickShown how far each shows: 1 where it has room, and 0
 	// where it would touch a label kept before it. tickKeep and tickOrder are scratch room for choosing them.
 	tickRuns  []shapedText
@@ -617,6 +621,27 @@ func (s *Slider) frac() float32 {
 
 // set moves to v, the knob following with m, and tells the
 // application when the value changed.
+// format writes v as Format does, or with as many decimals as Snap has, or two.
+func (s *Slider) format(v float32) string {
+	if s.Format != nil {
+		return s.Format(v)
+	}
+	decimals := 2
+	if s.Snap > 0 {
+		decimals = max(0, int(math.Ceil(-math.Log10(float64(s.Snap))-1e-6)))
+	}
+	return strconv.FormatFloat(float64(v), 'f', decimals, 32)
+}
+
+// valueText is the value as a screen reader reads it: as the readout of the row the slider is in shows it, or as
+// format writes it.
+func (s *Slider) valueText() string {
+	if s.row != nil && s.row.Slider == s {
+		return s.row.format(s.value)
+	}
+	return s.format(s.value)
+}
+
 func (s *Slider) set(v float32, m anim.Motion, u *gunim.UI) {
 	v = s.clamp(v)
 	if v == s.value {

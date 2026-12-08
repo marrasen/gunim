@@ -151,6 +151,10 @@ type Info struct {
 	// away. A node's keyed parts have Keys apart. Zero names a part by
 	// its place among the node's parts.
 	Key uint64
+	// Leaf says the node and its Parts tell all it shows: the engine leaves the nodes inside it out of the tree, as a
+	// menu leaves out the avatars beside the names it reads. With RoleNone, the node and everything inside it say
+	// nothing, as a list whose rows the view round it reads its own way.
+	Leaf bool
 	// Active is the index of the part the node's focus is on, such as
 	// the highlighted item of an open menu, or -1 for none. The zero
 	// Info has none: it counts from 1, so set it to the index plus one.

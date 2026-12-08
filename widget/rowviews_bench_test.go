@@ -20,7 +20,7 @@ func benchTable(b *testing.B, n int) (*Table, *gunim.Window) {
 }
 
 // benchTree is a tree of n rows, mounted in an offscreen window.
-func benchTree(b *testing.B, n int) (*Tree, *gunim.Window) {
+func benchTree(b testing.TB, n int) (*Tree, *gunim.Window) {
 	t := NewTree()
 	t.Item = func(k Key) TreeItem { return TreeItem{Text: string(k), Depth: 1, Detail: "4 KB"} }
 	t.SetKeys(keys(n), nil)
@@ -29,7 +29,7 @@ func benchTree(b *testing.B, n int) (*Tree, *gunim.Window) {
 }
 
 // benchGrid is a data grid of n rows, mounted in an offscreen window.
-func benchGrid(b *testing.B, n int) (*DataGrid, *gunim.Window) {
+func benchGrid(b testing.TB, n int) (*DataGrid, *gunim.Window) {
 	g := NewDataGrid(GridColumn{Title: "Time", Width: 120}, GridColumn{Title: "Message"})
 	g.Multi = true
 	g.Row = func(i int) (GridRow, bool) {
@@ -94,4 +94,29 @@ func BenchmarkDataGrid100000Hover(b *testing.B) {
 func BenchmarkDataGrid100000Scroll(b *testing.B) {
 	_, w := benchGrid(b, 100_000)
 	scrollFrames(b, w)
+}
+
+// readFrames times scrollFrames with a screen reader listening, so each frame also builds the window's access tree.
+func readFrames(b *testing.B, w *gunim.Window) {
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 120)
+	if w.Offscreen().AccessTree() == nil {
+		b.Fatal("no access tree published")
+	}
+	scrollFrames(b, w)
+}
+
+func BenchmarkTable100000ScrollRead(b *testing.B) {
+	_, w := benchTable(b, 100_000)
+	readFrames(b, w)
+}
+
+func BenchmarkTree100000ScrollRead(b *testing.B) {
+	_, w := benchTree(b, 100_000)
+	readFrames(b, w)
+}
+
+func BenchmarkDataGrid100000ScrollRead(b *testing.B) {
+	_, w := benchGrid(b, 100_000)
+	readFrames(b, w)
 }

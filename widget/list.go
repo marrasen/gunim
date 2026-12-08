@@ -1078,6 +1078,8 @@ type row struct {
 	hot, on *anim.Float
 	state   RowState
 	told    bool
+	// bare says the row is no list item for a screen reader: the view round its list reads the rows.
+	bare bool
 }
 
 func newRow(key Key, child gunim.Node) *row {

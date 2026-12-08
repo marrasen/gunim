@@ -1,0 +1,322 @@
+package widget
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
+	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/theme"
+)
+
+// treeText is n and the nodes under it as indented lines of role and name, for a failure to show.
+func treeText(n *access.Node) string {
+	var b strings.Builder
+	dump(n, 0, &b)
+	return b.String()
+}
+
+// A menu item with an avatar as its lead reads once, as its label: the avatar says nothing of its own, on every
+// frame from the menu's first, as the leads are built.
+func TestAMenuReadsAnItemWithALeadOnce(t *testing.T) {
+	names := []string{"Anna Berg", "Erik Ek", "Sara Lind"}
+	items := make([]MenuItem, 0, len(names))
+	for _, name := range names {
+		a := NewAvatar(name)
+		a.Size = theme.Fixed[float32](20)
+		items = append(items, MenuItem{Label: name, Lead: a})
+	}
+	m := NewMenu(items)
+	w, run := stage(t, &frame{child: Column(m), size: geom.Sz(400, 300)})
+	w.Offscreen().ListenForAccess()
+	for i := range 30 {
+		run(1)
+		tree := w.Offscreen().AccessTree()
+		menu := find(tree.Root, access.RoleMenu, "")
+		if menu == nil {
+			t.Fatalf("frame %d: no menu in the tree:\n%s", i, treeText(tree.Root))
+		}
+		if imgs := findAll(tree.Root, access.RoleImage); len(imgs) != 0 {
+			t.Fatalf("frame %d: the leads read as %d images:\n%s", i, len(imgs), treeText(tree.Root))
+		}
+		for _, name := range names {
+			if n := len(named(tree.Root, name)); n != 1 {
+				t.Fatalf("frame %d: %q is read %d times, want once:\n%s", i, name, n, treeText(tree.Root))
+			}
+		}
+	}
+	if n := len(avatarRounds(w.Offscreen().Ops())); n != len(names) {
+		t.Fatalf("the menu draws %d avatars, want %d", n, len(names))
+	}
+}
+
+// named returns every node under n called name.
+func named(n *access.Node, name string) []*access.Node {
+	var out []*access.Node
+	if n.Name == name {
+		out = append(out, n)
+	}
+	for _, k := range n.Children {
+		out = append(out, named(k, name)...)
+	}
+	return out
+}
+
+// checkTableRows fails unless every node under table is its row of titles, a row in view with its cells, or a
+// cell, and each row reads selected as want says and focused only for the cursor's.
+func checkTableRows(t *testing.T, frame int, table *access.Node, selected func(name string) bool, cursor string) {
+	t.Helper()
+	if len(table.Children) < 2 {
+		t.Fatalf("frame %d: the table reads %d rows:\n%s", frame, len(table.Children), treeText(table))
+	}
+	for i, r := range table.Children {
+		if r.Role != access.RoleRow {
+			t.Fatalf("frame %d: the table holds a %s:\n%s", frame, r.Role, treeText(table))
+		}
+		for _, c := range r.Children {
+			if c.Role != access.RoleCell && c.Role != access.RoleColumnHeader || len(c.Children) != 0 {
+				t.Fatalf("frame %d: row %q holds a %s:\n%s", frame, r.Name, c.Role, treeText(table))
+			}
+		}
+		if i == 0 {
+			continue
+		}
+		if got := r.State.Has(access.StateSelected); got != selected(r.Name) {
+			t.Fatalf("frame %d: row %q reads selected %v", frame, r.Name, got)
+		}
+		if r.Focused != (r.Name == cursor) {
+			t.Fatalf("frame %d: row %q reads focused %v, the cursor is on %q", frame, r.Name, r.Focused, cursor)
+		}
+	}
+}
+
+// A table reads as its rows in view and nothing else: every row marked reads selected, the cursor's row has the
+// focus, and no list of its rows reads a second time, on every frame as it scrolls.
+func TestATableReadsItsMarkedRowsOnceWhileItScrolls(t *testing.T) {
+	w, tbl, _, run := newTableStage(t, 100)
+	tbl.SetMarked([]Key{"3", "5", "40"})
+	w.Offscreen().ListenForAccess()
+	run(1)
+	marked := map[string]bool{"row 3, 3 KB": true, "row 5, 5 KB": true, "row 40, 40 KB": true}
+	for i := range 60 {
+		if i < 30 {
+			w.Input(input.Scroll{Pos: geom.Pt(200, 200), Delta: geom.Pt(0, -40)})
+		}
+		run(1)
+		tree := w.Offscreen().AccessTree()
+		table := find(tree.Root, access.RoleTable, "")
+		if table == nil {
+			t.Fatalf("frame %d: no table", i)
+		}
+		if l := findAll(tree.Root, access.RoleList); len(l) != 0 {
+			t.Fatalf("frame %d: the table's rows read again as a list:\n%s", i, treeText(tree.Root))
+		}
+		checkTableRows(t, i, table, func(name string) bool { return marked[name] }, "row 0, 0 KB")
+	}
+	if tbl.list.Offset() <= 0 {
+		t.Fatal("the table never scrolled")
+	}
+}
+
+// A data grid with several rows selected reads each as selected, on every frame as it scrolls, and only the rows
+// in view.
+func TestADataGridReadsItsSelectedRowsWhileItScrolls(t *testing.T) {
+	g := NewDataGrid(GridColumn{Title: "Name", Width: 120}, GridColumn{Title: "Size"})
+	g.Multi = true
+	g.Row = func(i int) (GridRow, bool) {
+		return GridRow{Cells: [][]GridSpan{{{Text: "file" + strconv.Itoa(i)}}, {{Text: strconv.Itoa(i) + " KB"}}}}, true
+	}
+	g.SetRows(100_000, nil)
+	g.SetSelectedRows([][2]int{{2, 4}, {9, 10}}, 9, nil)
+	w, run := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
+	w.Offscreen().ListenForAccess()
+	run(1)
+	sel := func(name string) bool {
+		i, err := strconv.Atoi(strings.TrimPrefix(strings.Split(name, ",")[0], "file"))
+		return err == nil && (i >= 2 && i < 4 || i == 9)
+	}
+	for i := range 40 {
+		if i < 20 {
+			w.Input(input.Scroll{Pos: geom.Pt(200, 150), Delta: geom.Pt(0, -20)})
+		}
+		run(1)
+		table := find(w.Offscreen().AccessTree().Root, access.RoleTable, "")
+		if table == nil {
+			t.Fatalf("frame %d: no table", i)
+		}
+		if n := len(table.Children); n > 20 {
+			t.Fatalf("frame %d: the grid reads %d rows of 100 000, want those in view", i, n)
+		}
+		checkTableRows(t, i, table, sel, "")
+		if table.Description != "100000 rows" {
+			t.Fatalf("frame %d: the grid says %q, want how many rows it has", i, table.Description)
+		}
+	}
+	if g.top <= 0 {
+		t.Fatal("the grid never scrolled")
+	}
+}
+
+// A tree reads as a list of its rows in view, each an item with its text, and a screen reader follows the cursor
+// from row to row as the keys move it, on every frame.
+func TestATreeReadsItsRowsAsItemsAndFollowsTheCursor(t *testing.T) {
+	w, tr, run, _ := newTreeStage(t)
+	w.Offscreen().ListenForAccess()
+	run(1)
+	check := func(frame int) {
+		t.Helper()
+		tree := w.Offscreen().AccessTree()
+		lists := findAll(tree.Root, access.RoleList)
+		if len(lists) != 1 {
+			t.Fatalf("frame %d: %d lists, want the tree alone:\n%s", frame, len(lists), treeText(tree.Root))
+		}
+		cursor, _ := tr.Cursor()
+		for _, item := range lists[0].Children {
+			if item.Role != access.RoleListItem || item.Name == "" || len(item.Children) != 0 {
+				t.Fatalf("frame %d: the tree holds %s %q:\n%s", frame, item.Role, item.Name, treeText(lists[0]))
+			}
+			on := item.Name == string(cursor)
+			if item.Focused != on || item.State.Has(access.StateSelected) != on {
+				t.Fatalf("frame %d: row %q reads focused %v and selected %v, the cursor is on %q", frame, item.Name,
+					item.Focused, item.State.Has(access.StateSelected), cursor)
+			}
+		}
+		if f := tree.Focus; cursor != "" && (f == nil || f.Name != string(cursor)) {
+			t.Fatalf("frame %d: the focus is on %+v, the cursor on %q", frame, f, cursor)
+		}
+	}
+	for i, k := range []input.Key{input.KeyDown, input.KeyDown, input.KeyDown, input.KeyUp} {
+		w.Input(input.KeyPress{Key: k})
+		for j := range 6 {
+			run(1)
+			check(i*6 + j)
+		}
+	}
+	if c, _ := tr.Cursor(); c != "b" {
+		t.Fatalf("the keys left the cursor on %q, want b", c)
+	}
+}
+
+// A log reads as a list of its lines, each an item with its words.
+func TestALogReadsItsLinesAsItems(t *testing.T) {
+	v := NewLogView()
+	v.SetLines([]LogLine{{Lead: "09:00", Text: "started"}, {Text: "ready"}}, 2, nil)
+	w, run := stage(t, &frame{child: v, size: geom.Sz(400, 200)})
+	w.Offscreen().ListenForAccess()
+	run(3)
+	tree := w.Offscreen().AccessTree()
+	log := find(tree.Root, access.RoleList, "Log")
+	if log == nil || len(findAll(tree.Root, access.RoleList)) != 1 {
+		t.Fatalf("the log reads as:\n%s", treeText(tree.Root))
+	}
+	if len(log.Children) != 2 || log.Children[0].Role != access.RoleListItem || log.Children[0].Name != "09:00 started" ||
+		log.Children[1].Name != "ready" {
+		t.Fatalf("the log's lines read as:\n%s", treeText(log))
+	}
+}
+
+// A slider's value reads as its row's readout shows it, through the row's Format, the slider's own, or the
+// decimals of its Snap.
+func TestASliderReadsItsValueAsTheReadoutShowsIt(t *testing.T) {
+	pct := NewSlider(0, 1)
+	pct.SetValue(0.72, nil)
+	pctRow := NewSliderRow("Opacity", pct)
+	pctRow.Format = func(v float32) string { return strconv.Itoa(int(v*100+0.5)) + "%" }
+	db := NewSlider(-12, 12)
+	db.Format = func(v float32) string { return strconv.FormatFloat(float64(v), 'f', 1, 32) + " dB" }
+	db.SetValue(-3, nil)
+	dbRow := NewSliderRow("Gain", db)
+	snap := NewSlider(0, 10)
+	snap.Snap = 0.5
+	snap.SetValue(2.5, nil)
+	snapRow := NewSliderRow("Radius", snap)
+	alone := NewSlider(0, 100)
+	alone.Label, alone.Snap = "Volume", 1
+	alone.SetValue(40, nil)
+	w, run := stage(t, &frame{child: Column(pctRow, dbRow, snapRow, alone), size: geom.Sz(500, 400)})
+	w.Offscreen().ListenForAccess()
+	run(3)
+	root := w.Offscreen().AccessTree().Root
+	for _, want := range []struct{ name, value, readout string }{
+		{"Opacity", "72%", "72%"}, {"Gain", "-3.0 dB", "-3.0 dB"}, {"Radius", "2.5", "2.5"}, {"Volume", "40", ""},
+	} {
+		s := find(root, access.RoleSlider, want.name)
+		if s == nil || s.Value != want.value {
+			t.Fatalf("slider %s reads %+v, want the value %q", want.name, s, want.value)
+		}
+		if want.readout != "" && find(root, access.RoleLabel, want.readout) == nil {
+			t.Fatalf("no readout shows %q:\n%s", want.readout, treeText(root))
+		}
+	}
+}
+
+// Shift reads as a toggle in each of its states: off, on for one letter, and locked on, which is named apart.
+func TestAKeyboardTellsShiftsStatesApart(t *testing.T) {
+	k, f, w, g, run := keyboardStage(t)
+	g.ui.Focus(f)
+	run(60)
+	w.Offscreen().ListenForAccess()
+	shift := kbIndex(t, k, "", keyShift)
+	state := func() access.Info {
+		t.Helper()
+		run(1)
+		part := k.Access().Parts[shift]
+		node := find(w.Offscreen().AccessTree().Root, access.RoleButton, part.Name)
+		if node == nil || node.State != part.State {
+			t.Fatalf("the tree holds Shift as %+v, the keyboard says %+v", node, part)
+		}
+		return part
+	}
+	for i, want := range []struct {
+		name    string
+		checked bool
+	}{{"Shift", false}, {"Shift", true}, {"Caps lock", true}, {"Shift", false}} {
+		if i > 0 && !k.AccessAct(access.Request{Part: shift, Action: access.ActionPress}, g.ui) {
+			t.Fatalf("press %d on Shift was refused", i)
+		}
+		got := state()
+		if got.Name != want.name || !got.State.Has(access.StateCheckable) || got.State.Has(access.StateChecked) != want.checked {
+			t.Fatalf("after %d presses Shift reads %q, state %b; want %q, checkable, checked %v", i, got.Name, got.State,
+				want.name, want.checked)
+		}
+	}
+}
+
+// A screen reader hears a wait after a wrong PIN as it starts: an alert, its words still through the wait while
+// the description counts down, and gone once the wait is over.
+func TestAPinPadAlertsAsItsWaitStarts(t *testing.T) {
+	p, w, _, run := pinStage(t)
+	w.Offscreen().ListenForAccess()
+	p.OnCommit = func(_ []byte, u *gunim.UI) gunim.Intent { p.SetWaiting(2*time.Second, u); return nil }
+	for _, d := range []int{1, 2, 3, 4} {
+		tapKey(w, run, p, pinKey(d))
+	}
+	if alerts := findAll(w.Offscreen().AccessTree().Root, access.RoleAlert); len(alerts) != 0 {
+		t.Fatalf("before the wait the pad alerts %q", alerts[0].Name)
+	}
+	tapKey(w, run, p, pinEnter)
+	const words = "Wrong PIN. Try again in 2 s"
+	counted := map[string]bool{}
+	for i := 0; p.Waiting(); i++ {
+		alerts := findAll(w.Offscreen().AccessTree().Root, access.RoleAlert)
+		if len(alerts) != 1 || alerts[0].Name != words || alerts[0].Bounds.Empty() {
+			t.Fatalf("frame %d of the wait: alerts %+v, want one saying %q where the dots are", i, alerts, words)
+		}
+		counted[p.Access().Description] = true
+		run(1)
+		if i > 200 {
+			t.Fatal("the wait never ends")
+		}
+	}
+	if !counted["Wrong PIN. Try again in 1 s"] || !counted[words] {
+		t.Fatalf("the description said %v through the wait, want it to count down", counted)
+	}
+	run(1)
+	if alerts := findAll(w.Offscreen().AccessTree().Root, access.RoleAlert); len(alerts) != 0 {
+		t.Fatalf("after the wait the pad still alerts %q", alerts[0].Name)
+	}
+}

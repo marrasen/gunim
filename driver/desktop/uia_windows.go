@@ -397,8 +397,7 @@ func (uw *uiaWindow) diff(o, n *access.Node, root bool) {
 		was, is := expandState(o), expandState(n)
 		uw.raise(func() { uw.changed(id, propExpandCollapseState, intVariant(was), intVariant(is)) })
 	}
-	if !o.State.Has(access.StateSelected) && n.State.Has(access.StateSelected) &&
-		(n.Role == access.RoleTab || n.Role == access.RoleRow) {
+	if !o.State.Has(access.StateSelected) && n.State.Has(access.StateSelected) && selectable(n) {
 		uw.raise(func() { uw.event(id, eventElementSelected) })
 	}
 	if o.Name != n.Name && !root {
@@ -621,11 +620,16 @@ func (e *element) supports(k int) bool {
 	case ifRange:
 		return n.Range != nil
 	case ifSelectionItem:
-		return n.Role == access.RoleTab || n.Role == access.RoleRow || n.Role == access.RoleRadioButton
+		return selectable(n) || n.Role == access.RoleRadioButton
 	case ifExpandCollapse:
 		return n.State.Has(access.StateExpandable)
 	}
 	return false
+}
+
+// selectable reports whether n is one of several a view selects among: a tab, a table's row or a list's item.
+func selectable(n *access.Node) bool {
+	return n.Role == access.RoleTab || n.Role == access.RoleRow || n.Role == access.RoleListItem
 }
 
 func hasValue(n *access.Node) bool {

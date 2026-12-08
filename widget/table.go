@@ -224,6 +224,8 @@ func (t *Table) HeightFor(rows int, th *theme.Live) float32 {
 func NewTable(columns ...TableColumn) *Table {
 	t := &Table{Columns: columns, index: map[Key]int{}, marked: map[Key]bool{}, sorted: -1}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTableRow(t, k) })
+	// The table reads its rows itself, as parts.
+	t.list.voice = listSilent
 	t.list.Spacing = tableNoGap
 	t.header = &tableHeader{t: t}
 	return t
