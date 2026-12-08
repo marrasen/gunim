@@ -320,3 +320,98 @@ func TestAPinPadAlertsAsItsWaitStarts(t *testing.T) {
 		t.Fatalf("after the wait the pad still alerts %q", alerts[0].Name)
 	}
 }
+
+// focused returns every node under n that has the focus.
+func focused(n *access.Node) []*access.Node {
+	var out []*access.Node
+	if n.Focused {
+		out = append(out, n)
+	}
+	for _, k := range n.Children {
+		out = append(out, focused(k)...)
+	}
+	return out
+}
+
+// A tree keeps the screen reader's focus as the cursor's row scrolls out of view and back: on every frame exactly
+// one node has it, the cursor's row while it shows, and else the tree itself.
+func TestATreeKeepsTheFocusAsItsCursorsRowScrollsAway(t *testing.T) {
+	tr, w := benchTree(t, 1000)
+	w.Offscreen().ListenForAccess()
+	w.Frame(time.Second / 60)
+	click(w, 100, 10)
+	w.Frame(time.Second / 60)
+	if c, ok := tr.Cursor(); !ok || c != "0" {
+		t.Fatalf("the click put the cursor on %q, want row 0", c)
+	}
+	away := 0
+	for i := range 160 {
+		dy := float32(-8)
+		if i >= 80 {
+			dy = 8
+		}
+		w.Input(input.Scroll{Pos: geom.Pt(100, 200), Delta: geom.Pt(0, dy)})
+		w.Frame(time.Second / 60)
+		tree := w.Offscreen().AccessTree()
+		got := focused(tree.Root)
+		if len(got) != 1 || tree.Focus != got[0] {
+			t.Fatalf("frame %d: %d nodes have the focus, the tree says %+v:\n%s", i, len(got), tree.Focus, treeText(tree.Root))
+		}
+		list := findAll(tree.Root, access.RoleList)[0]
+		row := find(list, access.RoleListItem, "0")
+		switch {
+		case row != nil && got[0] != row:
+			t.Fatalf("frame %d: row 0 shows, and the focus is on %s %q", i, got[0].Role, got[0].Name)
+		case row == nil && got[0] != list:
+			t.Fatalf("frame %d: row 0 is out of view, and the focus is on %s %q, want the tree", i, got[0].Role, got[0].Name)
+		case row == nil:
+			away++
+		}
+	}
+	if away == 0 {
+		t.Fatal("row 0 never left the view")
+	}
+}
+
+// A screen reader's select on a tree's row puts the cursor on it and opens nothing; a press activates it.
+func TestATreeRowSelectsWithoutOpening(t *testing.T) {
+	w, tr, run, apply := newTreeStage(t)
+	w.Offscreen().ListenForAccess()
+	run(1)
+	c := find(w.Offscreen().AccessTree().Root, access.RoleListItem, "c")
+	if c == nil {
+		t.Fatal("no row c")
+	}
+	w.Input(access.Request{ID: c.ID, Action: access.ActionSelect})
+	run(2)
+	if k, _ := tr.Cursor(); k != "c" {
+		t.Fatalf("a select left the cursor on %q, want c", k)
+	}
+	if got := apply(); len(got) != 0 {
+		t.Fatalf("a select activated %v", got)
+	}
+	a := find(w.Offscreen().AccessTree().Root, access.RoleListItem, "a")
+	w.Input(access.Request{ID: a.ID, Action: access.ActionPress})
+	run(2)
+	if got := apply(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("a press activated %v, want a", got)
+	}
+}
+
+// With no Format, a slider writes the decimals that show its Snap exactly, or, with none, a hundredth of its range.
+func TestASliderWritesTheDecimalsItsStepNeeds(t *testing.T) {
+	for _, c := range []struct {
+		lo, hi, snap, v float32
+		want            string
+	}{
+		{0, 1, 0.25, 0.75, "0.75"}, {0, 10, 0.5, 2.5, "2.5"}, {0, 100, 1, 40, "40"}, {0, 1, 0.1, 0.3, "0.3"},
+		{0, 0.01, 0, 0.005, "0.0050"}, {0, 1, 0, 0.72, "0.72"}, {0, 100, 0, 40, "40"}, {-12, 12, 0, -3, "-3.0"},
+	} {
+		s := NewSlider(c.lo, c.hi)
+		s.Snap = c.snap
+		s.SetValue(c.v, nil)
+		if got := s.Access().Value; got != c.want {
+			t.Errorf("a slider from %v to %v snapping to %v at %v reads %q, want %q", c.lo, c.hi, c.snap, c.v, got, c.want)
+		}
+	}
+}

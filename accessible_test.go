@@ -142,3 +142,24 @@ func TestALeafLeavesOutTheNodesInsideIt(t *testing.T) {
 		t.Fatalf("the node saying nothing handed up %+v, want Sara's image", sara)
 	}
 }
+
+// takes is a node that takes the keyboard and says info.
+type takes struct{ says }
+
+func (*takes) Focusable() bool { return true }
+
+// The focus on a node the tree leaves out, inside a leaf, is on the leaf, the nearest node round it in the tree.
+func TestTheFocusInsideALeafIsOnTheLeaf(t *testing.T) {
+	field := &takes{says{info: access.Info{Role: access.RoleTextField, Name: "Search"}}}
+	leaf := &says{info: access.Info{Role: access.RoleMenu, Name: "People", Leaf: true}, kids: []Node{field}}
+	w := newTestWindow()
+	w.ui.Insert(w.ui.Root(), leaf)
+	w.Offscreen().ListenForAccess()
+	run(w, 2)
+	w.ui.Focus(field)
+	run(w, 2)
+	tree := w.Offscreen().AccessTree()
+	if tree.Focus == nil || tree.Focus.Name != "People" || !tree.Focus.Focused {
+		t.Fatalf("the focus is on %+v, want the menu round the field", tree.Focus)
+	}
+}

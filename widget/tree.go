@@ -557,7 +557,7 @@ func (r *treeRow) tipText() string {
 func (r *treeRow) Access() access.Info {
 	it := r.t.item(r.key)
 	info := access.Info{Role: access.RoleListItem, Name: it.Text, Description: fmt.Sprintf("level %d", it.Depth+1),
-		Actions: []string{access.ActionPress}}
+		Actions: treeRowActions}
 	if it.Branch {
 		info.State |= access.StateExpandable
 		if it.Open {
@@ -570,15 +570,21 @@ func (r *treeRow) Access() access.Info {
 	return info
 }
 
-// AccessAct implements [gunim.AccessActor]: a press activates the row.
+// treeRowActions are what a screen reader can ask of a tree's row: a press, which activates it as a click does, and
+// a select, which only puts the cursor on it.
+var treeRowActions = []string{access.ActionPress, access.ActionSelect}
+
+// AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it.
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
-	if req.Action != access.ActionPress {
+	if req.Action != access.ActionPress && req.Action != access.ActionSelect {
 		return false
 	}
 	if i, ok := r.t.index[r.key]; ok {
 		r.t.move(i, u)
 	}
-	r.t.activate(r.key, u)
+	if req.Action == access.ActionPress {
+		r.t.activate(r.key, u)
+	}
 	return true
 }
 

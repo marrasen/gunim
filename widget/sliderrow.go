@@ -150,7 +150,7 @@ type SliderRow struct {
 	Label  string
 	Slider *Slider
 	// Format writes the value for the readout, and for a screen reader, as "72%". Nil writes it as the slider's
-	// Format does, or with as many decimals as the slider's Snap has, or two.
+	// Format does, or with the decimals its Snap or its range takes.
 	Format func(v float32) string
 
 	labelText, value *Label

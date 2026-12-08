@@ -481,7 +481,8 @@ type Slider struct {
 	// does on screen. A [SliderRow] names its slider by its own label.
 	Label string
 	// Format writes the value as a screen reader reads it and a [SliderRow] shows it, as "72%" or "-3.0 dB". Nil
-	// writes the number, with as many decimals as Snap has. A SliderRow's own Format comes first.
+	// writes the number with the decimals that show a step of Snap exactly, or, with no Snap, a hundredth of the
+	// range. A SliderRow's own Format comes first.
 	Format func(v float32) string
 	// Snap rounds the value to multiples of itself, counted from Min;
 	// zero leaves it free.
@@ -619,18 +620,32 @@ func (s *Slider) frac() float32 {
 	return (s.value - s.Min) / (s.Max - s.Min)
 }
 
-// set moves to v, the knob following with m, and tells the
-// application when the value changed.
-// format writes v as Format does, or with as many decimals as Snap has, or two.
+// format writes v as Format does, or with the decimals that show a step of Snap exactly, as 0.25 needs two. With no
+// Snap, it shows a hundredth of the range: two decimals for a range of 1, none for 100, four for 0.01.
 func (s *Slider) format(v float32) string {
 	if s.Format != nil {
 		return s.Format(v)
 	}
-	decimals := 2
+	return strconv.FormatFloat(float64(v), 'f', s.decimals(), 32)
+}
+
+// decimals is how many decimals format writes: those Snap has, or those a hundredth of the range takes.
+func (s *Slider) decimals() int {
 	if s.Snap > 0 {
-		decimals = max(0, int(math.Ceil(-math.Log10(float64(s.Snap))-1e-6)))
+		step := float64(s.Snap)
+		for d := range 7 {
+			scaled := step * math.Pow10(d)
+			if math.Abs(scaled-math.Round(scaled)) < 1e-4*scaled {
+				return d
+			}
+		}
+		return 6
 	}
-	return strconv.FormatFloat(float64(v), 'f', decimals, 32)
+	span := math.Abs(float64(s.Max - s.Min))
+	if span == 0 || math.IsInf(span, 0) || math.IsNaN(span) {
+		return 2
+	}
+	return min(max(2-int(math.Floor(math.Log10(span)+1e-6)), 0), 6)
 }
 
 // valueText is the value as a screen reader reads it: as the readout of the row the slider is in shows it, or as
@@ -642,6 +657,8 @@ func (s *Slider) valueText() string {
 	return s.format(s.value)
 }
 
+// set moves to v, the knob following with m, and tells the
+// application when the value changed.
 func (s *Slider) set(v float32, m anim.Motion, u *gunim.UI) {
 	v = s.clamp(v)
 	if v == s.value {
