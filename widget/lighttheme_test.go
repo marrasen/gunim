@@ -52,6 +52,8 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
+	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
