@@ -292,6 +292,9 @@ Everything moves; nothing jumps once the user can see it.
   `Add` for each sample after it. A `Fill` on every tick steps the curve and never slides it.
 - **Arriving and leaving.** Implement `gunim.Transitioner` to animate in on `Entering` and out on `Exiting`; the
   engine keeps the node until it reports settled.
+- **Children can leave.** A child can remove itself, as a dialog does. Once it has left, the rest move up a place, and
+  `Children.At` past the end gives an empty child. A widget with fixed slots, as a `Drawer`'s main view and panel,
+  finds each child by its node with `Children.Of(n)`.
 - **A size that moves.** A widget whose springs change the size its `Layout` returns, as a `Fold` opening, implements
   `gunim.SizeMover` and says how far the last `Step` took it. What follows it in a `Row` or `Column` then moves with it
   on every frame. Without it they spring after it, a spring behind a spring, and lie over it on the way. A container

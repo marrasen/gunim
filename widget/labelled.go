@@ -20,6 +20,13 @@ var (
 	// above.
 	LabelledGap   = theme.Length("labelled.gap", 16)
 	LabelledUnder = theme.Length("labelled.under", 6)
+	// LabelledBody is the narrowest a [Labelled]'s control may be beside a
+	// lead of a set width ([Labelled.LeadWidth]). With less room, the lead
+	// stands above the control.
+	LabelledBody = theme.Length("labelled.body", 320)
+	// LabelledLead is the usual width for [Labelled.LeadWidth]: a settings
+	// section's title and what it is for, beside its choices.
+	LabelledLead = theme.Length("labelled.lead", 220)
 )
 
 // Labelled is a lead, as a setting's name and what it does, with its
@@ -27,7 +34,10 @@ var (
 // would leave the lead narrower than Room, it stands above its control
 // instead, the control at the start under it, so a name never breaks a
 // letter to a line. With Whole, it stands above as soon as it would not
-// fit beside on one line. Once laid out, it glides from the one layout to the
+// fit beside on one line. With LeadWidth, it is a section of a settings page
+// instead: the lead, as a title and what the part is for, is LeadWidth wide,
+// and the control, as a column of choices, takes the rest of the row,
+// both from its top. Once laid out, it glides from the one layout to the
 // other on [Quick] as its width crosses that mark, and what is under it
 // in a [Flex] moves with it. It takes no keys of its own.
 type Labelled struct {
@@ -41,6 +51,12 @@ type Labelled struct {
 	// soon as its own width does not fit beside it, as a code or a word
 	// that must not wrap, Room or not.
 	Whole bool
+	// LeadWidth, where set, is how wide the lead stands beside the control.
+	// The control then fills the rest of the row, and the whole width
+	// with the lead above it, both standing from the row's top, and
+	// Room is the narrowest the control may be beside the lead; unset,
+	// [LabelledBody].
+	LeadWidth theme.Token[float32]
 
 	lead, control gunim.Node
 	// stacked is how far the lead has gone to standing above the control,
@@ -103,6 +119,9 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			ctl = k
 		}
 	}
+	if l.LeadWidth.Key() != "" {
+		return l.layoutLead(c, th, lead, ctl, gap, below)
+	}
 	cs := ctl.Layout(gunim.Constraints{Max: c.Max})
 	w := c.Max.W
 	if w <= 0 {
@@ -134,6 +153,36 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	h := lerp(l.beside, l.above, t)
 	lead.Place(geom.Pt(0, lerp((l.beside-ls.H)/2, 0, t)))
 	ctl.Place(geom.Pt(lerp(w-cs.W, 0, t), lerp((l.beside-cs.H)/2, ls.H+below, t)))
+	return c.Constrain(geom.Sz(w, h))
+}
+
+// layoutLead lays out a Labelled with LeadWidth set: the lead LeadWidth wide and
+// the control taking the rest beside it, or both the whole width with
+// the lead above, both from the top. On the way, the widths glide as the
+// places do.
+func (l *Labelled) layoutLead(c gunim.Constraints, th *theme.Live, lead, ctl gunim.Child, gap, below float32) geom.Size {
+	w := c.Max.W
+	lw := l.LeadWidth.Get(th)
+	if w <= 0 {
+		// Unbounded: the control as wide as it would be, beside.
+		w = lw + gap + ctl.Layout(gunim.Constraints{}).W
+	}
+	stack := w-lw-gap < tok(l.Room, LabelledBody, th)
+	if l.laid {
+		l.stacked.Animate(anim.OnOff(stack), Quick.Get(th))
+	} else {
+		l.stacked.Jump(anim.OnOff(stack))
+	}
+	l.laid = true
+	t := clamp01(l.stacked.Value())
+	leadW := max(lerp(lw, w, t), 0)
+	ctlW := max(lerp(w-lw-gap, w, t), 0)
+	ls := lead.Layout(gunim.Constraints{Min: geom.Sz(leadW, 0), Max: geom.Sz(leadW, c.Max.H)})
+	cs := ctl.Layout(gunim.Constraints{Min: geom.Sz(ctlW, 0), Max: geom.Sz(ctlW, c.Max.H)})
+	l.beside, l.above = max(ls.H, cs.H), ls.H+below+cs.H
+	h := lerp(l.beside, l.above, t)
+	lead.Place(geom.Pt(0, 0))
+	ctl.Place(geom.Pt(lerp(lw+gap, 0, t), lerp(0, ls.H+below, t)))
 	return c.Constrain(geom.Sz(w, h))
 }
 
