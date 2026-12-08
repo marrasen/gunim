@@ -329,8 +329,9 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   `Overhang` says how far past each side it draws now, as a slider's knob at the end of a track that spans the
   slider. A point there reaches the node only where no neighbour's box lies, so a neighbour keeps its clicks. A clip
   round the node still cuts the part off, for paint and input alike.
-- **Labels along a scale never touch.** Where they have no room, keep the ends and drop the ones between that would
-  touch, in a set order, as a slider's tick labels do. One dropped hides at once; one coming back fades in.
+- **Labels along a scale never touch.** Where they have no room, show every second, fourth or eighth label from the
+  start, the fewest skipped that keep them apart, and the last, as a slider's tick labels do. The spacing stays even,
+  and more room only adds labels. One dropped hides at once; one coming back fades in.
 - **Text fits its room.** Cut a line with `cutRun` against the width `Paint` receives, so it ends in "…". Lay out
   longer text with `MaxLines` and an ellipsis. Give a tooltip the whole text when it is cut.
 - **Least width.** A node that wraps or shortens implements `widget.Shrinker` (`MinWidth`). `Row` and `Column` shrink

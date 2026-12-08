@@ -311,3 +311,92 @@ func TestADragFromTheOverhangSurvivesAResize(t *testing.T) {
 		t.Fatalf("let go over the knob's overhang: held %v, lit %v; want let go and lit", s.Held(), s.hover.Target())
 	}
 }
+
+// keptTicks returns the labels s shows, by their place in s.Ticks.
+func keptTicks(s *Slider) map[int]bool {
+	kept := map[int]bool{}
+	for i, k := range s.tickKeep {
+		if k {
+			kept[i] = true
+		}
+	}
+	return kept
+}
+
+// A slider in a Grid's Auto column is measured at one width and laid out at another. Its labels follow the width it
+// is laid out at: they arrive, and the window comes to rest.
+func TestTickLabelsInAnAutoColumnArriveAndRest(t *testing.T) {
+	s := NewSlider(0, 100)
+	s.Ticks = tickSets["tens"]
+	ref := NewSlider(0, 100)
+	ref.Ticks = tickSets["tens"]
+	words := NewLabel("Lock the screen after this long without a key or a touch")
+	w, run := stage(t, &frame{child: NewGrid([]Track{Auto()}, words, s), size: geom.Sz(800, 200)})
+	run(120)
+	if s.size.W <= FieldWidth.Default() {
+		t.Fatalf("the slider is %v wide, want the label's width, past the %v it is measured at", s.size.W,
+			FieldWidth.Default())
+	}
+	if !w.Still() {
+		t.Fatal("after 120 frames the window still moves")
+	}
+	checkTickLabels(t, w, s, true, "in an Auto column")
+	_, runRef := stage(t, &frame{child: ref, size: s.size})
+	runRef(2)
+	if got, want := keptTicks(s), keptTicks(ref); !reflect.DeepEqual(got, want) {
+		t.Fatalf("at %v px in an Auto column the labels %v show, want %v as at that width alone", s.size.W, got, want)
+	}
+	for i := range keptTicks(s) {
+		if v := s.tickShown[i].Value(); v != 1 {
+			t.Fatalf("the label %q is %v shown", s.Ticks[i].Label, v)
+		}
+	}
+}
+
+// A slider that widens a pixel a frame only adds labels, and one that narrows only takes them away. The labels shown,
+// but for the last, are evenly spaced along the ticks from Min.
+func TestAWiderSliderOnlyAddsTickLabels(t *testing.T) {
+	for name, ticks := range tickSets {
+		for _, scale := range []float32{1, 1.5} {
+			what := fmt.Sprintf("%s, text %v", name, scale)
+			s := NewSlider(0, 100)
+			s.Ticks = ticks
+			fr := &frame{child: NewThemed(s, theme.ScaleText(Dark(), scale)), size: geom.Sz(20, 90)}
+			w, run := stage(t, fr)
+			u := stageUI(t, w, run)
+			run(2)
+			for _, step := range []float32{1, -1} {
+				was := keptTicks(s)
+				for fr.size.W+step >= 20 && fr.size.W+step <= 560 {
+					fr.size.W += step
+					u.Invalidate()
+					run(1)
+					now := keptTicks(s)
+					grew, shrank := now, was
+					if step < 0 {
+						grew, shrank = was, now
+					}
+					for i := range shrank {
+						if !grew[i] {
+							t.Fatalf("%s: from %v to %v px the label %q went the wrong way", what, fr.size.W-step,
+								fr.size.W, s.Ticks[i].Label)
+						}
+					}
+					var places []int
+					for j, i := range s.tickOrder {
+						if now[i] && j != len(s.tickOrder)-1 {
+							places = append(places, j)
+						}
+					}
+					for k := 2; k < len(places); k++ {
+						if places[k]-places[k-1] != places[1]-places[0] {
+							t.Fatalf("%s: at %v px the labels show at %v along the ticks, unevenly", what, fr.size.W, places)
+						}
+					}
+					checkTickLabels(t, w, s, false, fmt.Sprintf("%s, %v px", what, fr.size.W))
+					was = now
+				}
+			}
+		}
+	}
+}

@@ -473,10 +473,11 @@ type Slider struct {
 	// tick's label, where it has one, under the slider's row, centred on the tick and kept inside the slider. A
 	// fader shows them to the right of its track. A tick outside the range is left out.
 	//
-	// Labels keep [SliderTickGap] apart. Where the slider is too short for them all, the labels at the ends show
-	// and the ones between show in order from Min while each keeps clear of the one before and of the last. The
-	// rest hide, and fade in again as the slider grows. Where even the two ends would touch, the one at Min shows
-	// alone.
+	// Labels keep [SliderTickGap] apart. Where the slider is too short for them all, every second label shows,
+	// counted from Min, or every fourth, eighth and so on: the fewest skipped that keep the labels shown apart. The
+	// label at Max shows too, and the one before it gives way where they would touch. Where even the labels at the
+	// two ends would touch, the one at Min shows alone. A label that loses its room hides at once, and one that
+	// gains it fades in, so a slider that widens only adds labels.
 	Ticks []SliderTick
 
 	value float32
@@ -690,10 +691,12 @@ func (s *Slider) tickSpan(i int, th *theme.Live) (lo, hi float32) {
 	return lo, lo + run.Advance
 }
 
-// thinTicks chooses the labels that show, from Layout, once tickRoom has shaped them: the label at each end, and
-// between them each in order from Min that keeps [SliderTickGap] clear of the label shown before it and of the
-// last. The rest hide at once, so no two labels touch on any frame, and fade in again once they have room. The first
-// layout, and a new set of ticks, shows its labels at once.
+// thinTicks chooses the labels that show, from Layout, once tickRoom has shaped them. In order along the track, it
+// shows every stride-th label from Min, and the last, for the least stride of 1, 2, 4 and on that keeps each label
+// shown [SliderTickGap] clear of the next; the label before the last gives way where those two would touch, and the
+// one at Min shows alone where it would touch the last. Each stride's labels hold the next stride's, so a wider
+// slider only adds labels. One that loses its room hides at once, so no two touch on any frame, and one that gains
+// it fades in. The first layout, and a new set of ticks, shows its labels at once.
 func (s *Slider) thinTicks(th *theme.Live, first bool) {
 	if len(s.tickShown) != len(s.Ticks) {
 		for _, sp := range s.tickShown {
@@ -718,21 +721,35 @@ func (s *Slider) thinTicks(th *theme.Live, first bool) {
 	s.tickOrder = order
 	gap := SliderTickGap.Get(th)
 	apart := func(a, b int) bool {
-		alo, ahi := s.tickSpan(a, th)
-		blo, bhi := s.tickSpan(b, th)
+		alo, ahi := s.tickSpan(order[a], th)
+		blo, bhi := s.tickSpan(order[b], th)
 		return ahi+gap <= blo || bhi+gap <= alo
 	}
-	if len(order) > 0 {
-		head, tail := order[0], order[len(order)-1]
-		s.tickKeep[head] = true
-		tailShows := tail != head && apart(head, tail)
-		if tailShows {
-			s.tickKeep[tail] = true
-		}
-		prev := head
-		for _, i := range order[1 : len(order)-1] {
-			if apart(prev, i) && (!tailShows || apart(i, tail)) {
-				s.tickKeep[i], prev = true, i
+	if n := len(order); n > 0 {
+		s.tickKeep[order[0]] = true
+		last := n - 1
+		if last > 0 && apart(0, last) {
+			for stride := 1; ; stride *= 2 {
+				// The labels on the stride before the last, each apart from the next.
+				end := (last - 1) / stride * stride
+				fits := true
+				for j := 0; j+stride <= end; j += stride {
+					if !apart(j, j+stride) {
+						fits = false
+						break
+					}
+				}
+				if !fits {
+					continue
+				}
+				for j := stride; j <= end; j += stride {
+					s.tickKeep[order[j]] = true
+				}
+				if end > 0 && !apart(end, last) {
+					s.tickKeep[order[end]] = false
+				}
+				s.tickKeep[order[last]] = true
+				break
 			}
 		}
 	}
@@ -870,21 +887,27 @@ func (s *Slider) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	first := !s.laid
 	s.follow(f.Theme)
 	ticks := s.tickRoom(f)
+	var size geom.Size
 	if s.Axis == Vertical {
 		h := c.Max.H
 		if h <= 0 {
 			h = FieldWidth.Get(f.Theme)
 		}
-		s.size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme)+ticks, h))
+		size = c.Constrain(geom.Sz(ControlHeight.Get(f.Theme)+ticks, h))
 	} else {
 		w := c.Max.W
 		if w <= 0 {
 			w = FieldWidth.Get(f.Theme)
 		}
-		s.size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)+ticks))
+		size = c.Constrain(geom.Sz(w, ControlHeight.Get(f.Theme)+ticks))
 	}
-	s.thinTicks(f.Theme, first)
-	return s.size
+	// A parent measuring the slider, as a Grid's Auto column does, asks its size alone: the labels follow the size
+	// the slider is laid out at.
+	if !f.Measuring() {
+		s.size = size
+		s.thinTicks(f.Theme, first)
+	}
+	return size
 }
 
 // Paint implements [gunim.Node].
