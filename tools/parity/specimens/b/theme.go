@@ -47,7 +47,6 @@ var (
 	raised    = theme.Color("specimen.raised", cRaised)
 	winFill   = theme.Color("specimen.win", cWin)
 	line      = theme.Color("specimen.line", cLine)
-	lineStr   = theme.Color("specimen.line.strong", cLineStrong)
 	zebra     = theme.Color("specimen.zebra", cZebra)
 	chipInfo  = theme.Color("specimen.chip.info", rgba(255, 255, 255, 0.06))
 	chipWarn  = theme.Color("specimen.chip.warn", rgba(229, 165, 75, 0.14))
@@ -107,9 +106,13 @@ func appTheme() theme.Theme {
 		// Histogram.
 		theme.Set(widget.HistogramFill, cField),
 		theme.Set(widget.HistogramHeight, 96),
-		theme.Set(widget.HistogramRed, cRed),
-		theme.Set(widget.HistogramGreen, cGreen),
-		theme.Set(widget.HistogramBlue, cAccent),
+		theme.Set(widget.HistogramRed, rgba(239, 91, 82, 0.55)),
+		theme.Set(widget.HistogramGreen, rgba(63, 191, 127, 0.55)),
+		theme.Set(widget.HistogramBlue, rgba(91, 140, 255, 0.6)),
+		theme.Set(widget.HistogramEdge, cLine),
+		theme.Set(widget.DropZoneFill, cPanel),
+		theme.Set(widget.DropZoneEdge, cLineStrong),
+		theme.Set(widget.ProgressFillDisabled, cInk3),
 
 		// Progress.
 		theme.Set(widget.ProgressTrack, rgba(255, 255, 255, 0.08)),

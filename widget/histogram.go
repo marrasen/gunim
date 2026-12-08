@@ -15,38 +15,78 @@ import (
 var (
 	HistogramFill   = theme.Color("histogram.fill", color.NRGBA{R: 0x12, G: 0x14, B: 0x19, A: 0xff})
 	HistogramHeight = theme.Length("histogram.height", 64)
-	// HistogramMotion carries the bars to new counts.
+	// HistogramRadius rounds the histogram's corners.
+	HistogramRadius = theme.Length("histogram.radius", 6)
+	// HistogramEdge is a ring inside the histogram's edge, HistogramEdgeWidth wide, under the channels. It is clear
+	// unless a theme sets it.
+	HistogramEdge      = theme.Color("histogram.edge", color.NRGBA{})
+	HistogramEdgeWidth = theme.Length("histogram.edge.width", 1)
+	// HistogramInset is the room round the channels: Top is the room over the tallest count, and Bottom lifts a
+	// count of zero off the floor.
+	HistogramInset = theme.Insets("histogram.inset", geom.Insets{Top: 8})
+	// HistogramMotion carries the channels to new counts, and the Empty node in and out.
 	HistogramMotion = theme.Spring("motion.histogram", anim.Spring{Response: 0.22, Damping: 1})
-	// HistogramRed, HistogramGreen and HistogramBlue are the channels' colours, as light: where two overlap they
-	// mix, and where all three do they are near white.
-	HistogramRed   = theme.Color("histogram.red", color.NRGBA{R: 0xf0, G: 0x5a, B: 0x5a, A: 0xff})
-	HistogramGreen = theme.Color("histogram.green", color.NRGBA{R: 0x5a, G: 0xdc, B: 0x78, A: 0xff})
-	HistogramBlue  = theme.Color("histogram.blue", color.NRGBA{R: 0x5a, G: 0x8c, B: 0xf0, A: 0xff})
+	// HistogramRed, HistogramGreen and HistogramBlue are the channels' colours. Each is added to what is under it,
+	// times its alpha, as light is: where two overlap they brighten toward the colour they make together, and each
+	// keeps its own hue where it shows alone.
+	HistogramRed   = theme.Color("histogram.red", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x8c})
+	HistogramGreen = theme.Color("histogram.green", color.NRGBA{R: 0x3f, G: 0xbf, B: 0x7f, A: 0x8c})
+	HistogramBlue  = theme.Color("histogram.blue", color.NRGBA{R: 0x5b, G: 0x8c, B: 0xff, A: 0x99})
+	// HistogramFoot is how much of a channel's colour shows at the floor, from 0 to 1: below 1 the channels fade
+	// toward their foot.
+	HistogramFoot = theme.Number("histogram.foot", 1)
+	// HistogramLine is the width of a line along each channel's top, in the channel's colour at full strength. Zero
+	// draws none.
+	HistogramLine = theme.Length("histogram.line.width", 0)
 )
 
+// histogramStep is how far apart the channels' points are, in logical pixels.
+const histogramStep = 3
+
 // Histogram shows how a picture's red, green and blue spread from dark
-// to light, as three overlapping areas that mix where they overlap, as a
-// photo editor shows it. The counts are scaled by their square root
-// against the tallest count away from the very ends, so a clipped
-// highlight or shadow does not flatten the rest. New counts morph in from
-// the last.
+// to light, as three overlapping areas that add up as light where they
+// overlap, as a photo editor shows it. The counts are scaled by their
+// square root against the tallest count away from the very ends, so a
+// clipped highlight or shadow does not flatten the rest.
+//
+// New counts morph in from the last, and the first rise from the floor.
+// Until it has counts, or after Clear, it shows its Empty node, which
+// fades out as counts arrive and back in as they go.
 type Histogram struct {
 	anim.Group
+	// Empty is shown, centred, while the histogram has no counts, such as an icon and "No photo". Nil shows the
+	// bare box.
+	Empty gunim.Node
+
 	from, to [3][256]float32
 	t        *anim.Float
-	empty    bool
+	// blank runs from 0, with counts, to 1, empty.
+	blank   *anim.Float
+	cleared bool
+	laid    bool
+	// area and line are the points of the channel being drawn, kept from frame to frame.
+	area []paint.AreaPoint
+	line []paint.RibbonPoint
 }
 
 // NewHistogram returns an empty histogram.
 func NewHistogram() *Histogram {
-	h := &Histogram{t: anim.NewFloat(1), empty: true}
-	h.Add(h.t)
+	h := &Histogram{t: anim.NewFloat(1), blank: anim.NewFloat(1), cleared: true}
+	h.Add(h.t, h.blank)
 	return h
 }
 
+// Children implements [gunim.Composite].
+func (h *Histogram) Children() []gunim.Node {
+	if h.Empty == nil {
+		return nil
+	}
+	return []gunim.Node{h.Empty}
+}
+
 // SetCounts shows counts of red, green and blue, 256 of each, from dark
-// to light; the bars glide to them. Call it from a view's update or patch
-// function.
+// to light; the channels glide to them. Call it from a view's update or
+// patch function.
 func (h *Histogram) SetCounts(counts [3][256]uint32, u *gunim.UI) {
 	var top uint32
 	for c := range counts {
@@ -62,19 +102,33 @@ func (h *Histogram) SetCounts(counts [3][256]uint32, u *gunim.UI) {
 			}
 		}
 	}
+	h.glide(next, false, u)
+}
+
+// Clear takes the counts away: the channels sink to the floor, and the
+// Empty node fades back in.
+func (h *Histogram) Clear(u *gunim.UI) { h.glide([3][256]float32{}, true, u) }
+
+// IsEmpty reports whether the histogram has no counts.
+func (h *Histogram) IsEmpty() bool { return h.cleared }
+
+// glide moves the channels to next, and the Empty node in or out for empty.
+func (h *Histogram) glide(next [3][256]float32, empty bool, u *gunim.UI) {
 	h.from = h.shown()
-	if h.empty {
-		// The first counts rise from the floor.
-		h.from = [3][256]float32{}
-		h.empty = false
-	}
 	h.to = next
+	h.cleared = empty
+	th := u.Theme()
 	h.t.Jump(0)
-	h.t.Animate(1, HistogramMotion.Get(u.Theme()))
+	h.t.Animate(1, HistogramMotion.Get(th))
+	if h.laid {
+		h.blank.Animate(anim.OnOff(empty), HistogramMotion.Get(th))
+	} else {
+		h.blank.Jump(anim.OnOff(empty))
+	}
 	u.Invalidate()
 }
 
-// shown returns the bars' heights now, 0 to 1.
+// shown returns the channels' heights now, 0 to 1.
 func (h *Histogram) shown() [3][256]float32 {
 	t := h.t.Value()
 	var out [3][256]float32
@@ -87,81 +141,86 @@ func (h *Histogram) shown() [3][256]float32 {
 }
 
 // Layout implements [gunim.Node]: as wide as it is given, and the
-// theme's [HistogramHeight] tall.
-func (h *Histogram) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+// theme's [HistogramHeight] tall, with the Empty node centred in it.
+func (h *Histogram) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	h.laid = true
 	w := c.Max.W
 	if w <= 0 {
 		w = FieldWidth.Get(f.Theme)
 	}
-	return c.Constrain(geom.Sz(w, HistogramHeight.Get(f.Theme)))
+	box := c.Constrain(geom.Sz(w, HistogramHeight.Get(f.Theme)))
+	if kids.Len() > 0 {
+		k := kids.At(0)
+		s := k.Layout(gunim.Loose(box))
+		k.Place(geom.Pt((box.W-s.W)/2, (box.H-s.H)/2))
+	}
+	return box
 }
 
-// Paint implements [gunim.Node]: a column a pixel wide per step across,
-// each in up to three layers, from where all three channels reach, to
-// where two do, to where one does.
-func (h *Histogram) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+// Paint implements [gunim.Node]: the box, each channel as one area
+// added over it, and the Empty node while there are no counts.
+func (h *Histogram) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	back := HistogramFill.Get(th)
-	p.RRect(geom.Rect{Max: box.Point()}, 6, paint.Solid(back))
-	if h.empty {
+	r := geom.Rect{Max: box.Point()}
+	radius := min(HistogramRadius.Get(th), box.W/2, box.H/2)
+	edged(p, r, radius, HistogramFill.Get(th), HistogramEdge.Get(th), HistogramEdgeWidth.Get(th))
+	if blank := min(max(h.blank.Value(), 0), 1); kids.Len() > 0 && blank > 0.001 {
+		if blank < 0.999 {
+			end := p.Layer(paint.LayerOpts{Bounds: r, Opacity: blank})
+			kids.At(0).Paint(p)
+			end()
+		} else {
+			kids.At(0).Paint(p)
+		}
+	}
+	bars := h.shown()
+	var tallest [3]float32
+	some := false
+	for c := range bars {
+		for _, v := range &bars[c] {
+			tallest[c] = max(tallest[c], v)
+		}
+		some = some || tallest[c] > 0.001
+	}
+	if !some {
 		return
 	}
-	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true, Radius: 6})()
-	bars := h.shown()
-	cols := max(1, int(box.W))
-	w := box.W / float32(cols)
-	top := box.H - 4
+	defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true, Radius: radius})()
+	defer p.Blend(paint.BlendAdd)()
+	in := HistogramInset.Get(th)
+	left, right := in.Left, box.W-in.Right
+	floor, room := box.H-in.Bottom, max(box.H-in.Bottom-in.Top, 0)
+	foot, lineW := min(max(HistogramFoot.Get(th), 0), 1), HistogramLine.Get(th)
+	// About a point each 3 px, each the tallest count of the bins it stands for.
+	n := max(2, int(math.Ceil(float64((right-left)/histogramStep)))+1)
 	inks := [3]color.NRGBA{HistogramRed.Get(th), HistogramGreen.Get(th), HistogramBlue.Get(th)}
-	for col := range cols {
-		// The tallest count among the bins this column covers.
-		lo, hi := col*256/cols, max(col*256/cols+1, (col+1)*256/cols)
-		var v [3]float32
-		for c := range v {
-			for i := lo; i < hi && i < 256; i++ {
-				v[c] = max(v[c], bars[c][i])
-			}
-		}
-		x := float32(col) * w
-		// From the floor up: where every channel still reaches, then the
-		// ones that reach higher, mixed as light.
-		order := [3]int{0, 1, 2}
-		for i := range 3 {
-			for j := i + 1; j < 3; j++ {
-				if v[order[j]] < v[order[i]] {
-					order[i], order[j] = order[j], order[i]
-				}
-			}
-		}
-		floor := float32(0)
-		for k, c := range order {
-			if v[c] <= floor {
-				continue
-			}
-			var mix [3]bool
-			for _, d := range order[k:] {
-				mix[d] = true
-			}
-			y0, y1 := box.H-floor*top, box.H-v[c]*top
-			p.RRect(geom.Rect{Min: geom.Pt(x, y1), Max: geom.Pt(x+w+0.5, y0)}, 0, paint.Solid(lightMix(back, inks, mix)))
-			floor = v[c]
-		}
-	}
-}
-
-// lightMix is the channels in mix, coloured inks, added as light over back, each at a little over half strength, as
-// screen blending gives them.
-func lightMix(back color.NRGBA, inks [3]color.NRGBA, mix [3]bool) color.NRGBA {
-	out := [3]float32{float32(back.R) / 255, float32(back.G) / 255, float32(back.B) / 255}
-	for c, on := range mix {
-		if !on {
+	for c, ink := range inks {
+		if tallest[c] <= 0.001 || ink.A == 0 {
 			continue
 		}
-		ink := inks[c]
-		in := [3]float32{float32(ink.R) / 255, float32(ink.G) / 255, float32(ink.B) / 255}
-		for i := range out {
-			screen := 1 - (1-out[i])*(1-in[i])
-			out[i] += (screen - out[i]) * 0.6
+		base := paint.Faded(ink, foot)
+		strong := ink
+		strong.A = 0xff
+		h.area, h.line = h.area[:0], h.line[:0]
+		for k := range n {
+			at := float32(k) / float32(n-1)
+			mid := at * 255
+			half := 255 / float32(n-1) / 2
+			lo, hi := max(0, int(math.Ceil(float64(mid-half)))), min(255, int(math.Floor(float64(mid+half))))
+			v := bars[c][min(255, int(mid+0.5))]
+			for i := lo; i <= hi; i++ {
+				v = max(v, bars[c][i])
+			}
+			x := left + (right-left)*at
+			top := geom.Pt(x, floor-v*room)
+			h.area = append(h.area, paint.AreaPoint{At: top, Base: geom.Pt(x, box.H), Color: ink, BaseColor: base})
+			if lineW > 0 {
+				h.line = append(h.line, paint.RibbonPoint{At: top, Width: lineW, Color: strong})
+			}
+		}
+		p.Area(h.area)
+		if lineW > 0 {
+			p.Ribbon(h.line)
 		}
 	}
-	return color.NRGBA{R: uint8(out[0]*255 + 0.5), G: uint8(out[1]*255 + 0.5), B: uint8(out[2]*255 + 0.5), A: 0xff}
 }
