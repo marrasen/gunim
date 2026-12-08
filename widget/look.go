@@ -119,7 +119,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
-		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk, PinDeleteInk),
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk, PinDeleteInk,
+			ButtonIconInk, ButtonIconHover),
+		// An active button's words sit on a tint of the highlight, and take the window text on it.
+		set(c.WindowText, ButtonActiveInk),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge, PinKeyEdge),
@@ -156,10 +159,11 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
-			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed},
+			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed,
+			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo},
+			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo, ButtonActiveEdge},
 		entries: entries,
 	}
 }

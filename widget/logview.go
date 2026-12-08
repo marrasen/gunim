@@ -68,6 +68,8 @@ type LogView struct {
 func NewLogView() *LogView {
 	v := &LogView{lines: map[Key]LogLine{}}
 	v.list = NewVirtualList(func(k Key) gunim.Node { return &logRow{v: v, key: k} })
+	// Each line reads as an item of the log.
+	v.list.voice = listThrough
 	v.list.StickToEnd = true
 	v.list.Spacing = noSpacing
 	return v
@@ -174,12 +176,12 @@ func (r *logRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	run.PaintFaded(p, geom.Pt(x, box.H/2-run.Height()/2), ink, max(box.W-x, 0), TextFade.Get(th))
 }
 
-// Access implements [gunim.Accessible]: the line's words.
+// Access implements [gunim.Accessible]: an item of the log, read as the line's words.
 func (r *logRow) Access() access.Info {
 	l := r.v.lines[r.key]
 	name := l.Text
 	if l.Lead != "" {
 		name = l.Lead + " " + l.Text
 	}
-	return access.Info{Role: access.RoleLabel, Name: name}
+	return access.Info{Role: access.RoleListItem, Name: name}
 }

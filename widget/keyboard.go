@@ -49,12 +49,15 @@ var (
 	// The names a screen reader gives the keys that type no letter, and the keyboard's own.
 	KeyboardName      = theme.Choice("keyboard.name", "Keyboard")
 	KeyboardShiftName = theme.Choice("keyboard.shift", "Shift")
-	KeyboardDelete    = theme.Choice("keyboard.delete", "Delete")
-	KeyboardEnter     = theme.Choice("keyboard.enter", "Enter")
-	KeyboardSpace     = theme.Choice("keyboard.space", "Space")
-	KeyboardHide      = theme.Choice("keyboard.hide", "Hide keyboard")
-	KeyboardSigns     = theme.Choice("keyboard.signs", "Digits and signs")
-	KeyboardLetters   = theme.Choice("keyboard.letters", "Letters")
+	// KeyboardCapsLockName is Shift's name while it is locked on, so a screen reader tells it from Shift on for one
+	// letter.
+	KeyboardCapsLockName = theme.Choice("keyboard.capslock", "Caps lock")
+	KeyboardDelete       = theme.Choice("keyboard.delete", "Delete")
+	KeyboardEnter        = theme.Choice("keyboard.enter", "Enter")
+	KeyboardSpace        = theme.Choice("keyboard.space", "Space")
+	KeyboardHide         = theme.Choice("keyboard.hide", "Hide keyboard")
+	KeyboardSigns        = theme.Choice("keyboard.signs", "Digits and signs")
+	KeyboardLetters      = theme.Choice("keyboard.letters", "Letters")
 	// KeyboardSignsLabel and KeyboardLettersLabel are what the keys that switch between the two pages show.
 	KeyboardSignsLabel   = theme.Choice("keyboard.signs.label", "123")
 	KeyboardLettersLabel = theme.Choice("keyboard.letters.label", "ABC")
@@ -439,8 +442,8 @@ func (k *Keyboard) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if k.names == nil {
 		k.names = map[string]string{}
 	}
-	for _, t := range []theme.Token[string]{KeyboardName, KeyboardShiftName, KeyboardDelete, KeyboardEnter, KeyboardSpace,
-		KeyboardHide, KeyboardSigns, KeyboardLetters} {
+	for _, t := range []theme.Token[string]{KeyboardName, KeyboardShiftName, KeyboardCapsLockName, KeyboardDelete,
+		KeyboardEnter, KeyboardSpace, KeyboardHide, KeyboardSigns, KeyboardLetters} {
 		k.names[t.Key()] = t.Get(th)
 	}
 	want := false
@@ -612,6 +615,9 @@ func (k *Keyboard) keyName(i int) string {
 	key := k.keys[i]
 	switch key.kind {
 	case keyShift:
+		if k.shift == shiftLocked {
+			return k.name(KeyboardCapsLockName)
+		}
 		return k.name(KeyboardShiftName)
 	case keyDelete:
 		return k.name(KeyboardDelete)
@@ -643,8 +649,12 @@ func (k *Keyboard) Access() access.Info {
 			break
 		}
 		part := access.Info{Role: access.RoleButton, Name: k.keyName(i), Bounds: r, Actions: []string{access.ActionPress}}
-		if k.keys[i].kind == keyShift && k.shift != shiftOff {
-			part.State = access.StateCheckable | access.StateChecked
+		if k.keys[i].kind == keyShift {
+			// A toggle in every state: pressed while on, and named Caps lock while locked on.
+			part.State = access.StateCheckable
+			if k.shift != shiftOff {
+				part.State |= access.StateChecked
+			}
 		}
 		info.Parts = append(info.Parts, part)
 	}

@@ -106,6 +106,8 @@ func NewTree() *Tree {
 	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0), focus: newRowFade(),
 		ring: newRowFade()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
+	// Each row reads as an item of the tree.
+	t.list.voice = listThrough
 	t.list.Spacing = treeNoGap
 	t.Add(t.lag, t.shown, t.focus.Float, t.ring.Float)
 	return t
@@ -550,11 +552,12 @@ func (r *treeRow) tipText() string {
 	return r.t.item(r.key).Text
 }
 
-// Access implements [gunim.Accessible]: the row's text, its level, and whether it opens, is open and is the cursor's.
+// Access implements [gunim.Accessible]: an item of the tree, read as the row's text, its level, and whether it opens,
+// is open and is the cursor's.
 func (r *treeRow) Access() access.Info {
 	it := r.t.item(r.key)
-	info := access.Info{Role: access.RoleLabel, Name: it.Text, Description: fmt.Sprintf("level %d", it.Depth+1),
-		Actions: []string{access.ActionPress}}
+	info := access.Info{Role: access.RoleListItem, Name: it.Text, Description: fmt.Sprintf("level %d", it.Depth+1),
+		Actions: treeRowActions}
 	if it.Branch {
 		info.State |= access.StateExpandable
 		if it.Open {
@@ -567,17 +570,32 @@ func (r *treeRow) Access() access.Info {
 	return info
 }
 
-// AccessAct implements [gunim.AccessActor]: a press activates the row.
+// treeRowActions are what a screen reader can ask of a tree's row: a press, which activates it as a click does, and
+// a select, which only puts the cursor on it.
+var treeRowActions = []string{access.ActionPress, access.ActionSelect}
+
+// AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it.
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
-	if req.Action != access.ActionPress {
+	if req.Action != access.ActionPress && req.Action != access.ActionSelect {
 		return false
 	}
 	if i, ok := r.t.index[r.key]; ok {
 		r.t.move(i, u)
 	}
-	r.t.activate(r.key, u)
+	if req.Action == access.ActionPress {
+		r.t.activate(r.key, u)
+	}
 	return true
 }
 
-// Access implements [gunim.Accessible].
+// Access implements [gunim.Accessible]: a list of the rows in view, each an item.
 func (t *Tree) Access() access.Info { return access.Info{Role: access.RoleList} }
+
+// AccessFocus implements [gunim.AccessFocusHolder]: while the tree has the keyboard, a screen reader hears the
+// cursor's row has it, and follows the row as the keys move the cursor.
+func (t *Tree) AccessFocus() gunim.Node {
+	if n, ok := t.list.Row(t.cursor); ok {
+		return n
+	}
+	return nil
+}

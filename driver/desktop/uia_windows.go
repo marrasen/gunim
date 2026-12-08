@@ -397,8 +397,7 @@ func (uw *uiaWindow) diff(o, n *access.Node, root bool) {
 		was, is := expandState(o), expandState(n)
 		uw.raise(func() { uw.changed(id, propExpandCollapseState, intVariant(was), intVariant(is)) })
 	}
-	if !o.State.Has(access.StateSelected) && n.State.Has(access.StateSelected) &&
-		(n.Role == access.RoleTab || n.Role == access.RoleRow) {
+	if !o.State.Has(access.StateSelected) && n.State.Has(access.StateSelected) && selectable(n) {
 		uw.raise(func() { uw.event(id, eventElementSelected) })
 	}
 	if o.Name != n.Name && !root {
@@ -621,11 +620,19 @@ func (e *element) supports(k int) bool {
 	case ifRange:
 		return n.Range != nil
 	case ifSelectionItem:
-		return n.Role == access.RoleTab || n.Role == access.RoleRow || n.Role == access.RoleRadioButton
+		return selectable(n) || n.Role == access.RoleRadioButton
 	case ifExpandCollapse:
 		return n.State.Has(access.StateExpandable)
 	}
 	return false
+}
+
+// selectable reports whether n is one of several a view selects among: a tab, a table's row, or a list's item that
+// offers ActionSelect, as a tree's row does. A list that selects nothing, as a log, has items with no selection to
+// read.
+func selectable(n *access.Node) bool {
+	return n.Role == access.RoleTab || n.Role == access.RoleRow ||
+		n.Role == access.RoleListItem && slices.Contains(n.Actions, access.ActionSelect)
 }
 
 func hasValue(n *access.Node) bool {
@@ -1186,13 +1193,19 @@ func tables() {
 			}),
 		)
 
-		// ISelectionItemProvider: choosing a tab.
-		selectTab := func(this uintptr) uintptr {
-			return elementAt(this, ifSelectionItem).request(access.Request{Action: access.ActionPress})
+		// ISelectionItemProvider: choosing a tab or a row, or moving a view's cursor to an item that offers
+		// ActionSelect.
+		selectItem := func(this uintptr) uintptr {
+			e := elementAt(this, ifSelectionItem)
+			action := access.ActionPress
+			if _, n := e.node(); n != nil && slices.Contains(n.Actions, access.ActionSelect) {
+				action = access.ActionSelect
+			}
+			return e.request(access.Request{Action: action})
 		}
 		add(ifSelectionItem,
-			selectTab,
-			selectTab,
+			selectItem,
+			selectItem,
 			func(this uintptr) uintptr { return hrInvalidOperation },
 			func(this, p uintptr) uintptr {
 				return withNode(this, ifSelectionItem, func(_ *element, n *access.Node) uintptr {

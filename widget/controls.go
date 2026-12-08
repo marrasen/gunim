@@ -480,6 +480,10 @@ type Slider struct {
 	// Label names the slider for a screen reader, as the label beside it
 	// does on screen. A [SliderRow] names its slider by its own label.
 	Label string
+	// Format writes the value as a screen reader reads it and a [SliderRow] shows it, as "72%" or "-3.0 dB". Nil
+	// writes the number with the decimals that show a step of Snap exactly, or, with no Snap, a hundredth of the
+	// range. A SliderRow's own Format comes first.
+	Format func(v float32) string
 	// Snap rounds the value to multiples of itself, counted from Min;
 	// zero leaves it free.
 	Snap float32
@@ -495,10 +499,15 @@ type Slider struct {
 	OnCommit func(v float32, u *gunim.UI) gunim.Intent
 	// Rest, with HasRest set, is the value the slider rests at, such as
 	// nought on a scale from -100 to 100: the fill runs from it to the
-	// knob, a small mark shows it on the track, and a double click glides
-	// back to it.
+	// knob, as FillFrom says, a small mark shows it on the track, and a
+	// double click glides back to it.
 	Rest    float32
 	HasRest bool
+	// FillFrom says where the fill starts on a slider with HasRest: at Rest,
+	// the zero value, for a value either side of it such as a pan or a gain,
+	// or at Min, for a level such as a volume, which reads empty at its rest
+	// with no fill. A slider without HasRest fills from Min.
+	FillFrom SliderFill
 	// Gradient colours the track along its length, from Min to Max, as a
 	// colour temperature runs from blue to amber; it takes the fill's
 	// place. Two colours or more.
@@ -526,8 +535,9 @@ type Slider struct {
 	// at is the knob's place, 0 to 1 along the track.
 	at   *anim.Float
 	size geom.Size
-	// row is the label of the row the slider is in, which names it where Label is empty.
-	row string
+	// row is the row the slider is in, whose label names it where Label is empty, and whose readout is its value
+	// for a screen reader.
+	row *SliderRow
 	// tickRuns holds each tick's label, shaped, and tickShown how far each shows: 1 where it has room, and 0
 	// where it would touch a label kept before it. tickKeep and tickOrder are scratch room for choosing them.
 	tickRuns  []shapedText
@@ -613,6 +623,43 @@ func (s *Slider) frac() float32 {
 		return 0
 	}
 	return (s.value - s.Min) / (s.Max - s.Min)
+}
+
+// format writes v as Format does, or with the decimals that show a step of Snap exactly, as 0.25 needs two. With no
+// Snap, it shows a hundredth of the range: two decimals for a range of 1, none for 100, four for 0.01.
+func (s *Slider) format(v float32) string {
+	if s.Format != nil {
+		return s.Format(v)
+	}
+	return strconv.FormatFloat(float64(v), 'f', s.decimals(), 32)
+}
+
+// decimals is how many decimals format writes: those Snap has, or those a hundredth of the range takes.
+func (s *Slider) decimals() int {
+	if s.Snap > 0 {
+		step := float64(s.Snap)
+		for d := range 7 {
+			scaled := step * math.Pow10(d)
+			if math.Abs(scaled-math.Round(scaled)) < 1e-4*scaled {
+				return d
+			}
+		}
+		return 6
+	}
+	span := math.Abs(float64(s.Max - s.Min))
+	if span == 0 || math.IsInf(span, 0) || math.IsNaN(span) {
+		return 2
+	}
+	return min(max(2-int(math.Floor(math.Log10(span)+1e-6)), 0), 6)
+}
+
+// valueText is the value as a screen reader reads it: as the readout of the row the slider is in shows it, or as
+// format writes it.
+func (s *Slider) valueText() string {
+	if s.row != nil && s.row.Slider == s {
+		return s.row.format(s.value)
+	}
+	return s.format(s.value)
 }
 
 // set moves to v, the knob following with m, and tells the
@@ -994,6 +1041,11 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 			g.Stops = append(g.Stops, paint.Stop{At: float32(i) / float32(len(s.Gradient)-1), Color: s.Gradient[i]})
 		}
 		p.RRect(whole.Inset(geom.Uniform(-0.5)), track/2+0.5, paint.Fill{Gradient: g})
+	case s.HasRest && s.FillFrom == SliderFillFromMin:
+		// The fill runs from Min to the knob, over the mark that shows rest.
+		p.RRect(whole, track/2, paint.Solid(SwitchOff.Get(th)))
+		s.paintRestMark(p, whole, track, th)
+		p.RRect(filled, track/2, paint.Solid(accent))
 	case s.HasRest:
 		// The fill runs from rest to the knob, and a mark shows rest.
 		p.RRect(whole, track/2, paint.Solid(SwitchOff.Get(th)))
@@ -1001,16 +1053,11 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		if s.Axis == Vertical {
 			y := whole.Max.Y + (whole.Min.Y-whole.Max.Y)*r
 			p.RRect(geom.Rect{Min: geom.Pt(whole.Min.X, min(y, centre.Y)), Max: geom.Pt(whole.Max.X, max(y, centre.Y))}, track/2, paint.Solid(accent))
-			if r > 0 && r < 1 {
-				p.RRect(geom.Rc(whole.Min.X-2, y-0.75, track+4, 1.5), 0.75, paint.Solid(SliderRestMark.Get(th)))
-			}
 		} else {
 			x := whole.Min.X + (whole.Max.X-whole.Min.X)*r
 			p.RRect(geom.Rect{Min: geom.Pt(min(x, centre.X), whole.Min.Y), Max: geom.Pt(max(x, centre.X), whole.Max.Y)}, track/2, paint.Solid(accent))
-			if r > 0 && r < 1 {
-				p.RRect(geom.Rc(x-0.75, whole.Min.Y-2, 1.5, track+4), 0.75, paint.Solid(SliderRestMark.Get(th)))
-			}
 		}
+		s.paintRestMark(p, whole, track, th)
 	default:
 		p.RRect(whole, track/2, paint.Solid(SwitchOff.Get(th)))
 		p.RRect(filled, track/2, paint.Solid(accent))
@@ -1031,6 +1078,32 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	s.paintRing(p, knob, d/2, th)
 	p.ShadowRRect(knob, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 3, Color: KnobShadow.Get(th)})
 }
+
+// paintRestMark draws the mark that shows Rest across the track whole, track thick, where rest lies between the ends.
+func (s *Slider) paintRestMark(p *paint.Painter, whole geom.Rect, track float32, th *theme.Live) {
+	r := s.fracOf(s.Rest)
+	if r <= 0 || r >= 1 {
+		return
+	}
+	if s.Axis == Vertical {
+		y := whole.Max.Y + (whole.Min.Y-whole.Max.Y)*r
+		p.RRect(geom.Rc(whole.Min.X-2, y-0.75, track+4, 1.5), 0.75, paint.Solid(SliderRestMark.Get(th)))
+		return
+	}
+	x := whole.Min.X + (whole.Max.X-whole.Min.X)*r
+	p.RRect(geom.Rc(x-0.75, whole.Min.Y-2, 1.5, track+4), 0.75, paint.Solid(SliderRestMark.Get(th)))
+}
+
+// SliderFill says where a [Slider]'s fill starts.
+type SliderFill uint8
+
+// The places a slider's fill starts.
+const (
+	// SliderFillFromRest starts the fill at the slider's Rest, where it has one, and else at Min.
+	SliderFillFromRest SliderFill = iota
+	// SliderFillFromMin starts the fill at Min.
+	SliderFillFromMin
+)
 
 // paintTicks draws the ticks along the track whole: a mark under the track at each tick between its ends, and the
 // labels thinTicks shows, in the room ticks beside the slider's row. A label sits centred on its tick, moved inside

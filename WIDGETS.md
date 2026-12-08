@@ -232,7 +232,10 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
-toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. Disabled
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. A button that
+shows an icon alone with no fill at rest rests in the quieter `button.icon.ink`, and its icon brightens to
+`button.icon.hover` under the pointer. A button that is on (`Active`) takes `button.active.ink`, and a plain one also
+a tint of the accent and an edge in it (`button.active`, `button.active.edge`). Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
 with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
@@ -384,6 +387,14 @@ empty.
 A view that stands labels beside its children, as `Form` does, implements `gunim.AccessNamer`, and each label is the name
 of the child beside it where that has none. A name that is only a hint, as a field's placeholder, sets
 `access.Info.Hint`, and gives way to the label too.
+
+Each thing reads once. A view that reads what it holds as parts, as `Menu` and `Table` do, sets `access.Info.Leaf`, so
+the nodes inside it, such as a menu item's avatar, say nothing again. A view that reads its rows through the rows' own
+nodes, as `Tree` does, gives its `VirtualList` the `listThrough` voice, and each row is an item of the view. A view
+with a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.AccessFocusHolder` for rows that
+are nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the
+others, as Shift's "Caps lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's
+wait, comes as a `RoleAlert` that appears.
 
 ## Tests
 

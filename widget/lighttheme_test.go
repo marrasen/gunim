@@ -30,6 +30,10 @@ var bothThemes = map[string]bool{
 	"chip.ink":       true, "chip.cross.hover": true,
 	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
 	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
+	// A button's icon inks, which follow its ink, and an active button's colours and the reset mark's backdrop,
+	// which follow Accent and Ink, unless a theme sets them.
+	"button.icon.ink": true, "button.icon.hover": true, "button.active.ink": true, "button.active": true,
+	"button.active.hover": true, "button.active.edge": true, "sliderrow.reset.hover": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
