@@ -235,7 +235,7 @@ func TestEveryClickOnARowIsSent(t *testing.T) {
 	g.OnClick = func(row int, u *gunim.UI) gunim.Intent { return gridClicked{row} }
 	g.rows = 10
 	w, run := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
-	y := GridHeaderHeight.Default() + GridRowHeight.Default()*2 + 5
+	y := TableHeaderHeight.Default() + GridRowHeight.Default()*2 + 5
 	click(w, 50, y)
 	run(1)
 	click(w, 50, y)
@@ -556,7 +556,7 @@ func TestAFitColumnFitsItsText(t *testing.T) {
 	run(120)
 	size, pad := GridTextSize.Default(), GridCellPadding.Default()
 	fits := func(s string) float32 {
-		title := Font.Default().Shape("Size", size).Advance + sortArrow + 2
+		title := MediumFont.Default().Shape("Size", TableHeaderSize.Default()).Advance + IconSize.Default()*sortScale + sortGap
 		return max(title, Font.Default().Shape(s, size).Advance) + 2*pad
 	}
 	if got, want := g.ColumnWidth(1), fits("12 KB"); math.Abs(float64(got-want)) > 0.5 {

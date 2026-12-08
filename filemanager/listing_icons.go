@@ -196,7 +196,7 @@ func (iv *iconView) rowRect(i int) (geom.Rect, bool) {
 		return geom.Rect{}, false
 	}
 	g := iv.pg.grid
-	head, rowH := widget.GridHeaderHeight.Get(iv.th), widget.GridRowHeight.Get(iv.th)
+	head, rowH := widget.TableHeaderHeight.Get(iv.th), widget.GridRowHeight.Get(iv.th)
 	y := head + float32(float64(i)-g.Top())*rowH
 	if y < head-rowH || y > iv.box.H {
 		return geom.Rect{}, false
