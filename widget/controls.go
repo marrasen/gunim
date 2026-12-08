@@ -999,7 +999,7 @@ func (s *Slider) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 			g.Stops = append(g.Stops, paint.Stop{At: float32(i) / float32(len(s.Gradient)-1), Color: s.Gradient[i]})
 		}
 		p.RRect(whole.Inset(geom.Uniform(-0.5)), track/2+0.5, paint.Fill{Gradient: g})
-	case s.HasRest && s.FillFrom == FillFromMin:
+	case s.HasRest && s.FillFrom == SliderFillFromMin:
 		// The fill runs from Min to the knob, over the mark that shows rest.
 		p.RRect(whole, track/2, paint.Solid(SwitchOff.Get(th)))
 		s.paintRestMark(p, whole, track, th)
@@ -1057,10 +1057,10 @@ type SliderFill uint8
 
 // The places a slider's fill starts.
 const (
-	// FillFromRest starts the fill at the slider's Rest, where it has one, and else at Min.
-	FillFromRest SliderFill = iota
-	// FillFromMin starts the fill at Min.
-	FillFromMin
+	// SliderFillFromRest starts the fill at the slider's Rest, where it has one, and else at Min.
+	SliderFillFromRest SliderFill = iota
+	// SliderFillFromMin starts the fill at Min.
+	SliderFillFromMin
 )
 
 // paintTicks draws the ticks along the track whole: a mark under the track at each tick between its ends, and the

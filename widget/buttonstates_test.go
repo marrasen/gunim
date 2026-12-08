@@ -100,10 +100,10 @@ func TestAToolbarIconBrightensUnderThePointerOnEveryFrame(t *testing.T) {
 			case 59:
 				nearInk(t, "under the pointer the icon", got, Ink.Get(th))
 			case 149:
-				nearInk(t, "on under the pointer in the light theme, the icon", got, Accent.Get(th))
+				nearInk(t, "on under the pointer in the light theme, the icon", got, new(activeInk).of(th))
 				nearInk(t, "on under the pointer, the fill", op.Fill.Solid, activeHover(th))
 			case 209:
-				nearInk(t, "on at rest, the icon", got, Accent.Get(th))
+				nearInk(t, "on at rest, the icon", got, new(activeInk).of(th))
 				nearInk(t, "on at rest, the fill", op.Fill.Solid, activeFill(th))
 			case 299:
 				nearInk(t, "back at rest in the light theme, the icon", got, fadedBy(Ink.Get(th), iconQuiet))
@@ -194,7 +194,7 @@ func TestAnActiveButtonIsTintedAndEdgedOnEveryFrame(t *testing.T) {
 				th := u.Theme()
 				nearInk(t, "on under the pointer, the fill", got.fill, activeHover(th))
 				nearInk(t, "on under the pointer, the edge", got.edge, activeEdge(th))
-				nearInk(t, "on under the pointer, the label", got.label, Accent.Get(th))
+				nearInk(t, "on under the pointer, the label", got.label, new(activeInk).of(th))
 			case 149:
 				nearInk(t, "on at rest, the fill", got.fill, fill)
 				nearInk(t, "on at rest, the edge", got.edge, edge)
@@ -286,5 +286,118 @@ func TestAChevronTakesItsOwnGap(t *testing.T) {
 	pad := ButtonPadding.Default()
 	if want := pad + chevron/2; abs32(c0-want) > 0.01 {
 		t.Errorf("the chevron's centre is %v from the end, want %v", c0, want)
+	}
+}
+
+// In a contrast theme whose button text is apart from its window text, a labelled button's icon and words stay one
+// colour, the button text, at rest and under the pointer.
+func TestALabelledButtonsIconKeepsItsWordsInkInAContrastTheme(t *testing.T) {
+	desert := desertContrast
+	desert.ButtonText = color.NRGBA{R: 0x00, G: 0x40, B: 0x00, A: 0xff}
+	th := ForLook(Light(), gunim.SystemLook{TextScale: 1, Contrast: &desert})
+	b := NewButton("Save")
+	b.Icon = icon.Check
+	w, run := stageLook(t, &frame{child: topRow(b), size: geom.Sz(400, 100)}, th, 1)
+	run(30)
+	look := func(what string) {
+		t.Helper()
+		ops := w.Offscreen().Ops()
+		var label color.NRGBA
+		for _, o := range ops {
+			if tx, ok := o.(*paint.TextOp); ok {
+				label = tx.Color
+			}
+		}
+		if ic := iconInkOf(t, ops, icon.Check); ic != desert.ButtonText || label != desert.ButtonText {
+			t.Errorf("%s, the icon is %v and the label %v, want both the button text %v", what, ic, label, desert.ButtonText)
+		}
+	}
+	look("at rest")
+	w.Input(input.PointerMove{Pos: geom.Pt(b.size.W/2, b.size.H/2)})
+	run(60)
+	look("under the pointer")
+}
+
+// The words on an Active button read at 4.5:1 or more on its fill, at rest and under the pointer, laid over the
+// window's, a card's, a toolbar's, a panel's and a dialog's fill, in the dark and the light theme and in an app's theme
+// whose accent alone reads too dimly there.
+func TestAnActiveButtonsWordsRead(t *testing.T) {
+	dim := Dark().With(theme.Set(Accent, color.NRGBA{R: 0x3a, G: 0x5f, B: 0xa0, A: 0xff}))
+	dim.Name = "dim accent"
+	for _, th := range []theme.Theme{Dark(), Light(), dim} {
+		b := NewButton("2 kinds")
+		b.Active = true
+		w, run := stageLook(t, &frame{child: topRow(b), size: geom.Sz(400, 100)}, th, 1)
+		run(60)
+		live := theme.NewLive(th)
+		label := func() color.NRGBA {
+			var got color.NRGBA
+			for _, o := range w.Offscreen().Ops() {
+				if tx, ok := o.(*paint.TextOp); ok {
+					got = tx.Color
+				}
+			}
+			return got
+		}
+		check := func(what string, tint color.NRGBA) {
+			t.Helper()
+			ink := label()
+			for _, g := range activeGrounds {
+				ground := g.In(th)
+				ground.A = 0xff
+				if r := ratio(onGround(ink, ground), onGround(tint, ground)); r < 4.5 {
+					t.Errorf("%s, %s on %s: the words %v read at %.2f:1, want 4.5:1", th.Name, what, g.Key(), ink, r)
+				}
+			}
+		}
+		check("at rest", activeFill(live))
+		w.Input(input.PointerMove{Pos: geom.Pt(b.size.W/2, b.size.H/2)})
+		run(60)
+		check("under the pointer", activeHover(live))
+	}
+}
+
+// An Active toolbar button deepens as it is pressed, on every frame, at zooms 1 and 1.5: its fill glides from the
+// active hover fill to the toolbar's press fill and back as it is let go, with no jump.
+func TestAnActiveToolbarButtonDeepensAsItIsPressed(t *testing.T) {
+	for _, zoom := range []float32{1, 1.5} {
+		b := NewIconButton(icon.Reply, "Reply")
+		b.Active = true
+		bar := NewToolbar(NewIconButton(icon.Smile, "React"), b)
+		w, run := stage(t, &frame{child: offAt(Column(bar)), size: geom.Sz(400, 200)})
+		w.Offscreen().SetZoom(zoom)
+		u := stageUI(t, w, run)
+		run(60)
+		scale := w.Offscreen().Scale()
+		th := u.Theme()
+		r, _ := u.Bounds(b)
+		mid := r.Center()
+		fill := func() color.NRGBA { return toolFill(t, w.Offscreen().Ops(), u, b, scale).Fill.Solid }
+		nearInk(t, "on at rest, the fill", fill(), activeFill(th))
+		was := fill()
+		for frame := range 150 {
+			switch frame {
+			case 0:
+				w.Input(input.PointerMove{Pos: mid})
+			case 30:
+				w.Input(input.PointerDown{Pos: mid, Button: input.ButtonPrimary, Clicks: 1})
+			case 90:
+				w.Input(input.PointerUp{Pos: mid, Button: input.ButtonPrimary})
+			}
+			run(1)
+			got := fill()
+			if d := apart(was, got); d > 0x30 {
+				t.Fatalf("zoom %v, frame %d: the fill jumps from %v to %v", zoom, frame, was, got)
+			}
+			was = got
+			switch frame {
+			case 29:
+				nearInk(t, "on under the pointer, the fill", got, activeHover(th))
+			case 89:
+				nearInk(t, "on and held, the fill", got, fieldColor(ToolbarButtonPress, th, toolPress))
+			case 149:
+				nearInk(t, "on and let go, the fill", got, activeHover(th))
+			}
+		}
 	}
 }

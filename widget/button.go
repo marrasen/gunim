@@ -109,6 +109,8 @@ type Button struct {
 	lines    laidText
 	wrapped  bool
 	maxLines int
+	// readableActive is the ink of the button on where the theme leaves [ButtonActiveInk] unset.
+	readableActive activeInk
 }
 
 // NewButton returns a button showing label.
@@ -374,9 +376,6 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	lit := max(b.hover.Value(), min(b.walked.Value(), 1))
 	hot := clamp01(max(lit, open))
 	fill := anim.Mix(anim.ColorCodec, restFill, hoverFill, hot)
-	if flat {
-		fill = anim.Mix(anim.ColorCodec, fill, fieldColor(ToolbarButtonPress, th, toolPress), clamp01(b.squash.Value()))
-	}
 	// on is how far the button shows as on. A plain button's fill and edge then turn to the active ones, a tint of
 	// the accent, so it reads as on at a glance: tinted is how far, faded with the kind as it changes.
 	on := clamp01(b.lit.Value())
@@ -385,6 +384,10 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		active := anim.Mix(anim.ColorCodec, fieldColor(ButtonActiveFill, th, activeFill),
 			fieldColor(ButtonActiveHover, th, activeHover), hot)
 		fill = anim.Mix(anim.ColorCodec, fill, active, tinted)
+	}
+	if flat {
+		// Pressed, a toolbar's button deepens, on or off.
+		fill = anim.Mix(anim.ColorCodec, fill, fieldColor(ToolbarButtonPress, th, toolPress), clamp01(b.squash.Value()))
 	}
 	// While its popup shows, the edge turns to the accent: the button's open look.
 	edge := mix(fromEdge, edgeTok)
@@ -426,8 +429,9 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	}
 	chevInk := ButtonChevron.GetOr(th, quiet)
 	iconInk := b.iconInk(th, inked, ghost, t, clamp01(max(hot, b.squash.Value())))
-	activeInk := colorOr(ButtonActiveInk, Accent, th)
 	if on > 0 {
+		activeInk := ButtonActiveInk.GetOr(th, b.readableActive.of(th))
+		chevInk = anim.Mix(anim.ColorCodec, chevInk, activeInk, on)
 		inked = anim.Mix(anim.ColorCodec, inked, activeInk, on)
 		iconInk = anim.Mix(anim.ColorCodec, iconInk, activeInk, on)
 	}
@@ -441,7 +445,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	if chev > 0 {
 		// The chevron keeps to the button's end, and the label and icon centre in the room before it.
 		c := geom.Pt(box.W-pad-chevron/2, box.H/2)
-		ink := anim.Mix(anim.ColorCodec, chevInk, activeInk, on)
+		ink := chevInk
 		// Drawn last, after the icon and the label.
 		defer func() {
 			defer p.Push(paint.Rotate(math.Pi*open, c))()
@@ -530,18 +534,20 @@ func (b *Button) chevronRoom(th *theme.Live) float32 {
 // the label's ink. A plain button that shows an icon alone and no fill at rest, as an [IconButton] or a toolbar's
 // button, rests in the quieter [ButtonIconInk]. Where the program sets the button's Ink, the icon keeps it at rest.
 func (b *Button) iconInk(th *theme.Live, inked color.NRGBA, ghost bool, t, hot float32) color.NRGBA {
-	// Another kind's icon keeps to its kind's colour: only a plain one takes the theme's own icon inks.
+	// Another kind's icon keeps to its kind's colour: only a plain one takes the theme's own icon inks. An icon at
+	// rest in the label's ink stays in it under the pointer, so the icon and the words stay one colour.
 	plain := kindPlain(b.was)*(1-t) + kindPlain(b.is)*t
 	rest, lit := inked, inked
+	quieted := false
 	switch {
 	case b.IconInk.Key() != "":
-		rest = b.IconInk.Get(th)
+		rest, quieted = b.IconInk.Get(th), true
 	case b.Ink.Key() != "":
 	case ghost && b.Label == "":
 		quiet := fadedBy(inked, iconQuiet)
-		rest = anim.Mix(anim.ColorCodec, quiet, ButtonIconInk.GetOr(th, quiet), plain)
+		rest, quieted = anim.Mix(anim.ColorCodec, quiet, ButtonIconInk.GetOr(th, quiet), plain), true
 	}
-	if b.Ink.Key() == "" && plain > 0 {
+	if quieted && plain > 0 {
 		lit = anim.Mix(anim.ColorCodec, inked, ButtonIconHover.GetOr(th, inked), plain)
 	}
 	if hot <= 0 {
@@ -556,6 +562,69 @@ func kindPlain(k ButtonKind) float32 {
 		return 1
 	}
 	return 0
+}
+
+// activeInk is the ink of an active button where the theme leaves [ButtonActiveInk] unset: [Accent], taken toward
+// [Ink] as little as reads at [readable] on the active fill and its hover, each laid over every ground a button
+// stands on. It is kept for the colours it was worked out from, and worked out again only as they change.
+type activeInk struct {
+	from [9]color.NRGBA
+	out  color.NRGBA
+	made bool
+}
+
+// activeGrounds are the grounds a button stands on, under its active fill.
+var activeGrounds = [5]theme.Token[color.NRGBA]{Background, CardFill, ToolbarFill, PanelFill, DialogFill}
+
+// of is the active ink in th.
+func (c *activeInk) of(th *theme.Live) color.NRGBA {
+	from := [9]color.NRGBA{Accent.Get(th), Ink.Get(th), fieldColor(ButtonActiveFill, th, activeFill),
+		fieldColor(ButtonActiveHover, th, activeHover)}
+	for i, g := range activeGrounds {
+		from[4+i] = g.Get(th)
+	}
+	if c.made && c.from == from {
+		return c.out
+	}
+	c.from, c.made = from, true
+	accent, ink, tints := from[0], from[1], from[2:4]
+	solid := ink
+	solid.A = 0xff
+	var under [10]float64
+	for i, g := range from[4:] {
+		g.A = 0xff
+		for k, tint := range tints {
+			under[2*i+k] = relLuminance(laidOver(tint, g, tint.A))
+		}
+	}
+	reads := func(t float32) bool {
+		at := anim.Mix(anim.ColorCodec, accent, solid, t)
+		at.A = 0xff
+		l := relLuminance(at)
+		for _, bg := range under {
+			if (max(l, bg)+0.05)/(min(l, bg)+0.05) < readable {
+				return false
+			}
+		}
+		return true
+	}
+	t := float32(0)
+	if !reads(0) {
+		lo, hi := float32(0), float32(1)
+		for range 12 {
+			if mid := (lo + hi) / 2; reads(mid) {
+				hi = mid
+			} else {
+				lo = mid
+			}
+		}
+		t = hi
+	}
+	out := anim.Mix(anim.ColorCodec, accent, solid, t)
+	// It fades with Ink through a theme switch, as the words do.
+	out.A = uint8(int(out.A) * int(ink.A) / 0xff)
+	c.out = out
+	return out
 }
 
 // activeFill, activeHover and activeEdge are an active button's fill, its fill under the pointer and its edge, made

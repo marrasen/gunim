@@ -115,7 +115,7 @@ func TestASliderRowsResetLightsABackdropOnEveryFrame(t *testing.T) {
 	}
 }
 
-// A slider with a rest and FillFrom set to FillFromMin fills from Min to its knob on every frame as it glides back to
+// A slider with a rest and FillFrom set to SliderFillFromMin fills from Min to its knob on every frame as it glides back to
 // rest, and shows rest's mark under the fill. With the zero FillFrom it fills from rest, and at rest shows no fill.
 func TestASliderFillsFromMinOrFromRest(t *testing.T) {
 	for _, zoom := range []float32{1, 1.5} {
@@ -145,7 +145,7 @@ func TestASliderFillsFromMinOrFromRest(t *testing.T) {
 		if fill == nil || abs32(fill.Rect.Max.X-knob.Rect.Center().X) > 0.01 || fill.Rect.Size().W > knob.Rect.Center().X/2 {
 			t.Fatalf("zoom %v: from rest, the fill is %v with the knob at %v", zoom, fill, knob.Rect.Center())
 		}
-		row.Slider.FillFrom = FillFromMin
+		row.Slider.FillFrom = SliderFillFromMin
 		u.Invalidate()
 		run(1)
 		start, _, _ := fills()
@@ -170,7 +170,7 @@ func TestASliderFillsFromMinOrFromRest(t *testing.T) {
 			t.Fatalf("zoom %v: the reset left the slider at %v, want 50", zoom, v)
 		}
 		// Back on the zero FillFrom at rest, the fill is gone to nothing.
-		row.Slider.FillFrom = FillFromRest
+		row.Slider.FillFrom = SliderFillFromRest
 		u.Invalidate()
 		run(1)
 		if fill, _, _ := fills(); fill != nil && fill.Rect.Size().W > 0.01 {

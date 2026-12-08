@@ -483,7 +483,7 @@ func sliderRowSpecimen() specimen {
 		return func() gunim.Node {
 			s := widget.NewSlider(0, 100)
 			// A volume fills from its start, with its default marked on the track.
-			s.Snap, s.HasRest, s.Rest, s.FillFrom = 1, true, 50, widget.FillFromMin
+			s.Snap, s.HasRest, s.Rest, s.FillFrom = 1, true, 50, widget.SliderFillFromMin
 			s.SetValue(v, nil)
 			r := widget.NewSliderRow("Volume", s)
 			r.Format = func(v float32) string { return fmt.Sprintf("%.0f%%", v) }
