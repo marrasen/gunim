@@ -360,3 +360,29 @@ func TestADialogGlidesInAndOutWithItsHeader(t *testing.T) {
 		}
 	}
 }
+
+// On a switch from the dark theme to the light, a dialog's shadows glide as a toast's do: part way through, each is
+// between its dark and its light value, and at the end it is the light one.
+func TestADialogsShadowsGlideOnAThemeSwitch(t *testing.T) {
+	live := theme.NewLive(Dark())
+	from, to := DialogShadows.Get(live), DialogShadows.Get(theme.NewLive(Light()))
+	live.Use(Light())
+	live.Step(16 * time.Millisecond)
+	live.Step(16 * time.Millisecond)
+	mid := DialogShadows.Get(live)
+	if len(mid) != 2 {
+		t.Fatalf("part way through the switch, the dialog casts %v", mid)
+	}
+	for i, sh := range mid {
+		lo, hi := min(from[i].Color.A, to[i].Color.A), max(from[i].Color.A, to[i].Color.A)
+		if sh.Color.A <= lo || sh.Color.A >= hi {
+			t.Fatalf("part way through the switch, shadow %d has alpha %d, want between %d and %d", i, sh.Color.A, lo, hi)
+		}
+	}
+	for range 200 {
+		live.Step(16 * time.Millisecond)
+	}
+	if got := DialogShadows.Get(live); !slices.Equal(got, to) {
+		t.Fatalf("after the switch, the dialog casts %v, want %v", got, to)
+	}
+}

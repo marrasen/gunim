@@ -125,11 +125,11 @@ var (
 	// DialogShadows are the shadows a dialog casts, the first on top, as CSS lists them: a tight one that sets
 	// the panel's edge off, and a wide soft one that lifts it off the page. A theme sets none for a flat look.
 	// Where a theme sets DialogShadow and leaves DialogShadows, a dialog casts these in DialogShadow's colour,
-	// each as much fainter as that colour is than its default.
-	DialogShadows = theme.Choice("dialog.shadows", []paint.Shadow{
+	// each as much fainter as that colour is than its default. They glide on a theme switch, as [ToastShadows] do.
+	DialogShadows = theme.Blended("dialog.shadows", []paint.Shadow{
 		{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x4d}},
 		{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x80}},
-	})
+	}, mixShadows)
 	Scrim = theme.Color("dialog.scrim", color.NRGBA{A: 0x66})
 	// DialogProblem colours what stands in the way of confirming a dialog.
 	DialogProblem = theme.Color("dialog.problem", color.NRGBA{R: 0xff, G: 0x8a, B: 0x80, A: 0xff})

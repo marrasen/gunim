@@ -65,6 +65,8 @@ var bothThemes = map[string]bool{
 	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
+	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
+	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
 	// The focus rings' inks, which follow Accent unless a theme sets them.
 	"focus.ink": true, "focus.group.ink": true,
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
