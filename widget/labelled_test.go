@@ -222,3 +222,48 @@ func TestLabelledLeadGrowsWithTheText(t *testing.T) {
 		t.Errorf("at text size 1.5 the body's room is %v, want %v", got, 1.5*LabelledBody.Default())
 	}
 }
+
+// A section that comes into sight on a narrow page, laid out in a row
+// that tries it at a page's full width before it shrinks it to the room
+// there is, stands stacked from its first frame, with no glide from
+// beside; and once still, it lets the window rest, the row's try at the
+// full width each frame moving nothing.
+func TestLabelledArrivesInTheLayoutItsWidthGives(t *testing.T) {
+	name := NewLabel("Where they reach it")
+	body := newSpot(10, 120)
+	l := NewLabelled(name, body)
+	l.LeadWidth = LabelledLead
+	col := Column(l)
+	col.Cross = CrossStretch
+	page := Row(NewSized(col, 980, 0))
+	page.Justify = JustifyStart
+	fr := &frame{child: page, size: geom.Sz(420, 600)}
+	w, run := stage(t, fr)
+	u := stageUI(t, w, run)
+	for i := range 30 {
+		if i > 0 {
+			run(1)
+		}
+		lead, _ := u.Bounds(name)
+		ctl, _ := u.Bounds(body)
+		if !l.Stacked() || ctl.Min.X != 0 || ctl.Min.Y < lead.Max.Y {
+			t.Fatalf("frame %d: stacked %v, the lead %v, the control %v, want the control under the lead from the first", i, l.Stacked(), lead, ctl)
+		}
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest, narrow")
+	}
+	// Wide in sight, it glides beside.
+	fr.size = geom.Sz(1100, 600)
+	u.Invalidate()
+	run(2)
+	ctl, _ := u.Bounds(body)
+	if ctl.Min.X <= 0 || ctl.Min.X >= LabelledLead.Get(u.Theme())+LabelledGap.Get(u.Theme()) {
+		t.Fatalf("two frames after going wide, the control at %v, want it on its way beside", ctl.Min.X)
+	}
+	run(60)
+	if l.Stacked() || !w.Still() {
+		t.Fatalf("wide and still: stacked %v, still %v", l.Stacked(), w.Still())
+	}
+}

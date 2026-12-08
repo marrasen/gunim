@@ -41,7 +41,9 @@ var (
 // and the control, as a column of choices, takes the rest of the row,
 // both from its top. Once laid out, it glides from the one layout to the
 // other on [Quick] as its width crosses that mark, and what is under it
-// in a [Flex] moves with it. It takes no keys of its own.
+// in a [Flex] moves with it. Laid out where it was not drawn the frame
+// before, as a page arriving or a fold opening, it takes the layout its
+// width gives at once, with no glide. It takes no keys of its own.
 type Labelled struct {
 	anim.Group
 	// Room is the narrowest the lead may be beside the control; unset,
@@ -65,9 +67,14 @@ type Labelled struct {
 
 	lead, control gunim.Node
 	// stacked is how far the lead has gone to standing above the control,
-	// from 0 to 1, and laid that it has been laid out.
+	// from 0 to 1, and drawn the number of the frame it was last drawn
+	// in, 0 for none yet. want is where the last layout has the lead
+	// go, and quick the motion it glides there on, from the theme as it
+	// was laid out.
 	stacked *anim.Float
-	laid    bool
+	drawn   uint64
+	want    bool
+	quick   anim.Motion
 	// beside and above are the heights of the two layouts at the last
 	// layout, and grew how far the last step took the height.
 	beside, above, grew float32
@@ -87,8 +94,12 @@ func (l *Labelled) Stacked() bool { return l.stacked.Target() > 0.5 }
 // Children implements [gunim.Composite].
 func (l *Labelled) Children() []gunim.Node { return []gunim.Node{l.lead, l.control} }
 
-// Step implements [gunim.Animator], and keeps how far the height moved.
+// Step implements [gunim.Animator]: it starts the glide the last layout
+// asked for, and keeps how far the height moved.
 func (l *Labelled) Step(dt time.Duration) bool {
+	if l.quick != nil && l.Stacked() != l.want {
+		l.stacked.Animate(anim.OnOff(l.want), l.quick)
+	}
 	was := l.stacked.Value()
 	moving := l.Group.Step(dt)
 	l.grew = (l.above - l.beside) * (l.stacked.Value() - was)
@@ -125,7 +136,7 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 	}
 	if l.LeadWidth.Key() != "" {
-		return l.layoutLead(c, th, lead, ctl, gap, below)
+		return l.layoutLead(c, f, lead, ctl, gap, below)
 	}
 	cs := ctl.Layout(gunim.Constraints{Max: c.Max})
 	w := c.Max.W
@@ -140,12 +151,7 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		need = lead.Layout(gunim.Constraints{}).W
 	}
 	stack := room < need
-	if l.laid {
-		l.stacked.Animate(anim.OnOff(stack), Quick.Get(th))
-	} else {
-		l.stacked.Jump(anim.OnOff(stack))
-	}
-	l.laid = true
+	l.goTo(stack, f)
 	t := clamp01(l.stacked.Value())
 	// The lead is set as wide as the layout it goes to gives it, so it
 	// never wraps narrower on the way; only the places glide.
@@ -165,7 +171,8 @@ func (l *Labelled) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 // the control taking the rest beside it, or both the whole width with
 // the lead above, both from the top. On the way, the widths glide as the
 // places do.
-func (l *Labelled) layoutLead(c gunim.Constraints, th *theme.Live, lead, ctl gunim.Child, gap, below float32) geom.Size {
+func (l *Labelled) layoutLead(c gunim.Constraints, f gunim.Frame, lead, ctl gunim.Child, gap, below float32) geom.Size {
+	th := f.Theme
 	w := c.Max.W
 	lw := l.LeadWidth.Get(th)
 	if w <= 0 {
@@ -176,12 +183,7 @@ func (l *Labelled) layoutLead(c gunim.Constraints, th *theme.Live, lead, ctl gun
 		w = lw + gap + ctl.Layout(gunim.Constraints{}).W
 	}
 	stack := w-lw-gap < tok(l.BodyRoom, LabelledBody, th)
-	if l.laid {
-		l.stacked.Animate(anim.OnOff(stack), Quick.Get(th))
-	} else {
-		l.stacked.Jump(anim.OnOff(stack))
-	}
-	l.laid = true
+	l.goTo(stack, f)
 	t := clamp01(l.stacked.Value())
 	leadW := max(lerp(lw, w, t), 0)
 	ctlW := max(lerp(w-lw-gap, w, t), 0)
@@ -194,8 +196,30 @@ func (l *Labelled) layoutLead(c gunim.Constraints, th *theme.Live, lead, ctl gun
 	return c.Constrain(geom.Sz(w, h))
 }
 
-// Paint implements [gunim.Node].
-func (l *Labelled) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+// goTo has the lead go to standing above the control, or beside it: a
+// glide on [Quick] where it was drawn the frame before, at once where it
+// was not, so it arrives in the layout its width gives. The glide starts
+// in the next frame's Step, from where the frame's last layout has it go:
+// a [Flex] lays a child out at its own width before it shrinks it to the
+// room there is, and that first layout says nothing of where it goes.
+// Measured, it leaves the glide be.
+func (l *Labelled) goTo(stack bool, f gunim.Frame) {
+	if f.Measuring() {
+		return
+	}
+	l.want, l.quick = stack, Quick.Get(f.Theme)
+	switch {
+	case l.drawn == 0 || l.drawn+1 < f.Number():
+		l.stacked.Jump(anim.OnOff(stack))
+	case l.Stacked() != stack:
+		// A frame to start the glide in.
+		f.RedrawAt(f.Now)
+	}
+}
+
+// Paint implements [gunim.Node], and keeps the frame it was drawn in.
+func (l *Labelled) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
+	l.drawn = max(f.Number(), 1)
 	for k := range kids.All {
 		k.Paint(p)
 	}

@@ -160,7 +160,9 @@ type SidePages struct {
 	// the bar over a page then names where Back goes, the list's Label,
 	// faint, rather than say the page's title a second time just above
 	// it; over a page called as the list is, as its head row's, it says
-	// nothing.
+	// nothing. The page going out fades before the next comes in
+	// ([Pages.InTurn]), so two titles in the same place never show over
+	// each other.
 	PageTitles bool
 
 	// OnSelect runs as the user picks a row, by a click, Enter or Space,
@@ -278,7 +280,9 @@ func (s *SidePages) Children() []gunim.Node { return []gunim.Node{s.side, s.line
 // page in the rest. Narrow, the list takes the whole width, and the page
 // under its bar stands to its right, out of sight, or over it as far as
 // it has slid in. Between the two, everything glides, and the keyboard
-// follows to what shows ([SidePages.keyboardFollows]).
+// follows to what shows ([SidePages.keyboardFollows]); the page is laid
+// out at once as wide as it goes, and slides, so its words never wrap
+// anew on the way.
 func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	full, h := c.Max.W, c.Max.H
@@ -323,7 +327,12 @@ func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	// Wide, then narrow, and the glide between.
 	wideX := w + 2*gap + line
 	listX, listW := lerp(0, -full*o, n), lerp(w, full, n)
-	pageX, pageW := lerp(wideX, full*(1-o), n), lerp(max(full-wideX, 0), full, n)
+	// The page is laid out as wide as the layout it goes to has it, and
+	// only its place glides, so its words never wrap anew on the way.
+	pageX, pageW := lerp(wideX, full*(1-o), n), max(full-wideX, 0)
+	if s.isNarrow {
+		pageW = full
+	}
 	topH := float32(0)
 	for k := range kids.All {
 		if k.Node() == s.top {
@@ -561,6 +570,7 @@ func (s *SidePages) Show(page gunim.Node, at Key, u *gunim.UI) {
 		}
 	}
 	s.shownAt = at
+	s.pages.InTurn = s.PageTitles
 	s.pages.Show(page, from, u)
 }
 

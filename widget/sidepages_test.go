@@ -714,3 +714,32 @@ func TestSidePagesARowLosingItsSubShrinksBack(t *testing.T) {
 		t.Fatal("still asking for frames at rest")
 	}
 }
+
+// With PageTitles, each page has its title in the same place, so a page
+// picked comes in only once the page before has faded: never both drawn
+// at once, their titles over each other.
+func TestSidePagesWithPageTitlesChangeInTurn(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	s.PageTitles = true
+	pages := map[Key]*spot{}
+	s.OnSelect = func(k Key, u *gunim.UI) gunim.Intent {
+		pages[k] = newSpot(400, 300)
+		s.Show(pages[k], k, u)
+		return nil
+	}
+	box := rowBox(t, s, u, "b")
+	click(w, box.Center().X, box.Center().Y)
+	both := 0
+	for range 60 {
+		run(1)
+		if len(s.pages.gone) > 0 && s.pages.gone[0].shown.Value() > pageGone && s.pages.cur.shown.Value() > pageGone {
+			both++
+		}
+	}
+	if !s.pages.InTurn || both > 0 {
+		t.Fatalf("in turn %v; both pages showing in %d frames", s.pages.InTurn, both)
+	}
+	if s.Page() != pages["b"] {
+		t.Fatal("the page picked is not shown")
+	}
+}
