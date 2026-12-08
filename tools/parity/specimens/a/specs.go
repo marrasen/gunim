@@ -11,6 +11,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
@@ -473,7 +474,21 @@ func keyboardSpecimen() specimen {
 
 // ---- ColorPicker --------------------------------------------------------------
 
-func picker() gunim.Node { return widget.NewColorPicker(cAccent) }
+// picker is a colour picker styled as the HTML's: an 18 px knob, 2 px of white round its colour, with a halo of
+// white at 14% under the pointer, a faint ring inside the square's and the strips' edges, and fields 32 tall.
+func picker() gunim.Node {
+	return scoped(widget.NewColorPicker(cAccent), "picker",
+		theme.Set(widget.FieldHeight, 32),
+		theme.Set(widget.ColorPickerGap, 11),
+		theme.Set(widget.ColorPickerRadius, 8),
+		theme.Set(widget.ColorPickerStrip, 12),
+		theme.Set(widget.ColorPickerKnob, 18),
+		theme.Set(widget.ColorPickerKnobInset, 2),
+		theme.Set(widget.ColorPickerKnobShadow, paint.Shadow{Offset: geom.Pt(0, 1), Blur: 4, Spread: 2, Color: rgba(0, 0, 0, 0.45)}),
+		theme.Set(widget.ColorPickerKnobHalo, rgba(255, 255, 255, 0.14)),
+		theme.Set(widget.ColorPickerEdge, rgba(255, 255, 255, 0.08)),
+	)
+}
 
 func colorSpecimen() specimen {
 	cells := grid([]cell{

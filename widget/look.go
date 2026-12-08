@@ -106,7 +106,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
-			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
+			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
 			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
@@ -116,7 +116,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
-		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk),
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge),
@@ -132,7 +132,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
 		set(none, DialogDangerTint, DrawerCountFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
-			theme.Set(DrawerShadow, paint.Shadow{})},
+			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
 		// A scroll bar's track is the window under the thumb.
 		set(none, ScrollbarTrack),
 		set(scrim, Scrim),
@@ -152,7 +152,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, GridMark},
+			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo},
 		entries: entries,
 	}
 }
