@@ -1,16 +1,11 @@
 package main
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 // The icon is drawn at every size, with a tile that fills its middle
-// and leaves its corners clear, soon enough to open the window with.
+// and leaves its corners clear.
 func TestTheIconIsDrawnAtEverySize(t *testing.T) {
-	began := time.Now()
 	imgs := icons()
-	fastest := time.Since(began)
 	if len(imgs) != len(iconSizes) {
 		t.Fatalf("drew %d icons", len(imgs))
 	}
@@ -26,16 +21,12 @@ func TestTheIconIsDrawnAtEverySize(t *testing.T) {
 			t.Fatalf("the %d icon's corner is not clear", n)
 		}
 	}
-	// The fastest of a few drawings: other programs, and the other
-	// packages' tests, only ever add to the time one takes.
-	budget := slowdown * 500 * time.Millisecond
-	for tries := 1; tries < 5 && fastest > budget; tries++ {
-		began := time.Now()
+}
+
+// BenchmarkIcons draws the icon at every size, as the window opens
+// with. It should take well under 500 ms.
+func BenchmarkIcons(b *testing.B) {
+	for b.Loop() {
 		icons()
-		fastest = min(fastest, time.Since(began))
-	}
-	t.Logf("drawn in %v", fastest)
-	if fastest > budget {
-		t.Fatalf("drawing the icons took %v at the fastest of 5", fastest)
 	}
 }

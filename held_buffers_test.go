@@ -45,6 +45,13 @@ func (d *readingDriver) NewWindow(o driver.Options) (driver.Window, error) {
 	return w, nil
 }
 
+// window returns the first window opened.
+func (d *readingDriver) window() *readingWindow {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.first
+}
+
 func (d *readingDriver) Monitors() []driver.Monitor { return nil }
 
 // readingWindow keeps each frame's ops for reads, one frame after another, then lets them go and shows the frame.
@@ -64,6 +71,13 @@ type readingWindow struct {
 }
 
 func (w *readingWindow) Released() <-chan struct{} { return w.released }
+
+// presents returns how many frames the window has been handed.
+func (w *readingWindow) presents() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.frames
+}
 
 func (w *readingWindow) Present(ops []paint.Op, damage []geom.Rect) error {
 	if len(ops) == 0 {
@@ -222,9 +236,17 @@ func TestAClockLetGoOwesNoFrame(t *testing.T) {
 		if err := c.Advance(short, 200*time.Millisecond); err == nil {
 			return errors.New("the Advance ran to its end")
 		}
+		dw := drv.window()
+		held := dw.presents()
 		a.Release()
-		// The wall clock's frames, each with the timer due.
-		time.Sleep(200 * time.Millisecond)
+		// The wall clock's frames, each with the timer due: three of them, however long a busy machine takes.
+		for dw.presents() < held+3 {
+			select {
+			case <-time.After(time.Millisecond):
+			case <-ctx.Done():
+				return fmt.Errorf("the wall clock drew %d frames in 30 s", dw.presents()-held)
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -233,9 +255,6 @@ func TestAClockLetGoOwesNoFrame(t *testing.T) {
 	dw := drv.first
 	dw.mu.Lock()
 	defer dw.mu.Unlock()
-	if dw.frames < 4 {
-		t.Fatalf("the window was handed %d frames, want those of the wall clock after the held ones", dw.frames)
-	}
 	if dw.clash != "" {
 		t.Fatal(dw.clash)
 	}
