@@ -158,8 +158,12 @@ func TestNumberFieldWritesDecimalsAndASuffix(t *testing.T) {
 	n := NewNumberField(20, 999)
 	n.Decimals, n.Suffix, n.Increment = 2, " BPM", 0.5
 	n.SetValue(128, nil)
-	if n.Text() != "128.00 BPM" {
+	// The suffix is written apart from the text, and a screen reader hears both.
+	if n.Text() != "128.00" {
 		t.Fatalf("the text reads %q", n.Text())
+	}
+	if v := n.Access().Value; v != "128.00 BPM" {
+		t.Fatalf("a screen reader hears %q", v)
 	}
 	// The suffix is not part of what is read back.
 	if v, ok := parseNumber("128.00 BPM"); !ok || v != 128 {
