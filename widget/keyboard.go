@@ -542,9 +542,13 @@ func (k *Keyboard) paintKey(p *paint.Painter, th *theme.Live, i int, r geom.Rect
 	case keyEnter:
 		rest, pressed, ink = ButtonPrimaryFill.Get(th), ButtonPrimaryHover.Get(th), ButtonPrimaryInk.Get(th)
 	case keyShift:
+		// On, Shift is turned over, and held it goes a step toward its own ink, as the other keys go toward
+		// theirs: its arrow keeps reading on it.
 		on := clamp01(k.shiftOn.Value())
-		rest = anim.Mix(anim.ColorCodec, rest, colorOr(KeyboardShiftFill, Ink, th), on)
-		ink = anim.Mix(anim.ColorCodec, ink, colorOr(KeyboardShiftInk, KeyboardFill, th), on)
+		fill, onInk := colorOr(KeyboardShiftFill, Ink, th), colorOr(KeyboardShiftInk, KeyboardFill, th)
+		rest = anim.Mix(anim.ColorCodec, rest, fill, on)
+		pressed = anim.Mix(anim.ColorCodec, pressed, anim.Mix(anim.ColorCodec, fill, onInk, keyPress), on)
+		ink = anim.Mix(anim.ColorCodec, ink, onInk, on)
 	case keyChar, keySpace, keyDelete, keyPage, keyHide:
 	}
 	p.RRectStroke(r, radius, paint.Solid(pressMix(rest, pressed, lit)),

@@ -389,7 +389,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
   scale 1.75. Spacing is on a grid of 8.
 - **Type.** Inter, built into the program, in four sizes only: `FigureSize` (40) for one big figure on a screen,
   `HeadingSize` (24) for titles, `TextSize` (17) for body text and `CaptionSize` (14) for captions. Titles and
-  figures are semibold (`BoldFont`), everything else regular.
+  figures are semibold (`BoldFont`). The words on controls are medium (`MediumFont`): a button's, a badge's, a
+  check box's and a switch's label, the chosen tab and a PIN's digits. Body text is regular.
 - **Contrast.** Text reads at 4.5:1 or more on what it sits on, a caption too (`CaptionInk`), and an edge that shows
   where a control is, a field's border or a key's, at 3:1 or more. `TestTheTouchKitMeetsItsContrast` checks the
   kit's own, in both themes.

@@ -314,7 +314,7 @@ func Light() theme.Theme {
 		theme.Set(ToastInfoInk, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(ToastSuccessInk, color.NRGBA{R: 0x1f, G: 0x8a, B: 0x4c, A: 0xff}),
 		theme.Set(ToastWarningInk, color.NRGBA{R: 0xb7, G: 0x79, B: 0x1f, A: 0xff}),
-		theme.Set(ToastErrorInk, color.NRGBA{R: 0xd0, G: 0x3a, B: 0x35, A: 0xff}),
+		theme.Set(ToastErrorInk, color.NRGBA{R: 0xcc, G: 0x38, B: 0x33, A: 0xff}),
 		theme.Set(ToolbarFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(ToolbarBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ToolbarShadow, color.NRGBA{A: 0x28}),

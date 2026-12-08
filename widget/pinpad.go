@@ -498,7 +498,10 @@ func (p *PinPad) paintKey(pt *paint.Painter, th *theme.Live, i int, r geom.Rect,
 		s := 1 - 2*ButtonSquash.Get(th)*lit
 		defer pt.Push(paint.Scale(s, r.Center()))()
 	}
-	edged(pt, r, radius, pressMix(rest, pressed, lit), edge, ButtonEdgeWidth.Get(th))
+	// A ghost key at rest draws nothing under its icon.
+	if fill := pressMix(rest, pressed, lit); fill.A > 0 || edge.A > 0 {
+		edged(pt, r, radius, fill, edge, ButtonEdgeWidth.Get(th))
+	}
 	if i == p.pressed || p.touch.shine.Value() > 0.01 && r.Contains(p.touch.at) {
 		p.paintGlow(pt, r, radius, th)
 	}

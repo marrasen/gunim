@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -124,9 +125,13 @@ func TestAPinPadKeyHeldGlidesWellApartOnEveryFrame(t *testing.T) {
 			u.UseTheme(quietKeys())
 			run(60)
 		}
-		// The delete key's icon is Ink at 70%.
+		// At rest the delete key records no fill, and its icon is Ink at 70%.
 		th := u.Theme()
 		r := pinKeyIn(t, u, p, pinDelete)
+		if op := keyFill(t, w.Offscreen().Ops(), r, scale); op != nil {
+			t.Errorf("zoom %v: at rest the delete key records a fill %v and an edge %v, want none",
+				zoom, op.Fill.Solid, op.Inset[0].Color)
+		}
 		var ink []color.NRGBA
 		for _, op := range w.Offscreen().Ops() {
 			if m, ok := op.(*paint.MaskOp); ok && r.Contains(m.Transform.Apply(m.Rect.Center())) {
@@ -153,6 +158,7 @@ func TestAPinPadSetsItsDigitsInItsOwnFace(t *testing.T) {
 		{"pinpad.key.font set", []theme.Entry{theme.Set(PinKeyFont, bold), theme.Set(ButtonFont, regular)},
 			theme.Token[*text.Face]{}, bold, regular},
 		{"Face set", []theme.Entry{theme.Set(PinKeyFont, bold)}, theme.Fixed(regular), regular, text.InterMedium()},
+		{"touch", Touch(), theme.Token[*text.Face]{}, text.InterMedium(), text.InterMedium()},
 	} {
 		p := NewPinPad(4, "Unlock")
 		p.Face = c.face
@@ -185,6 +191,23 @@ func TestAPinPadSetsItsDigitsInItsOwnFace(t *testing.T) {
 		if faces[digits] != 10 || faces[word] != 1 {
 			t.Errorf("%s: the faces drawn are %v, want 10 digits in face %d and the word in %d", c.what, faces, digits, word)
 		}
+	}
+}
+
+// Under the touch theme, the words of a wait are medium, as a design sets them at weight 500.
+func TestAPinPadsWaitIsMediumUnderTheTouchTheme(t *testing.T) {
+	p := NewPinPad(4, "Unlock")
+	p.SetWaiting(5*time.Second, nil)
+	th := theme.NewLive(Dark().With(Touch()...))
+	p.Layout(gunim.Tight(geom.Sz(304, 328)), gunim.Frame{Scale: 1, Theme: th}, gunim.Children{})
+	var faces []uint32
+	for _, op := range paintedIn(p, geom.Sz(304, 328), th) {
+		if r, ok := op.(*paint.TextOp); ok && len(r.Glyphs) > 0 && r.Transform.Apply(geom.Point{}).Y < PinDotRow.Get(th) {
+			faces = append(faces, r.Glyphs[0].Face)
+		}
+	}
+	if want := faceIndex(text.InterMedium()); len(faces) != 1 || faces[0] != want {
+		t.Fatalf("the wait's words are drawn in faces %v, want one run in face %d", faces, want)
 	}
 }
 
@@ -352,78 +375,105 @@ func shiftLook(t *testing.T, ops []paint.Op, r geom.Rect, scale float32) (fill, 
 	return fill, ink, bar
 }
 
-// Shift turned on fills on every frame, at zooms 1 and 1.5, from its rest fill to KeyboardShiftFill with its arrow
-// in KeyboardShiftInk: Ink and KeyboardFill where a theme leaves them, the key turned over. Pressed twice it locks,
-// and a bar KeyboardLock tall fades in under the arrow. Pressed again, it glides back.
+// Shift turned on fills on every frame, at zooms 1 and 1.5, in the dark, light and contrast themes, from its rest
+// fill to KeyboardShiftFill with its arrow in KeyboardShiftInk: Ink and KeyboardFill where a theme leaves them, the
+// key turned over. Pressed twice it locks, and a bar KeyboardLock tall fades in under the arrow. Held while it is
+// on, it goes a step toward its arrow's ink, and let go it glides off. On every frame Shift is not gliding between
+// on and off, its arrow reads on its fill at 4.5:1 or more.
 func TestShiftOnFillsTheKeyOnEveryFrame(t *testing.T) {
-	for _, zoom := range []float32{1, 1.5} {
-		k, w, u, run := keyboardUp(t, zoom, quietKeys().With(theme.Set(KeyboardLock, 3)))
-		w.TimeByFrames(true)
-		scale := w.Offscreen().Scale()
-		i := kbIndex(t, k, "", keyShift)
-		r := kbKeyIn(t, u, k, i)
-		mid := r.Center()
-		tap := func() {
-			w.Input(input.PointerDown{Pos: mid, Button: input.ButtonPrimary, Clicks: 1})
-			w.Input(input.PointerUp{Pos: mid, Button: input.ButtonPrimary})
-		}
-		th := u.Theme()
-		rest, on := KeyboardKeyFill.Get(th), colorOr(KeyboardShiftFill, Ink, th)
-		restInk, onInk := Ink.Get(th), colorOr(KeyboardShiftInk, KeyboardFill, th)
-		var was color.NRGBA
-		steps := 0
-		for frame := range 200 {
-			switch frame {
-			case 0:
-				tap()
-			case 60, 62:
-				// Two taps in a row lock it.
-				tap()
-				if frame == 60 {
+	themes := map[string]theme.Theme{
+		"dark":     quietKeys(),
+		"light":    Light(),
+		"contrast": Dark().With(Contrast(blackContrast)...),
+	}
+	for name, base := range themes {
+		for _, zoom := range []float32{1, 1.5} {
+			k, w, u, run := keyboardUp(t, zoom, base.With(theme.Set(KeyboardLock, 3)))
+			w.TimeByFrames(true)
+			scale := w.Offscreen().Scale()
+			i := kbIndex(t, k, "", keyShift)
+			r := kbKeyIn(t, u, k, i)
+			mid := r.Center()
+			down := func() { w.Input(input.PointerDown{Pos: mid, Button: input.ButtonPrimary, Clicks: 1}) }
+			up := func() { w.Input(input.PointerUp{Pos: mid, Button: input.ButtonPrimary}) }
+			tap := func() { down(); up() }
+			th := u.Theme()
+			panel := KeyboardFill.Get(th)
+			rest, on := KeyboardKeyFill.Get(th), colorOr(KeyboardShiftFill, Ink, th)
+			restInk, onInk := Ink.Get(th), colorOr(KeyboardShiftInk, KeyboardFill, th)
+			var was color.NRGBA
+			steps := 0
+			for frame := range 220 {
+				switch frame {
+				case 0:
 					tap()
+				case 60, 62:
+					// Two taps in a row lock it.
+					tap()
+					if frame == 60 {
+						tap()
+					}
+				case 100:
+					// Held while it is on.
+					down()
+				case 140:
+					// Let go, the tap turns it off.
+					up()
 				}
-			case 130:
-				tap()
+				run(1)
+				fill, ink, bar := shiftLook(t, w.Offscreen().Ops(), r, scale)
+				if d := apart(was, fill); frame > 0 && d > 0 {
+					steps++
+					if d > apart(rest, on)/2 {
+						t.Fatalf("%s, zoom %v, frame %d: Shift's fill jumps from %v to %v", name, zoom, frame, was, fill)
+					}
+				}
+				was = fill
+				if v := k.shiftOn.Value(); v > 0.99 || v < 0.01 {
+					shown := laidOver(fill, panel, fill.A)
+					if got := ratio(laidOver(ink, shown, ink.A), shown); got < 4.5 {
+						t.Fatalf("%s, zoom %v, frame %d: Shift's arrow %v reads at %.2f:1 on its fill %v, want 4.5:1",
+							name, zoom, frame, ink, got, fill)
+					}
+				}
+				switch frame {
+				case 59:
+					if apart(fill, on) > 2 || apart(ink, onInk) > 2 {
+						t.Errorf("%s, zoom %v: on, Shift is %v with its arrow in %v, want %v and %v",
+							name, zoom, fill, ink, on, onInk)
+					}
+					if bar != nil {
+						t.Errorf("%s, zoom %v: on once, Shift draws the lock's bar", name, zoom)
+					}
+				case 99:
+					if k.shift != shiftLocked {
+						t.Fatalf("%s, zoom %v: two taps in a row leave Shift at %d, want it locked", name, zoom, k.shift)
+					}
+					if bar == nil {
+						t.Fatalf("%s, zoom %v: locked, Shift draws no bar", name, zoom)
+					}
+					if h := bar.Rect.Size().H; abs32(h*scale-3*scale) > 1 {
+						t.Errorf("%s, zoom %v: the lock's bar is %v tall, want KeyboardLock's 3", name, zoom, h)
+					}
+					if apart(bar.Fill.Solid, onInk) > 2 {
+						t.Errorf("%s, zoom %v: the lock's bar is %v, want the arrow's %v", name, zoom, bar.Fill.Solid, onInk)
+					}
+				case 139:
+					want := anim.Mix(anim.ColorCodec, on, onInk, keyPress)
+					if apart(fill, want) > 2 || apart(fill, on) < 0x0c {
+						t.Errorf("%s, zoom %v: held while on, Shift is %v, want %v, a step from %v",
+							name, zoom, fill, want, on)
+					}
+				case 219:
+					if apart(fill, rest) > 2 || apart(ink, restInk) > 2 || bar != nil {
+						t.Errorf("%s, zoom %v: off, Shift is %v with its arrow in %v and bar %v, want %v and %v and none",
+							name, zoom, fill, ink, bar != nil, rest, restInk)
+					}
+				}
 			}
-			run(1)
-			fill, ink, bar := shiftLook(t, w.Offscreen().Ops(), r, scale)
-			if d := apart(was, fill); frame > 0 && d > 0 {
-				steps++
-				if d > apart(rest, on)/2 {
-					t.Fatalf("zoom %v, frame %d: Shift's fill jumps from %v to %v", zoom, frame, was, fill)
-				}
+			if steps < 6 {
+				t.Errorf("%s, zoom %v: Shift's fill changed on %d frames, want it to glide on and off", name, zoom, steps)
 			}
-			was = fill
-			switch frame {
-			case 59:
-				if apart(fill, on) > 2 || apart(ink, onInk) > 2 {
-					t.Errorf("zoom %v: on, Shift is %v with its arrow in %v, want %v and %v", zoom, fill, ink, on, onInk)
-				}
-				if bar != nil {
-					t.Errorf("zoom %v: on once, Shift draws the lock's bar", zoom)
-				}
-			case 129:
-				if k.shift != shiftLocked {
-					t.Fatalf("zoom %v: two taps in a row leave Shift at %d, want it locked", zoom, k.shift)
-				}
-				if bar == nil {
-					t.Fatalf("zoom %v: locked, Shift draws no bar", zoom)
-				}
-				if h := bar.Rect.Size().H; abs32(h*scale-3*scale) > 1 {
-					t.Errorf("zoom %v: the lock's bar is %v tall, want KeyboardLock's 3", zoom, h)
-				}
-				if apart(bar.Fill.Solid, onInk) > 2 {
-					t.Errorf("zoom %v: the lock's bar is %v, want the arrow's %v", zoom, bar.Fill.Solid, onInk)
-				}
-			case 199:
-				if apart(fill, rest) > 2 || apart(ink, restInk) > 2 || bar != nil {
-					t.Errorf("zoom %v: off, Shift is %v with its arrow in %v and bar %v, want %v and %v and none",
-						zoom, fill, ink, bar != nil, rest, restInk)
-				}
-			}
-		}
-		if steps < 6 {
-			t.Errorf("zoom %v: Shift's fill changed on %d frames, want it to glide on and off", zoom, steps)
 		}
 	}
 }
@@ -482,7 +532,7 @@ func TestTheTouchKitsPressedStatesRead(t *testing.T) {
 			least  float64
 		}{
 			{"Shift's arrow on its fill", colorOr(KeyboardShiftInk, KeyboardFill, th), colorOr(KeyboardShiftFill, Ink, th), 4.5},
-			{"the wait's words", colorOr(PinWaitInk, ToastErrorInk, th), Background.Get(th), 3},
+			{"the wait's words", colorOr(PinWaitInk, ToastErrorInk, th), Background.Get(th), 4.5},
 			{"the delete key's icon", pinDeleteOver(th),
 				Background.Get(th), 3},
 		} {
