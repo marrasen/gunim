@@ -174,8 +174,8 @@ var (
 var (
 	// ListSpacing is the gap between rows.
 	ListSpacing = theme.Length("list.spacing", 6)
-	// ListSelected fills the row a [List] shows as picked.
-	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x2b, G: 0x3b, B: 0x5c, A: 0xff})
+	// ListSelected fills the rows a [List] shows as picked. Unset, it is [RowSelect].
+	ListSelected = theme.Color("list.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
 )
 
 // setOr returns t's value where a theme sets it, and else v: for a token that takes over from a value worked out
@@ -189,6 +189,19 @@ func setOr[T any](t theme.Token[T], th *theme.Live, v T) T {
 
 // inkOr returns t in th where th sets it, and else [Ink], for text on a fill that only some themes make strong.
 func inkOr(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA { return colorOr(t, Ink, th) }
+
+// iconQuiet is how strong an icon's ink is beside the words it goes with, where a theme gives the icon no ink of its
+// own: a menu item's icon, a chip's, and the cross that removes a chip at rest.
+const iconQuiet = 0.7
+
+// quietOr returns t in th where th sets it, and else ink at a of its strength: for a part drawn quieter than the
+// words beside it, in their ink, until a theme gives it a colour.
+func quietOr(t theme.Token[color.NRGBA], th *theme.Live, ink color.NRGBA, a float32) color.NRGBA {
+	if th.Sets(t.Key()) {
+		return t.Get(th)
+	}
+	return fadedBy(ink, a)
+}
 
 // colorOr returns t in th where th sets it, and else or.
 func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
@@ -253,7 +266,6 @@ func Light() theme.Theme {
 		theme.Set(DialogWidth, 460),
 		theme.Set(DialogHeight, 220),
 		theme.Set(ListSpacing, 10),
-		theme.Set(ListSelected, color.NRGBA{R: 0xdc, G: 0xe6, B: 0xf7, A: 0xff}),
 		theme.Set(LogViewLead, color.NRGBA{R: 0x6b, G: 0x73, B: 0x85, A: 0xff}),
 		theme.Set(Background, color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf9, A: 0xff}),
 		theme.Set(Margin, geom.Uniform(24)),
@@ -349,9 +361,7 @@ func Light() theme.Theme {
 		theme.Set(OverviewBoxEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x80}),
 		theme.Set(BandFill, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x2a}),
 		theme.Set(BandEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xd0}),
-		theme.Set(TileCursor, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xc0}),
-		theme.Set(TileHover, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x14}),
-		theme.Set(TileSelected, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x38}),
+		theme.Set(ReorderShadow, color.NRGBA{A: 0x29}),
 		theme.Set(TreeGuide, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x16}),
 		theme.Set(NavHover, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x0a}),
 		theme.Set(NavSelected, color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0x12}),
@@ -540,6 +550,13 @@ var (
 	// MenuCheckInk colours the tick of a checked item where a theme sets it, as a design that draws it in the
 	// accent does, and else the tick takes its row's ink.
 	MenuCheckInk = theme.Foreground("menu.check.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenuIconInk colours an item's icon where a theme sets it. Else the icon takes its row's ink at 70% of its
+	// strength, so it reads under its words. A danger item's icon keeps [MenuDanger], and the hot row's icon
+	// follows [MenuHotInk] where a theme sets that. A [Dropdown] draws its chosen item's icon in the same ink.
+	MenuIconInk = theme.Foreground("menu.icon.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+	// MenuIconGap is the room between an item's icon and its words, in a menu and on a [Dropdown]. Its default, 0,
+	// follows [ControlGap], as a [NavList] row does.
+	MenuIconGap = theme.Length("menu.icon.gap", 0)
 	// MenuMinWidth is the narrowest a menu opened from a button gets, as a [MenuButton]'s or one
 	// [ContextMenu.ToggleBy] opens. The menu is at least as wide as the button too, and as wide as its items.
 	MenuMinWidth = theme.Length("menu.min.width", 180)
@@ -569,6 +586,9 @@ var (
 	// TooltipArrow is how far a tooltip's arrow stands out from its card, pointing at what it is about. Its base is
 	// twice as wide. Zero, the default, draws no arrow.
 	TooltipArrow = theme.Length("tooltip.arrow", 0)
+	// TooltipGap is the room between a tooltip and what it is about: from its arrow's point, or from its card's edge
+	// where it has no arrow. Under the pointer it is the room past the pointer's arrow.
+	TooltipGap = theme.Length("tooltip.gap", 4)
 
 	// DropdownFill fills a closed [Dropdown], and DropdownHover fills it under the pointer, where a theme sets them,
 	// and else [ButtonFill] and [ButtonHover]. DropdownChevron colours its chevron where a theme sets it, and else

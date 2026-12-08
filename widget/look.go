@@ -98,9 +98,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
 			ToastHover),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
-		set(c.ButtonText, ButtonInk),
+		// A chip's fill is a button's face, so its words take the button's text.
+		set(c.ButtonText, ButtonInk, ChipInk),
 		// Text, lines and status.
-		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
+		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
@@ -113,6 +114,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			SyntaxOperator, SyntaxVariable),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
+		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge),
@@ -123,7 +126,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
-		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill),
+		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill,
+			ReorderShadow),
 		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
 		set(none, DialogDangerTint, DrawerCountFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),

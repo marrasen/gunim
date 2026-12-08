@@ -71,6 +71,7 @@ func buildChat(s Chat) *chatView {
 	v.projectName = widget.NewLabel("")
 	v.projectName.Face, v.projectName.Size = widget.BoldFont, sidebarTitle
 	v.convs = widget.NewList()
+	v.convs.NoHover = true // a convRow lights itself
 	v.convs.OnActivate = func(k widget.Key, u *gunim.UI) gunim.Intent {
 		if area, ok := strings.CutPrefix(string(k), "area:"); ok {
 			return AreaChosen{Area: area}

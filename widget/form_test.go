@@ -107,17 +107,18 @@ func TestTabGoesRoundTheFieldsAndButtons(t *testing.T) {
 
 func TestAFormLinesItsLabelsUpAgainstItsFields(t *testing.T) {
 	_, form, _, _ := newSignInStage(t)
-	// Every label ends at one line, a gap short of where every field
-	// starts.
-	first := form.rows[0]
+	// Every label starts at the column's left edge, and every field a
+	// label gap past the widest label.
+	first, widest := form.rows[0], float32(0)
 	for i, r := range form.rows {
-		if r.labelRight != first.labelRight || r.fieldLeft != first.fieldLeft {
-			t.Fatalf("row %d: label ends at %v and field starts at %v, want %v and %v",
-				i, r.labelRight, r.fieldLeft, first.labelRight, first.fieldLeft)
+		if r.labelLeft != 0 || r.fieldLeft != first.fieldLeft {
+			t.Fatalf("row %d: label starts at %v and field at %v, want 0 and %v", i, r.labelLeft, r.fieldLeft,
+				first.fieldLeft)
 		}
+		widest = max(widest, r.labelRight)
 	}
-	if gap := first.fieldLeft - first.labelRight; gap != FormGap.Default() {
-		t.Fatalf("the gap between labels and fields is %v, want %v", gap, FormGap.Default())
+	if gap := first.fieldLeft - widest; abs32(gap-FormLabelGap.Default()) > 0.5 {
+		t.Fatalf("the gap between labels and fields is %v, want %v", gap, FormLabelGap.Default())
 	}
 }
 
