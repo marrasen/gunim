@@ -54,6 +54,8 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
 	"tab.rule": true,
+	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {

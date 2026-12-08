@@ -84,6 +84,8 @@ func Touch() []theme.Entry {
 		theme.Set(KnobSize, 28),
 		theme.Set(SliderTrack, 6),
 		theme.Set(StatusSwitchHeight, 48),
+		theme.Set(SliderRowResetSize, 48),
+		theme.Set(SliderRowResetIcon, 24),
 		theme.Set(SegmentedHeight, 48),
 		theme.Set(ChipHeight, 48),
 		theme.Set(TabHeight, 48),
