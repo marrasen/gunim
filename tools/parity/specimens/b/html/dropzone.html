@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>DropZone specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 760px; height: 240px; }
+.z { width: 226px; height: 168px; border-radius: 10px; border: 1.5px dashed var(--line-strong); background: var(--panel);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; }
+.z .o { width: 40px; height: 40px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; color: var(--ink-2); margin-bottom: 6px; }
+.z .t { font-weight: 500; }
+.z .d { font-size: 12px; line-height: 16px; color: var(--ink-3); }
+.z.over { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+.z.over .o { background: var(--accent-mid); color: var(--accent-ink); }
+.z.no { border-color: rgba(239,91,82,0.7); background: linear-gradient(var(--red-soft), var(--red-soft)), var(--panel); }
+.z.no .o { background: rgba(239,91,82,0.16); color: var(--red); }
+.z.no .t { color: var(--red); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Rest</div>
+    <div class="z"><div class="o"><svg class="i" data-i="upload"></svg></div><div class="t">Drop files to upload</div><div class="d">PNG, JPG or PDF, up to 20 MB</div></div></div>
+  <div class="cell"><div class="cap">Drag over</div>
+    <div class="z over"><div class="o"><svg class="i" data-i="upload"></svg></div><div class="t">Drop files to upload</div><div class="d">PNG, JPG or PDF, up to 20 MB</div></div></div>
+  <div class="cell"><div class="cap">Refused</div>
+    <div class="z no"><div class="o"><svg class="i" data-i="ban"></svg></div><div class="t">Drop files to upload</div><div class="d">PNG, JPG or PDF, up to 20 MB</div></div></div>
+</div>
+<script src="icons.js"></script>
+</body></html>
