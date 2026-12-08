@@ -190,8 +190,6 @@ type DataGrid struct {
 	// together adds up, as [TypeAhead] gathers it, and [FindTyped] finds it.
 	OnType func(text string, u *gunim.UI) gunim.Intent
 	typed  TypeAhead
-	// kids are the children Children last gave.
-	kids []gunim.Node
 	// OnResize turns a column resized by a drag into an intent.
 	OnResize func(column int, width float32, u *gunim.UI) gunim.Intent
 	// OnHeader turns a click on a column's title into an intent, as to sort by it.
@@ -394,24 +392,17 @@ func NewDataGrid(columns ...GridColumn) *DataGrid {
 // Rows returns how many rows the grid has.
 func (g *DataGrid) Rows() int { return g.rows }
 
-// Children implements [gunim.Composite]: the Empty node while it shows, and with OnType the chip that shows what
-// was typed.
+// Children implements [gunim.Composite]: the Empty node while it shows. The chip that shows what was typed, with
+// OnType, is built in Layout, so a grid given OnType after it is mounted shows it too.
 func (g *DataGrid) Children() []gunim.Node {
 	e := note(&g.blank, g.Empty)
 	if e != nil && !g.laid {
 		e.show(g.rows == 0, true, nil)
 	}
-	g.kids = g.kids[:0]
 	if e.held() {
-		g.kids = append(g.kids, e)
+		return []gunim.Node{e}
 	}
-	if g.OnType != nil {
-		g.kids = append(g.kids, g.typed.Chip())
-	}
-	if len(g.kids) == 0 {
-		return nil
-	}
-	return g.kids
+	return nil
 }
 
 // gridHover is the row under the pointer, row, lit by in, and the row the pointer left, was, fading by out.
@@ -921,7 +912,12 @@ func (g *DataGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		g.top = g.clampTop(g.top)
 	}
 	if g.OnType != nil {
-		placeChip(kids.Of(g.typed.Chip()), c.Max, c.Max.W-g.rowsWidth(th), th)
+		chip := g.typed.Chip()
+		kid := kids.Of(chip)
+		if kid.Node() == nil {
+			kid = kids.Build(chip)
+		}
+		placeChip(kid, c.Max, c.Max.W-g.rowsWidth(th), th)
 	}
 
 	if g.OnView != nil && g.rowH > 0 {

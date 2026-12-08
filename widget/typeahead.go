@@ -226,6 +226,9 @@ func (c *typeChip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	if v < 0.995 {
 		defer p.Layer(paint.LayerOpts{Bounds: card.Inset(geom.Uniform(-16)), Opacity: v})()
 		defer p.Push(paint.Translate(geom.Pt(0, 4*(1-v))))()
+	} else {
+		// At rest, though it waits for the pause and so counts as moving: on whole pixels.
+		defer p.Still()()
 	}
 	radius := min(TypeAheadRadius.Get(th), box.H/2)
 	fill := colorOr(TypeAheadFill, MenuFill, th)

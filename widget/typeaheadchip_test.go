@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -279,4 +280,63 @@ func BenchmarkTileGrid100000TypeAhead(b *testing.B) {
 	g.OnType = func(text string, u *gunim.UI) gunim.Intent { return nil }
 	w, _ := stage(b, &frame{child: g, size: geom.Sz(600, 500)})
 	typeFrames(b, w, g)
+}
+
+// typedGrid is a grid of names in a box 400 by 300, staged in th at zoom, given the keyboard, with "pa" typed at it
+// once settle frames have run. With late set, OnType is given only once the grid is mounted.
+func typedGrid(t *testing.T, th theme.Theme, zoom float32, late bool) (g *DataGrid, w *gunim.Window, run func(int)) {
+	t.Helper()
+	g = NewDataGrid(GridColumn{Title: "Name"})
+	g.Row = func(i int) (GridRow, bool) { return GridRow{Cells: [][]GridSpan{{{Text: chipNames[i]}}}}, true }
+	g.rows = len(chipNames)
+	onType := func(string, *gunim.UI) gunim.Intent { return nil }
+	if !late {
+		g.OnType = onType
+	}
+	w, run = stageLook(t, &frame{child: g, size: geom.Sz(400, 300)}, th, zoom)
+	run(2)
+	type focus struct{}
+	gunim.RegisterPatch(w, "stage", func(_ gunim.Node, _ focus, u *gunim.UI) {
+		g.OnType = onType
+		u.Focus(g)
+	})
+	if err := w.Client().Patch("stage", focus{}); err != nil {
+		t.Fatal(err)
+	}
+	run(10)
+	w.Input(input.TextInput{Text: "pa"})
+	run(20)
+	return g, w, run
+}
+
+func TestATypeAheadChipAtRestStandsOnWholePixels(t *testing.T) {
+	for _, zoom := range []float32{1, 1.5} {
+		for name, th := range map[string]theme.Theme{"dark": Dark(), "text at 125%": theme.ScaleText(Dark(), 1.25)} {
+			_, w, _ := typedGrid(t, th, zoom, false)
+			var card *paint.RRectOp
+			for _, op := range rrects(w.Offscreen().Ops()) {
+				if op.Shadow.Color.A > 0 && op.Fill.Solid == MenuFill.Default() {
+					card = op
+				}
+			}
+			if card == nil {
+				t.Fatalf("zoom %v, %s: no chip was drawn", zoom, name)
+			}
+			for _, pt := range []geom.Point{card.Transform.Apply(card.Rect.Min), card.Transform.Apply(card.Rect.Max)} {
+				for _, v := range []float32{pt.X * zoom, pt.Y * zoom} {
+					if d := v - float32(math.Round(float64(v))); d < -0.01 || d > 0.01 {
+						t.Errorf("zoom %v, %s: the chip's card %v has an edge at %v device pixels, between pixels",
+							zoom, name, card.Rect, v)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestADataGridGivenOnTypeOnceMountedShowsTheChip(t *testing.T) {
+	_, w, _ := typedGrid(t, Dark(), 1, true)
+	if s := chipStatus(w); s == nil || s.Name != "Find pa" {
+		t.Fatalf("a screen reader hears %v, want \"Find pa\"", s)
+	}
 }
