@@ -25,7 +25,7 @@ var bothThemes = map[string]bool{
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
-	"button.ink": true, "menu.hot.ink": true,
+	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
