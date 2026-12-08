@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Slider row</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 880px; height: 270px; }
+.sr { width: 380px; height: 32px; display: flex; align-items: center; position: relative; }
+.sr .l { width: 100px; color: var(--ink-2); }
+.sr .s { flex: 1; height: 16px; position: relative; margin-right: 12px; }
+.sr .tk { position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+.sr .fl { position: absolute; left: 0; top: 6px; height: 4px; border-radius: 2px; background: var(--accent); }
+.sr .kn { position: absolute; top: 0; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+.sr .kn.focus { outline-offset: 1px; }
+.sr .rest { position: absolute; top: 3px; left: 50%; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: #5a6170; }
+.sr .v { width: 40px; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sr .rs { width: 24px; height: 24px; margin-left: 4px; border-radius: 6px; display: grid; place-items: center; color: var(--ink-3); }
+.sr .rs.hot { background: rgba(255, 255, 255, 0.07); color: var(--ink); }
+.sr.active::before { content: ""; position: absolute; left: -8px; right: -4px; top: 0; bottom: 0; border-radius: 6px; background: var(--accent-soft); }
+.sr.active::after { content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 1.5px; background: var(--accent); }
+.sr.active .l { color: var(--ink); }
+.sr > * { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:440px;height:90px"><div class="cap">At rest</div><div class="w"><div class="sr"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:50%"></span><span class="kn" style="left:50%"></span></span><span class="v">50%</span><span class="rs"></span></div></div></div>
+<div class="cell" style="left:440px;top:0;width:440px;height:90px"><div class="cap">Moved, with reset</div><div class="w"><div class="sr"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:72%"></span><span class="kn" style="left:72%"></span></span><span class="v">72%</span><span class="rs"><svg class="i s14" data-i="rotate-ccw"></svg></span></div></div></div>
+<div class="cell" style="left:0;top:90px;width:440px;height:90px"><div class="cap">Hover on reset</div><div class="w"><div class="sr"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:72%"></span><span class="kn" style="left:72%"></span></span><span class="v">72%</span><span class="rs hot"><svg class="i s14" data-i="rotate-ccw"></svg></span></div></div></div>
+<div class="cell" style="left:440px;top:90px;width:440px;height:90px"><div class="cap">Active</div><div class="w"><div class="sr active"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:72%"></span><span class="kn" style="left:72%"></span></span><span class="v">72%</span><span class="rs"><svg class="i s14" data-i="rotate-ccw"></svg></span></div></div></div>
+<div class="cell" style="left:0;top:180px;width:440px;height:90px"><div class="cap">Focused</div><div class="w"><div class="sr"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:72%"></span><span class="kn focus" style="left:72%"></span></span><span class="v">72%</span><span class="rs"><svg class="i s14" data-i="rotate-ccw"></svg></span></div></div></div>
+<div class="cell" style="left:440px;top:180px;width:440px;height:90px"><div class="cap">Disabled</div><div class="w"><div class="sr off"><span class="l">Volume</span>
+  <span class="s"><span class="tk"></span><span class="rest"></span><span class="fl" style="width:72%"></span><span class="kn" style="left:72%"></span></span><span class="v">72%</span><span class="rs"><svg class="i s14" data-i="rotate-ccw"></svg></span></div></div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

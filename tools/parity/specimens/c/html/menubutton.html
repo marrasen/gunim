@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Menu button</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1080px; height: 340px; }
+.mbtn { height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 9px 0 12px; border-radius: 8px; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; }
+.mbtn .chev { color: var(--ink-3); }
+.mbtn.hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-hover); }
+.mbtn.open { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.mbtn.act { background: var(--accent-soft); box-shadow: inset 0 0 0 1px rgba(91, 140, 255, 0.55); color: var(--accent-ink); }
+.mbtn.act .i { color: var(--accent-ink); }
+.mbtn.icon { width: 32px; padding: 0; justify-content: center; background: transparent; box-shadow: none; color: var(--ink-2); }
+.menu { min-width: 180px; }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:180px;height:100px"><div class="cap">Rest</div><div class="w"><span class="mbtn">Newest first<svg class="i s14 chev" data-i="chevron-down"></svg></span></div></div>
+<div class="cell" style="left:180px;top:0;width:180px;height:100px"><div class="cap">Hover</div><div class="w"><span class="mbtn hover">Newest first<svg class="i s14 chev" data-i="chevron-down"></svg></span></div></div>
+<div class="cell" style="left:360px;top:0;width:180px;height:100px"><div class="cap">Focused</div><div class="w"><span class="mbtn focus">Newest first<svg class="i s14 chev" data-i="chevron-down"></svg></span></div></div>
+<div class="cell" style="left:540px;top:0;width:180px;height:100px"><div class="cap">Disabled</div><div class="w"><span class="mbtn off">Newest first<svg class="i s14 chev" data-i="chevron-down"></svg></span></div></div>
+<div class="cell" style="left:720px;top:0;width:180px;height:100px"><div class="cap">Active filter</div><div class="w"><span class="mbtn act"><svg class="i" data-i="list-filter"></svg>2 kinds<svg class="i s14 chev" data-i="chevron-down"></svg></span></div></div>
+<div class="cell" style="left:900px;top:0;width:180px;height:100px"><div class="cap">Icon only</div><div class="w"><span class="mbtn icon"><svg class="i" data-i="ellipsis"></svg></span></div></div>
+<div class="cell" style="left:0;top:100px;width:1080px;height:240px"><div class="cap">Open</div><div class="w">
+  <span class="mbtn open">Newest first<svg class="i s14 chev" data-i="chevron-up"></svg></span>
+  <div class="menu" style="left:0;top:38px">
+    <div class="mi"><svg class="i tick" data-i="check"></svg>Newest first</div>
+    <div class="mi hot"><span class="tick"></span>Oldest first</div>
+    <div class="mi"><span class="tick"></span>By name</div>
+  </div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

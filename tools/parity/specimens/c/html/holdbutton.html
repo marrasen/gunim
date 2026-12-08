@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hold button</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 880px; height: 192px; }
+.hb { position: relative; overflow: hidden; width: 148px; justify-content: flex-start; }
+.hb.hover { background: var(--hover); }
+.hb .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #d9483f; }
+.hb .fill.blue { background: var(--accent); }
+.hb .in { position: relative; display: inline-flex; align-items: center; gap: 7px; }
+.hb .over { position: absolute; inset: 0; padding: 0 12px; display: flex; align-items: center; gap: 7px; color: #fff; overflow: hidden; }
+.hb .over .i { color: #fff; }
+.hb.held { transform: scale(0.97); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:220px;height:96px"><div class="cap">Rest</div><div class="w"><span class="btn hb"><span class="in"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:220px;top:0;width:220px;height:96px"><div class="cap">Hover</div><div class="w"><span class="btn hb hover"><span class="in"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:440px;top:0;width:220px;height:96px"><div class="cap">Held, part way</div><div class="w"><span class="btn hb hover held"><span class="in"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span>
+  <span class="fill" style="width:60%"></span><span class="over" style="clip-path: inset(0 40% 0 0)"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:660px;top:0;width:220px;height:96px"><div class="cap">Done, still held</div><div class="w"><span class="btn hb held">
+  <span class="fill" style="width:100%"></span><span class="over"><svg class="i" data-i="check"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:0;top:96px;width:220px;height:96px"><div class="cap">Focused</div><div class="w"><span class="btn hb focus"><span class="in"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:220px;top:96px;width:220px;height:96px"><div class="cap">Disabled</div><div class="w"><span class="btn hb off"><span class="in"><svg class="i" data-i="trash-2"></svg>Hold to revoke</span></span></div></div>
+<div class="cell" style="left:440px;top:96px;width:220px;height:96px"><div class="cap">Primary, held</div><div class="w"><span class="btn hb hover held" style="width:136px"><span class="in"><svg class="i" data-i="send"></svg>Hold to send</span>
+  <span class="fill blue" style="width:60%"></span><span class="over" style="clip-path: inset(0 40% 0 0)"><svg class="i" data-i="send"></svg>Hold to send</span></span></div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>
