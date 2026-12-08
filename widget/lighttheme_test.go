@@ -36,6 +36,10 @@ var bothThemes = map[string]bool{
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
+	// A grid's mark line follows Accent, and its fill is clear, unless a theme sets them.
+	"grid.mark.fill": true,
+	// The type-ahead chip's colours, which follow MenuFill, MenuBorder, MenuHint and Ink unless a theme sets them.
+	"typeahead.fill": true, "typeahead.edge": true, "typeahead.hint": true, "typeahead.ink": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.
