@@ -1117,6 +1117,22 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 	pad := MenuRowPadding.Get(th)
 	face, size := faceIn(Font, th), TextSize.Get(th)
 	look, danger := captionLookIn(th, face), MenuDanger.Get(th)
+	// An icon is quieter than its words, and follows the hot row's ink where a theme sets one.
+	icons := menuIconInk(th, ink)
+	hotIcons := icons
+	if th.Sets(MenuHotInk.Key()) {
+		hotIcons = hotInk
+	}
+	iconInk := func(i int, it *MenuItem) color.NRGBA {
+		c := anim.Mix(anim.ColorCodec, icons, hotIcons, onHot(i))
+		if it.Danger {
+			c = danger
+		}
+		if !m.enabled(i) {
+			c.A /= 3
+		}
+		return c
+	}
 	from, to := m.inView()
 	at, _ := slices.BinarySearch(m.list.lines, from)
 	unstill = func() {}
@@ -1189,7 +1205,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 			// The lead is a child, drawn above with the others.
 		case it.Icon != nil:
 			s := IconSize.Get(th)
-			drawIcon(p, th, it.Icon, geom.Rc(x, m.rowY(i)+(m.row-s)/2, s, s), col, 1)
+			drawIcon(p, th, it.Icon, geom.Rc(x, m.rowY(i)+(m.row-s)/2, s, s), iconInk(i, it), 1)
 		case it.Swatch.A > 0:
 			paintSwatch(p, th, it.Swatch, geom.Pt(x, m.rowY(i)+m.row/2))
 		}
@@ -1270,11 +1286,25 @@ func (m *Menu) iconRoom(th *theme.Live) float32 { return m.list.iconRoom(th) }
 func (l *menuList) iconRoom(th *theme.Live) float32 {
 	switch {
 	case l.leads:
-		return max(IconSize.Get(th), MenuLeadSize.Get(th)) + IconGap.Get(th)
+		return max(IconSize.Get(th), MenuLeadSize.Get(th)) + menuIconGap(th)
 	case l.icons:
-		return IconSize.Get(th) + IconGap.Get(th)
+		return IconSize.Get(th) + menuIconGap(th)
 	}
 	return 0
+}
+
+// menuIconGap is the room between an item's icon and its words: [MenuIconGap], or [ControlGap] where that is 0.
+func menuIconGap(th *theme.Live) float32 {
+	if g := MenuIconGap.Get(th); g > 0 {
+		return g
+	}
+	return ControlGap.Get(th)
+}
+
+// menuIconInk is the ink of an item's icon beside words in ink: [MenuIconInk] where a theme sets it, and else ink,
+// quieter.
+func menuIconInk(th *theme.Live, ink color.NRGBA) color.NRGBA {
+	return quietOr(MenuIconInk, th, ink, iconQuiet)
 }
 
 // paintSwatch draws a dot of c in the room of an icon whose left edge's middle is at.
@@ -1628,7 +1658,7 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		case d.iconSpace == 0:
 		case it.Icon != nil:
 			s := IconSize.Get(th)
-			drawIcon(p, th, it.Icon, geom.Rc(x, (box.H-s)/2, s, s), Ink.Get(th), 1)
+			drawIcon(p, th, it.Icon, geom.Rc(x, (box.H-s)/2, s, s), menuIconInk(th, Ink.Get(th)), 1)
 		case it.Swatch.A > 0:
 			paintSwatch(p, th, it.Swatch, geom.Pt(x, box.H/2))
 		}
@@ -1976,6 +2006,9 @@ func NewTooltip(child gunim.Node, s string) *Tooltip {
 	return &Tooltip{Text: s, Delay: tipDelay, child: child}
 }
 
+// pointerTall is how far the pointer's arrow reaches down from its tip, which a tooltip that opens under it clears.
+const pointerTall = 18
+
 // tipDelay is how long the pointer rests on a node before its tooltip shows.
 const tipDelay = 600 * time.Millisecond
 
@@ -2139,10 +2172,13 @@ func (t *tipper) show(u *gunim.UI) {
 	// Below the pointer, clear of it, or above it where the screen runs
 	// out.
 	t.card = newPoppedTip(t.text)
-	anchor := geom.Rect{Min: t.at.Sub(geom.Pt(0, 4)), Max: t.at.Add(geom.Pt(0, 22))}
-	if TooltipArrow.Get(u.Theme()) > 0 {
+	// The card keeps the gap and its arrow's length clear of the pointer's tip above, and of its arrow below.
+	th := u.Theme()
+	room := TooltipGap.Get(th) + TooltipArrow.Get(th)
+	anchor := geom.Rect{Min: t.at.Sub(geom.Pt(0, room)), Max: t.at.Add(geom.Pt(0, pointerTall+room))}
+	if TooltipArrow.Get(th) > 0 {
 		// The card's arrow stands over the pointer.
-		anchor.Min.X -= arrowIn(u.Theme())
+		anchor.Min.X -= arrowIn(th)
 	}
 	t.popup = u.OpenPopup(t.owner, t.card, gunim.PopupOptions{Anchor: anchor})
 }

@@ -26,12 +26,20 @@ var bothThemes = map[string]bool{
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
+	"form.label.ink": true,
+	"chip.ink":       true, "chip.cross.hover": true,
+	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
+	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.
 	"palette.mark": true, "palette.key.fill": true,
 	// A link's inks, which follow LinkInk unless a theme sets them.
 	"link.ink.hover": true, "link.ink.press": true, "link.ink.visited": true, "link.ink.disabled": true,
 	// Tints over content, the same on dark and light.
 	"grid.mark": true, "table.mark": true,
+	// A grid's mark line follows Accent, and its fill is clear, unless a theme sets them.
+	"grid.mark.fill": true,
+	// The type-ahead chip's colours, which follow MenuFill, MenuBorder, MenuHint and Ink unless a theme sets them.
+	"typeahead.fill": true, "typeahead.edge": true, "typeahead.hint": true, "typeahead.ink": true,
 	// Light on the histogram's own dark fill, which the light theme keeps dark too.
 	"histogram.red": true, "histogram.green": true, "histogram.blue": true,
 	// A white rim round the accent dot, which reads on either ground.

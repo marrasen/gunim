@@ -20,6 +20,15 @@ var (
 	ChipHeight = theme.TextRow("chip.height", 24)
 	ChipFill   = theme.Color("chip.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	ChipHover  = theme.Color("chip.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
+	// ChipInk colours a chip's label, and the keys of a chip that shows keys, where a theme sets it, and else [Ink].
+	ChipInk = theme.Foreground("chip.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// ChipIconInk colours a chip's icon where a theme sets it, and else the chip's ink at 70% of its strength.
+	ChipIconInk = theme.Foreground("chip.icon.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
+	// ChipCrossInk colours the cross that removes a chip at rest, and ChipCrossHover colours it while the pointer is
+	// on it or the chip has the keyboard. Where a theme leaves them unset, the cross is the chip's ink at half its
+	// strength, and brightens to the whole ink.
+	ChipCrossInk   = theme.Foreground("chip.cross.ink", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
+	ChipCrossHover = theme.Foreground("chip.cross.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// ChipField colours a chip's field, the dim word before its label, such as the field a filter is on.
 	ChipField = theme.Color("chip.field", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// ChipSize is the size of a chip's words. Its default, 0, makes them 0.9 of [TextSize], so they follow a theme's
@@ -60,7 +69,7 @@ type Chip struct {
 	// Field is drawn dim before the label, as the field a filter is on.
 	Field string
 	Label string
-	// Icon shows after the lead and before the field and the label, in the label's colour.
+	// Icon shows after the lead and before the field and the label, in [ChipIconInk].
 	Icon *icon.Icon
 	// Keys, when set, draws the chip as a row of keys on a keyboard, one for each name, in place of the lead, the
 	// label and the fill. The room for the cross is kept whether it shows or not, so nothing moves as it fades. The
@@ -228,9 +237,10 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if c.leadW > 0 {
 		x = c.leadW
 	}
+	ink := colorOr(ChipInk, Ink, th)
 	if c.Icon != nil {
 		if s := IconSize.Get(th); x+s <= end {
-			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), Ink.Get(th), 1)
+			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), quietOr(ChipIconInk, th, ink, iconQuiet), 1)
 			x += s + gap
 		}
 	}
@@ -241,21 +251,28 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	}
 	if x < end {
 		run := fitRun(c.labelText.run, &c.labelEll, end-x)
-		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), Ink.Get(th))
+		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
 	}
 	// The ring goes round the cross, which is what the keys act on.
 	r := box.H / 2.6
 	if shown > 0.01 {
 		c.paintRing(p, geom.Rc(c.crossX-r, box.H/2-r, 2*r, 2*r), r, th)
-		ink := Ink.Get(th)
-		ink.A = uint8(float32(ink.A) * shown)
-		paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, ink)
+		paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, fadedBy(c.crossInk(th, ink), shown))
 	}
+}
+
+// crossInk is the cross's ink on a chip whose words are in ink: quiet at rest, and brightening as the pointer comes
+// over it or the keyboard's ring comes round it.
+func (c *Chip) crossInk(th *theme.Live, ink color.NRGBA) color.NRGBA {
+	rest := quietOr(ChipCrossInk, th, ink, 0.5)
+	hot := quietOr(ChipCrossHover, th, ink, 1)
+	return anim.Mix(anim.ColorCodec, rest, hot, min(max(c.hover.Value(), c.ring.Value(), 0), 1))
 }
 
 // paintKeys draws the chip as keys on a keyboard, then the cross after them on a soft round that warms under the pointer.
 func (c *Chip) paintKeys(p *paint.Painter, th *theme.Live, box geom.Size) {
 	pad, gap, radius := ChipCapPad.Get(th), ChipCapGap.Get(th), ChipCapRadius.Get(th)
+	ink := colorOr(ChipInk, Ink, th)
 	x := c.leadW
 	for i := range c.caps {
 		if i >= len(c.Keys) {
@@ -269,7 +286,7 @@ func (c *Chip) paintKeys(p *paint.Painter, th *theme.Live, box geom.Size) {
 			p.RRect(geom.Rc(x, 0, w, box.H), radius, paint.Solid(ChipCapEdge.Get(th)))
 			p.RRect(geom.Rc(x, 0, w, box.H-1.5), radius, paint.Solid(ChipCap.Get(th)))
 		}
-		run.Paint(p, geom.Pt(x+pad, (box.H-1.5-run.Height())/2), Ink.Get(th))
+		run.Paint(p, geom.Pt(x+pad, (box.H-1.5-run.Height())/2), ink)
 		x += w + gap
 	}
 	shown := c.crossShown()
@@ -282,9 +299,7 @@ func (c *Chip) paintKeys(p *paint.Painter, th *theme.Live, box geom.Size) {
 	at := geom.Pt(c.crossX, box.H/2)
 	p.RRect(geom.Rc(at.X-r, at.Y-r, 2*r, 2*r), r, paint.Solid(round))
 	c.paintRing(p, geom.Rc(at.X-r, at.Y-r, 2*r, 2*r), r, th)
-	ink := Ink.Get(th)
-	ink.A = uint8(float32(ink.A) * shown)
-	paintCross(p, th, at, box.H*0.42, ink)
+	paintCross(p, th, at, box.H*0.42, fadedBy(c.crossInk(th, ink), shown))
 }
 
 // paintCross draws icon.X centred on at, with strokes size long and as thick as an icon's.

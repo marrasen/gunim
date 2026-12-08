@@ -96,11 +96,12 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
-			ToastHover),
+			ToastHover, TypeAheadFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
-		set(c.ButtonText, ButtonInk),
+		// A chip's fill is a button's face, so its words take the button's text.
+		set(c.ButtonText, ButtonInk, ChipInk),
 		// Text, lines and status.
-		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
+		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
@@ -108,11 +109,14 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ColorPickerCheckDark, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
+		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge),
@@ -145,10 +149,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
-			FieldErrorHalo, SectionHover, SectionPress},
+			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor},
+			GridRule, BandEdge, TileCursor, RowCursor, GridMark},
 		entries: entries,
 	}
 }

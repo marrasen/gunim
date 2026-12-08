@@ -115,6 +115,9 @@ type Flex struct {
 	at   map[gunim.Node]*flexSpot
 	last gunim.Constraints
 	laid bool
+	// first is the box the last layout gave the first child, at the place it springs to: where a [Form]'s label
+	// beside a column lines up.
+	first geom.Rect
 	// gen counts layouts, so a child not seen in the last one is
 	// forgotten.
 	gen uint32
@@ -730,9 +733,13 @@ const sameSpot = 0.01
 func (f *Flex) place(fr gunim.Frame, kids gunim.Children, sizes, wants []geom.Size, at, moved []geom.Point, resized bool) {
 	motion := Reflow.Get(fr.Theme)
 	f.gen++
+	f.first = geom.Rect{}
 	for i, target := range at {
 		kid := kids.At(i)
 		node := kid.Node()
+		if i == 0 {
+			f.first = geom.Rect{Min: target, Max: geom.Pt(target.X+sizes[0].W, target.Y+sizes[0].H)}
+		}
 		p, ok := f.at[node]
 		switch {
 		case !ok:
@@ -765,6 +772,11 @@ func (f *Flex) place(fr gunim.Frame, kids gunim.Children, sizes, wants []geom.Si
 			delete(f.at, node)
 		}
 	}
+}
+
+// lead implements [leader]: a column leads with its first child.
+func (f *Flex) lead() (geom.Rect, bool) {
+	return f.first, f.Axis == Vertical && f.first.Size().H > 0
 }
 
 // Paint implements [gunim.Node].
