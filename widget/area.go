@@ -63,6 +63,8 @@ type TextArea struct {
 	// at, pad the room round it, and view how tall its window is, for navigating.
 	para  areaText
 	paraW float32
+	// style is the style the last layout set the text in.
+	style text.Style
 	pad   float32
 	view  float32
 	// followed is the caret the view last scrolled to keep in sight.
@@ -368,10 +370,11 @@ func (n areaNav) page() int {
 }
 
 // reflow brings the paragraph up to the text, breaking lines at width.
+// It sets the text in the style the last layout found.
 func (a *TextArea) reflow(th *theme.Live, width float32) {
 	shown, _ := a.shown()
 	head, tail, was, changed := a.shownChange()
-	a.para.update(faceIn(a.Face, th), text.Style{Size: TextSize.Get(th)}, width, shown, head, tail, was, changed)
+	a.para.update(faceIn(a.Face, th), a.style, width, shown, head, tail, was, changed)
 }
 
 // Layout implements [gunim.Node]. The area fills the width it is given,
@@ -386,6 +389,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		w = AreaWidth.Get(th)
 	}
 	a.paraW = w - 2*pad
+	a.style = f.TextStyle(TextSize.Get(th))
 	a.reflow(th, a.paraW)
 	rows := float32(max(a.Rows, 1))
 	if a.MaxRows > a.Rows {
@@ -447,7 +451,7 @@ func (a *TextArea) paintPlaceholder(p *paint.Painter, f gunim.Frame, o geom.Poin
 	show := func(s string, at geom.Point, alpha float32) {
 		c := Placeholder.Get(th)
 		c.A = uint8(float32(c.A)*alpha + 0.5)
-		faceIn(a.Face, th).Layout(s, text.Style{Size: TextSize.Get(th)}, width).Paint(p, at, c)
+		faceIn(a.Face, th).Layout(s, f.TextStyle(TextSize.Get(th)), width).Paint(p, at, c)
 	}
 	hold := time.Duration(PlaceholderHold.Get(th) * float32(time.Second))
 	switch {

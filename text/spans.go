@@ -73,9 +73,12 @@ type unit struct {
 // new line. A width of zero or less sets each line unbroken.
 //
 // It sets text left to right; a right-to-left run keeps its own order
-// within a piece. st's LineHeight sets each line's height, else its LineScale
-// scales the tallest span's spacing; its Align places the lines, and the
-// rest of st is not used.
+// within a piece. Lines round as [Face.Layout] rounds them at st's Scale: a
+// line holding one span's text steps as that text does in [Face.Layout],
+// and a line of several takes the tallest ascent, descent and gap among
+// them. st's LineHeight sets each line's height, else its LineScale scales
+// that spacing, the half of the leading above the line rounded down to a
+// device pixel. Its Align places the lines, and the rest of st is not used.
 func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
 	var all []rune
 	var owner []int
@@ -275,11 +278,13 @@ func cutBefore(u unit, i int) (head, rest unit) {
 }
 
 // finishLine sets the line's height from its tallest piece, and puts every
-// piece's line box at the same baseline.
+// piece's line box at the same baseline. It rounds as [Face.Layout] does, so
+// a line of one span steps as that span's text alone would.
 func finishLine(spans []Span, pieces []Piece, ink float32, st Style) SpanLine {
+	px := scaleOf(st)
 	var ascent, descent, gap float32
 	measure := func(s Span) {
-		a, d, g := s.Face.Metrics(s.Size)
+		a, d, g := s.Face.deviceMetrics(s.Size, px)
 		ascent, descent, gap = max(ascent, a), max(descent, d), max(gap, g)
 	}
 	for _, p := range pieces {
@@ -288,18 +293,13 @@ func finishLine(spans []Span, pieces []Piece, ink float32, st Style) SpanLine {
 	if len(pieces) == 0 && len(spans) > 0 {
 		measure(spans[0])
 	}
-	height := ascent + descent + gap
-	switch {
-	case st.LineHeight > 0:
-		height = st.LineHeight
-	case st.LineScale > 0:
-		height *= st.LineScale
-	}
-	halfLeading := (height - ascent - descent) / 2
+	ascent, _, height, top := lineOf(st, px, ascent, descent, gap)
 	for i := range pieces {
 		p := &pieces[i]
+		a, d, _ := spans[p.Span].Face.deviceMetrics(spans[p.Span].Size, px)
+		p.Run.Ascent, p.Run.Descent = a/px, d/px
 		// A piece's box starts its own ascent above the shared baseline.
-		p.At.Y = halfLeading + ascent - p.Run.Ascent
+		p.At.Y = top + ascent - p.Run.Ascent
 	}
 	return SpanLine{Pieces: pieces, Height: height, Width: ink}
 }

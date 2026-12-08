@@ -731,13 +731,41 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 // Chrome does: the font's ascent, descent and gap each round to a whole
 // pixel, and the leading's half above the line rounds down.
 func (f *Face) lineBox(st Style) (ascent, descent, step, top float32) {
-	px := st.Scale
-	if !(px > 0) {
-		px = 1
+	px := scaleOf(st)
+	a, d, g := f.deviceMetrics(st.Size, px)
+	return lineOf(st, px, a, d, g)
+}
+
+// LineStep returns how far apart [Face.Layout] sets lines of f in st, in
+// logical pixels: Chrome's rounded `line-height: normal`, or st's
+// LineHeight or LineScale. [LayoutSpans] steps a line of one span in f
+// the same.
+func (f *Face) LineStep(st Style) float32 {
+	_, _, step, _ := f.lineBox(st)
+	return step
+}
+
+// scaleOf returns st's Scale, or 1 where it is zero.
+func scaleOf(st Style) float32 {
+	if st.Scale > 0 {
+		return st.Scale
 	}
-	k := st.Size * px / f.upem
+	return 1
+}
+
+// deviceMetrics returns f's ascent, descent and gap at size logical
+// pixels, each rounded to a whole device pixel at px device pixels per
+// logical pixel, in device pixels.
+func (f *Face) deviceMetrics(size, px float32) (ascent, descent, gap float32) {
+	k := size * px / f.upem
 	round := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
-	a, d, g := round(f.ascent*k), round(f.descent*k), round(f.gap*k)
+	return round(f.ascent * k), round(f.descent * k), round(f.gap * k)
+}
+
+// lineOf sets a line whose ascent, descent and gap are a, d and g device
+// pixels, at px device pixels per logical pixel, as [Face.lineBox] says,
+// and returns its numbers in logical pixels.
+func lineOf(st Style, px, a, d, g float32) (ascent, descent, step, top float32) {
 	step = a + d + g
 	switch {
 	case st.LineHeight > 0:

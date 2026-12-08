@@ -123,10 +123,9 @@ func (l *Label) shown() string {
 
 // style is how the label sets its text in f.
 func (l *Label) style(f gunim.Frame) text.Style {
-	return text.Style{
-		Size: l.Size.Get(f.Theme), LineHeight: l.LineHeight, Tracking: l.Tracking, Features: l.Features,
-		Scale: f.Scale, Align: l.Align, MaxLines: l.MaxLines,
-	}
+	st := f.TextStyle(l.Size.Get(f.Theme))
+	st.LineHeight, st.Tracking, st.Features, st.Align, st.MaxLines = l.LineHeight, l.Tracking, l.Features, l.Align, l.MaxLines
+	return st
 }
 
 func (l *Label) paragraph(f gunim.Frame, width float32) text.Paragraph {

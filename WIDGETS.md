@@ -216,8 +216,10 @@ NavList, List and Tree, Menu, Tabs, Checkbox and Switch do this. Never put a par
 nothing: the renderer rounds a baseline, and in a snapped box that is where Chrome rounds it. Hit testing,
 screen-reader bounds and popup anchors use the drawn box.
 
-**Text set as a design sets it.** A widget that lays out text passes `f.Scale` in its `text.Style`, so line metrics
-round to device pixels as Chrome rounds them. A design's line height in px goes in `LineHeight`, its letter-spacing in
+**Text set as a design sets it.** A widget that lays out text starts its `text.Style` from `f.TextStyle(size)`, which
+carries `f.Scale`, so line metrics round to device pixels as Chrome rounds them and the same text steps the same in
+every widget. `text.LayoutSpans` rounds as `Face.Layout` does, and `Face.LineStep` gives the step for a part drawn
+beside a line. A test fails on any `text.Style{` written out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
 

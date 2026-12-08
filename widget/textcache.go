@@ -58,11 +58,6 @@ func (pr *laidText) layout(face *text.Face, s string, st text.Style, width float
 	return pr.p
 }
 
-// wrap returns s laid out in face at size, wrapped at width and cut after lines lines.
-func (pr *laidText) wrap(face *text.Face, s string, size, width float32, lines int) text.Paragraph {
-	return pr.layout(face, s, text.Style{Size: size, MaxLines: lines}, width)
-}
-
 // CutRun returns run cut short to fit in room, ending in an ellipsis,
 // or run as it is when it fits.
 func CutRun(run text.Run, room float32) text.Run {

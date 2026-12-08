@@ -86,6 +86,8 @@ type radioLook struct {
 	w, size, detailScale, detailGap, gap, radio, ctlGap float32
 	pad                                                 geom.Insets
 	bold, face                                          *text.Face
+	// label and detail are the styles the label and the detail are set in.
+	label, detail text.Style
 }
 
 // NewRadioGroup returns a group of items, the first chosen.
@@ -251,11 +253,14 @@ func (g *RadioGroup) setHot(i int, th *theme.Live) {
 // room is how wide the label and detail run in a card.
 func (l radioLook) room() float32 { return max(0, l.w-l.pad.Left-l.pad.Right-l.radio-l.ctlGap) }
 
-// lookIn gathers the values a card's measure reads, for a group w wide in th.
-func lookIn(w float32, th *theme.Live) radioLook {
-	return radioLook{w: w, size: TextSize.Get(th), detailScale: RadioDetailScale.Get(th),
+// lookIn gathers the values a card's measure reads, for a group w wide in f.
+func lookIn(w float32, f gunim.Frame) radioLook {
+	th := f.Theme
+	l := radioLook{w: w, size: TextSize.Get(th), detailScale: RadioDetailScale.Get(th),
 		detailGap: RadioDetailGap.Get(th), gap: RadioGap.Get(th), radio: RadioSize.Get(th), ctlGap: ControlGap.Get(th),
 		pad: RadioPadding.Get(th), bold: faceIn(BoldFont, th), face: faceIn(Font, th)}
+	l.label, l.detail = f.TextStyle(l.size), f.TextStyle(l.size*l.detailScale)
+	return l
 }
 
 // estimate is a card's height and gap before it is measured: one line of label.
@@ -270,9 +275,9 @@ func (g *RadioGroup) ensure(i int) {
 	}
 	g.measures++
 	l, it := g.look, g.items[i]
-	h := g.labels[i].layout(l.bold, it.Label, text.Style{Size: l.size}, l.room()).Size.H
+	h := g.labels[i].layout(l.bold, it.Label, l.label, l.room()).Size.H
 	if it.Detail != "" {
-		h += l.detailGap + g.details[i].layout(l.face, it.Detail, text.Style{Size: l.size * l.detailScale}, l.room()).Size.H
+		h += l.detailGap + g.details[i].layout(l.face, it.Detail, l.detail, l.room()).Size.H
 	}
 	h = l.pad.Top + max(h, l.radio) + l.pad.Bottom + l.gap
 	g.tree.add(i, float64(h-g.heights[i]))
@@ -300,7 +305,7 @@ func (g *RadioGroup) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children
 	if w <= 0 {
 		w = RadioWidth.Get(th)
 	}
-	if l := lookIn(w, th); l != g.look || g.fresh {
+	if l := lookIn(w, f); l != g.look || g.fresh {
 		g.look = l
 		g.gen++
 	}

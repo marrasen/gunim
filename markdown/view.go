@@ -49,8 +49,8 @@ type View struct {
 
 	// laidFor is what paras and marks were laid out for.
 	laidFor struct {
-		width, size float32
-		parsed      struct {
+		width, size, scale float32
+		parsed             struct {
 			src    string
 			breaks bool
 		}
@@ -168,15 +168,17 @@ func (v *View) parse() {
 }
 
 // lay lays the document out w wide, unless it already is.
-func (v *View) lay(th *theme.Live, w float32) {
+func (v *View) lay(f gunim.Frame, w float32) {
 	v.parse()
+	th := f.Theme
 	size := widget.TextSize.Get(th)
-	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.size == size && v.laidFor.parsed == v.parsed && v.paras != nil {
+	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.size == size && v.laidFor.scale == f.Scale &&
+		v.laidFor.parsed == v.parsed && v.paras != nil {
 		return
 	}
-	v.laidFor.width, v.laidFor.size, v.laidFor.parsed = w, size, v.parsed
+	v.laidFor.width, v.laidFor.size, v.laidFor.scale, v.laidFor.parsed = w, size, f.Scale, v.parsed
 	v.paras, v.marks, v.plain, v.codes = v.paras[:0], v.marks[:0], v.plain[:0], 0
-	l := layout{v: v, th: th, size: size}
+	l := layout{v: v, th: th, size: size, style: f.TextStyle(size)}
 	h := l.blocks(v.blocks, 0, 0, w)
 	v.size = geom.Sz(w, h)
 	v.scrolls = v.scrolls[:min(len(v.scrolls), v.codes)]
@@ -236,6 +238,8 @@ type layout struct {
 	v    *View
 	th   *theme.Live
 	size float32
+	// style is the style the paragraphs are set in, at the frame's scale.
+	style text.Style
 }
 
 // gap is the room between blocks.
@@ -333,7 +337,7 @@ func (l layout) table(b block, x, y, w float32) float32 {
 	for r, row := range b.rows {
 		for c, cell := range row {
 			_, ts := l.spans(cell, l.size, header(r))
-			widths[c] = max(widths[c], text.LayoutSpans(ts, text.Style{}, 0).Size.W+2*pad)
+			widths[c] = max(widths[c], text.LayoutSpans(ts, l.style, 0).Size.W+2*pad)
 		}
 	}
 	widths = fitColumns(widths, w, 4*pad)
@@ -444,7 +448,7 @@ func (l layout) spans(spans []span, size float32, extra style) ([]span, []text.S
 // top of each span's own. In the view's text, sep comes before it: a line break, or a tab between table cells.
 func (l layout) para(spans []span, x, y, w, size float32, extra style, sep rune) float32 {
 	laid, ts := l.spans(spans, size, extra)
-	p := text.LayoutSpans(ts, text.Style{}, w)
+	p := text.LayoutSpans(ts, l.style, w)
 	v := l.v
 	base := len(v.plain)
 	if len(v.paras) > 0 {
@@ -478,14 +482,14 @@ func faceFor(st style) theme.Token[*text.Face] {
 
 // Layout implements [gunim.Node].
 func (v *View) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	v.lay(f.Theme, c.Max.W)
+	v.lay(f, c.Max.W)
 	return c.Constrain(v.size)
 }
 
 // Paint implements [gunim.Node].
 func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
-	v.lay(th, box.W)
+	v.lay(f, box.W)
 	if v.Group != nil {
 		v.Group.drawn(v, f.Number(), p.Transform().Apply(geom.Point{}))
 	}

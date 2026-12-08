@@ -1933,9 +1933,9 @@ func (t *tip) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.
 		widest = max(min(widest, t.wide-pad.Left-pad.Right-2*t.margin), tipNarrowest)
 	}
 	var words geom.Size
-	words, t.wrapped = t.lay(th, &t.run, &t.para, t.text, widest)
+	words, t.wrapped = t.lay(f, &t.run, &t.para, t.text, widest)
 	if t.turn.Value() < 1 {
-		_, t.wasWrapped = t.lay(th, &t.wasRun, &t.wasPara, t.was, widest)
+		_, t.wasWrapped = t.lay(f, &t.wasRun, &t.wasPara, t.was, widest)
 	}
 	w, h := words.W+pad.Left+pad.Right, words.H+pad.Top+pad.Bottom
 	if !t.sized {
@@ -1951,13 +1951,15 @@ func (t *tip) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.
 
 // lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size and whether it
 // wraps.
-func (t *tip) lay(th *theme.Live, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
-	face, size := faceIn(Font, th), TooltipSize.Get(th)
+func (t *tip) lay(f gunim.Frame, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
+	face, size := faceIn(Font, f.Theme), TooltipSize.Get(f.Theme)
 	r := run.shape(face, s, size)
 	if r.Advance <= widest {
 		return geom.Sz(r.Advance, r.Height()), false
 	}
-	return para.wrap(face, s, size, widest, tipLines).Size, true
+	st := f.TextStyle(size)
+	st.MaxLines = tipLines
+	return para.layout(face, s, st, widest).Size, true
 }
 
 // Paint implements [gunim.Node].

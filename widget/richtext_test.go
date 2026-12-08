@@ -4,8 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/text"
 )
 
 type openedLink struct{ URL string }
@@ -105,5 +107,43 @@ func TestAFingerDragFromALinkScrollsAndLeavesItUnlit(t *testing.T) {
 	}
 	if r.hover >= 0 {
 		t.Errorf("after a tap, link %d is still lit", r.hover)
+	}
+}
+
+// A live RichText at the same width and with the same spans lays out again when its line scale, line height,
+// alignment or the frame's scale changes, and keeps what it laid out while none does.
+func TestRichTextLaysOutAgainWhenItsStyleChanges(t *testing.T) {
+	r := NewRichText(RichSpan{Text: "Read the manual before you report a fault in the particle counter, please."})
+	c := gunim.Constraints{Max: geom.Sz(200, 1000)}
+	f := gunim.Frame{Scale: 1}
+	lines := func() (h, x float32) {
+		r.Layout(c, f, gunim.Children{})
+		last := r.laid.Lines[len(r.laid.Lines)-1]
+		return r.laid.Size.H, last.Pieces[0].At.X
+	}
+	h0, x0 := lines()
+	if len(r.laid.Lines) < 2 {
+		t.Fatalf("at 200 wide the text took %d lines, want it wrapped", len(r.laid.Lines))
+	}
+	n := float32(len(r.laid.Lines))
+	if h, _ := lines(); h != h0 || testing.AllocsPerRun(10, func() { lines() }) != 0 {
+		t.Fatalf("laid out again with nothing changed: %v tall, was %v, or it allocated", h, h0)
+	}
+	r.LineScale = 1.5
+	if h, _ := lines(); h != h0*1.5 {
+		t.Errorf("with LineScale 1.5 the text is %v tall, want %v", h, h0*1.5)
+	}
+	r.LineScale, r.LineHeight = 0, 30
+	if h, _ := lines(); h != n*30 {
+		t.Errorf("with 30 px lines the text is %v tall, want %v", h, n*30)
+	}
+	r.LineHeight, r.Align = 0, text.AlignEnd
+	if h, x := lines(); h != h0 || x <= x0 {
+		t.Errorf("aligned to the end the last line starts at %v, %v tall, want past %v, %v tall", x, h, x0, h0)
+	}
+	r.Align, f.Scale = text.AlignStart, 2
+	step := text.Default().LineStep(f.TextStyle(TextSize.Default()))
+	if h, _ := lines(); h != n*step {
+		t.Errorf("at scale 2 the text is %v tall, want %v lines of %v", h, n, step)
 	}
 }

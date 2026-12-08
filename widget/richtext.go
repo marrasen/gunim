@@ -47,9 +47,12 @@ type RichText struct {
 	// Zero means 1.
 	LineScale float32
 
-	laid  text.SpanParagraph
-	key   []text.Span
-	width float32
+	laid text.SpanParagraph
+	// key, style and width are the spans, style and width laid is laid out for, and built the spans built
+	// this frame, kept to be built again in place.
+	key, built []text.Span
+	style      text.Style
+	width      float32
 	// fonts tells when the fonts change what it was laid out as.
 	fonts text.Stamp
 	// from holds the index in Spans of each span laid out, and icon whether that span is the icon's box.
@@ -63,8 +66,9 @@ type RichText struct {
 // NewRichText returns text made of spans.
 func NewRichText(spans ...RichSpan) *RichText { return &RichText{Spans: spans, hover: -1} }
 
-func (r *RichText) paragraph(th *theme.Live, width float32) text.SpanParagraph {
-	spans := make([]text.Span, 0, len(r.Spans))
+func (r *RichText) paragraph(f gunim.Frame, width float32) text.SpanParagraph {
+	th := f.Theme
+	spans := r.built[:0]
 	r.from, r.icon = r.from[:0], r.icon[:0]
 	for i, s := range r.Spans {
 		size := TextSize.Get(th)
@@ -85,16 +89,19 @@ func (r *RichText) paragraph(th *theme.Live, width float32) text.SpanParagraph {
 			r.from, r.icon = append(r.from, i), append(r.icon, false)
 		}
 	}
-	if r.fonts.Moved() || !slices.Equal(spans, r.key) || width != r.width {
-		r.key, r.width = spans, width
-		r.laid = text.LayoutSpans(spans, text.Style{Align: r.Align, LineHeight: r.LineHeight, LineScale: r.LineScale}, width)
+	r.built = spans
+	st := f.TextStyle(0)
+	st.Align, st.LineHeight, st.LineScale = r.Align, r.LineHeight, r.LineScale
+	if r.fonts.Moved() || !slices.Equal(spans, r.key) || st != r.style || width != r.width {
+		r.key, r.style, r.width = append(r.key[:0], spans...), st, width
+		r.laid = text.LayoutSpans(spans, st, width)
 	}
 	return r.laid
 }
 
 // Layout implements [gunim.Node].
 func (r *RichText) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	return c.Constrain(r.paragraph(f.Theme, c.Max.W).Size)
+	return c.Constrain(r.paragraph(f, c.Max.W).Size)
 }
 
 // span returns the index in Spans of a piece laid out, whether the piece is an icon, and false for a piece of
@@ -109,7 +116,7 @@ func (r *RichText) span(pc text.Piece) (i int, isIcon, ok bool) {
 // Paint implements [gunim.Node].
 func (r *RichText) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
-	laid := r.paragraph(th, box.W)
+	laid := r.paragraph(f, box.W)
 	// Lines the clips hide are left out, with a line's room kept above
 	// and below for strokes past the box.
 	shown, cull := p.Visible()
