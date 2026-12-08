@@ -21,13 +21,41 @@ var (
 	// makes it.
 	WindowButtonHot = theme.Color("window.button.hot", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x16})
 	WindowCloseHot  = theme.Color("window.close.hot", color.NRGBA{R: 0xc4, G: 0x2b, B: 0x1c, A: 0xff})
+	// WindowButtonPressed fills a minimize or maximize button while it is held, and WindowClosePressed the close
+	// button. Unset, the first is WindowButtonHot at 60%, quieter than the hover as Windows 11 has it, and the second
+	// WindowCloseHot with 15% of [MenubarFill] in it, a deeper red.
+	WindowButtonPressed = theme.Color("window.button.pressed", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0d})
+	WindowClosePressed  = theme.Color("window.close.pressed", color.NRGBA{R: 0xaa, G: 0x28, B: 0x1d, A: 0xff})
+	// WindowButtonInk draws the buttons' glyphs at rest, and WindowButtonHotInk under the pointer. Unset, the first
+	// is [Ink] faded towards [MenubarFill] by 30%, or less where that would leave it under 3:1 against the bar, and
+	// the second is Ink. WindowCloseHotInk draws the close glyph on WindowCloseHot.
+	WindowButtonInk    = theme.Foreground("window.button.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb3})
+	WindowButtonHotInk = theme.Foreground("window.button.hot.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	WindowCloseHotInk  = theme.Foreground("window.close.hot.ink", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	// WindowButtonWidth is each button's width, as Windows 11 has it, and WindowButtonCompactWidth a compact title
+	// bar's.
+	WindowButtonWidth        = theme.Length("window.button.width", 46)
+	WindowButtonCompactWidth = theme.Length("window.button.compact.width", 36)
 )
 
-// windowButtonWidth is each button's width, as Windows 11 has it, and compactButtonWidth a compact title bar's.
-const (
-	windowButtonWidth  = 46
-	compactButtonWidth = 36
-)
+// heldGlyph is a held button's glyph: its lit glyph, hot, a touch dimmer, as Windows 11 dims it, and still at 3:1 or
+// more against the held fill, ground.
+func heldGlyph(hot, ground color.NRGBA) color.NRGBA { return quietInk(hot, ground, 0.15, 3) }
+
+// The window buttons' colours, made from the theme's own where it leaves their tokens unset.
+func windowButtonInk(th *theme.Live) color.NRGBA {
+	return quietInk(Ink.Get(th), MenubarFill.Get(th), 0.3, 3)
+}
+
+func windowButtonPressed(th *theme.Live) color.NRGBA {
+	c := WindowButtonHot.Get(th)
+	c.A = uint8(float32(c.A)*0.6 + 0.5)
+	return c
+}
+
+func windowClosePressed(th *theme.Live) color.NRGBA {
+	return anim.Mix(anim.ColorCodec, WindowCloseHot.Get(th), opaque(MenubarFill.Get(th)), 0.15)
+}
 
 // TitleBarCompactHeight is the height of a compact title bar, such as a small window's kept beside others.
 var TitleBarCompactHeight = theme.TextRow("titlebar.compact.height", 26)
@@ -63,13 +91,16 @@ type WindowControls struct {
 	NoMinimize, NoMaximize, NoClose bool
 	// Compact makes the buttons narrower, and as tall as [TitleBarCompactHeight] when nothing sets their height.
 	Compact bool
-	hot     [4]*anim.Float
-	over    windowButton
-	down    windowButton
-	click   Clicker
-	// size, maxed and pinned are the buttons' size and whether the window was maximized and pinned, at the last
-	// layout.
+	// hot lights each button under the pointer, and press each button held down with the pointer on it.
+	hot   [4]*anim.Float
+	press [4]*anim.Float
+	over  windowButton
+	down  windowButton
+	click Clicker
+	// size, bw, maxed and pinned are the buttons' size, each button's width, and whether the window was maximized
+	// and pinned, at the last layout.
 	size   geom.Size
+	bw     float32
 	maxed  bool
 	pinned bool
 }
@@ -79,8 +110,8 @@ type WindowControls struct {
 func NewWindowControls() *WindowControls {
 	c := &WindowControls{over: noButton, down: noButton}
 	for i := range c.hot {
-		c.hot[i] = anim.NewFloat(0)
-		c.Add(c.hot[i])
+		c.hot[i], c.press[i] = anim.NewFloat(0), anim.NewFloat(0)
+		c.Add(c.hot[i], c.press[i])
 	}
 	return c
 }
@@ -99,12 +130,20 @@ func (c *WindowControls) buttons() []windowButton {
 	return out
 }
 
-// width returns each button's width.
-func (c *WindowControls) width() float32 {
+// width returns each button's width in th.
+func (c *WindowControls) width(th *theme.Live) float32 {
 	if c.Compact {
-		return compactButtonWidth
+		return WindowButtonCompactWidth.Get(th)
 	}
-	return windowButtonWidth
+	return WindowButtonWidth.Get(th)
+}
+
+// laidWidth returns each button's width at the last layout, or the default's before one.
+func (c *WindowControls) laidWidth() float32 {
+	if c.bw > 0 {
+		return c.bw
+	}
+	return c.width(nil)
 }
 
 // height returns the title bar's height, for buttons not told it.
@@ -118,7 +157,7 @@ func (c *WindowControls) height(th *theme.Live) float32 {
 // Layout implements [gunim.Node]: the buttons as tall as the title
 // bar.
 func (c *WindowControls) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	c.size, c.maxed, c.pinned = geom.Size{}, f.Maximized(), f.Pinned()
+	c.size, c.maxed, c.pinned, c.bw = geom.Size{}, f.Maximized(), f.Pinned(), c.width(f.Theme)
 	if !f.Chromeless() {
 		// The system's title bar has its own.
 		return cs.Constrain(geom.Size{})
@@ -127,7 +166,7 @@ func (c *WindowControls) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Chi
 	if h <= 0 {
 		h = c.height(f.Theme)
 	}
-	c.size = cs.Constrain(geom.Sz(float32(len(c.buttons()))*c.width(), h))
+	c.size = cs.Constrain(geom.Sz(float32(len(c.buttons()))*c.bw, h))
 	return c.size
 }
 
@@ -138,7 +177,8 @@ func (c *WindowControls) MaximizeRect(size geom.Size) geom.Rect {
 	if i < 0 {
 		return geom.Rect{}
 	}
-	return geom.Rc(float32(i)*c.width(), 0, c.width(), size.H)
+	bw := c.laidWidth()
+	return geom.Rc(float32(i)*bw, 0, bw, size.H)
 }
 
 // buttonAt is the button under p, or noButton.
@@ -146,7 +186,7 @@ func (c *WindowControls) buttonAt(p geom.Point, size geom.Size) windowButton {
 	if p.Y < 0 || p.Y >= size.H || p.X < 0 {
 		return noButton
 	}
-	if i, bs := int(p.X/c.width()), c.buttons(); i < len(bs) {
+	if i, bs := int(p.X/c.laidWidth()), c.buttons(); i < len(bs) {
 		return bs[i]
 	}
 	return noButton
@@ -169,10 +209,10 @@ func (c *WindowControls) act(b windowButton, u *gunim.UI) {
 	}
 }
 
-// Handle implements [gunim.Handler]: a button lights under the pointer,
-// and acts when the button pressed on it is let go on it.
+// Handle implements [gunim.Handler]: a button lights under the pointer, deepens while it is held with the pointer
+// on it, and acts when the button pressed on it is let go on it.
 func (c *WindowControls) Handle(e input.Event, u *gunim.UI) bool {
-	size := geom.Sz(float32(len(c.buttons()))*c.width(), c.height(u.Theme()))
+	size := geom.Sz(float32(len(c.buttons()))*c.laidWidth(), c.height(u.Theme()))
 	if b, ok := u.Bounds(c); ok {
 		size = b.Size()
 	}
@@ -189,9 +229,13 @@ func (c *WindowControls) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		c.down = c.buttonAt(e.Pos, size)
 		c.click.Press(e, int(c.down))
+		// A finger has no hover: the press lights the button it lands on.
+		c.light(c.down, u)
+		c.held(u)
 	case input.PointerUp:
 		at := c.buttonAt(e.Pos, size)
 		c.down = noButton
+		c.held(u)
 		if at != noButton && c.click.Release(e, int(at)) {
 			c.act(at, u)
 		}
@@ -214,7 +258,23 @@ func (c *WindowControls) light(b windowButton, u *gunim.UI) {
 		}
 		h.Animate(to, Quick.Get(u.Theme()))
 	}
+	c.held(u)
 	u.Invalidate()
+}
+
+// held deepens the button held down while the pointer is on it, and lets the rest go: a press dragged off its button
+// shows it let go, as the release there will do nothing.
+func (c *WindowControls) held(u *gunim.UI) {
+	for k, h := range c.press {
+		to := float32(0)
+		if b := windowButton(k); b == c.down && c.down == c.over {
+			to = 1
+		}
+		if h.Target() != to {
+			h.Animate(to, Quick.Get(u.Theme()))
+			u.Invalidate()
+		}
+	}
 }
 
 // Paint implements [gunim.Node].
@@ -224,21 +284,11 @@ func (c *WindowControls) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _
 	if !f.UnderTitleBar() {
 		p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(MenubarFill.Get(th)))
 	}
-	ink := Ink.Get(th)
-	bw := c.width()
+	ink := fieldColor(WindowButtonInk, th, windowButtonInk)
+	bw := c.bw
 	for i, b := range c.buttons() {
 		r := geom.Rc(float32(i)*bw, 0, bw, box.H)
-		t := min(max(c.hot[b].Value(), 0), 1)
-		glyph := ink
-		if t > 0.01 {
-			hot := WindowButtonHot.Get(th)
-			if b == closeButton {
-				hot = WindowCloseHot.Get(th)
-				glyph = anim.Mix(anim.ColorCodec, ink, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}, t)
-			}
-			hot.A = uint8(float32(hot.A) * t)
-			p.RRect(r, 0, paint.Solid(hot))
-		}
+		glyph := c.paintLight(p, th, b, r, ink)
 		mid := geom.Pt(float32(math.Round(float64(r.Center().X))), float32(math.Round(float64(r.Center().Y))))
 		const g, w = 10, 1
 		switch b {
@@ -279,6 +329,29 @@ func (c *WindowControls) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _
 	}
 }
 
+// paintLight draws button b's light over r, lit under the pointer and deeper while held, and returns the ink its
+// glyph takes, from ink at rest.
+func (c *WindowControls) paintLight(p *paint.Painter, th *theme.Live, b windowButton, r geom.Rect, ink color.NRGBA) color.NRGBA {
+	t := min(max(c.hot[b].Value(), 0), 1)
+	q := min(max(c.press[b].Value(), 0), 1)
+	if max(t, q) <= 0.01 {
+		return ink
+	}
+	hot, held, hotInk := WindowButtonHot.Get(th), fieldColor(WindowButtonPressed, th, windowButtonPressed), inkOr(WindowButtonHotInk, th)
+	if b == closeButton {
+		hot, held, hotInk = WindowCloseHot.Get(th), fieldColor(WindowClosePressed, th, windowClosePressed), WindowCloseHotInk.Get(th)
+	}
+	hot.A = uint8(float32(hot.A)*max(t, q) + 0.5)
+	fill := anim.Mix(anim.ColorCodec, hot, held, q)
+	heldInk := heldGlyph(hotInk, overGround(opaque(held), opaque(MenubarFill.Get(th)), float64(held.A)/255))
+	// Only the fill's colour fades, so the light stays on whole pixels.
+	func() {
+		defer p.Still()()
+		p.RRect(r, 0, paint.Solid(fill))
+	}()
+	return anim.Mix(anim.ColorCodec, anim.Mix(anim.ColorCodec, ink, hotInk, max(t, q)), heldInk, q)
+}
+
 // WindowTitle is a chromeless window's title, centred in the room it is
 // given, or at its start with AtStart. All of the room is title bar: a
 // press on it moves the window, and a double click maximizes it.
@@ -290,6 +363,10 @@ type WindowTitle struct {
 	AtStart bool
 
 	label *Label
+	// size and ink are the title's size and ink worked out from the theme, held as tokens for the label while the
+	// theme leaves the title's own unset.
+	size fixedOf[float32]
+	ink  fixedOf[color.NRGBA]
 	// shown says the window is chromeless, so the title is the
 	// window's to show.
 	shown bool
@@ -311,8 +388,26 @@ func NewWindowTitle(text string) *WindowTitle {
 	return &WindowTitle{Text: text, label: l}
 }
 
-// Label is the label showing the title, to style.
+// Label is the label showing the title, to style. Its Face, Size and Color follow [TitleBarTitleFont],
+// [TitleBarTitleSize] and [TitleBarTitleInk], set on each layout.
 func (t *WindowTitle) Label() *Label { return t.label }
+
+// style gives the label the title's face, size and ink in th.
+func (t *WindowTitle) style(th *theme.Live) {
+	l := t.label
+	l.Face = Font
+	if TitleBarTitleFont.Get(th) != nil {
+		l.Face = TitleBarTitleFont
+	}
+	l.Size = TitleBarTitleSize
+	if !th.Sets(TitleBarTitleSize.Key()) {
+		l.Size = t.size.of(titleSize(th))
+	}
+	l.Color = TitleBarTitleInk
+	if !th.Sets(TitleBarTitleInk.Key()) {
+		l.Color = t.ink.of(titleInk(th))
+	}
+}
 
 // Children implements [gunim.Composite].
 func (t *WindowTitle) Children() []gunim.Node { return []gunim.Node{t.label} }
@@ -323,6 +418,7 @@ func (t *WindowTitle) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	own := cs.Max
 	k := kids.At(0)
 	t.label.Text = t.Text
+	t.style(f.Theme)
 	t.shown = f.Chromeless()
 	if !t.shown {
 		// The system's title bar says it, or on a phone the system's

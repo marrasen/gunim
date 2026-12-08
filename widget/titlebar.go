@@ -1,10 +1,70 @@
 package widget
 
 import (
+	"image/color"
+
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
+	"github.com/marrasen/gunim/theme"
 )
+
+// Title bar tokens.
+var (
+	// TitleBarTitleSize is the size of a window's title in its title bar. Unset, it is 13/14 of [TextSize], a little
+	// smaller than the content's text, as title bars set it.
+	TitleBarTitleSize = theme.FontSize("titlebar.title.size", 13)
+	// TitleBarTitleInk is the title's ink. Unset, it is [Ink] faded towards [MenubarFill] by 30%, or less where that
+	// would leave it under 4.5:1 against the bar.
+	TitleBarTitleInk = theme.Foreground("titlebar.title.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb3})
+	// TitleBarTitleFont is the title's face. Unset, it is [Font].
+	TitleBarTitleFont = theme.Choice[*text.Face]("titlebar.title.font", nil)
+	// TitleBarRule is the line under a title bar, [DividerWidth] wide, inside its bottom edge, so the bar stands
+	// apart from the content below it. Unset, it is [DividerInk]; clear draws none.
+	TitleBarRule = theme.Color("titlebar.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
+)
+
+// titleSize and titleInk are a window title's size and ink, made from the theme's own where it leaves their tokens
+// unset.
+func titleSize(th *theme.Live) float32 { return TextSize.Get(th) * 13 / 14 }
+
+func titleInk(th *theme.Live) color.NRGBA {
+	return quietInk(Ink.Get(th), MenubarFill.Get(th), 0.3, 4.5)
+}
+
+// titleFace is the face of a window's title.
+func titleFace(th *theme.Live) *text.Face {
+	if f := TitleBarTitleFont.Get(th); f != nil {
+		return f
+	}
+	return faceIn(Font, th)
+}
+
+// paintRule draws a bar's rule, in rule, across the bottom of box: [DividerWidth] wide, inside the bar.
+func paintRule(p *paint.Painter, th *theme.Live, box geom.Size, rule color.NRGBA) {
+	w := DividerWidth.Get(th)
+	if rule.A == 0 || w <= 0 {
+		return
+	}
+	p.RRect(geom.Rc(0, box.H-w, box.W, w), 0, paint.Solid(rule))
+}
+
+// fixedOf holds a value worked out from the theme as a fixed token, made anew only when the value changes, for a
+// child node that reads a token.
+type fixedOf[T comparable] struct {
+	v   T
+	tok theme.Token[T]
+	ok  bool
+}
+
+// of returns a token that holds v.
+func (c *fixedOf[T]) of(v T) theme.Token[T] {
+	if !c.ok || c.v != v {
+		c.v, c.tok, c.ok = v, theme.Fixed(v), true
+	}
+	return c.tok
+}
 
 func init() {
 	gunim.RegisterTitleBar(func() gunim.TitleBar { return NewTitleBar("") })
@@ -72,13 +132,18 @@ func (t *TitleBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	return cs.Constrain(geom.Sz(w, h))
 }
 
-// Paint implements [gunim.Node]: the bar's fill, then the title and buttons. Over an application that draws under
-// the bar, the application shows through in place of the fill; see [gunim.WindowOptions.UnderTitleBar].
+// Paint implements [gunim.Node]: the bar's fill, then the title and buttons, and the rule under them. Over an
+// application that draws under the bar, the application shows through in place of the fill and the rule; see
+// [gunim.WindowOptions.UnderTitleBar].
 func (t *TitleBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	if !f.UnderTitleBar() {
+	under := f.UnderTitleBar()
+	if !under {
 		p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(MenubarFill.Get(f.Theme)))
 	}
 	for k := range kids.All {
 		k.Paint(p)
+	}
+	if !under {
+		paintRule(p, f.Theme, box, colorOr(TitleBarRule, DividerInk, f.Theme))
 	}
 }

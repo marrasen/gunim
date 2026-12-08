@@ -99,6 +99,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
+		// A title bar's and a menu bar's inks and rules, at full strength.
+		set(c.WindowText, WindowButtonInk, WindowButtonHotInk, TitleBarTitleInk, MenubarInk, MenubarHotInk,
+			TitleBarRule, MenubarRule),
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint),
 		// Edges ring every control that has one, so each shows where it is.
@@ -126,7 +129,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
+			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, GridCursor, TableCursor, PaletteMark,
 			BandFill, TileHover, TileSelected, TreeHover, TreeSelected, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,

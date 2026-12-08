@@ -906,8 +906,8 @@ func (d *Dialog) barHeight(th *theme.Live) float32 {
 // title lays the title out on one line, for a panel width wide, after
 // the icon: the text a window's title bar shows, in its size.
 func (d *Dialog) title(th *theme.Live, width float32) text.Paragraph {
-	style := text.Style{Size: TextSize.Get(th), MaxLines: 1}
-	return d.titleText.layout(faceIn(Font, th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
+	style := text.Style{Size: setOr(TitleBarTitleSize, th, titleSize(th)), MaxLines: 1}
+	return d.titleText.layout(titleFace(th), d.Title, style, max(0, width-2*DialogPadding.Get(th)-d.iconRoom(th)))
 }
 
 // paintBar paints the title bar across the top of panel, whose corners
@@ -945,7 +945,7 @@ func (d *Dialog) paintBar(p *paint.Painter, th *theme.Live, panel geom.Rect, rad
 		s := IconSize.Get(th)
 		drawIcon(p, th, ic, geom.Rc(x, strip.Min.Y+(h-s)/2, s, s), ink.Get(th), 1)
 	}
-	title.Paint(p, geom.Pt(x+room, y), Ink.Get(th))
+	title.Paint(p, geom.Pt(x+room, y), fieldColor(TitleBarTitleInk, th, titleInk))
 }
 
 // dialogButton holds one of a dialog's buttons. It grows the button in as it
