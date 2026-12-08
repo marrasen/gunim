@@ -395,25 +395,19 @@ func bottombarSpecimen() specimen {
 func foldSpecimen() specimen {
 	section := func(open bool) func() gunim.Node {
 		return func() gunim.Node {
-			chev := widget.NewIcon(icon.ChevronDown, "")
-			chev.Color = inkQuiet
-			if !open {
-				chev = widget.NewIcon(icon.ChevronRight, "")
-				chev.Color = inkQuiet
-			}
-			sp := widget.NewSpacer()
-			head := row(8, chev, strong("Advanced", 13), sp, small("3 settings", inkQuiet)).Grow(sp, 1)
 			a := widget.NewCheckbox("Send keystrokes as they are typed")
 			b := widget.NewCheckbox("Let guests resize my windows")
 			c := widget.NewCheckbox("Keep the session after I leave")
-			// The rows stand under the heading's words, past the chevron.
 			rows := widget.NewBox(col(0, a, b, c))
-			rows.Padding = theme.Fixed(geom.Insets{Left: 24, Bottom: 2})
-			f := widget.NewFold(rows, open)
-			body := col(10, sized(head, 440-28, 24), f)
-			body.PartGaps = true
-			card := widget.NewCard(body)
+			// A checkbox row stands 6 px of room under its box, so with the card's 4 the body ends 12 px under the last
+			// box, as the HTML's does.
+			rows.Padding = theme.Fixed(geom.Insets{Bottom: 2})
+			// The section stands its body under the title's words, past the chevron.
+			sec := widget.NewSection("Advanced", rows, open)
+			sec.Trail = small("3 settings", inkQuiet)
+			card := widget.NewCard(sec)
 			card.Edge = theme.Fixed(cLine)
+			card.Padding = theme.Fixed(geom.Uniform(4))
 			return sized(card, 440, 0)
 		}
 	}
