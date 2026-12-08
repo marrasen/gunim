@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Field and Area</title>
+<link rel="stylesheet" href="a.css">
+<style>
+body { width: 1040px; height: 350px; }
+.input { width: 228px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px;
+  background: var(--field); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); white-space: nowrap; }
+.input .i { color: var(--ink-3); }
+.input .end { margin-left: auto; }
+.input.hover { box-shadow: inset 0 0 0 1px var(--line-hover); }
+.input.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.input.err { box-shadow: inset 0 0 0 1px var(--red); }
+.input.off { background: var(--panel); color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); }
+.dots { letter-spacing: 2px; font-size: 15px; }
+.area { width: 228px; height: 92px; padding: 8px 10px; border-radius: 8px; background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line-strong); }
+.area.hover { box-shadow: inset 0 0 0 1px var(--line-hover); }
+.area.focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring); }
+.area.off { background: var(--panel); color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--line); }
+</style>
+</head>
+<body>
+<div class="cell" style="left:0;top:0;width:260px;height:100px"><div class="cap">Placeholder</div>
+  <div class="w"><div class="input"><span class="ph">Display name</span></div></div></div>
+<div class="cell" style="left:260px;top:0;width:260px;height:100px"><div class="cap">Hover</div>
+  <div class="w"><div class="input hover"><span class="ph">Display name</span></div></div></div>
+<div class="cell" style="left:520px;top:0;width:260px;height:100px"><div class="cap">Focused</div>
+  <div class="w"><div class="input focus"><span>Anna Berg<span class="caret"></span></span></div></div></div>
+<div class="cell" style="left:780px;top:0;width:260px;height:100px"><div class="cap">Selected</div>
+  <div class="w"><div class="input focus"><span>Anna <span class="sel">Berg</span><span class="caret"></span></span></div></div></div>
+
+<div class="cell" style="left:0;top:100px;width:260px;height:100px"><div class="cap">Disabled</div>
+  <div class="w"><div class="input off">relay.example.com</div></div></div>
+<div class="cell" style="left:260px;top:100px;width:260px;height:100px"><div class="cap">Error</div>
+  <div class="w"><div class="input err">anna@<svg class="i s14 end" data-i="circle-alert" style="color:var(--red)"></svg></div>
+  <div class="msg err">Enter a whole address.</div></div></div>
+<div class="cell" style="left:520px;top:100px;width:260px;height:100px"><div class="cap">Icon and clear</div>
+  <div class="w"><div class="input"><svg class="i s14" data-i="search"></svg>pair<svg class="i s14 end" data-i="x"></svg></div></div></div>
+<div class="cell" style="left:780px;top:100px;width:260px;height:100px"><div class="cap">Secret</div>
+  <div class="w"><div class="input"><span class="dots">••••••••</span><svg class="i s14 end" data-i="eye"></svg></div></div></div>
+
+<div class="cell" style="left:0;top:200px;width:260px;height:150px"><div class="cap">Area, placeholder</div>
+  <div class="w"><div class="area"><span class="ph">Write a note for Anna…</span></div></div></div>
+<div class="cell" style="left:260px;top:200px;width:260px;height:150px"><div class="cap">Area, hover</div>
+  <div class="w"><div class="area hover"><span class="ph">Write a note for Anna…</span></div></div></div>
+<div class="cell" style="left:520px;top:200px;width:260px;height:150px"><div class="cap">Area, focused</div>
+  <div class="w"><div class="area focus">Anna joins from the relay. She can see every window, and types into the terminal while we pair.<span class="caret"></span></div></div></div>
+<div class="cell" style="left:780px;top:200px;width:260px;height:150px"><div class="cap">Area, disabled</div>
+  <div class="w"><div class="area off">Anna joins from the relay. She can see every window, and types into the terminal while we pair.</div></div></div>
+<script src="icons.js"></script><script src="a.js"></script>
+</body>
+</html>
