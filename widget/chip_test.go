@@ -114,7 +114,7 @@ func TestAMenuButtonThatStaysOpenTicksWhatIsPicked(t *testing.T) {
 	if !b.IsOpen() {
 		t.Fatal("a pick closed a menu that stays open")
 	}
-	if !b.Items()[1].Checked || !b.menu.Items()[1].Checked {
+	if !b.Items()[1].Checked || !b.menu().Items()[1].Checked {
 		t.Fatalf("after picking the second item, ticks are %v, want it ticked", checkedOf(b.Items()))
 	}
 	w.Input(input.KeyPress{Key: input.KeyEnter})

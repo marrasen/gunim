@@ -71,6 +71,11 @@ type Label struct {
 	// trailing a frame behind.
 	Fades bool
 
+	// ink, when set, gives the text's colour in place of Color: for a
+	// widget of this package that works its label's colour out each
+	// frame, as a slider row's that brightens while the row is active.
+	ink func(th *theme.Live) color.NRGBA
+
 	laid laidText
 	// swap fades the text and its colour while Fades is set, and wasLaid
 	// is the text before laid out.
@@ -217,7 +222,7 @@ func (l *Label) placeX(w, para float32) float32 {
 // glides.
 func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
-	ink := l.swap.ink(l.Color.Get(f.Theme))
+	ink := l.swap.ink(l.color(f.Theme))
 	if a := l.swap.wasShown(); a > 0 {
 		was := l.wasParagraph(f, l.room)
 		was.Paint(p, geom.Pt(l.placeX(box.W, was.Size.W), 0), faded(ink, a))
@@ -225,6 +230,14 @@ func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	para := l.paragraph(f, l.room)
 	l.sel.x = l.placeX(box.W, para.Size.W)
 	para.Paint(p, geom.Pt(l.sel.x, 0), faded(ink, l.swap.nowShown()))
+}
+
+// color is the text's colour in th: ink's, where it is set, and else Color's.
+func (l *Label) color(th *theme.Live) color.NRGBA {
+	if l.ink != nil {
+		return l.ink(th)
+	}
+	return l.Color.Get(th)
 }
 
 // Paint implements [gunim.Node]. Given more width than its text needs,
@@ -250,7 +263,7 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		paraSpans(para, start, end, func(r geom.Rect) { sel.Line(r.Add(geom.Pt(x, 0))) })
 		sel.Done()
 	}
-	ink := l.Color.Get(f.Theme)
+	ink := l.color(f.Theme)
 	if l.swap != nil {
 		ink = l.swap.ink(ink)
 	}

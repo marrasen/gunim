@@ -304,7 +304,7 @@ func TestAnErrorToastKeepsItsActionBesideItsCloseButton(t *testing.T) {
 	}
 }
 
-// Buttons too wide for one row of the card wrap, whole, and stay at the right.
+// Buttons too wide for one row of the card wrap, whole, and each line starts where the words do.
 func TestAToastsButtonsWrapRatherThanClip(t *testing.T) {
 	w, h, wait := newToastStage(t)
 	type do struct{ fn func(u *gunim.UI) }
@@ -354,10 +354,12 @@ func TestAToastsButtonsWrapRatherThanClip(t *testing.T) {
 	if rects[1].Min.Y < rects[0].Max.Y {
 		t.Errorf("two wide buttons share a row: %v, %v", rects[0], rects[1])
 	}
-	// Each line stays at the right, and all of them in the card.
-	for _, i := range []int{1, 2} {
-		if d := rects[0].Max.X - rects[i].Max.X; d > 1 || d < -1 {
-			t.Errorf("the lines end at %v and %v, not both at the right", rects[0].Max.X, rects[i].Max.X)
+	// Each line starts where the words do, and all of them are in the card.
+	var title geom.Rect
+	on(func(u *gunim.UI) { title, _ = u.Bounds(card.face.title) })
+	for _, i := range []int{0, 1, 2} {
+		if d := title.Min.X - rects[i].Min.X; d > 1 || d < -1 {
+			t.Errorf("a line of buttons starts at %v, the title at %v", rects[i].Min.X, title.Min.X)
 		}
 		if rects[i].Max.Y > box.Max.Y {
 			t.Errorf("%q at %v is below the card at %v", labels[i], rects[i], box)
