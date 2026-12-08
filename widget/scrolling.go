@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math"
 	"time"
 
@@ -32,9 +33,11 @@ var flingDecay = anim.Decay{Tau: 0.33}
 // carries on a little and springs back the same way.
 //
 // The bar shows while the content moves and while the pointer is over
-// the widget, and fades a moment after both stop. The pointer on the
-// bar widens it; dragging the thumb scrolls with it, and a press on
-// the track either side of the thumb pages toward the press.
+// the widget, and fades a moment after both stop, to [ScrollbarRest]:
+// hidden by default, or a thin, quiet thumb. The pointer on the bar
+// widens the thumb, lights it in [ScrollbarHover] and lays a track
+// under it; dragging the thumb scrolls with it, and a press on the
+// track either side of the thumb pages toward the press.
 type scrolling struct {
 	// DragScroll lets the pointer drag the content and fling it. A
 	// press the content's own nodes take, such as a button's, is
@@ -218,14 +221,21 @@ func (s *scrolling) ClaimsPointer(p geom.Point) bool {
 	if !s.scrollable() || s.th == nil {
 		return false
 	}
-	return p.X >= s.width-ScrollbarGrabWidth.Get(s.th)-4
+	return p.X >= s.width-scrollStrip(s.th)
+}
+
+// scrollStrip is how wide the strip along the right edge is that the pointer takes for the bar, and that the track
+// fills: the widest thumb with its inset on both sides.
+func scrollStrip(th *theme.Live) float32 {
+	return ScrollbarGrabWidth.Get(th) + 2*ScrollbarInset.Get(th)
 }
 
 // barWidth returns the bar's width now, between its resting width and
 // the width it grows to under the pointer.
 func (s *scrolling) barWidth(th *theme.Live) float32 {
 	rest, grab := ScrollbarWidth.Get(th), ScrollbarGrabWidth.Get(th)
-	return rest + (grab-rest)*s.wide.Value()
+	// The spring may swing a little past either end; the bar keeps between its two widths.
+	return rest + (grab-rest)*min(max(s.wide.Value(), 0), 1)
 }
 
 // DragsTouch implements [gunim.TouchDragger] for the widgets that
@@ -236,10 +246,10 @@ func (s *scrolling) DragsTouch() bool { return s.gripped }
 // thumb returns the part of the bar that stands for the view, w wide,
 // in the widget's space.
 func (s *scrolling) thumb(w float32) geom.Rect {
-	length := min(s.viewport, max(s.viewport*s.viewport/s.content, 2*w, 24))
+	length := min(s.viewport, max(s.viewport*s.viewport/s.content, 2*w, ScrollbarMinLength.Get(s.th)))
 	at := max(0, min(s.offset.Value(), s.end()))
 	top := (s.viewport - length) * at / s.end()
-	return geom.Rc(s.width-w-2, top, w, length)
+	return geom.Rc(s.width-w-ScrollbarInset.Get(s.th), top, w, length)
 }
 
 // setOnBar notes whether the pointer is on the bar, and grows or
@@ -545,16 +555,49 @@ func (s *scrolling) fade(th *theme.Live) geom.Insets {
 // growing to fade as the first stretch of what lies past it comes by.
 func fadeFor(past, fade float32) float32 { return max(0, min(past, fade)) }
 
-// paintBar draws the bar, fading in and out, and stronger while the
-// pointer is on it.
+// paintBar draws the bar: the thumb, one rounded rectangle, which fades
+// between its rest and its shown colour and lights and widens under the
+// pointer, and the track under it while the pointer is on the bar.
 func (s *scrolling) paintBar(p *paint.Painter, f gunim.Frame) {
-	t := s.bar.Value()
-	if t <= 0 || !s.scrollable() {
+	if !s.scrollable() {
 		return
 	}
-	w := s.barWidth(f.Theme)
-	col := ScrollbarColor.Get(f.Theme)
-	strength := min(t, 1) * (1 + max(0, s.wide.Value()))
-	col.A = uint8(min(255, float32(col.A)*strength))
+	th := f.Theme
+	shown, wide := min(max(s.bar.Value(), 0), 1), min(max(s.wide.Value(), 0), 1)
+	if wide > 0 {
+		if track := fadeColor(ScrollbarTrack.Get(th), wide); track.A > 0 {
+			strip := scrollStrip(th)
+			p.RRect(geom.Rc(s.width-strip, 0, strip, s.viewport), 0, paint.Solid(track))
+		}
+	}
+	col := blendColor(blendColor(ScrollbarRest.Get(th), ScrollbarColor.Get(th), shown), ScrollbarHover.Get(th), wide)
+	if col.A == 0 {
+		return
+	}
+	w := s.barWidth(th)
 	p.RRect(s.thumb(w), w/2, paint.Solid(col))
+}
+
+// fadeColor is c with its alpha taken down to t of it, for t from 0 to 1.
+func fadeColor(c color.NRGBA, t float32) color.NRGBA {
+	c.A = uint8(float32(c.A)*t + 0.5)
+	return c
+}
+
+// blendColor blends from a toward b by t, from 0 to 1, as one paints over the other: a clear end takes the other's
+// hue, so a fade from clear never darkens on the way as a blend of each channel would.
+func blendColor(a, b color.NRGBA, t float32) color.NRGBA {
+	switch {
+	case t <= 0:
+		return a
+	case t >= 1:
+		return b
+	}
+	aa, ba := float32(a.A)*(1-t), float32(b.A)*t
+	alpha := aa + ba
+	if alpha <= 0 {
+		return color.NRGBA{}
+	}
+	mix := func(x, y uint8) uint8 { return uint8((float32(x)*aa+float32(y)*ba)/alpha + 0.5) }
+	return color.NRGBA{R: mix(a.R, b.R), G: mix(a.G, b.G), B: mix(a.B, b.B), A: uint8(alpha + 0.5)}
 }

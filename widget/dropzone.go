@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -8,6 +9,27 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
+)
+
+// The drop zone's tokens.
+var (
+	// DropZoneFill, DropZoneEdge and DropZoneRadius are an Outlined zone's look at rest: its fill, and a dashed
+	// ring DropZoneEdgeWidth wide inside its edge, of dashes DropZoneDash long with gaps DropZoneGap long. A zero
+	// DropZoneDash draws the ring whole.
+	DropZoneFill      = theme.Color("dropzone.fill", color.NRGBA{R: 0x1a, G: 0x1d, B: 0x24, A: 0xff})
+	DropZoneEdge      = theme.Color("dropzone.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x4d, A: 0xff})
+	DropZoneEdgeWidth = theme.Length("dropzone.edge.width", 1.5)
+	DropZoneDash      = theme.Length("dropzone.edge.dash", 5)
+	DropZoneGap       = theme.Length("dropzone.edge.gap", 3.5)
+	DropZoneRadius    = theme.Length("dropzone.radius", 10)
+	// DropZoneWash is how strongly a lit spot is washed in the accent, or in DropRefusedInk, from 0 to 1, and
+	// DropZoneDwellFill how strongly the fill that opens a spot covers it. DropZoneLitWidth is the width of the
+	// lit spot's ring, and DropZoneSwell how far the light swells out as a drop lands.
+	DropZoneWash      = theme.Number("dropzone.lit.wash", 0.14)
+	DropZoneDwellFill = theme.Number("dropzone.lit.fill", 0.22)
+	DropZoneLitWidth  = theme.Length("dropzone.lit.edge.width", 1.5)
+	DropZoneSwell     = theme.Length("dropzone.swell", 6)
 )
 
 // DropDwell is how long a drag rests on a spot of a [DropZone] before
@@ -37,8 +59,18 @@ type DropSpot struct {
 // DropZone takes drags on spots inside its child: the spot under a drag
 // lights up, the light gliding from spot to spot, and a drag resting on
 // a spot that opens fills it and then springs it open.
+//
+// An Outlined zone is a drop target of its own, as an upload box: at rest
+// it shows a fill and a dashed ring round its whole box, and the ring
+// takes the light's colour while a drag is over it. OnOver tells the
+// child what is over it, so it can say so in its own words and icon, as
+// "Drop to upload" or "PDFs only".
 type DropZone struct {
 	anim.Group
+	// Outlined draws the zone's look at rest round its whole box: DropZoneFill under the child and a dashed ring
+	// of DropZoneEdge inside its edge. A zone whose spots are the rows of a list or the tiles of a grid leaves it
+	// off.
+	Outlined bool
 	// Spot returns the spot a drop d would land on, and false where the
 	// zone takes none. It hears a drag inside the application as a drop
 	// with Data and no Paths, before it is let go, and files from
@@ -50,6 +82,10 @@ type DropZone struct {
 	// application as the zone's intent.
 	OnDrop func(spot DropSpot, d input.Drop, u *gunim.UI) gunim.Intent
 	OnOpen func(spot DropSpot, u *gunim.UI) gunim.Intent
+	// OnOver runs as a drag comes over a spot, moves to another, or turns refused or taken, with over true, and
+	// as it leaves the zone or is let go, with over false. The child can change its words and icon in it, as to
+	// say a drop there is refused.
+	OnOver func(spot DropSpot, over bool, u *gunim.UI) gunim.Intent
 	// Dwell is how long a drag rests on a spot before it opens; zero is
 	// DropDwell.
 	Dwell time.Duration
@@ -124,7 +160,11 @@ func (z *DropZone) find(d input.Drop, u *gunim.UI) (DropSpot, bool) {
 func (z *DropZone) hover(spot DropSpot, u *gunim.UI) {
 	th := u.Theme()
 	was, same := z.over, z.over && spot.Key == z.lit.Key
+	tell := !same || spot.Refused != z.lit.Refused
 	z.lit, z.over = spot, true
+	if tell && z.OnOver != nil {
+		send(u, z, z.OnOver(spot, true, u))
+	}
 	if !was {
 		z.rect.Jump(spot.Rect)
 		z.pop.Jump(0)
@@ -182,7 +222,11 @@ func (z *DropZone) leave(u *gunim.UI) {
 		z.stop()
 		z.stop = nil
 	}
+	was := z.over
 	z.over, z.opened = false, nil
+	if was && z.OnOver != nil {
+		send(u, z, z.OnOver(z.lit, false, u))
+	}
 	z.on.Animate(0, Settle.Get(u.Theme()))
 	z.fill.Animate(0, Settle.Get(u.Theme()))
 }
@@ -195,40 +239,71 @@ func (z *DropZone) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Childre
 	return s
 }
 
-// Paint implements [gunim.Node]: the child, and the light over it.
-func (z *DropZone) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
-	kids.At(0).Paint(p)
+// Paint implements [gunim.Node]: the look at rest of an Outlined zone,
+// the child, and the light over it.
+func (z *DropZone) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
 	on := min(max(z.on.Value(), 0), 1)
+	ink := anim.Mix(anim.ColorCodec, Accent.Get(th), DropRefusedInk.Get(th), min(max(z.red.Value(), 0), 1))
+	if z.Outlined {
+		r := geom.Rect{Max: box.Point()}
+		radius := min(DropZoneRadius.Get(th), box.W/2, box.H/2)
+		p.RRect(r, radius, paint.Solid(DropZoneFill.Get(th)))
+		// The ring takes the light's colour as far as the light covers the whole box.
+		cover := on * z.covers(box)
+		edge := anim.Mix(anim.ColorCodec, DropZoneEdge.Get(th), ink, cover)
+		w := DropZoneEdgeWidth.Get(th)
+		if cover > 0 {
+			w += (DropZoneLitWidth.Get(th) - w) * cover
+		}
+		dropRing(p, r, radius, w, edge, DropZoneDash.Get(th), DropZoneGap.Get(th))
+	}
+	kids.At(0).Paint(p)
 	pop := min(max(z.pop.Value(), 0), 1)
 	if on <= 0.01 && pop <= 0.01 {
 		return
 	}
 	r := z.rect.Value()
 	radius := z.lit.Radius
-	ink := anim.Mix(anim.ColorCodec, Accent.Get(th), DropRefusedInk.Get(th), min(max(z.red.Value(), 0), 1))
 	if pop > 0 {
 		// A drop taken swells the light and lets it go.
-		grow := 6 * (1 - pop)
-		flash := ink
-		flash.A = uint8(float32(flash.A) * 0.45 * pop)
-		p.RRect(r.Inset(geom.Uniform(-grow)), radius+grow, paint.Solid(flash))
+		grow := DropZoneSwell.Get(th) * (1 - pop)
+		p.RRect(r.Inset(geom.Uniform(-grow)), radius+grow, paint.Solid(paint.Faded(ink, 0.45*pop)))
 	}
 	if on <= 0.01 {
 		return
 	}
-	wash := ink
-	wash.A = uint8(float32(wash.A) * 0.16 * on)
-	p.RRect(r, radius, paint.Solid(wash))
+	p.RRect(r, radius, paint.Solid(paint.Faded(ink, DropZoneWash.Get(th)*on)))
 	if t := min(max(z.fill.Value(), 0), 1); t > 0.001 {
-		fill := ink
-		fill.A = uint8(float32(fill.A) * 0.22 * on)
 		func() {
 			defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true, Radius: radius})()
-			p.RRect(geom.Rect{Min: r.Min, Max: geom.Pt(r.Min.X+r.Size().W*t, r.Max.Y)}, 0, paint.Solid(fill))
+			p.RRect(geom.Rect{Min: r.Min, Max: geom.Pt(r.Min.X+r.Size().W*t, r.Max.Y)}, 0,
+				paint.Solid(paint.Faded(ink, DropZoneDwellFill.Get(th)*on)))
 		}()
 	}
-	edge := ink
-	edge.A = uint8(float32(edge.A) * on)
-	p.RRectStroke(r, radius, paint.Fill{}, paint.Stroke{Width: 1.5, Color: edge})
+	if z.Outlined && z.covers(box) == 1 {
+		// The zone's own ring has taken the light.
+		return
+	}
+	dropRing(p, r, radius, DropZoneLitWidth.Get(th), paint.Faded(ink, on), 0, 0)
+}
+
+// covers is 1 where the lit spot is the zone's whole box, near enough, and else 0.
+func (z *DropZone) covers(box geom.Size) float32 {
+	r := z.rect.Target()
+	near := func(a, b float32) bool { return a-b < 1 && b-a < 1 }
+	if near(r.Min.X, 0) && near(r.Min.Y, 0) && near(r.Max.X, box.W) && near(r.Max.Y, box.H) {
+		return 1
+	}
+	return 0
+}
+
+// dropRing draws a ring w wide in c just inside r, its corners radius round on the outside, dashed where dash is above
+// zero.
+func dropRing(p *paint.Painter, r geom.Rect, radius, w float32, c color.NRGBA, dash, gap float32) {
+	if w <= 0 || c.A == 0 {
+		return
+	}
+	in := r.Inset(geom.Uniform(w / 2))
+	p.RRectStroke(in, max(radius-w/2, 0), paint.Fill{}, paint.Stroke{Width: w, Color: c, Dash: dash, Gap: gap})
 }
