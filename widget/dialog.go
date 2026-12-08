@@ -144,6 +144,11 @@ type Dialog struct {
 	// is set once the keyboard has gone to the body's first field.
 	height  float32
 	focused bool
+	// lent says the dialog showed the focus rings itself, for Cancel,
+	// where they were not showing: it hides them as it closes, so they
+	// do not go round what takes the keyboard back, unless the keys
+	// moved among its buttons since.
+	lent bool
 	// top is where the panel's top stands in a window of size topIn, with GrowDown, once it has been laid out.
 	top   float32
 	topIn geom.Size
@@ -450,6 +455,10 @@ func (d *Dialog) held() gunim.Node {
 // The intent goes out behind it, and the application reads it whenever
 // it is ready.
 func (d *Dialog) finish(u *gunim.UI, what gunim.Intent) {
+	if d.lent {
+		d.lent = false
+		u.HideFocusRing()
+	}
 	u.Remove(d)
 	if what != nil {
 		u.Send(d, what)
@@ -504,6 +513,7 @@ func (d *Dialog) Handle(e input.Event, u *gunim.UI) bool {
 			for _, b := range []*Button{d.cancel, d.ok} {
 				if d.shows(b) {
 					u.Focus(b)
+					d.lent = !u.FocusRingShown()
 					u.ShowFocusRing()
 					break
 				}
@@ -643,12 +653,14 @@ func (d *Dialog) step(u *gunim.UI, forward bool) bool {
 	}
 	u.Focus(row[next])
 	u.ShowFocusRing()
+	d.lent = false
 	return true
 }
 
 // cycle moves focus to the next of the dialog's buttons, or the
 // previous, wrapping around.
 func (d *Dialog) cycle(u *gunim.UI, forward bool) {
+	d.lent = false
 	kids := d.focusables()
 	if len(kids) == 0 {
 		return

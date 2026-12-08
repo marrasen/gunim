@@ -595,3 +595,45 @@ func TestAChildInsertedIntoAnOverlayJustMountedShows(t *testing.T) {
 		t.Fatalf("the overlay holds %d nodes, want its base and the badge", len(o.nodes))
 	}
 }
+
+// shifted draws its child moved by a fraction of a pixel, and leaning a
+// hair so nothing snaps it back onto whole ones, as a box gliding is
+// drawn between device pixels.
+type shifted struct {
+	child gunim.Node
+	by    geom.Point
+}
+
+func (s *shifted) Children() []gunim.Node { return []gunim.Node{s.child} }
+
+func (s *shifted) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+	k := kids.At(0)
+	size := k.Layout(c)
+	k.Place(geom.Point{})
+	return size
+}
+
+func (s *shifted) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+	defer p.Push(paint.Transform{A: 1, B: 1e-6, C: s.by.X, E: 1, F: s.by.Y})()
+	kids.At(0).Paint(p)
+}
+
+// A square box with an edge along its bottom alone, drawn between device
+// pixels as it glides, draws no line down the sides that have no edge.
+func TestAnEdgeOnOneSideLeavesNoLineDownTheOthers(t *testing.T) {
+	fill := color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff}
+	ground := NewBox(nil)
+	ground.Width, ground.Height, ground.Fill = 300, 200, theme.Fixed(fill)
+	b := NewBox(nil)
+	b.Edge, b.Sides, b.Width, b.Height = theme.Fixed(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x40}), EdgeBottom, 200, 120
+	o := NewOverlay(ground).Add(&shifted{child: b, by: geom.Pt(0.4, 0)}, AtTopLeft, geom.Pt(40, 40))
+	w, run := stage(t, &frame{child: o, size: geom.Sz(300, 200)})
+	w.Offscreen().SetZoom(1)
+	run(2)
+	img := gunimtest.Pixels(t, w)
+	for _, x := range []int{39, 40, 41, 239, 240, 241} {
+		if c := img.At(x, 100); !colourNear(c, fill, 2) {
+			t.Errorf("down the side at %d,100 the colour is %v, want the ground %v", x, c, fill)
+		}
+	}
+}

@@ -668,10 +668,12 @@ var (
 	// sets them at the font's own spacing.
 	CheckLineHeight = theme.TextRow("check.line.height", 0)
 	// CheckDetailScale is the size of a checkbox's detail against [TextSize], CheckDetailGap the room above the
-	// detail, and CheckBelowGap the room above what goes under the label.
+	// detail, CheckBelowGap the room above what goes under the label, and CheckEndGap the room before what stands at
+	// its end.
 	CheckDetailScale = theme.Number("check.detail.scale", 0.93)
 	CheckDetailGap   = theme.Length("check.detail.gap", 2)
 	CheckBelowGap    = theme.Length("check.below.gap", 8)
+	CheckEndGap      = theme.Length("check.end.gap", 16)
 	SwitchWidth      = theme.Length("switch.width", 40)
 	SwitchHeight     = theme.Length("switch.height", 22)
 	// SwitchInset is the room between a switch's track and its knob, which is as tall as the track less twice it.

@@ -4,6 +4,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
 
 // Sized gives its child a fixed width, a fixed height, or both, such as a
@@ -12,7 +13,11 @@ import (
 // the parent allows shrinks to fit it.
 type Sized struct {
 	Width, Height float32
-	child         gunim.Node
+	// WidthFrom, where set, is the width in place of Width, read from the
+	// theme at each layout, so a width that grows with the text size
+	// follows it as it changes.
+	WidthFrom theme.Token[float32]
+	child     gunim.Node
 }
 
 // NewSized returns child held to width and height.
@@ -24,10 +29,14 @@ func NewSized(child gunim.Node, width, height float32) *Sized {
 func (s *Sized) Children() []gunim.Node { return []gunim.Node{s.child} }
 
 // Layout implements [gunim.Node].
-func (s *Sized) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
-	want := c.Constrain(geom.Sz(s.Width, s.Height))
+func (s *Sized) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	width := s.Width
+	if s.WidthFrom.Key() != "" {
+		width = s.WidthFrom.Get(f.Theme)
+	}
+	want := c.Constrain(geom.Sz(width, s.Height))
 	cs := c
-	if s.Width > 0 {
+	if width > 0 {
 		cs.Min.W, cs.Max.W = want.W, want.W
 	}
 	if s.Height > 0 {
@@ -36,7 +45,7 @@ func (s *Sized) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) 
 	kid := kids.At(0)
 	size := kid.Layout(cs)
 	kid.Place(geom.Point{})
-	if s.Width > 0 {
+	if width > 0 {
 		size.W = want.W
 	}
 	if s.Height > 0 {
