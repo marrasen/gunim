@@ -139,7 +139,10 @@ the host says each frame. The mark shows the value handed on each frame, as a me
 and goes.
 
 An app's widget outside the package draws the same way with the exported helpers `widget.Faint`, `widget.FocusRing`
-(round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar).
+(round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar). The ring is one
+stroke: `FocusWidth` wide in `FocusInk`, `FocusGap` out from the control, and `FocusPad` further out round text with no
+box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group's ring takes `FocusGroupInk`,
+`FocusGroupWidth`, `FocusGroupGap` (inside the view) and `FocusGroupRadius` (where the view gives no radius).
 
 ## Input
 
@@ -222,7 +225,10 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. Disabled
 fades the whole control through `Faint`. A link has no fill to lighten: its ink glides to `link.ink.hover` under the
 pointer, to `link.ink.press` while pressed, and to `link.ink.disabled` as it is disabled, as a browser greys a link,
-with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. In a column of rows, the
+with its underline on hover and press. Focus draws `FocusRing`. Selection uses `Accent`. A text field shows its
+states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
+with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
+under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. In a column of rows, the
 chosen row sits on a pill that glides to it, with an accent mark at its left, as in `Tree` and `NavList`.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
@@ -241,7 +247,9 @@ screen-reader bounds and popup anchors use the drawn box.
 
 **Edges.** A control's outline is a ring inside its edge, in the same op as its fill (`RRectOp.Inset`, through
 `edged`), as CSS's `box-shadow: inset 0 0 0 1px` draws it. Its tokens are `<widget>.edge` and `<widget>.edge.width`,
-clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one.
+clear unless a theme sets them. Button, IconButton, HoldButton, Badge and Chip draw one. TextField, TextArea and
+NumberField draw theirs so too, with the focus halo as the same op's outer shadow (`paintFieldBox`), under `p.Still()`,
+since their states only fade colours.
 
 **Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
