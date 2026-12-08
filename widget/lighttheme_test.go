@@ -74,6 +74,8 @@ var bothThemes = map[string]bool{
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
 	"field.border.hover": true, "field.focus.halo": true, "field.error.halo": true, "field.disabled.fill": true,
 	"field.disabled.edge": true, "number.step.line": true,
+	// A section header's chevron and fills, which follow Ink unless a theme sets them.
+	"section.chevron.ink": true, "section.hover": true, "section.press": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
