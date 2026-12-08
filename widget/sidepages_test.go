@@ -11,6 +11,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
 
 // sideItems are a head, a group with a + and two rows that move, and a
@@ -732,7 +733,7 @@ func TestSidePagesWithPageTitlesChangeInTurn(t *testing.T) {
 	both := 0
 	for range 60 {
 		run(1)
-		if len(s.pages.gone) > 0 && s.pages.gone[0].shown.Value() > pageGone && s.pages.cur.shown.Value() > pageGone {
+		if len(s.pages.gone) > 0 && s.pages.gone[0].ink() > PageHandover.Default() && s.pages.cur.ink() > 0 {
 			both++
 		}
 	}
@@ -741,5 +742,26 @@ func TestSidePagesWithPageTitlesChangeInTurn(t *testing.T) {
 	}
 	if s.Page() != pages["b"] {
 		t.Fatal("the page picked is not shown")
+	}
+}
+
+// With PagePad set to none, a page takes the whole of the page's side,
+// to hold its room itself; unset, SidePagePad is round it. Every frame
+// after the change has it where it goes.
+func TestSidePagesPagePadIsTheRoomRoundAPage(t *testing.T) {
+	s, _, u, run := stageSide(t)
+	page := s.Page()
+	before, ok := u.Bounds(page)
+	if !ok {
+		t.Fatal("the page is not laid out")
+	}
+	pad := SidePagePad.Default()
+	s.PagePad = theme.Fixed(geom.Insets{})
+	for i := range 5 {
+		run(1)
+		after, _ := u.Bounds(page)
+		if after.Min.X != before.Min.X-pad.Left || after.Min.Y != before.Min.Y-pad.Top {
+			t.Fatalf("frame %d: the page is at %v with no room round it, at %v with SidePagePad", i, after.Min, before.Min)
+		}
 	}
 }

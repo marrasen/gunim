@@ -58,8 +58,8 @@ type Label struct {
 	// NoWrap keeps each line whole, however long, for text whose lines
 	// mean something as they are, such as a key or a table of columns.
 	// The label is as wide as its longest line where there is room.
-	// Where there is not, it shows what fits and scrolls sideways with a
-	// sideways scroll, or Shift and the wheel.
+	// Where there is not, it shows what fits, fading out where it is cut,
+	// and scrolls sideways with a sideways scroll, or Shift and the wheel.
 	NoWrap bool
 	// Fades, once laid out, fades a new Text in as the text before fades
 	// out, the size gliding between them, and a new Color in from the one
@@ -253,8 +253,12 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		l.over = max(para.Size.W-box.W, 0)
 		l.across = min(l.across, l.over)
 		if l.over > 0 {
+			// Cut at either end, it fades out there over TextFade, so it
+			// reads as going on rather than broken off.
 			x = -l.across
-			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
+			fade := TextFade.Get(f.Theme)
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
+				Fade: geom.Insets{Left: fadeFor(l.across, fade), Right: fadeFor(l.over-l.across, fade)}})()
 		}
 	}
 	l.sel.x = x

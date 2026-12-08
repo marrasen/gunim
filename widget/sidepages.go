@@ -164,6 +164,11 @@ type SidePages struct {
 	// ([Pages.InTurn]), so two titles in the same place never show over
 	// each other.
 	PageTitles bool
+	// PagePad is the room round a page. Unset, it is [SidePagePad]. A
+	// page that holds its room itself, in a [Scroll] with Padding
+	// SidePagePad so the bar sits in the room at the right rather than
+	// inside it, sets it to none: theme.Fixed(geom.Insets{}).
+	PagePad theme.Token[geom.Insets]
 
 	// OnSelect runs as the user picks a row, by a click, Enter or Space,
 	// once the selection has moved to it. The app shows the row's page
@@ -310,6 +315,10 @@ func (s *SidePages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	s.laid = true
 	n, o := clamp01(s.narrow.Value()), s.opened.Value()
+	s.right.Padding = SidePagePad
+	if s.PagePad.Key() != "" {
+		s.right.Padding = s.PagePad
+	}
 	switch it, ok := s.Item(s.shownAt); {
 	case s.PageTitles:
 		s.heading.Text, s.heading.Face, s.heading.Color = s.Label, Font, SideFaint

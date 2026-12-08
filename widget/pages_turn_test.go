@@ -14,9 +14,12 @@ import (
 )
 
 // seen is how solid a page may be drawn and still not be read: 2% of
-// its ink, five steps of 255. A page going out waits at 1% (pageGone)
-// before the next comes in, so this leaves room either side.
+// its ink, five steps of 255.
 const seen = 0.02
+
+// handover is how faint the page going out is as the next starts to
+// come in: no two pages are drawn more solid than this at once.
+var handover = widget.PageHandover.Default()
 
 // sheet is a page that fills its box with a colour of its own, so a
 // frame's ops tell the pages apart, and notes where it was drawn and
@@ -135,7 +138,7 @@ func (wt *watch) check() []float32 {
 	a := alphas(wt.w.Offscreen().Ops(), wt.sheets)
 	shown := -1
 	for i, v := range a {
-		if v > seen {
+		if v > handover {
 			if shown >= 0 {
 				wt.t.Fatalf("frame %d: sheets %d and %d drawn at once, %.3f and %.3f", wt.frame, shown, i, a[shown], v)
 			}
@@ -331,5 +334,35 @@ func TestPagesGoBackToThePageGoing(t *testing.T) {
 	}
 	if _, ok := ui.Bounds(sheets[1]); ok {
 		t.Fatal("the page left is still mounted")
+	}
+}
+
+// At 60 Hz, a change in turn shows at most one frame with neither page
+// a quarter there, and has the new page all but whole in under 170 ms: the
+// page coming does not wait on the page going to vanish.
+func TestPagesInTurnLeaveNoEmptyFrames(t *testing.T) {
+	sheets := newSheets(2)
+	pages, ui, w, _ := turnStage(t, sheets, true)
+	pages.Show(sheets[1], geom.Pt(0, 1), ui)
+	faint, whole := 0, 0
+	for i := range 60 {
+		w.Frame(time.Second / 60)
+		a := alphas(w.Offscreen().Ops(), sheets)
+		if max(a[0], a[1]) < 0.25 {
+			faint++
+		}
+		if a[0] > seen && a[1] > seen && min(a[0], a[1]) > handover {
+			t.Fatalf("frame %d: both pages drawn, %.3f and %.3f", i, a[0], a[1])
+		}
+		if whole == 0 && a[1] >= 0.95 {
+			whole = i + 1
+		}
+	}
+	t.Logf("at 60 Hz: %d faint frames, the new page whole at frame %d", faint, whole)
+	if faint > 1 {
+		t.Fatalf("%d frames with neither page a quarter there; want at most 1", faint)
+	}
+	if whole == 0 || time.Duration(whole)*time.Second/60 > 170*time.Millisecond {
+		t.Fatalf("the new page was whole at frame %d at 60 Hz; want by 170 ms", whole)
 	}
 }

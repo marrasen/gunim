@@ -302,3 +302,58 @@ func TestAGutterKeepsTheBarOffTheContent(t *testing.T) {
 		}
 	}
 }
+
+// placedAs is wideAs that notes where it was drawn.
+type placedAs struct {
+	wideAs
+	at geom.Point
+}
+
+func (b *placedAs) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, _ gunim.Children) {
+	b.at = p.Transform().Apply(geom.Point{})
+}
+
+// With Padding, the content stands inside the room at each side, and the
+// bar's strip lies in the right side's room where that is as wide,
+// adding to it only where it is not: margins even, the thumb never over
+// the content, every frame of its growing under the pointer. The room
+// above and below scrolls with the content.
+func TestScrollPaddingHoldsTheBar(t *testing.T) {
+	strip := scrollStrip(nil)
+	for _, right := range []float32{28, strip / 2} {
+		t.Run(fmt.Sprint(right), func(t *testing.T) {
+			in := &placedAs{wideAs: wideAs{h: 3000}}
+			s := NewScroll(in)
+			s.Gutter = true
+			s.Padding = theme.Fixed(geom.Insets{Left: 28, Right: right, Top: 20, Bottom: 30})
+			w, run := stageLook(t, s, Dark().With(theme.Set(ScrollbarRest, restBar)), 1)
+			run(2)
+			want := 800 - 28 - max(right, strip)
+			if in.w != want {
+				t.Fatalf("the content is laid out %v wide, want %v", in.w, want)
+			}
+			if in.at != geom.Pt(28, 20) {
+				t.Fatalf("the content is drawn at %v, want (28, 20)", in.at)
+			}
+			w.Input(input.PointerMove{Pos: geom.Pt(800-strip/2, 300)})
+			for i := range 30 {
+				run(1)
+				b := barOf(w.Offscreen().Ops())
+				if len(b.thumbs) != 1 {
+					t.Fatalf("frame %d: %d thumbs, want 1", i, len(b.thumbs))
+				}
+				if x := b.thumbs[0].Rect.Min.X; x < 28+in.w || b.thumbs[0].Rect.Max.X > 800 {
+					t.Fatalf("frame %d: the thumb spans %v, the content ends at %v", i, b.thumbs[0].Rect, 28+in.w)
+				}
+			}
+			s.ScrollTo(1e6, Quick.Default())
+			run(60)
+			if got, want := s.Offset(), float32(3000+20+30-600); got != want {
+				t.Fatalf("scrolled to the end at %v, want %v, the room above and below in it", got, want)
+			}
+			if in.at.Y != 600-30-3000 {
+				t.Fatalf("at the end the content is drawn at %v, want the room under it below", in.at)
+			}
+		})
+	}
+}
