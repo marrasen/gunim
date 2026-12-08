@@ -26,6 +26,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/tools/parity/internal/desk"
 )
 
 func main() {
@@ -35,7 +36,9 @@ func main() {
 	html := flag.Bool("html", false, "draw the HTML specimens with headless Chrome instead")
 	chrome := flag.String("chrome", "", "Chrome or Chromium for -html; found on the PATH when empty")
 	pages := flag.String("pages", filepath.Join("tools", "parity", "specimens", "b", "html"), "folder of the HTML specimens, for -html")
-	settle := flag.Duration("settle", 1500*time.Millisecond, "how long a window draws after its input before the shot")
+	settle := flag.Duration("settle", 1500*time.Millisecond, "how long a window draws after its input before it is watched for still frames")
+	still := flag.Duration("still", 400*time.Millisecond, "how long the frames must stay the same before a shot; 0 shoots after -settle")
+	comp := flag.Bool("compositor", true, "start xfwm4's compositor on a private X display, so popups show as a desktop shows them")
 	flag.Parse()
 
 	zooms := []float32{1, 2}
@@ -58,14 +61,21 @@ func main() {
 	if *html {
 		err = renderHTML(*out, *chrome, *pages, picked, zooms)
 	} else {
-		err = shoot(*out, picked, zooms, *settle)
+		stopDesk = desk.Compositor(*comp)
+		err = shoot(*out, picked, zooms, *settle, *still)
+		desk.Report()
+		stopDesk()
 	}
 	if err != nil {
 		fail(err)
 	}
 }
 
+// stopDesk stops the compositor the run started.
+var stopDesk = func() {}
+
 func fail(err error) {
+	stopDesk()
 	fmt.Fprintln(os.Stderr, "specimens:", err)
 	os.Exit(1)
 }
@@ -89,8 +99,8 @@ type phase struct {
 }
 
 // shoot draws each specimen at each zoom and writes gunim-<name>-<zoom>x.png in dir.
-func shoot(dir string, picked []specimen, zooms []float32, settle time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(picked)*len(zooms))*(3*settle+30*time.Second))
+func shoot(dir string, picked []specimen, zooms []float32, settle, still time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(picked)*len(zooms))*(3*settle+3*desk.Longest+30*time.Second))
 	defer cancel()
 	var shotErr error
 	err := gunim.Main(ctx, func(a *gunim.App) error {
@@ -98,7 +108,7 @@ func shoot(dir string, picked []specimen, zooms []float32, settle time.Duration)
 		for _, s := range picked {
 			for _, z := range zooms {
 				path := filepath.Join(dir, fmt.Sprintf("gunim-%s-%gx.png", s.name, z))
-				if shotErr = shootOne(ctx, a, s, path, z, settle); shotErr != nil {
+				if shotErr = shootOne(ctx, a, s, path, z, settle, still); shotErr != nil {
 					shotErr = fmt.Errorf("%s at %gx: %w", s.name, z, shotErr)
 					return nil
 				}
@@ -112,7 +122,7 @@ func shoot(dir string, picked []specimen, zooms []float32, settle time.Duration)
 	return shotErr
 }
 
-func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle time.Duration) error {
+func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle, still time.Duration) error {
 	w, err := a.NewWindow(gunim.WindowOptions{
 		Title:       s.name,
 		Size:        geom.Sz(s.w*zoom, s.h*zoom),
@@ -135,6 +145,7 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 	root, set := s.build()
 	gunim.RegisterView(w, "sheet", func(struct{}) gunim.Node { return root },
 		func(_ gunim.Node, _ struct{}, u *gunim.UI) {
+			desk.Note(u)
 			if set != nil {
 				set(u)
 			}
@@ -150,7 +161,7 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 	if err := c.Update("sheet", struct{}{}); err != nil {
 		return err
 	}
-	if err := wait(ctx, settle); err != nil {
+	if _, err := desk.Still(ctx, desk.Shot(c), settle, still); err != nil {
 		return err
 	}
 	var shot *image.RGBA
@@ -168,10 +179,7 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 				return err
 			}
 		}
-		if err := wait(ctx, settle); err != nil {
-			return err
-		}
-		img, err := c.Shot(ctx)
+		img, err := desk.Still(ctx, desk.Shot(c), settle, still)
 		if err != nil {
 			return err
 		}

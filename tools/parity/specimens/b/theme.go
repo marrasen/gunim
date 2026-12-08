@@ -108,6 +108,8 @@ func appTheme() theme.Theme {
 		// Histogram.
 		theme.Set(widget.HistogramFill, cField),
 		theme.Set(widget.HistogramHeight, 96),
+		// The HTML leaves 8 px over the tallest count and lifts a count of zero 4 px off the floor.
+		theme.Set(widget.HistogramInset, geom.Insets{Top: 8, Bottom: 4}),
 		theme.Set(widget.HistogramRed, rgba(239, 91, 82, 0.55)),
 		theme.Set(widget.HistogramGreen, rgba(63, 191, 127, 0.55)),
 		theme.Set(widget.HistogramBlue, rgba(91, 140, 255, 0.6)),

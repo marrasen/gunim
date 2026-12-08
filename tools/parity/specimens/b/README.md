@@ -22,5 +22,8 @@ go run ./tools/parity/specimens/b -html                   # html-<name>-1x.png a
 go run ./tools/parity/specimens/b -only table,tree -zoom 2
 ```
 
+On a private X display the tool starts xfwm4's compositor and waits for still frames before each shot, as
+`../../README.md` says under "Shoot them as a desktop shows them".
+
 The PNGs go to `gunim-parity/specimens-b` in the system's temp folder, or `-out`. The names are `list`, `reorder`,
 `table`, `datagrid`, `tree`, `tilegrid`, `dropzone`, `histogram`, `progress`, `scroll` and `split`.

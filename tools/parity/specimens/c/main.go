@@ -27,6 +27,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/theme"
+	"github.com/marrasen/gunim/tools/parity/internal/desk"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -39,8 +40,8 @@ type specimen struct {
 	// chromeless opens the window without the system's frame, so title bars show; the engine's own title bar then
 	// stands along the page's top.
 	chromeless bool
-	// settle, when set, is how long this page's shots wait in place of the -settle flag, for parts that come in
-	// slowly, such as toasts.
+	// settle, when set, is how long this page's shots wait, in place of the -settle flag and of watching for
+	// still frames, for parts that leave on their own, such as toasts.
 	settle time.Duration
 	cells  []cell
 }
@@ -57,6 +58,9 @@ type cell struct {
 	act func(d *driver, o geom.Point) error
 	// alone draws the cell in a shot of its own, as a cell with an act is.
 	alone bool
+	// keep is the part of the cell its own shot keeps, from the cell's top left, such as a sheet's stage, whose shade
+	// covers the whole window. Empty keeps the whole cell. The page's shot gives the rest: the ground and the caption.
+	keep geom.Rect
 }
 
 // own reports whether the cell is drawn in a shot of its own.
@@ -84,7 +88,9 @@ func main() {
 	html := flag.Bool("html", false, "render the HTML specimens with headless Chrome too, and set each beside gunim's")
 	chrome := flag.String("chrome", "", "Chrome or Chromium for -html; found on the PATH when empty")
 	gun := flag.Bool("gunim", true, "draw the gunim specimens; -gunim=false with -html renders only the HTML")
-	settle := flag.Duration("settle", 1500*time.Millisecond, "how long each shot waits for the widgets to settle")
+	settle := flag.Duration("settle", 1500*time.Millisecond, "how long each shot waits before it watches for still frames")
+	still := flag.Duration("still", 400*time.Millisecond, "how long the frames must stay the same before a shot; 0 shoots after -settle")
+	comp := flag.Bool("compositor", true, "start xfwm4's compositor on a private X display, so popups show as a desktop shows them")
 	flag.Parse()
 
 	zooms := []float32{1, 2}
@@ -104,7 +110,11 @@ func main() {
 		fail(err)
 	}
 	if *gun {
-		if err := shoot(*out, specs, zooms, *settle); err != nil {
+		stopDesk = desk.Compositor(*comp)
+		err := shoot(*out, specs, zooms, *settle, *still)
+		desk.Report()
+		stopDesk()
+		if err != nil {
 			fail(err)
 		}
 	}
@@ -124,13 +134,17 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// stopDesk stops the compositor the run started.
+var stopDesk = func() {}
+
 func fail(err error) {
+	stopDesk()
 	fmt.Fprintln(os.Stderr, "specimens:", err)
 	os.Exit(1)
 }
 
 // shoot draws every specimen at every zoom into dir as gunim-<name>-<zoom>x.png.
-func shoot(dir string, specs []specimen, zooms []float32, settle time.Duration) error {
+func shoot(dir string, specs []specimen, zooms []float32, settle, still time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	var shotErr error
@@ -139,7 +153,7 @@ func shoot(dir string, specs []specimen, zooms []float32, settle time.Duration) 
 		for _, s := range specs {
 			for _, z := range zooms {
 				path := filepath.Join(dir, fmt.Sprintf("gunim-%s-%gx.png", s.name, z))
-				if shotErr = shootOne(ctx, a, s, path, z, settle); shotErr != nil {
+				if shotErr = shootOne(ctx, a, s, path, z, settle, still); shotErr != nil {
 					shotErr = fmt.Errorf("%s at %gx: %w", s.name, z, shotErr)
 					return nil
 				}
@@ -158,6 +172,13 @@ type driver struct {
 	ctx    context.Context
 	c      gunim.Client
 	settle time.Duration
+	// still is how long the frames must stay the same for the window to count as settled.
+	still time.Duration
+}
+
+// shot waits for the window to settle, settle and then until its frames stop changing, and returns its frame.
+func (d *driver) shot() (*image.RGBA, error) {
+	return desk.Still(d.ctx, desk.Shot(d.c), d.settle, d.still)
 }
 
 func (d *driver) send(ev input.Event) error {
@@ -200,13 +221,13 @@ func (d *driver) key(k input.Key, mods input.Mods) error {
 // tab moves the keyboard on to the next control, as Tab does, which shows the focus ring.
 func (d *driver) tab() error { return d.key(input.KeyTab, 0) }
 
-func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle time.Duration) error {
+func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom float32, settle, still time.Duration) error {
 	th := appTheme()
 	if s.theme != nil {
 		th = s.theme()
 	}
 	if s.settle > 0 {
-		settle = s.settle
+		settle, still = s.settle, 0
 	}
 	w, err := a.NewWindow(gunim.WindowOptions{
 		Title:       "Specimen " + s.name,
@@ -227,9 +248,10 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 			f(u)
 		}
 		setups = nil
+		desk.Note(u)
 		u.Invalidate()
 	})
-	d := &driver{ctx: ctx, c: c, settle: settle}
+	d := &driver{ctx: ctx, c: c, settle: settle, still: still}
 	pic := image.NewRGBA(image.Rect(0, 0, int(s.w*zoom+0.5), int(s.h*zoom+0.5)))
 	// The window's ground fills the picture first, as it fills the HTML page.
 	draw.Draw(pic, pic.Bounds(), image.NewUniform(cWin), image.Point{}, draw.Src)
@@ -249,23 +271,30 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 		if err := c.Update(id, only); err != nil {
 			return err
 		}
-		time.Sleep(settle)
+		img, err := d.shot()
+		if err != nil {
+			return err
+		}
 		if only >= 0 && s.cells[only].act != nil {
 			cl := s.cells[only]
 			if err := cl.act(d, cl.origin()); err != nil {
 				return err
 			}
-			time.Sleep(settle)
-		}
-		img, err := shot(ctx, c)
-		if err != nil {
-			return err
-		}
-		for i, cl := range s.cells {
-			if (only < 0) == !cl.own() && (only < 0 || only == i) {
-				r := image.Rect(int(cl.x*zoom+0.5), int(cl.y*zoom+0.5), int((cl.x+cl.w)*zoom+0.5), int((cl.y+cl.h)*zoom+0.5))
-				draw.Draw(pic, r, img, r.Min, draw.Src)
+			if img, err = d.shot(); err != nil {
+				return err
 			}
+		}
+		if only < 0 {
+			// The page: every cell drawn as built, and the ground and caption of each drawn alone.
+			draw.Draw(pic, pic.Bounds(), img, image.Point{}, draw.Src)
+		} else {
+			cl := s.cells[only]
+			keep := geom.Rc(cl.x, cl.y, cl.w, cl.h)
+			if !cl.keep.Empty() {
+				keep = cl.keep.Add(geom.Pt(cl.x, cl.y))
+			}
+			r := image.Rect(int(keep.Min.X*zoom+0.5), int(keep.Min.Y*zoom+0.5), int(keep.Max.X*zoom+0.5), int(keep.Max.Y*zoom+0.5))
+			draw.Draw(pic, r, img, r.Min, draw.Src)
 		}
 		// Leave nothing held or lit for the next shot.
 		_ = d.send(input.PointerUp{Pos: geom.Pt(s.w-2, s.h-2), Button: input.ButtonPrimary, Time: time.Now()})
@@ -286,18 +315,6 @@ func shootOne(ctx context.Context, a *gunim.App, s specimen, path string, zoom f
 	return nil
 }
 
-// shot takes the window's next frame, trying again where a busy machine drew none in time.
-func shot(ctx context.Context, c gunim.Client) (*image.RGBA, error) {
-	var err error
-	for range 30 {
-		var img *image.RGBA
-		if img, err = c.Shot(ctx); err == nil {
-			return img, nil
-		}
-	}
-	return nil, err
-}
-
 // page is the specimen's page: every cell drawn as built with only -1, or cell only alone.
 func page(s specimen, only int) gunim.Node {
 	setups = nil
@@ -305,14 +322,17 @@ func page(s specimen, only int) gunim.Node {
 	ground.Width, ground.Height, ground.Fill = s.w, s.h, widget.Background
 	o := widget.NewOverlay(ground)
 	for i, cl := range s.cells {
-		if only >= 0 && i != only || only < 0 && cl.own() {
+		if only >= 0 && i != only {
 			continue
 		}
+		// The page draws every caption, and the widgets of the cells not drawn alone.
+		if only >= 0 || !cl.own() {
+			o.Add(cl.build(), widget.AtTopLeft, cl.origin())
+		}
+		// The caption goes over the widget, so a shade over the whole window, as a sheet's, leaves it clear.
 		caption := label(cl.caption, inkQuiet)
 		caption.Size, caption.LineHeight = theme.Fixed[float32](12), 16
 		o.Add(caption, widget.AtTopLeft, geom.Pt(cl.x+16, cl.y+16))
-		at := cl.origin()
-		o.Add(cl.build(), widget.AtTopLeft, at)
 	}
 	return o
 }
