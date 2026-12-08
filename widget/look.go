@@ -101,7 +101,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// A chip's fill is a button's face, so its words take the button's text.
 		set(c.ButtonText, ButtonInk, ChipInk),
 		// Text, lines and status.
-		set(c.WindowText, Ink, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
+		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
