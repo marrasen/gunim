@@ -96,8 +96,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill,
-			ToastHover, TypeAheadFill),
-		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, TabCountFill),
+			ToastHover, TypeAheadFill, PinDeleteFill),
+		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
 		// A chip's fill is a button's face, so its words take the button's text.
 		set(c.ButtonText, ButtonInk, ChipInk),
 		// Text, lines and status.
@@ -107,7 +107,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
-			DrawerEdge, SheetHandle, SectionChevronInk,
+			DrawerEdge, SheetHandle, SectionChevronInk, KeyboardEdge, PinWaitInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
 			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
@@ -119,10 +119,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.GrayText, Placeholder, ProgressFillDisabled),
 		set(c.WindowText, PinDotEdge, KeyboardKeyEdge, CaptionInk, SideFaint, PaletteMarkInk, PaletteKeyInk, PaletteKeyEdge),
 		// Icons and a chip's cross take the window text whole: a contrast theme has no quiet ink.
-		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk),
+		set(c.WindowText, ChipCrossInk, ChipCrossHover, ChipIconInk, MenuIconInk, ColorHexInk, PinDeleteInk),
 		// Edges ring every control that has one, so each shows where it is.
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
-			DropZoneEdge),
+			DropZoneEdge, PinKeyEdge),
 		set(c.WindowText, ButtonQuietInk),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
@@ -148,11 +148,12 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{Accent, ButtonStrongInk}, {Accent, CheckMark},
 			{ButtonPrimaryFill, ButtonPrimaryInk}, {ButtonPrimaryHover, ButtonPrimaryInk},
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
+			{KeyboardShiftFill, KeyboardShiftInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
-			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress},
+			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed},
 		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
 			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo},

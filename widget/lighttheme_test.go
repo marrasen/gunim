@@ -109,6 +109,14 @@ var bothThemes = map[string]bool{
 	// A toolbar button's fills, made from the toolbar's fill and Ink unless a theme sets them, and a bottom bar's
 	// badge, which follows ButtonDangerFill unless a theme sets it.
 	"toolbar.button.hover": true, "toolbar.button.press": true, "bar.badge.fill": true,
+	// A PIN pad's and a keyboard's pressed fills, made from their rest fills and Ink, a digit's edge, which follows
+	// ButtonEdge, the delete key's clear fill and its ink, which follows Ink, and the wait's red, which follows
+	// ToastErrorInk, unless a theme sets them.
+	"pinpad.key.pressed": true, "pinpad.key.edge": true, "pinpad.delete.fill": true, "pinpad.delete.ink": true,
+	"pinpad.wait.ink": true, "keyboard.key.pressed": true,
+	// A keyboard's letter keys, its Shift on and the line along its top, which follow ButtonFill, Ink, KeyboardFill
+	// and DividerInk unless a theme sets them.
+	"keyboard.char.fill": true, "keyboard.shift.fill": true, "keyboard.shift.ink": true, "keyboard.edge": true,
 }
 
 func TestTheLightThemeGivesEveryColourALightValue(t *testing.T) {
