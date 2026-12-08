@@ -18,8 +18,11 @@ import (
 // Down move between them toward the column the caret came from, Page Up
 // and Page Down move by what shows, Home and End go to the ends of the
 // line on screen and with Ctrl to the ends of the text. The caret glides
-// between lines, and the text scrolls to keep it in view. Disabled, it
-// fades faint and takes no clicks, keys or focus.
+// between lines, and the text scrolls to keep it in view. Its edge lights
+// as the pointer comes over it, turns the accent colour with a soft halo
+// while it has the keyboard, and turns red over the words of Problem.
+// Disabled, it takes [FieldDisabledFill] and [FieldDisabledEdge], its
+// text fades faint, and it takes no clicks, keys or focus.
 type TextArea struct {
 	Control
 	Placeholder string
@@ -46,6 +49,12 @@ type TextArea struct {
 	// Rows is how many lines tall the area is. MaxRows, when above Rows, lets the area grow with its text up to
 	// that many lines, and scroll past them, as a chat's message box does.
 	Rows, MaxRows int
+	// LineHeight is the distance from one line's top to the next's in logical pixels, as CSS's line-height in px.
+	// Zero takes [FieldLine], and where that is zero too, the face's own spacing.
+	LineHeight float32
+	// Problem, when set, says what is wrong with the text, as [TextField.Problem] does: a red edge, and the words
+	// under the area.
+	Problem string
 
 	editor
 
@@ -73,6 +82,13 @@ type TextArea struct {
 	dismissedAt int
 	// shownFrom is when the placeholders started taking turns.
 	shownFrom time.Time
+	// trouble is the Problem shown, and below the room its words take under the area at the last layout.
+	trouble fieldProblem
+	below   float32
+	// caretW is the caret's width at the last layout.
+	caretW float32
+	// phLaid are the placeholders laid out, each kept until its text, face, style or width changes.
+	phLaid []laidText
 }
 
 // PlaceholderHold is how long, in seconds, a text area shows each of its placeholders.
@@ -92,6 +108,8 @@ func NewTextArea() *TextArea {
 		caretAt:     anim.NewPoint(geom.Point{}),
 		scroll:      anim.NewFloat(0),
 		lines:       anim.NewFloat(0),
+		trouble:     newFieldProblem(),
+		caretW:      FieldCaretWidth.Default(),
 	}
 	a.multiline = true
 	a.pasteImage = func(u *gunim.UI) bool {
@@ -120,7 +138,7 @@ func (a *TextArea) TakesText() bool { return true }
 // TextCaret implements [gunim.CaretReporter].
 func (a *TextArea) TextCaret() geom.Rect {
 	at := a.caretAt.Value().Add(a.origin())
-	return geom.Rc(at.X, at.Y, 1.5, a.para.lineHeight())
+	return geom.Rc(at.X, at.Y, a.caretW, a.para.lineHeight())
 }
 
 // caretRect returns where a caret before rune i would stand, in the
@@ -128,7 +146,7 @@ func (a *TextArea) TextCaret() geom.Rect {
 func (a *TextArea) caretRect(i int) geom.Rect {
 	_, at := a.para.Caret(i)
 	at = at.Add(a.origin())
-	return geom.Rc(at.X, at.Y, 1.5, a.para.lineHeight())
+	return geom.Rc(at.X, at.Y, a.caretW, a.para.lineHeight())
 }
 
 // hostIndex returns the rune a press at p in the area's space is before.
@@ -156,16 +174,18 @@ func (a *TextArea) Step(dt time.Duration) bool {
 	f, c, s, b, l := a.focus.Step(dt), a.caretAt.Step(dt), a.scroll.Step(dt), a.blink.step(dt), a.lines.Step(dt)
 	a.grew = a.lines.Value() - was
 	k := a.Control.Step(dt)
-	return f || c || s || b || l || k
+	pr := a.trouble.step(dt)
+	return f || c || s || b || l || k || pr
 }
 
 // SizeMoved implements [gunim.SizeMover]: the area grows and shrinks with
-// its text, up to MaxRows.
+// its text, up to MaxRows, and as the words of a problem come and go.
 func (a *TextArea) SizeMoved() geom.Size {
-	if a.MaxRows <= a.Rows {
-		return geom.Size{}
+	moved := a.trouble.grew
+	if a.MaxRows > a.Rows {
+		moved += a.grew * a.para.LineHeight
 	}
-	return geom.Sz(0, a.grew*a.para.LineHeight)
+	return geom.Sz(0, moved)
 }
 
 // Handle implements [gunim.Handler].
@@ -178,6 +198,12 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 		return false
 	}
 	switch e := e.(type) {
+	case input.PointerEnter:
+		a.hover.Animate(1, Quick.Get(u.Theme()))
+		return false
+	case input.PointerLeave:
+		a.hover.Animate(0, Settle.Get(u.Theme()))
+		return false
 	case input.FocusGained:
 		a.focus.Animate(1, Quick.Get(u.Theme()))
 		a.blink.restart(u)
@@ -371,14 +397,25 @@ func (n areaNav) page() int {
 func (a *TextArea) reflow(th *theme.Live, width float32) {
 	shown, _ := a.shown()
 	head, tail, was, changed := a.shownChange()
-	a.para.update(faceIn(a.Face, th), text.Style{Size: TextSize.Get(th)}, width, shown, head, tail, was, changed)
+	a.para.update(faceIn(a.Face, th), a.style(th), width, shown, head, tail, was, changed)
+}
+
+// style is how the area sets its text: at the theme's text size, its lines LineHeight apart.
+func (a *TextArea) style(th *theme.Live) text.Style {
+	lh := a.LineHeight
+	if lh <= 0 {
+		lh = FieldLine.Get(th)
+	}
+	return text.Style{Size: TextSize.Get(th), LineHeight: max(lh, 0)}
 }
 
 // Layout implements [gunim.Node]. The area fills the width it is given,
 // or the theme's [AreaWidth], and is Rows lines tall.
 func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
+	a.trouble.follow(a.Problem, a.laid, th)
 	a.follow(th)
+	a.caretW = FieldCaretWidth.Get(th)
 	pad := FieldPadding.Get(th)
 	a.pad = pad
 	w := c.Max.W
@@ -398,7 +435,11 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		rows = a.lines.Value()
 	}
 	a.laid0 = true
-	own := c.Constrain(geom.Sz(w, rows*a.para.LineHeight+2*pad))
+	h := rows*a.para.LineHeight + 2*pad
+	whole := c.Constrain(geom.Sz(w, h+a.trouble.below()))
+	// The words of a problem take the room under the area that the constraints leave.
+	a.below = min(a.trouble.below(), max(whole.H-h, 0))
+	own := geom.Sz(whole.W, whole.H-a.below)
 	a.view = own.H - 2*pad
 
 	// Aim the caret, then scroll so its line shows.
@@ -433,42 +474,50 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	a.edited = false
 	a.followTrigger()
 	a.placeHandles(a)
-	return own
+	return whole
 }
 
 // paintPlaceholder draws the placeholder at o, and with several, turns to the next after each hold, the old one
 // rising away as the new one rises into its place.
 func (a *TextArea) paintPlaceholder(p *paint.Painter, f gunim.Frame, o geom.Point, width float32) {
 	th := f.Theme
-	all := a.Placeholders
+	first := 0
 	if a.Placeholder != "" {
-		all = append([]string{a.Placeholder}, all...)
+		first = 1
 	}
-	show := func(s string, at geom.Point, alpha float32) {
+	n := first + len(a.Placeholders)
+	if len(a.phLaid) != n {
+		a.phLaid = make([]laidText, n)
+	}
+	show := func(i int, at geom.Point, alpha float32) {
+		s := a.Placeholder
+		if i >= first {
+			s = a.Placeholders[i-first]
+		}
 		c := Placeholder.Get(th)
 		c.A = uint8(float32(c.A)*alpha + 0.5)
-		faceIn(a.Face, th).Layout(s, text.Style{Size: TextSize.Get(th)}, width).Paint(p, at, c)
+		a.phLaid[i].layout(faceIn(a.Face, th), s, a.style(th), width).Paint(p, at, c)
 	}
 	hold := time.Duration(PlaceholderHold.Get(th) * float32(time.Second))
 	switch {
-	case len(all) == 0:
+	case n == 0:
 		return
-	case len(all) == 1 || hold <= placeholderTurn:
-		show(all[0], o, 1)
+	case n == 1 || hold <= placeholderTurn:
+		show(0, o, 1)
 		return
 	}
 	if a.shownFrom.IsZero() {
 		a.shownFrom = f.Now
 	}
-	was, now, t, next := placeholderTurnAt(len(all), hold, f.Now.Sub(a.shownFrom))
+	was, now, t, next := placeholderTurnAt(n, hold, f.Now.Sub(a.shownFrom))
 	f.RedrawAt(a.shownFrom.Add(next))
 	if t >= 1 {
-		show(all[now], o, 1)
+		show(now, o, 1)
 		return
 	}
 	const rise = 8
-	show(all[was], o.Add(geom.Pt(0, -rise*t)), 1-t)
-	show(all[now], o.Add(geom.Pt(0, rise*(1-t))), t)
+	show(was, o.Add(geom.Pt(0, -rise*t)), 1-t)
+	show(now, o.Add(geom.Pt(0, rise*(1-t))), t)
 }
 
 // placeholderTurnAt returns which of n placeholders held for hold each show since after they start: the one giving
@@ -486,12 +535,14 @@ func placeholderTurnAt(n int, hold, since time.Duration) (was, now int, t float3
 
 // Paint implements [gunim.Node].
 func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
-	defer a.faint(p, box)()
 	th := f.Theme
 	focus := a.focus.Value()
-	radius := FieldRadius.Get(th)
-	border := anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Accent.Get(th), min(focus, 1))
-	p.RRectStroke(geom.Rect{Max: box.Point()}, radius, paint.Solid(FieldFill.Get(th)), paint.Stroke{Width: 1 + focus, Color: border})
+	field := geom.Sz(box.W, max(box.H-a.below, 0))
+	paintFieldBox(p, th, geom.Rect{Max: field.Point()}, fieldLook{hover: a.hover.Value(), focus: focus,
+		problem: a.trouble.shown(), dim: a.dim.Value()})
+	defer a.faint(p, box)()
+	a.trouble.paint(p, th, field.H, box.W, box)
+	box = field
 
 	pad := a.pad
 	inner := geom.Rect{Min: geom.Pt(pad/2, pad/2), Max: geom.Pt(box.W-pad/2, box.H-pad/2)}
@@ -526,7 +577,8 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		c := Accent.Get(th)
 		c.A = uint8(float32(c.A) * min(focus, 1) * a.blink.value())
 		at := a.caretAt.Value().Add(o)
-		p.RRect(geom.Rc(at.X-0.75, at.Y, 1.5, a.para.lineHeight()), 0.75, paint.Solid(c))
+		w := FieldCaretWidth.Get(th)
+		p.RRect(geom.Rc(at.X-w/2, at.Y, w, a.para.lineHeight()), w/2, paint.Solid(c))
 	}
 }
 
