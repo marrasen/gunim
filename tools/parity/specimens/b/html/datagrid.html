@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>DataGrid specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 760px; height: 360px; }
+.g { width: 720px; height: 296px; position: relative; }
+.h, .r { display: grid; grid-template-columns: 118px 76px 104px 1fr; align-items: center; }
+.h { height: 32px; background: var(--raised); border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.h > div { padding: 0 10px; height: 32px; display: flex; align-items: center; gap: 4px; }
+.h > div + div { box-shadow: inset 1px 0 0 var(--line); }
+.h .on { color: var(--ink); }
+.h .on .i { color: var(--accent-ink); }
+.r { height: 26px; color: var(--ink-2); font-size: 12.5px; }
+.r > div { padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r:nth-child(even) { background: var(--zebra); }
+.r .msg { color: var(--ink); }
+.r.hover { background: var(--row-hover); }
+.r.sel { background: var(--accent-soft); }
+.r.cur { box-shadow: inset 2px 0 0 var(--accent); }
+.lv { display: inline-block; height: 18px; line-height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.info { color: var(--ink-2); background: rgba(255,255,255,0.06); }
+.warn { color: var(--amber); background: rgba(229,165,75,0.14); }
+.err { color: var(--red); background: rgba(239,91,82,0.14); }
+.bar { position: absolute; right: 3px; top: 36px; width: 6px; height: 120px; border-radius: 3px; background: rgba(255,255,255,0.16); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Header · sorted · zebra · hover · multi-selected · focused</div>
+    <div class="card g">
+      <div class="h"><div class="on">Time<svg class="i s12" data-i="arrow-down"></svg></div><div>Level</div><div>Source</div><div>Message</div></div>
+      <div class="rows">
+        <div class="r"><div class="mono">10:42:07.118</div><div><span class="lv info">INFO</span></div><div>render</div><div class="msg">Frame took 6.1 ms, 2,140 quads</div></div>
+        <div class="r"><div class="mono">10:42:07.093</div><div><span class="lv warn">WARN</span></div><div>audio</div><div class="msg">Buffer ran low: 3.2 ms left</div></div>
+        <div class="r hover"><div class="mono">10:42:06.990</div><div><span class="lv info">INFO</span></div><div>net</div><div class="msg">Peer anna joined the session</div></div>
+        <div class="r sel"><div class="mono">10:42:06.871</div><div><span class="lv err">ERROR</span></div><div>store</div><div class="msg">Write failed: disk full (59 GB free needed)</div></div>
+        <div class="r sel cur"><div class="mono">10:42:06.402</div><div><span class="lv info">INFO</span></div><div>store</div><div class="msg">Saved project in 140 ms</div></div>
+        <div class="r"><div class="mono">10:42:05.977</div><div><span class="lv info">INFO</span></div><div>render</div><div class="msg">Theme switched to Dark</div></div>
+        <div class="r"><div class="mono">10:42:05.310</div><div><span class="lv warn">WARN</span></div><div>input</div><div class="msg">Key repeat rate is slower than the system's</div></div>
+        <div class="r"><div class="mono">10:42:04.886</div><div><span class="lv info">INFO</span></div><div>net</div><div class="msg">Listening on port 7340</div></div>
+        <div class="r"><div class="mono">10:42:04.051</div><div><span class="lv info">INFO</span></div><div>app</div><div class="msg">Started in 412 ms</div></div>
+        <div class="r"><div class="mono">10:42:03.660</div><div><span class="lv info">INFO</span></div><div>app</div><div class="msg">gunim 0.9, Linux, 2 windows</div></div>
+      </div>
+      <div class="bar"></div>
+    </div>
+  </div>
+</div>
+<script src="icons.js"></script>
+</body></html>

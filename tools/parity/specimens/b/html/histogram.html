@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Histogram specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 600px; height: 200px; }
+.hc { width: 320px; padding: 12px; }
+.hh { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
+.hh b { font-weight: 600; font-size: 13px; }
+canvas { display: block; width: 296px; height: 96px; border-radius: 6px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
+.ec { width: 220px; height: 146px; }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Photo</div>
+    <div class="card hc"><div class="hh"><b>Histogram</b><span class="muted">ISO 200 · f/2.8 · 1/250</span></div><canvas id="h"></canvas></div></div>
+  <div class="cell"><div class="cap">Empty</div>
+    <div class="card ec empty"><svg class="i s24" data-i="image-off"></svg><div class="t">No photo</div><div class="d">Open a photo to see its levels.</div></div></div>
+</div>
+<script src="icons.js"></script>
+<script>
+// The same counts the gunim specimen shows: each channel a sum of two bumps, from counts() in main.go.
+function counts(c, i) {
+  const bumps = [[[70, 28, 900], [180, 40, 600]], [[95, 34, 1000], [160, 30, 500]], [[120, 45, 800], [210, 18, 400]]][c];
+  let v = 0;
+  for (const [m, s, a] of bumps) v += a * Math.exp(-((i - m) * (i - m)) / (2 * s * s));
+  return v;
+}
+const cv = document.getElementById("h"), z = window.devicePixelRatio, W = 296, H = 96;
+cv.width = W * z; cv.height = H * z;
+const g = cv.getContext("2d"); g.scale(z, z);
+let peak = 0; const v = [[], [], []];
+for (let c = 0; c < 3; c++) for (let i = 0; i < 256; i++) { v[c][i] = Math.sqrt(counts(c, i)); peak = Math.max(peak, v[c][i]); }
+g.globalCompositeOperation = "lighter";
+const inks = ["rgba(239,91,82,0.55)", "rgba(63,191,127,0.55)", "rgba(91,140,255,0.6)"];
+for (let c = 0; c < 3; c++) {
+  g.beginPath(); g.moveTo(0, H);
+  for (let i = 0; i < 256; i++) g.lineTo(i / 255 * W, H - 4 - v[c][i] / peak * (H - 12));
+  g.lineTo(W, H); g.closePath(); g.fillStyle = inks[c]; g.fill();
+}
+</script>
+</body></html>

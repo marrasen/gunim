@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Split specimen</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+body { width: 760px; height: 240px; }
+.sp { width: 226px; height: 176px; display: flex; position: relative; }
+.pane { padding: 12px; color: var(--ink-3); font-size: 12px; }
+.pane b { display: block; color: var(--ink); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.a { width: 96px; flex: none; }
+.b { flex: 1; background: var(--win); }
+.div { width: 1px; background: var(--line-strong); flex: none; position: relative; }
+.hot .div { background: var(--accent); box-shadow: 0 0 0 0.5px var(--accent); }
+.grip { position: absolute; left: -2px; top: 50%; width: 5px; height: 28px; margin-top: -14px; border-radius: 3px; background: var(--accent); }
+.focus .div { background: var(--accent); }
+.focus .grip { box-shadow: 0 0 0 3px rgba(91,140,255,0.35); }
+</style></head>
+<body>
+<div class="sheet">
+  <div class="cell"><div class="cap">Rest</div>
+    <div class="card sp"><div class="pane a"><b>Files</b>24 items</div><div class="div"></div><div class="pane b"><b>Preview</b>cover.png</div></div></div>
+  <div class="cell"><div class="cap">Hover</div>
+    <div class="card sp hot"><div class="pane a"><b>Files</b>24 items</div><div class="div"><div class="grip"></div></div><div class="pane b"><b>Preview</b>cover.png</div></div></div>
+  <div class="cell"><div class="cap">Focused</div>
+    <div class="card sp focus"><div class="pane a"><b>Files</b>24 items</div><div class="div"><div class="grip"></div></div><div class="pane b"><b>Preview</b>cover.png</div></div></div>
+</div>
+</body></html>
