@@ -2,8 +2,8 @@ package widget
 
 import (
 	"fmt"
+	"math"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,27 +22,49 @@ func segKeyed(labels ...string) []SegmentedItem {
 	return items
 }
 
-// segShot is a segmented control as one frame draws it: each option's edges by its key, those leaving marked with a
-// trailing ~, the pill's edges and the control's width.
+// segText names a label of an option, as it shows now or fading out.
+type segText struct {
+	o     *segOption
+	label string
+}
+
+// segShot is a segmented control as one frame draws it: each option's edges, how strong each label of each option
+// is, the pill's edges and the control's width.
 type segShot struct {
-	edges map[Key][2]float32
-	pill  [2]float32
-	width float32
+	edges  map[*segOption][2]float32
+	strong map[segText]float32
+	pill   [2]float32
+	width  float32
 }
 
 func shotOf(s *Segmented) segShot {
-	sh := segShot{edges: map[Key][2]float32{}, width: s.size.W}
+	sh := segShot{edges: map[*segOption][2]float32{}, strong: map[segText]float32{}, width: s.size.W}
 	s.place(s.size.W)
 	for k, o := range s.opts {
-		key := o.item.Key
-		if o.index < 0 {
-			key += "~"
+		sh.edges[o] = [2]float32{s.lefts[k], s.lefts[k+1]}
+		note := func(label string, v float32) {
+			key := segText{o, label}
+			sh.strong[key] = max(sh.strong[key], min(max(v, 0), 1))
 		}
-		sh.edges[key] = [2]float32{s.lefts[k], s.lefts[k+1]}
+		note(o.item.Label, o.swap.Value())
+		for _, g := range o.gone {
+			note(g.item.Label, g.shown.Value())
+		}
 	}
 	x, w := s.pillBox()
 	sh.pill = [2]float32{x, x + w}
 	return sh
+}
+
+// optNamed returns the option drawn with label, the one still in where two are.
+func optNamed(s *Segmented, label string) *segOption {
+	var out *segOption
+	for _, o := range s.opts {
+		if o.item.Label == label && (out == nil || out.index < 0) {
+			out = o
+		}
+	}
+	return out
 }
 
 // coversOf returns how far the pill covers each option.
@@ -56,45 +78,100 @@ func coversOf(s *Segmented) map[*segOption]float32 {
 	return out
 }
 
-// has reports whether the shot holds an option of key k.
-func (sh segShot) has(k Key) bool { _, ok := sh.edges[k]; return ok }
-
-// smooth fails where anything moved more than limit between two frames: an edge of an option or of the pill. An
-// option that comes or goes does so at less than limit wide.
-func smooth(t *testing.T, i int, was, now segShot, limit float32) {
+// instant fails where a change moved anything at once, from was to now with no frame between: an option's edges, a
+// label's strength or the pill. A new option starts with no width, and a new label with no strength.
+func instant(t *testing.T, was, now segShot) {
 	t.Helper()
-	for k, e := range now.edges {
-		p, ok := was.edges[k]
-		if now.has(k+"~") && !was.has(k+"~") {
-			// A new option for an item that moved: the old one set off since was.
-			ok = false
-		}
+	for o, e := range now.edges {
+		p, ok := was.edges[o]
 		switch {
-		case !ok && strings.HasSuffix(string(k), "~"):
-			// An option that set off since was.
-			p, ok = was.edges[k[:len(k)-1]]
-		case !ok && !now.has(k+"~"):
-			// An option that came back since was.
-			p, ok = was.edges[k+"~"]
+		case !ok && e[1]-e[0] > 1e-3:
+			t.Fatalf("%s came in %v wide at once, want from nothing", o.item.Label, e[1]-e[0])
+		case ok && (abs32(e[0]-p[0]) > 1e-3 || abs32(e[1]-p[1]) > 1e-3):
+			t.Fatalf("the change moved %s from %v to %v at once", o.item.Label, p, e)
 		}
-		if !ok {
-			if e[1]-e[0] > limit {
-				t.Fatalf("frame %d: %s came in %v wide, want from nothing", i, k, e[1]-e[0])
-			}
+	}
+	for k, v := range now.strong {
+		if _, ok := was.edges[k.o]; !ok {
+			// A new option's words come in with its width.
 			continue
 		}
-		if abs32(e[0]-p[0]) > limit || abs32(e[1]-p[1]) > limit {
-			t.Fatalf("frame %d: %s jumped from %v to %v", i, k, p, e)
+		if p := was.strong[k]; abs32(v-p) > 1e-3 {
+			t.Fatalf("the change took %s's label %q from %v strong to %v at once", k.o.item.Label, k.label, p, v)
 		}
 	}
-	for k, p := range was.edges {
-		back := strings.HasSuffix(string(k), "~") && now.has(k[:len(k)-1])
-		if _, ok := now.edges[k]; !ok && !back && !now.has(k+"~") && p[1]-p[0] > limit {
-			t.Fatalf("frame %d: %s went at %v wide, want at nothing", i, k, p[1]-p[0])
+	for k, p := range was.strong {
+		if _, ok := now.strong[k]; !ok && p > 1e-3 && now.edges[k.o] != ([2]float32{}) {
+			t.Fatalf("the change dropped %s's label %q, %v strong, at once", k.o.item.Label, k.label, p)
 		}
 	}
-	if abs32(now.pill[0]-was.pill[0]) > limit || abs32(now.pill[1]-was.pill[1]) > limit {
-		t.Fatalf("frame %d: the pill jumped from %v to %v", i, was.pill, now.pill)
+	if abs32(now.pill[0]-was.pill[0]) > 1e-3 || abs32(now.pill[1]-was.pill[1]) > 1e-3 {
+		t.Fatalf("the change moved the pill from %v to %v at once", was.pill, now.pill)
+	}
+}
+
+// segSteady fails where, in a run of frames, anything moved in one frame more than three times as far as in the frames
+// either side, give or take slack: a pop in a glide. It looks at every edge of every option and of the pill, and at
+// every label's strength.
+func segSteady(t *testing.T, shots []segShot) {
+	t.Helper()
+	type series struct {
+		what  string
+		at    []float32
+		slack float32
+	}
+	var all []*series
+	byName := map[any]*series{}
+	add := func(key any, what string, i int, v, slack float32) {
+		sr := byName[key]
+		if sr == nil {
+			sr = &series{what: what, at: make([]float32, len(shots)), slack: slack}
+			for j := range sr.at {
+				sr.at[j] = float32(math.NaN())
+			}
+			byName[key] = sr
+			all = append(all, sr)
+		}
+		sr.at[i] = v
+	}
+	type edge struct {
+		o    *segOption
+		side int
+	}
+	for i, sh := range shots {
+		for o, e := range sh.edges {
+			add(edge{o, 0}, o.item.Label+"'s left edge", i, e[0], 1)
+			add(edge{o, 1}, o.item.Label+"'s right edge", i, e[1], 1)
+		}
+		for k, v := range sh.strong {
+			add(k, fmt.Sprintf("%s's label %q", k.o.item.Label, k.label), i, v, 0.05)
+		}
+		add("pill0", "the pill's left edge", i, sh.pill[0], 1)
+		add("pill1", "the pill's right edge", i, sh.pill[1], 1)
+	}
+	for _, sr := range all {
+		d := make([]float32, len(sr.at))
+		for i := 1; i < len(sr.at); i++ {
+			d[i] = abs32(sr.at[i] - sr.at[i-1])
+			if d[i] != d[i] {
+				d[i] = 0
+			}
+		}
+		for i := 1; i < len(d); i++ {
+			side := d[i-1]
+			if i+1 < len(d) {
+				side = max(side, d[i+1])
+			}
+			if d[i] > 3*side+sr.slack {
+				t.Fatalf("frame %d: %s moved %v, against %v and %v in the frames either side", i, sr.what, d[i], d[i-1],
+					func() float32 {
+						if i+1 < len(d) {
+							return d[i+1]
+						}
+						return 0
+					}())
+			}
+		}
 	}
 }
 
@@ -110,30 +187,68 @@ func segStage(t *testing.T, s *Segmented, zoom float32) (*gunim.Window, *frame, 
 	return w, fr, run, u
 }
 
-// glideThrough runs frames until the control rests, at most two seconds, asserting on every frame that nothing
-// jumped since was, the frame before the change, and check on each. It fails if the control still moves after two
-// seconds.
+// glideThrough runs frames until the control rests, at most two seconds, and check on each. was is the frame before
+// the change: the change moves nothing at once, and nothing pops on the way.
 func glideThrough(t *testing.T, s *Segmented, run func(int), was segShot, check func(i int, sh segShot)) {
 	t.Helper()
-	// A change moves nothing at once: the pill stays where it is drawn until the next frame.
-	if now := shotOf(s); abs32(now.pill[0]-was.pill[0]) > 1e-3 || abs32(now.pill[1]-was.pill[1]) > 1e-3 {
-		t.Fatalf("the change moved the pill from %v to %v at once", was.pill, now.pill)
-	}
-	// An option's whole width; nothing may move half of that in one frame.
-	limit := s.unit() / 2
+	now := shotOf(s)
+	instant(t, was, now)
+	shots := []segShot{now}
 	for i := range 120 {
 		run(1)
 		now := shotOf(s)
-		smooth(t, i, was, now, limit)
+		shots = append(shots, now)
 		if check != nil {
 			check(i, now)
 		}
-		was = now
 		if !s.moving() {
+			segSteady(t, shots)
 			return
 		}
 	}
 	t.Fatal("the control still moves after two seconds")
+}
+
+// segFilm is a run of frames of a segmented control, changed along the way, to check for pops once it rests.
+type segFilm struct {
+	t     *testing.T
+	s     *Segmented
+	run   func(int)
+	shots []segShot
+}
+
+func filmOf(t *testing.T, s *Segmented, run func(int)) *segFilm {
+	return &segFilm{t: t, s: s, run: run, shots: []segShot{shotOf(s)}}
+}
+
+// change runs fn, which changes the control, and checks it moved nothing at once.
+func (f *segFilm) change(fn func()) {
+	f.t.Helper()
+	fn()
+	now := shotOf(f.s)
+	instant(f.t, f.shots[len(f.shots)-1], now)
+	f.shots[len(f.shots)-1] = now
+}
+
+// frames runs n frames.
+func (f *segFilm) frames(n int) {
+	for range n {
+		f.run(1)
+		f.shots = append(f.shots, shotOf(f.s))
+	}
+}
+
+// rest runs frames until the control rests, at most two seconds, and checks nothing popped on the way.
+func (f *segFilm) rest() {
+	f.t.Helper()
+	for range 120 {
+		f.frames(1)
+		if !f.s.moving() {
+			segSteady(f.t, f.shots)
+			return
+		}
+	}
+	f.t.Fatal("the control still moves after two seconds")
 }
 
 // moving reports whether any of the control's springs moves.
@@ -142,7 +257,7 @@ func (s *Segmented) moving() bool {
 		return true
 	}
 	for _, o := range s.opts {
-		if o.shown.Active() || o.swap.Active() || o.glow.Active() {
+		if o.shown.Active() || o.swap.Active() || o.glow.Active() || o.wide.Active() || len(o.gone) > 0 {
 			return true
 		}
 	}
@@ -213,7 +328,7 @@ func TestASegmentedOptionThatComesGrowsInAndThePillStaysOnItsOption(t *testing.T
 		grew := false
 		glideThrough(t, s, run, before, func(i int, sh segShot) {
 			pillOn(t, 2, s, sh, i)
-			e := sh.edges["Hour"]
+			e := sh.edges[optNamed(s, "Hour")]
 			if i == 0 && (e[1]-e[0] <= 0 || e[1]-e[0] >= s.full[1]/2) {
 				t.Fatalf("frame 0: Hour is %v wide, want on its way in", e[1]-e[0])
 			}
@@ -246,7 +361,7 @@ func TestASegmentedOptionThatGoesShrinksAwayAndThePillStaysOnItsOption(t *testin
 		}
 		glideThrough(t, s, run, before, func(i int, sh segShot) {
 			pillOn(t, 1, s, sh, i)
-			if e, ok := sh.edges["Week~"]; i == 0 && (!ok || e[1]-e[0] <= 0) {
+			if o := optNamed(s, "Week"); i == 0 && (o == nil || o.index >= 0 || sh.edges[o][1]-sh.edges[o][0] <= 0) {
 				t.Fatalf("frame 0: Week is gone at once, want shrinking away")
 			}
 		})
@@ -329,14 +444,17 @@ func TestTheChosenSegmentedOptionGoingMovesTheChoiceAndSaysSo(t *testing.T) {
 		if s.Selected() != 1 {
 			t.Fatalf("with Window 2 gone, %d is chosen, want Window 3, now in its place", s.Selected())
 		}
-		if got := w.Offscreen().Announced(); !slices.Equal(got, []string{"Window 3 chosen"}) {
-			t.Fatalf("a screen reader heard %q, want that Window 3 is chosen", got)
+		if got := w.Offscreen().Announced(); len(got) != 0 {
+			t.Fatalf("a screen reader heard %q before the next layout, want it after the application has had its say", got)
 		}
 		if parts := s.Access().Parts; len(parts) != 2 || parts[1].Name != "Window 3" || !parts[1].State.Has(access.StateChecked) {
 			t.Fatalf("a screen reader sees %+v, want two options, Window 3 checked", parts)
 		}
 		// Each label reads on the pill as far as the pill covers it, so none turns at once.
 		glideThrough(t, s, run, before, func(i int, _ segShot) {
+			if got := w.Offscreen().Announced(); !slices.Equal(got, []string{"Window 3 chosen"}) {
+				t.Fatalf("frame %d: a screen reader heard %q, want once that Window 3 is chosen", i, got)
+			}
 			now := coversOf(s)
 			for o, c := range now {
 				if p, ok := was[o]; ok && abs32(c-p) > 0.4 {
@@ -375,7 +493,7 @@ func TestASegmentedLabelThatChangesFades(t *testing.T) {
 		before := shotOf(s)
 		s.SetItems([]SegmentedItem{{Key: "w1", Label: "Window 1"}, {Key: "w3", Label: "Window 2"}}, u)
 		w3 := s.opts[2]
-		if w3.item.Key != "w3" || w3.was.Label != "Window 3" {
+		if w3.item.Key != "w3" || len(w3.gone) != 1 || w3.gone[0].item.Label != "Window 3" {
 			t.Fatalf("the third option is %+v, want w3 fading from Window 3", w3.item)
 		}
 		prev := float32(0)
@@ -493,17 +611,14 @@ func TestTheSegmentedPillGlidesOnAsOptionsGoUnderIt(t *testing.T) {
 			t.Fatalf("three frames on, the pill is at %v, want on its way to D", v)
 		}
 		// B and C go from under the pill, and then D, where it is heading, goes too.
-		before := shotOf(s)
-		s.SetItems(segKeyed("A", "D", "E"), u)
-		run(1)
-		smooth(t, 0, before, shotOf(s), s.unit()/2)
-		run(1)
-		before = shotOf(s)
-		s.SetItems(segKeyed("A", "E"), u)
+		f := filmOf(t, s, run)
+		f.change(func() { s.SetItems(segKeyed("A", "D", "E"), u) })
+		f.frames(2)
+		f.change(func() { s.SetItems(segKeyed("A", "E"), u) })
 		if s.Selected() != 1 {
 			t.Fatalf("with D gone, %d is chosen, want E, now in its place", s.Selected())
 		}
-		glideThrough(t, s, run, before, nil)
+		f.rest()
 		settled(t, s, "E", "A", "E")
 	})
 }
@@ -534,5 +649,63 @@ func TestAFittedSegmentedControlsChosenOptionGoesSmoothly(t *testing.T) {
 		s.SetItems(segKeyed("Again"), u)
 		glideThrough(t, s, run, before, nil)
 		settled(t, s, "Again", "Again")
+	})
+}
+
+func TestTheMovedChoiceIsSaidOnlyWithTheKeyboardAndOnlyWhereItStands(t *testing.T) {
+	s := NewSegmented()
+	s.SetItems(segKeyed("W1", "W2", "W3"), nil)
+	s.SetSelected(1, nil)
+	b := NewButton("Elsewhere")
+	w, run := stage(t, &frame{child: topRow(b, s), size: geom.Sz(600, 40)})
+	u := stageUI(t, w, run)
+	run(2)
+
+	// The keyboard is elsewhere: the reader is busy there, and hears nothing of the control.
+	s.SetItems(segKeyed("W1", "W3"), u)
+	run(30)
+	if got := w.Offscreen().Announced(); len(got) != 0 {
+		t.Fatalf("with the keyboard elsewhere, a screen reader heard %q", got)
+	}
+
+	// The keyboard on the control, the application chooses another option itself as the chosen one goes.
+	u.Focus(s)
+	run(1)
+	s.SetItems(segKeyed("W1"), u)
+	s.SetItems(segKeyed("W1", "W4"), u)
+	s.SetSelected(1, u)
+	run(30)
+	if got := w.Offscreen().Announced(); len(got) != 0 {
+		t.Fatalf("with the application choosing W4 itself, a screen reader heard %q", got)
+	}
+
+	// The keyboard on the control and the application silent: the reader hears where the choice went, once.
+	s.SetItems(segKeyed("W1"), u)
+	run(30)
+	if got := w.Offscreen().Announced(); !slices.Equal(got, []string{"W1 chosen"}) {
+		t.Fatalf("a screen reader heard %q, want once that W1 is chosen", got)
+	}
+}
+
+func TestAFittedSegmentedLabelChangedEveryFewFramesGlides(t *testing.T) {
+	zooms(t, func(t *testing.T, zoom float32) {
+		s := NewSegmented()
+		s.Fit = true
+		counts := func(i int) []SegmentedItem {
+			n := []int{2, 31, 7, 1204, 15, 9, 880, 3, 46, 5}[i%10]
+			return []SegmentedItem{{Key: "all", Label: fmt.Sprintf("All %d", 280+n)},
+				{Key: "changed", Label: fmt.Sprintf("Changed %d", n)}, {Key: "other", Label: "Other 5"}}
+		}
+		s.SetItems(counts(0), nil)
+		s.SetSelected(1, nil)
+		_, _, run, u := segStage(t, s, zoom)
+		f := filmOf(t, s, run)
+		for i := 1; i <= 12; i++ {
+			f.change(func() { s.SetItems(counts(i), u) })
+			f.frames(3)
+		}
+		f.rest()
+		last := counts(12)
+		settled(t, s, last[1].Label, last[0].Label, last[1].Label, last[2].Label)
 	})
 }

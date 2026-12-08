@@ -215,8 +215,8 @@ func TestAShiftedPointKeepsItsMotion(t *testing.T) {
 	}
 }
 
-// A number carried into units of another size keeps its pace in the old ones, from where it was put.
-func TestACarriedNumberKeepsItsPace(t *testing.T) {
+// A number remapped into units of another size keeps its pace in the old ones, from where it was put.
+func TestARemappedNumberKeepsItsPace(t *testing.T) {
 	a := anim.NewFloat(0)
 	a.Animate(9, anim.Snappy)
 	a.Step(time.Second / 60)
@@ -226,16 +226,16 @@ func TestACarriedNumberKeepsItsPace(t *testing.T) {
 	b.Step(time.Second / 60)
 	b.Step(time.Second / 60)
 	// b's units become three of a's.
-	anim.Carry(b, b.Value()/3, 3, 1.0/3, anim.Snappy)
+	anim.Remap(b, b.Value()/3, 3, 1.0/3, anim.Snappy)
 	// Each lands where it is near enough, by its own units, so the two may land a step apart.
 	for i := range 120 {
 		a.Step(time.Second / 60)
 		b.Step(time.Second / 60)
 		if d := b.Value()*3 - a.Value(); math.Abs(float64(d)) > 1e-2 {
-			t.Fatalf("step %d: the carried number is at %v, want a third of %v", i, b.Value(), a.Value())
+			t.Fatalf("step %d: the remapped number is at %v, want a third of %v", i, b.Value(), a.Value())
 		}
 	}
 	if b.Value() != 3 {
-		t.Fatalf("the carried number rests at %v, want 3", b.Value())
+		t.Fatalf("the remapped number rests at %v, want 3", b.Value())
 	}
 }

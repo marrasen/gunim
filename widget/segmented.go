@@ -55,8 +55,9 @@ var (
 // SegmentedItem is one option of a [Segmented]: an icon, a label or both.
 type SegmentedItem struct {
 	// Key names the option across SetItems, so the choice, the pill and a screen reader's hold stay on it as options
-	// come, go and move. An option with no Key keeps its place. Keys are meant to be unique: where one repeats, the
-	// first option with it is the one followed.
+	// come, go and move. An option with no Key takes the place of an old option with no Key in the same place, and so
+	// a change from options with keys to options without them grows every option in again. Keys are meant to be
+	// unique: where one repeats, the first option with it is the one followed.
 	Key   Key
 	Label string
 	Icon  *icon.Icon
@@ -125,6 +126,14 @@ type Segmented struct {
 	width       float32
 	// grew is how far the last Step moved the control's width.
 	grew float32
+	// say holds what a screen reader is to hear at the next layout, as the choice moved off an option that went.
+	say *segSay
+}
+
+// segSay is the news that the choice moved to opt, for a screen reader through u.
+type segSay struct {
+	u   *gunim.UI
+	opt *segOption
 }
 
 // segOption is one option drawn: an item, or one leaving.
@@ -136,15 +145,26 @@ type segOption struct {
 	shown *anim.Float
 	// glow is how far its words have lit, under the pointer.
 	glow *anim.Float
-	// shaped and shapedOn hold the label in [Font] and in [SegmentedSelectedFont].
+	// shaped and shapedOn hold the label in [Font] and in [SegmentedSelectedFont], and content is the width of the
+	// icon and label, from the last layout.
 	shaped, shapedOn shapedText
-	// was is what the option showed before its label or icon changed, and swap how far that has faded to what it
-	// shows now: 1 at rest.
-	was                    SegmentedItem
-	wasShaped, wasShapedOn shapedText
-	swap                   *anim.Float
-	// content and wasContent are the widths of item and was, from the last layout.
-	content, wasContent float32
+	content          float32
+	// wide is the width the option makes room for: content, gliding to a new label's width. sized says it has been
+	// measured once, and resize that the label changed and the width glides to the new one.
+	wide          *anim.Float
+	sized, resize bool
+	// swap is how far what the option shows now has faded in: 1 at rest. gone holds what it showed before, each
+	// fading out from where it was.
+	swap *anim.Float
+	gone []*segFade
+}
+
+// segFade is a label or icon an option showed before it changed, fading out.
+type segFade struct {
+	item             SegmentedItem
+	shaped, shapedOn shapedText
+	content          float32
+	shown            *anim.Float
 }
 
 // NewSegmented returns a segmented control of labels, the first chosen.
@@ -184,7 +204,8 @@ func (s *Segmented) SetSelected(i int, u *gunim.UI) {
 // that, or with a nil u, they take their places at once.
 //
 // The choice stays on its option, found by Key, and the pill goes with it. Where the chosen option goes, the option
-// now in its place is chosen, or the last where it was the last, and a screen reader hears which ([SegmentedMoved]).
+// now in its place is chosen, or the last where it was the last. While the control has the keyboard, a screen reader
+// hears which at the next layout ([SegmentedMoved]), unless the application chose another before it.
 func (s *Segmented) SetItems(items []SegmentedItem, u *gunim.UI) {
 	items = slices.Clone(items)
 	glide := s.laid && u != nil
@@ -204,23 +225,26 @@ func (s *Segmented) SetItems(items []SegmentedItem, u *gunim.UI) {
 			case !glide:
 				o.shown.Jump(1)
 				o.swap.Jump(1)
+				s.dropFades(o)
+				o.sized = false
 			case o.index < 0:
 				// An option on its way out comes back from where it is.
 				o.shown.Animate(1, Quick.Get(th))
 			}
 			if it.Label != o.item.Label || it.Icon != o.item.Icon {
-				o.change(glide, th)
+				s.change(o, glide, th)
 			}
 			o.item, o.index = it, i
 			next[i] = o
 			continue
 		}
-		o := &segOption{item: it, index: i, shown: anim.NewFloat(1), glow: anim.NewFloat(0), swap: anim.NewFloat(1)}
+		o := &segOption{item: it, index: i, shown: anim.NewFloat(1), glow: anim.NewFloat(0), swap: anim.NewFloat(1),
+			wide: anim.NewFloat(0)}
 		if glide {
 			o.shown.Jump(0)
 			o.shown.Animate(1, Quick.Get(th))
 		}
-		s.Add(o.shown, o.glow, o.swap)
+		s.Add(o.shown, o.glow, o.swap, o.wide)
 		next[i] = o
 	}
 	var lead []*segOption
@@ -233,7 +257,7 @@ func (s *Segmented) SetItems(items []SegmentedItem, u *gunim.UI) {
 		}
 		o.index = -1
 		if !glide {
-			s.Remove(o.shown, o.glow, o.swap)
+			s.drop(o)
 			continue
 		}
 		o.shown.Animate(0, Settle.Get(th))
@@ -284,10 +308,9 @@ func (s *Segmented) SetItems(items []SegmentedItem, u *gunim.UI) {
 	// The light stays on its item, and an option new to it lights.
 	s.hot = -2
 	s.setHot(hot, th)
-	if moved && glide && len(items) > 0 {
-		if name := s.name(selected); name != "" && name != oldName {
-			u.Announce(fmt.Sprintf(SegmentedMoved.Get(th), name))
-		}
+	if moved && glide && len(items) > 0 && s.name(selected) != oldName {
+		// A screen reader hears of it at the next layout, where the application has not chosen another since.
+		s.say = &segSay{u: u, opt: s.optionOf(selected)}
 	}
 	u.Invalidate()
 }
@@ -364,19 +387,35 @@ func risingRun(at []int) []bool {
 	return keep
 }
 
-// change fades the option from what it shows to what it is about to show.
-func (o *segOption) change(glide bool, th *theme.Live) {
+// change fades option o from what it shows to what it is about to show: what it shows fades out from as strong as it
+// is, the new label fades in from nothing, and the option's width glides to the new label's.
+func (s *Segmented) change(o *segOption, glide bool, th *theme.Live) {
 	if !glide {
 		return
 	}
-	if o.swap.Value() < 0.5 {
-		// What it showed first is the stronger still: it keeps fading, and the new words take the place of the
-		// fainter.
-		return
+	if v := min(o.swap.Value(), 1); v > 0 {
+		f := &segFade{item: o.item, shaped: o.shaped, shapedOn: o.shapedOn, content: o.content, shown: anim.NewFloat(v)}
+		f.shown.Animate(0, Quick.Get(th))
+		s.Add(f.shown)
+		o.gone = append(o.gone, f)
 	}
-	o.swap.Jump(1 - o.swap.Value())
-	o.was, o.wasShaped, o.wasShapedOn, o.wasContent = o.item, o.shaped, o.shapedOn, o.content
+	o.swap.Jump(0)
 	o.swap.Animate(1, Quick.Get(th))
+	o.resize = true
+}
+
+// dropFades lets go of o's labels fading out.
+func (s *Segmented) dropFades(o *segOption) {
+	for _, f := range o.gone {
+		s.Remove(f.shown)
+	}
+	o.gone = nil
+}
+
+// drop lets go of option o's springs.
+func (s *Segmented) drop(o *segOption) {
+	s.dropFades(o)
+	s.Remove(o.shown, o.glow, o.swap, o.wide)
 }
 
 // movePill keeps the pill on the items it lay between as items come and go, and sends it on to selected.
@@ -410,7 +449,7 @@ func (s *Segmented) movePill(from []int, reuse []*segOption, selected int, glide
 		// Multiplied before divided, a pill resting on an item lands on it exactly.
 		at = news[k-1] + (v-olds[k-1])*(news[k]-news[k-1])/(olds[k]-olds[k-1])
 	}
-	anim.Carry(s.pill, at, float32(selected), pace, Bounce.Get(th))
+	anim.Remap(s.pill, at, float32(selected), pace, Bounce.Get(th))
 }
 
 // pillBox returns the pill's left edge and width as drawn.
@@ -479,10 +518,19 @@ func (s *Segmented) Step(dt time.Duration) bool {
 	s.grew = s.natural() - was
 	n := len(s.opts)
 	s.opts = slices.DeleteFunc(s.opts, func(o *segOption) bool {
+		if len(o.gone) > 0 {
+			o.gone = slices.DeleteFunc(o.gone, func(f *segFade) bool {
+				if f.shown.Active() || f.shown.Value() > 0 {
+					return false
+				}
+				s.Remove(f.shown)
+				return true
+			})
+		}
 		if o.index >= 0 || o.shown.Active() || o.shown.Value() > 0 {
 			return false
 		}
-		s.Remove(o.shown, o.glow, o.swap)
+		s.drop(o)
 		return true
 	})
 	if len(s.opts) != n {
@@ -597,8 +645,8 @@ func (s *Segmented) measure(it SegmentedItem, sh, shOn *shapedText, f gunim.Fram
 // weight is how much of its whole width option o takes.
 func (o *segOption) weight() float32 { return min(max(o.shown.Value(), 0), 1) }
 
-// width is o's content's width as it fades from what it was to what it is.
-func (o *segOption) width() float32 { return o.wasContent + (o.content-o.wasContent)*o.swap.Value() }
+// width is the width o makes room for.
+func (o *segOption) width() float32 { return o.wide.Value() }
 
 // unit is the whole width of every option, where they are all alike: room for the widest, counting each by how far
 // it is in.
@@ -634,15 +682,32 @@ func (s *Segmented) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 	s.inset, s.pad = SegmentedInset.Get(th), SegmentedPadding.Get(th)
 	for _, o := range s.opts {
 		o.content = s.measure(o.item, &o.shaped, &o.shapedOn, f)
-		o.wasContent = o.content
-		if o.swap.Value() < 1 {
-			o.wasContent = s.measure(o.was, &o.wasShaped, &o.wasShapedOn, f)
+		for _, g := range o.gone {
+			g.content = s.measure(g.item, &g.shaped, &g.shapedOn, f)
 		}
+		switch {
+		case !o.sized:
+			o.wide.Jump(o.content)
+			o.sized = true
+		case o.resize || o.wide.Active():
+			// A new label's width, glided to from the last.
+			o.wide.Animate(o.content, Quick.Get(th))
+		default:
+			// A width that changed with the theme or the scale, as every width there does.
+			o.wide.Jump(o.content)
+		}
+		o.resize = false
 	}
 	if !s.laid {
 		s.pill.Jump(float32(s.selected))
 	}
 	s.follow(th)
+	if say := s.say; say != nil {
+		s.say = nil
+		if say.opt != nil && s.optionOf(s.selected) == say.opt && say.u.HasFocus(s) {
+			say.u.Announce(fmt.Sprintf(SegmentedMoved.Get(th), s.name(s.selected)))
+		}
+	}
 	s.size = c.Constrain(geom.Sz(s.natural(), SegmentedHeight.Get(th)))
 	s.place(s.size.W)
 	if s.in && !s.Disabled {
@@ -742,7 +807,7 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	if pw > 0 {
 		ph := max(0, h-2*s.inset)
 		pill := paint.RRectOp{Rect: geom.Rc(px, s.inset, pw, ph), Radius: min(SegmentedPillRadius.Get(th), ph/2),
-			Fill: paint.Solid(setOr(SegmentedPill, th, Accent.Get(th))), Inset: insetRing(SegmentedPillEdge.Get(th))}
+			Fill: paint.Solid(SegmentedPill.GetOr(th, Accent.Get(th))), Inset: insetRing(SegmentedPillEdge.Get(th))}
 		if sh := SegmentedPillShadow.Get(th); sh.A > 0 {
 			pill.Shadow = paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: sh}
 		}
@@ -752,7 +817,7 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		unstill()
 	}
 
-	faint, strong := setOr(SegmentedInk, th, Placeholder.Get(th)), setOr(SegmentedSelectedInk, th, ButtonStrongInk.Get(th))
+	faint, strong := SegmentedInk.GetOr(th, Placeholder.Get(th)), SegmentedSelectedInk.GetOr(th, ButtonStrongInk.Get(th))
 	for k, o := range s.opts {
 		// An option's words come in over the second half of its growth and leave over the first half of its going,
 		// so words never crowd a share too narrow for them.
@@ -768,11 +833,11 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		// The words sit in the middle of the option's share, in the room they have once it is whole.
 		whole := s.full[k]
 		left += (width - whole) / 2
-		swap := o.swap.Value()
-		s.paintContent(p, th, o.item, &o.shaped, &o.shapedOn, o.content, left, whole, h, fadedBy(ink, show*swap), near)
-		if swap < 1 {
-			s.paintContent(p, th, o.was, &o.wasShaped, &o.wasShapedOn, o.wasContent, left, whole, h,
-				fadedBy(ink, show*(1-swap)), near)
+		s.paintContent(p, th, o.item, &o.shaped, &o.shapedOn, o.content, left, whole, h,
+			fadedBy(ink, show*o.swap.Value()), near)
+		for _, g := range o.gone {
+			s.paintContent(p, th, g.item, &g.shaped, &g.shapedOn, g.content, left, whole, h,
+				fadedBy(ink, show*g.shown.Value()), near)
 		}
 	}
 }

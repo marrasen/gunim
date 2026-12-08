@@ -488,14 +488,11 @@ func (c *presetControl) show(v any, u *gunim.UI) {
 	if c.custom && c.always {
 		i = -1
 	}
-	if i >= 0 {
-		// A preset stands in both lists: choosing it first keeps the choice off a Custom that goes.
-		c.seg.SetSelected(i, u)
-		c.setCustom(false, u)
-		return
+	c.setCustom(i < 0, u)
+	if i < 0 {
+		i = len(c.presets)
 	}
-	c.setCustom(true, u)
-	c.seg.SetSelected(len(c.presets), u)
+	c.seg.SetSelected(i, u)
 }
 
 // presetOf returns the preset of value v, or -1.
