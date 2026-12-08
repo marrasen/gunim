@@ -27,18 +27,21 @@ var (
 	// SheetBodyPadding is the room round the body, inside the panel: at its sides as much as before the title, so
 	// the body's rows line up with it.
 	SheetBodyPadding = theme.Insets("sheet.body.padding", geom.Insets{Top: 8, Left: 16, Right: 16})
-	// SheetHandleWidth and SheetHandleHeight size the handle along the top, in SheetHandle, and SheetHandleTop is
+	// SheetHandleWidth and SheetHandleHeight size the handle along the top, in SheetHandle, or [Placeholder] where
+	// a theme leaves SheetHandle unset, and SheetHandleTop is
 	// the room above it, and between it and the title's row.
 	SheetHandleWidth  = theme.Length("sheet.handle.width", 36)
 	SheetHandleHeight = theme.Length("sheet.handle.height", 4)
 	SheetHandleTop    = theme.Length("sheet.handle.top", 8)
-	SheetHandle       = theme.Color("sheet.handle", color.NRGBA{R: 0x4a, G: 0x51, B: 0x60, A: 0xff})
+	SheetHandle       = theme.Color("sheet.handle", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
 	// SheetTitleFont and SheetTitleSize set the title. Unset, the font is [BoldFont], or [Font] where a theme sets
 	// Font and leaves BoldFont.
 	SheetTitleFont = theme.Choice[*text.Face]("sheet.title.font", nil)
 	SheetTitleSize = theme.FontSize("sheet.title.size", 15)
 	// SheetFill fills the sheet, SheetEdge draws a hairline along its top, and SheetShadow is the shadow it casts
-	// up over the page. SheetRadius rounds its top corners.
+	// up over the page. SheetRadius rounds its top corners. Where a theme leaves them unset, the fill and the edge
+	// are [DialogFill] and [DialogBorder], and the shadow is cast in [DialogShadow]'s colour, as much fainter as that
+	// is than its default.
 	SheetFill   = theme.Color("sheet.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
 	SheetEdge   = theme.Color("sheet.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	SheetShadow = theme.Choice("sheet.shadow", paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: color.NRGBA{A: 0x66}})
@@ -513,15 +516,15 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 	// casts its shadow up over the page, and a hairline runs along its top, round the corners.
 	ground := panel
 	ground.Max.Y = box.H + s.place.runsUnder(f) + radius
-	op := paint.RRectOp{Rect: ground, Radius: radius, Fill: paint.Solid(SheetFill.Get(th)), Shadow: SheetShadow.Get(th)}
-	if edge := SheetEdge.Get(th); edge.A > 0 {
+	op := paint.RRectOp{Rect: ground, Radius: radius, Fill: paint.Solid(colorOr(SheetFill, DialogFill, th)), Shadow: sheetShadow(th)}
+	if edge := colorOr(SheetEdge, DialogBorder, th); edge.A > 0 {
 		op.Inset[0] = paint.Shadow{Offset: geom.Pt(0, devicePixels(p, 1)), Color: edge}
 	}
 	p.DrawRRect(op)
 	gap := SheetHandleTop.Get(th)
 	hw, hh := SheetHandleWidth.Get(th), SheetHandleHeight.Get(th)
 	handle := geom.Rc(panel.Min.X+(panel.Size().W-hw)/2, panel.Min.Y+gap, hw, hh)
-	p.RRect(handle, hh/2, paint.Solid(SheetHandle.Get(th)))
+	p.RRect(handle, hh/2, paint.Solid(colorOr(SheetHandle, Placeholder, th)))
 	FocusRing(p, handle.Inset(geom.Uniform(-4)), hh/2+4, s.ring.Value(), th)
 	if s.Title != "" {
 		pad := SheetPadding.Get(th)
@@ -541,6 +544,19 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 			k.Paint(p)
 		}
 	}
+}
+
+// sheetShadow is the shadow a sheet casts: [SheetShadow], or where the theme sets [DialogShadow] alone, its default
+// in that colour, so a theme that clears DialogShadow draws a flat sheet.
+func sheetShadow(th *theme.Live) paint.Shadow {
+	sh := SheetShadow.Get(th)
+	if th.Sets(SheetShadow.Key()) || !th.Sets(DialogShadow.Key()) {
+		return sh
+	}
+	c := DialogShadow.Get(th)
+	a := float32(sh.Color.A) * float32(c.A) / float32(max(DialogShadow.Default().A, 1))
+	sh.Color = color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(min(a, 255))}
+	return sh
 }
 
 // Access implements [gunim.Accessible]: a modal dialog named by its title, expanded while full.

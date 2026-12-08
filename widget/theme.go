@@ -124,9 +124,10 @@ var (
 	// DialogProblem colours what stands in the way of confirming a dialog.
 	DialogProblem = theme.Color("dialog.problem", color.NRGBA{R: 0xff, G: 0x8a, B: 0x80, A: 0xff})
 	// DialogDangerInk colours the icon of a danger dialog, and DialogDangerTint the tile it stands on,
-	// DialogMarkSize wide and high with DialogMarkRadius corners.
+	// DialogMarkSize wide and high with DialogMarkRadius corners. Where a theme leaves DialogDangerTint unset, it is
+	// DialogDangerInk, faint.
 	DialogDangerInk  = theme.Color("dialog.danger", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0xff})
-	DialogDangerTint = theme.Color("dialog.danger.tint", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x24})
+	DialogDangerTint = theme.Color("dialog.danger.tint", color.NRGBA{R: 0xe5, G: 0x5a, B: 0x52, A: 0x24})
 	DialogMarkSize   = theme.Length("dialog.mark.size", 28)
 	DialogMarkRadius = theme.Length("dialog.mark.radius", 8)
 	DialogRadius     = theme.Length("dialog.radius", 14)
@@ -230,16 +231,6 @@ func Light() theme.Theme {
 			{Offset: geom.Pt(0, 2), Blur: 6, Color: color.NRGBA{A: 0x1f}},
 			{Offset: geom.Pt(0, 16), Blur: 48, Color: color.NRGBA{A: 0x33}},
 		}),
-		theme.Set(DialogDangerTint, color.NRGBA{R: 0xd9, G: 0x48, B: 0x3f, A: 0x1f}),
-		theme.Set(DialogCloseInk, color.NRGBA{R: 0x6b, G: 0x72, B: 0x80, A: 0xff}),
-		theme.Set(SheetFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
-		theme.Set(SheetEdge, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
-		theme.Set(SheetHandle, color.NRGBA{R: 0xc4, G: 0xca, B: 0xd4, A: 0xff}),
-		theme.Set(SheetShadow, paint.Shadow{Offset: geom.Pt(0, -8), Blur: 32, Color: color.NRGBA{A: 0x26}}),
-		theme.Set(DrawerFill, color.NRGBA{R: 0xf3, G: 0xf5, B: 0xf8, A: 0xff}),
-		theme.Set(DrawerEdge, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
-		theme.Set(DrawerCountFill, color.NRGBA{A: 0x0f}),
-		theme.Set(DrawerCountInk, color.NRGBA{R: 0x5b, G: 0x61, B: 0x70, A: 0xff}),
 		theme.Set(PanelFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(PanelBorder, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(DividerInk, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),

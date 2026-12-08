@@ -981,6 +981,17 @@ func (d *Dialog) iconRoom(th *theme.Live) float32 {
 	return IconSize.Get(th) + IconGap.Get(th)
 }
 
+// dangerTint is the danger mark's tile: [DialogDangerTint], or where the
+// theme leaves it unset, [DialogDangerInk] at that tint's alpha.
+func dangerTint(th *theme.Live) color.NRGBA {
+	if th.Sets(DialogDangerTint.Key()) {
+		return DialogDangerTint.Get(th)
+	}
+	c := DialogDangerInk.Get(th)
+	c.A = uint8(uint16(c.A) * uint16(DialogDangerTint.Default().A) / 0xff)
+	return c
+}
+
 // tiled reports whether the header shows its mark on a tile: a danger
 // dialog's does.
 func (d *Dialog) tiled() bool { return d.Danger }
@@ -1065,7 +1076,7 @@ func (d *Dialog) paintHead(p *paint.Painter, th *theme.Live, panel geom.Rect) {
 		if d.tiled() {
 			t := DialogMarkSize.Get(th)
 			tile := geom.Rc(x, top+(rowH-t)/2, t, t)
-			p.RRect(tile, DialogMarkRadius.Get(th), paint.Solid(DialogDangerTint.Get(th)))
+			p.RRect(tile, DialogMarkRadius.Get(th), paint.Solid(dangerTint(th)))
 			drawIcon(p, th, ic, geom.Rc(tile.Min.X+(t-s)/2, tile.Min.Y+(t-s)/2, s, s), ink.Get(th), 1)
 		} else {
 			drawIcon(p, th, ic, geom.Rc(x, top+(rowH-s)/2, s, s), ink.Get(th), 1)

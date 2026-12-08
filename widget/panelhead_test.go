@@ -265,3 +265,96 @@ func TestADrawerWithoutATitleHasNoHeader(t *testing.T) {
 		t.Fatalf("an untitled drawer shows a close button, or stands its content at %v", panel.at)
 	}
 }
+
+// cream is a light theme of an app's own that sets only the base colours, as one made with theme.Make does.
+func cream() theme.Theme {
+	return theme.Make("cream",
+		theme.Set(Background, color.NRGBA{R: 0xfb, G: 0xf7, B: 0xee, A: 0xff}),
+		theme.Set(Ink, color.NRGBA{R: 0x2a, G: 0x25, B: 0x1c, A: 0xff}),
+		theme.Set(DialogFill, color.NRGBA{R: 0xff, G: 0xfc, B: 0xf5, A: 0xff}),
+		theme.Set(DialogBorder, color.NRGBA{R: 0xe0, G: 0xd8, B: 0xc8, A: 0xff}),
+		theme.Set(PanelFill, color.NRGBA{R: 0xf4, G: 0xee, B: 0xe0, A: 0xff}),
+		theme.Set(MenuBorder, color.NRGBA{R: 0xd8, G: 0xcf, B: 0xbc, A: 0xff}),
+		theme.Set(Placeholder, color.NRGBA{R: 0x8c, G: 0x82, B: 0x70, A: 0xff}),
+		theme.Set(TabCountFill, color.NRGBA{A: 0x14}),
+		theme.Set(TabCountInk, color.NRGBA{R: 0x5c, G: 0x54, B: 0x46, A: 0xff}),
+		theme.Set(DialogDangerInk, color.NRGBA{R: 0xc0, G: 0x30, B: 0x28, A: 0xff}),
+		theme.Set(DialogShadow, color.NRGBA{}),
+	)
+}
+
+// colorsIn returns the ops' fills, the inks of their texts and icons, and the shadows they cast.
+func colorsIn(ops []paint.Op) (fills, inks map[color.NRGBA]bool, shadows int) {
+	fills, inks = map[color.NRGBA]bool{}, map[color.NRGBA]bool{}
+	for _, op := range ops {
+		switch o := op.(type) {
+		case *paint.RRectOp:
+			fills[o.Fill.Solid] = true
+			fills[o.Inset[0].Color] = true
+			if o.Shadow.Color.A > 0 {
+				shadows++
+			}
+		case *paint.TextOp:
+			inks[o.Color] = true
+		case *paint.MaskOp:
+			inks[o.Color] = true
+		}
+	}
+	return fills, inks, shadows
+}
+
+// In an app's light theme that sets only the base colours, the header, the sheet and the drawer take their colours
+// from those: none of their own dark defaults shows, and a theme with no dialog shadow draws a flat sheet.
+func TestTheHeaderSheetAndDrawerFollowAThemesBaseColours(t *testing.T) {
+	th := cream()
+	live := theme.NewLive(th)
+	for _, dark := range []theme.Token[color.NRGBA]{SheetFill, SheetEdge, SheetHandle, DrawerFill, DrawerEdge,
+		DrawerCountFill, DrawerCountInk, DialogCloseInk} {
+		if th.Has(dark.Key()) {
+			t.Fatalf("the cream theme sets %q", dark.Key())
+		}
+	}
+
+	// A danger dialog: its × in Placeholder, its mark's tile a tint of the danger ink.
+	_, _, w, run := headWindow(t, th, 1, "Delete?", func(d *Dialog) { d.Danger = true })
+	run(120)
+	fills, inks, _ := colorsIn(w.Offscreen().Ops())
+	tint := DialogDangerInk.Get(live)
+	tint.A = uint8(uint16(tint.A) * uint16(DialogDangerTint.Default().A) / 0xff)
+	if !inks[Placeholder.Get(live)] || !fills[tint] || fills[DialogDangerTint.Default()] {
+		t.Fatalf("the dialog's × and danger tile are drawn in %v and %v, want Placeholder and a tint of the danger ink",
+			inks, fills)
+	}
+
+	// A sheet: its ground, hairline and handle in the dialog's colours and Placeholder, with no shadow.
+	sw, srun := stageLook(t, &frame{child: Column(NewButton("Open")), size: geom.Sz(390, 800)}, th, 1)
+	srun(2)
+	s := NewBottomSheet("Share", newSpot(390, 100))
+	do(t, sw, func(u *gunim.UI) { u.Insert(u.Root(), s) })
+	srun(120)
+	fills, inks, shadows := colorsIn(sw.Offscreen().Ops())
+	for _, want := range []theme.Token[color.NRGBA]{DialogFill, DialogBorder, Placeholder} {
+		if !fills[want.Get(live)] {
+			t.Errorf("the sheet draws no %q, %v: it draws %v", want.Key(), want.Get(live), fills)
+		}
+	}
+	if fills[SheetFill.Default()] || fills[SheetHandle.Default()] || shadows != 0 || !inks[Placeholder.Get(live)] {
+		t.Fatalf("the sheet draws a dark default, %d shadows, or its × off Placeholder: %v, %v", shadows, fills, inks)
+	}
+
+	// A drawer: its ground, its edges and its count in the panel's, the menu's and the tab count's colours.
+	d := NewDrawer(newSpot(10, 10), newSpot(10, 10))
+	d.Title, d.Count = "Members", "3"
+	d.SetOpen(true, nil)
+	dw, drun := stageLook(t, &frame{child: d, size: geom.Sz(800, 400)}, th, 1)
+	drun(4)
+	fills, inks, _ = colorsIn(dw.Offscreen().Ops())
+	for _, want := range []theme.Token[color.NRGBA]{PanelFill, MenuBorder, TabCountFill} {
+		if !fills[want.Get(live)] {
+			t.Errorf("the drawer draws no %q, %v: it draws %v", want.Key(), want.Get(live), fills)
+		}
+	}
+	if !inks[TabCountInk.Get(live)] || !inks[Placeholder.Get(live)] || fills[DrawerFill.Default()] {
+		t.Fatalf("the drawer's count, × or ground is off the theme's colours: %v, %v", inks, fills)
+	}
+}

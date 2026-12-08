@@ -14,8 +14,8 @@ import (
 // The header's tokens, which a [Dialog], a [BottomSheet] and a [Drawer] share.
 var (
 	// DialogCloseInk colours the close button's × in the header of a dialog, a sheet and a drawer: quieter than the
-	// title, as a part that is there when wanted.
-	DialogCloseInk = theme.Foreground("dialog.close.ink", color.NRGBA{R: 0x7b, G: 0x82, B: 0x91, A: 0xff})
+	// title, as a part that is there when wanted. Where a theme leaves it unset, it is [Placeholder].
+	DialogCloseInk = theme.Foreground("dialog.close.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
 	// DialogCloseInset is the room between the close button and the panel's top and end edges. The title stands
 	// centred on the close button's row.
 	DialogCloseInset = theme.Length("dialog.close.inset", 14)
@@ -118,6 +118,10 @@ func (h *panelHead) placeClose(kids gunim.Children, th *theme.Live, right, top, 
 		return 0
 	}
 	h.close.Tooltip = DialogCloseName.Get(th)
+	h.close.IconInk = Placeholder
+	if th.Sets(DialogCloseInk.Key()) {
+		h.close.IconInk = DialogCloseInk
+	}
 	s := k.Layout(gunim.Loose(geom.Sz(rowH*4, rowH)))
 	k.Place(geom.Pt(right-s.W, top+(rowH-s.H)/2))
 	return s.W + IconGap.Get(th)

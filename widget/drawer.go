@@ -16,9 +16,10 @@ var (
 	// DrawerWidth is how wide a [Drawer]'s panel is when open.
 	DrawerWidth = theme.Length("drawer.width", 280)
 	// DrawerFill fills the panel, DrawerEdge draws a line along its inner edge, and DrawerShadow is the shadow it
-	// casts over the main child, none by default.
-	DrawerFill   = theme.Color("drawer.fill", color.NRGBA{R: 0x17, G: 0x1a, B: 0x21, A: 0xff})
-	DrawerEdge   = theme.Color("drawer.edge", color.NRGBA{R: 0x2c, G: 0x31, B: 0x3c, A: 0xff})
+	// casts over the main child, none by default. Where a theme leaves them unset, the fill is [PanelFill] and the
+	// edge [MenuBorder].
+	DrawerFill   = theme.Color("drawer.fill", color.NRGBA{R: 0x1d, G: 0x20, B: 0x28, A: 0xff})
+	DrawerEdge   = theme.Color("drawer.edge", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	DrawerShadow = theme.Choice("drawer.shadow", paint.Shadow{})
 	// DrawerHeaderHeight is the height of the header over the panel's content, with the rule under it, and
 	// DrawerPadding the room before the title.
@@ -28,8 +29,9 @@ var (
 	// leaves BoldFont.
 	DrawerTitleFont = theme.Choice[*text.Face]("drawer.title.font", nil)
 	// DrawerCountFill and DrawerCountInk are the pill a count stands on after the title and its words, set as a
-	// [Badge] is, in [BadgeHeight], [BadgePadding], [BadgeSize] and [BadgeFont].
-	DrawerCountFill = theme.Color("drawer.count.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0f})
+	// [Badge] is, in [BadgeHeight], [BadgePadding], [BadgeSize] and [BadgeFont]. Where a theme leaves them unset,
+	// they are a tab's count's, [TabCountFill] and [TabCountInk].
+	DrawerCountFill = theme.Color("drawer.count.fill", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})
 	DrawerCountInk  = theme.Foreground("drawer.count.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
 )
 
@@ -170,7 +172,7 @@ func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 		p.ShadowRRect(area, 0, paint.Fill{}, sh)
 	}
 	defer p.Layer(paint.LayerOpts{Bounds: area, Opacity: t, Clip: true})()
-	p.RRect(geom.Rect{Min: area.Min, Max: geom.Pt(edge+w, box.H)}, 0, paint.Solid(DrawerFill.Get(th)))
+	p.RRect(geom.Rect{Min: area.Min, Max: geom.Pt(edge+w, box.H)}, 0, paint.Solid(colorOr(DrawerFill, PanelFill, th)))
 	d.paintHead(p, th, edge, w)
 	for k := range kids.All {
 		if n := k.Node(); n == d.panel || d.head.is(k) && d.head.in {
@@ -178,7 +180,7 @@ func (d *Drawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 		}
 	}
 	// The line along the panel's edge, over it.
-	p.RRect(geom.Rc(edge, 0, devicePixels(p, 1), box.H), 0, paint.Solid(DrawerEdge.Get(th)))
+	p.RRect(geom.Rc(edge, 0, devicePixels(p, 1), box.H), 0, paint.Solid(colorOr(DrawerEdge, MenuBorder, th)))
 }
 
 // paintHead paints the header across the panel, which starts at x and is w wide: the title, the count on its pill
@@ -213,8 +215,8 @@ func (d *Drawer) paintHead(p *paint.Painter, th *theme.Live, x, w float32) {
 		bh := BadgeHeight.Get(th)
 		cx := x + pad + min(title.Advance, max(room, 0)) + gap
 		pill := geom.Rc(cx, (rowH-bh)/2, countW, bh)
-		p.RRect(pill, bh/2, paint.Solid(DrawerCountFill.Get(th)))
-		count.Paint(p, geom.Pt(pill.Min.X+(countW-count.Advance)/2, pill.Min.Y+(bh-count.Height())/2), DrawerCountInk.Get(th))
+		p.RRect(pill, bh/2, paint.Solid(colorOr(DrawerCountFill, TabCountFill, th)))
+		count.Paint(p, geom.Pt(pill.Min.X+(countW-count.Advance)/2, pill.Min.Y+(bh-count.Height())/2), colorOr(DrawerCountInk, TabCountInk, th))
 	}
-	p.RRect(geom.Rc(x, rowH, w, devicePixels(p, 1)), 0, paint.Solid(DrawerEdge.Get(th)))
+	p.RRect(geom.Rc(x, rowH, w, devicePixels(p, 1)), 0, paint.Solid(colorOr(DrawerEdge, MenuBorder, th)))
 }
