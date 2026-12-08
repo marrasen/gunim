@@ -164,3 +164,23 @@ func TestACutEndsAtAWord(t *testing.T) {
 		}
 	}
 }
+
+// A padded span alone on a line keeps inside the line, padding and all: where its letters fit and its padding
+// does not, it breaks within it as a word wider than the line does.
+func TestAPaddedSpanKeepsInsideItsLine(t *testing.T) {
+	f := Default()
+	pad := geom.Insets{Left: 5, Right: 5}
+	text := f.Shape("make", 13).Advance
+	width := pad.Left + text + pad.Right - 3
+	p := LayoutSpans([]Span{{Text: "make", Face: f, Size: 13, Pad: pad, NoWrap: true}}, Style{}, width)
+	for i, l := range p.Lines {
+		if l.Width > width {
+			t.Errorf("line %d of the padded span reaches %v, past the width %v", i, l.Width, width)
+		}
+		for _, pc := range l.Pieces {
+			if end := pc.At.X + pc.Run.Advance + pc.Trail; end > width {
+				t.Errorf("a piece on line %d ends with its padding at %v, past %v", i, end, width)
+			}
+		}
+	}
+}

@@ -244,7 +244,8 @@ func makeUnit(spans []Span, all []rune, owner []int, start, end int, mandatory b
 func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 	for i, p := range u.pieces {
 		runes := []rune(u.texts[i])
-		if p.At.X+p.Run.Advance <= width {
+		// A piece fits with the padding after it.
+		if p.At.X+p.Run.Advance+p.Trail <= width {
 			continue
 		}
 		if len(runes) == 0 {
@@ -255,7 +256,7 @@ func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 			return head, rest, true
 		}
 		k := 0
-		for k < len(runes) && p.At.X+p.Run.CaretX(k+1) <= width {
+		for k < len(runes) && p.At.X+p.Run.CaretX(k+1)+trailAt(p, k+1, len(runes)) <= width {
 			k++
 		}
 		if k == 0 {
@@ -295,6 +296,14 @@ func splitUnit(spans []Span, u unit, width float32) (head, rest unit, ok bool) {
 		return head, rest, true
 	}
 	return unit{}, unit{}, false
+}
+
+// trailAt is the padding after piece p's first k runes of n: its Trail where they are all of them.
+func trailAt(p Piece, k, n int) float32 {
+	if k == n {
+		return p.Trail
+	}
+	return 0
 }
 
 // cutBefore cuts u before its piece i, which moves to the start of the rest.
