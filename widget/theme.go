@@ -137,7 +137,7 @@ var (
 	// more under the pointer.
 	ButtonQuietFill  = theme.Color("button.quiet", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x14})
 	ButtonQuietHover = theme.Color("button.quiet.hover", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x30})
-	ButtonQuietInk   = theme.Foreground("button.quiet.ink", color.NRGBA{R: 0xef, G: 0x6b, B: 0x62, A: 0xff})
+	ButtonQuietInk   = theme.Foreground("button.quiet.ink", color.NRGBA{R: 0xf3, G: 0x8f, B: 0x88, A: 0xff})
 	ButtonQuietEdge  = theme.Color("button.quiet.edge", color.NRGBA{R: 0xef, G: 0x5b, B: 0x52, A: 0x59})
 )
 
@@ -316,7 +316,7 @@ func Light() theme.Theme {
 		theme.Set(KeyboardKeyFill, color.NRGBA{R: 0xb8, G: 0xbf, B: 0xcc, A: 0xff}),
 		theme.Set(TextSize, 15),
 		theme.Set(StatusOn, color.NRGBA{R: 0x1f, G: 0x9a, B: 0x5e, A: 0xff}),
-		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb8, G: 0x2e, B: 0x27, A: 0xff}),
+		theme.Set(ButtonQuietInk, color.NRGBA{R: 0xb3, G: 0x2d, B: 0x26, A: 0xff}),
 		theme.Set(Quick, anim.Spring{Response: 0.35, Damping: 0.9}),
 		theme.Set(Bounce, anim.Spring{Response: 0.5, Damping: 0.7}),
 		theme.Set(ButtonFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),

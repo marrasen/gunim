@@ -53,6 +53,8 @@ type Control struct {
 	over, held, laid bool
 	// touch is a finger's press on the control.
 	touch touchPress
+	// keyUp stops the timer that lets go of a press by a key.
+	keyUp func()
 	// th is the theme of the last layout, for the faint in Paint.
 	th *theme.Live
 }
@@ -231,6 +233,22 @@ func (c *Control) squashIn(th *theme.Live) {
 	if !c.touch.waiting {
 		c.squash.Animate(1, Quick.Get(th))
 	}
+}
+
+// keyPress presses the control for Space or Enter as a quick tap of the pointer shows: it squashes, and after
+// [flash] it springs back under back, unless the pointer holds it down by then. A press while one shows starts the
+// wait again.
+func (c *Control) keyPress(u *gunim.UI, back theme.Token[anim.Spring]) {
+	c.squash.Animate(1, Quick.Get(u.Theme()))
+	if c.keyUp != nil {
+		c.keyUp()
+	}
+	c.keyUp = u.After(flash, func(u *gunim.UI) {
+		c.keyUp = nil
+		if !c.held {
+			c.squash.Animate(0, back.Get(u.Theme()))
+		}
+	})
 }
 
 // paintGlow draws the glow of a finger's press over r, a shape with corners radius round: brightest where the

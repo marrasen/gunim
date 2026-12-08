@@ -412,8 +412,7 @@ func (s *StatusSwitch) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		if !e.Repeat {
-			s.squash.Retarget(1, Quick.Get(th))
-			s.squash.Animate(0, Bounce.Get(th))
+			s.keyPress(u, Bounce)
 			s.flip(u)
 		}
 	default:

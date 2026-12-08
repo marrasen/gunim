@@ -330,8 +330,7 @@ func (h *sectionHead) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		}
 		// The key presses the row as a click does, so it shows however it was reached.
-		s.squash.Retarget(1, Quick.Get(th))
-		s.squash.Animate(0, Settle.Get(th))
+		s.keyPress(u, Settle)
 		s.flip(u)
 	default:
 		return s.ringFollows(e, th)
