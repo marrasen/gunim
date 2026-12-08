@@ -61,6 +61,8 @@ var bothThemes = map[string]bool{
 	"tab.rule": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
+	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
+	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
 	// The focus rings' inks, which follow Accent unless a theme sets them.
 	"focus.ink": true, "focus.group.ink": true,
 	// A field's state colours, made from its fill, edge, accent and ink unless a theme sets them.
