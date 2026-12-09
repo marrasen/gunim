@@ -2,9 +2,9 @@ package theme
 
 import "testing"
 
-// A scope whose theme stands alone takes nothing from the window round it but the text scale: a token it leaves out
-// has its default, one read with a fallback follows the fallback, and a size of text keeps the window's scale, as the
-// scale changes too.
+// A scope whose theme stands alone takes nothing from the window round it but the text scale and the animation scale:
+// a token it leaves out has its default, one read with a fallback follows the fallback, a size of text keeps the
+// window's scale, as the scale changes too, and less motion in the window holds in the scope.
 func TestAScopeThatStandsAloneTakesOnlyTheTextScale(t *testing.T) {
 	parent := NewLive(ScaleText(Make("window", Set(orGap, 20), Set(orOwnGp, 50)), 2))
 	scope := NewLive(Make("scope").Alone())
@@ -18,6 +18,9 @@ func TestAScopeThatStandsAloneTakesOnlyTheTextScale(t *testing.T) {
 	if got := orOwnGp.Share(scope); got != 0 {
 		t.Fatalf("the scope sets the token by %v, want 0", got)
 	}
+	if got := Scale.Get(scope); got != 1 {
+		t.Fatalf("the animation scale reads %v, want the window's 1", got)
+	}
 	if got := orSize.Or(body).Get(scope); got != 2*body.Default() {
 		t.Fatalf("a size that follows the body size reads %v, want the body's at the window's scale: %v", got,
 			2*body.Default())
@@ -26,6 +29,14 @@ func TestAScopeThatStandsAloneTakesOnlyTheTextScale(t *testing.T) {
 	stepBoth(parent, scope, 300, func() float32 { return 0 })
 	if got := body.Get(scope); got != 3*body.Default() {
 		t.Fatalf("after the window's scale changed, the body size reads %v, want %v", got, 3*body.Default())
+	}
+	parent.Use(Make("window", Set(Scale, float32(0))))
+	stepBoth(parent, scope, 300, func() float32 { return 0 })
+	if got := Scale.Get(scope); got != 0 {
+		t.Fatalf("with less motion in the window, the scope's animation scale reads %v, want 0", got)
+	}
+	if got := Scale.Get(NewLive(Make("own", Set(Scale, float32(2))).Alone())); got != 2 {
+		t.Fatalf("a theme standing alone that sets its own animation scale reads %v, want its 2", got)
 	}
 }
 

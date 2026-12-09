@@ -82,12 +82,15 @@ type FormPart struct {
 	// top springs to the part's top in the form, and open to how far it is open, from 0 to 1.
 	top, open *anim.Float
 	shut      bool
-	// full is the part's height open, box its size as shown, and ruleY the top of the rule over its heading, where
-	// rule is set.
-	full  float32
-	box   geom.Size
-	ruleY float32
-	rule  bool
+	// full is the part's height open, band the height of the gaps and the rule over its heading, all in sight, and
+	// base the height under them. box is its size as shown, and ruleY the top of the rule.
+	full, band, base float32
+	box              geom.Size
+	ruleY            float32
+	// rule is how far the rule and its gaps show over the heading, from 0 to 1: as far as any part above that shows
+	// a heading or a row is open, so they glide away as the parts above shut. The form sets it before it lays the
+	// part out.
+	rule float32
 	// labelW is the width of the labels' column, gliding, colW the width the labels are set in, and resized whether
 	// the form's width changed: the form sets them before it lays the part out.
 	labelW, colW float32
@@ -278,13 +281,32 @@ func (f *Form) Step(dt time.Duration) bool {
 	return moving
 }
 
-// shownHeight is how tall the parts stand, as far open as each is.
+// shownHeight is how tall the parts stand, as far open as each is, each with as much of its rule's band as shows.
 func (f *Form) shownHeight() float32 {
 	h := float32(0)
 	for _, p := range f.parts {
-		h += p.full * p.shown()
+		h += (p.base + p.band*f.ruleOver(p)) * p.shown()
 	}
 	return h
+}
+
+// ruleOver is how far the rule over p's heading shows, from 0 to 1: as far open as the most open part above it that
+// shows anything, its heading or a row. The form's first part, with no heading, and a part with nothing above it have
+// none.
+func (f *Form) ruleOver(p *FormPart) float32 {
+	if p.heading == nil {
+		return 0
+	}
+	over := float32(0)
+	for _, q := range f.parts {
+		if q == p {
+			break
+		}
+		if q.heading != nil || len(q.rows) > 0 {
+			over = max(over, q.shown())
+		}
+	}
+	return over
 }
 
 // SizeMoved implements [gunim.SizeMover]: how far the last step's parts opening and shutting took the form's height.
@@ -357,13 +379,11 @@ func (f *Form) layParts(fr gunim.Frame, kids gunim.Children, w, labelW, colW flo
 	cs := gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, 0)}
 	y := float32(0)
 	// glide is set once a part above dropped a row: the parts under it glide up into the room it gave back.
-	glide, rows := false, false
+	glide := false
 	for _, p := range f.parts {
 		k := kids.Of(p)
 		p.labelW, p.colW, p.resized = labelW, colW, resized
-		// A part has a rule over its heading where rows stand above it.
-		p.rule = p.heading != nil && rows
-		rows = rows || len(p.rows) > 0
+		p.rule = f.ruleOver(p)
 		if fr.Measuring() {
 			y += k.Measure(cs).H
 			continue
@@ -458,13 +478,14 @@ func (p *FormPart) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Childr
 	// The row's top and the label's and field's places in it land on whole device pixels. The engine snaps a
 	// still node to them and draws a moving one where it was put, so they stand alike at rest and gliding.
 	px := func(v float32) float32 { return wholePixels(v, fr.Scale) }
-	y := float32(0)
+	y, band := float32(0), float32(0)
 	if p.heading != nil {
-		if p.rule {
-			y += FormPartGap.Get(th)
-			p.ruleY = px(y)
-			y += 1 + FormPartGap.Get(th)
-		}
+		// The gaps and the rule shrink with the parts above as they shut, so the heading glides up to the top.
+		gap := FormPartGap.Get(th)
+		band = 2*gap + 1
+		y += gap * p.rule
+		p.ruleY = px(y)
+		y += (1 + gap) * p.rule
 		h := kids.Of(p.heading)
 		hs := h.Layout(gunim.Constraints{Max: geom.Sz(w, 0)})
 		if !measuring {
@@ -522,7 +543,7 @@ func (p *FormPart) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Childr
 		y -= rowGap
 	}
 	if !measuring {
-		p.full, p.laid = y, true
+		p.full, p.band, p.base, p.laid = y, band, y-band*p.rule, true
 	}
 	p.box = c.Constrain(geom.Sz(w, y*p.shown()))
 	return p.box
@@ -546,8 +567,8 @@ func (p *FormPart) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if t < 0.999 {
 		defer pt.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: t * t, Clip: true})()
 	}
-	if p.rule {
-		pt.RRect(geom.Rc(0, p.ruleY, box.W, 1), 0, paint.Solid(colorOr(FormRule, FieldBorder, f.Theme)))
+	if p.rule > 0.001 {
+		pt.RRect(geom.Rc(0, p.ruleY, box.W, 1), 0, paint.Solid(fadedBy(colorOr(FormRule, FieldBorder, f.Theme), p.rule)))
 	}
 	if p.heading != nil {
 		kids.Of(p.heading).Paint(pt)

@@ -10,13 +10,14 @@ import (
 )
 
 // The preview and the editor's own parts wear the theme edited as it stands alone: under a window whose theme sets
-// the text scale, the ink and a dropdown's fill, they keep the user's text size, and take nothing else from the window.
+// the text scale, less motion, the ink and a dropdown's fill, they keep the user's text size and less motion, and
+// take nothing else from the window.
 // A size of text whose zero default means it follows another, as a toast's body follows the text size, follows it.
-func TestThePreviewTakesOnlyTheTextScaleFromTheWindow(t *testing.T) {
+func TestThePreviewTakesOnlyTheUsersScalesFromTheWindow(t *testing.T) {
 	e := New(Options{Base: widget.Dark()})
 	red := color.NRGBA{R: 0xff, A: 0xff}
 	window := theme.NewLive(theme.ScaleText(widget.Dark().With(theme.Set(widget.Ink, red),
-		theme.Set(widget.DropdownFill, red)), 2))
+		theme.Set(widget.DropdownFill, red), theme.Set(theme.Scale, float32(0))), 2))
 	editor, preview := e.themed.ThemeScope(), e.preview.themed.ThemeScope()
 	editor.Under(window)
 	preview.Under(editor)
@@ -27,6 +28,9 @@ func TestThePreviewTakesOnlyTheTextScaleFromTheWindow(t *testing.T) {
 		body := widget.ToastBodySize.Or(widget.TextSize)
 		if got, want := body.Get(scope), widget.TextSize.Default()*2; got != want {
 			t.Errorf("in %s, a toast's body is %v, want %v", name, got, want)
+		}
+		if got := theme.Scale.Get(scope); got != 0 {
+			t.Errorf("in %s, the animation scale is %v, want the window's less motion: 0", name, got)
 		}
 		if got := widget.Ink.Get(scope); got != widget.Ink.Default() {
 			t.Errorf("in %s, the ink is %v, want its default %v, not the window's", name, got, widget.Ink.Default())

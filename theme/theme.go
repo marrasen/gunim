@@ -408,8 +408,10 @@ type Theme struct {
 
 // Alone returns th as a theme that stands alone. In a scope, a token th leaves out takes its default, and a token
 // read with a fallback, by [Token.GetOr] or [Token.Or], follows its fallback, as in a window's own theme. Neither
-// comes from the theme around the scope. The text scale alone still does, so the scope keeps to the user's text
-// size. A theme editor's preview wears its theme so: it shows the theme as it is, whatever the window around it wears.
+// comes from the theme around the scope. Two settings of the user's still do, where th leaves them out: the text
+// scale ([TextScale]), so the scope keeps to the user's text size, and how long animations take ([Scale]), so it
+// keeps to less motion. A theme editor's preview wears its theme so: it shows the theme as it is, whatever the
+// window around it wears.
 func (th Theme) Alone() Theme {
 	out := th.With()
 	out.alone = true
@@ -420,7 +422,8 @@ func (th Theme) Alone() Theme {
 func (th Theme) IsAlone() bool { return th.alone }
 
 // inherits reports whether a scope that wears th takes the token named key, or its set slot, from the theme around
-// it: where th leaves it out and doesn't stand alone, and for the text scale, where th leaves that out.
+// it: where th leaves it out and doesn't stand alone, and for the user's text scale and animation scale, where th
+// leaves them out.
 func (th Theme) inherits(key string) bool {
 	if th.hasKey(key) {
 		return false
@@ -428,7 +431,7 @@ func (th Theme) inherits(key string) bool {
 	if key != "" && key[0] == 0 {
 		key = key[1:]
 	}
-	return !th.alone || key == TextScale.key
+	return !th.alone || key == TextScale.key || key == Scale.key
 }
 
 // Has reports whether th gives the token named key a value.

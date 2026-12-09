@@ -91,7 +91,7 @@ func TestAFormsPartsShareOneLabelColumn(t *testing.T) {
 	if top := st.at(t, sharing).Min.Y; top != formBox.Min.Y {
 		t.Errorf("the first heading stands at %v, want the form's top %v", top, formBox.Min.Y)
 	}
-	if st.sharing.rule || !st.start.rule {
+	if st.sharing.rule != 0 || st.start.rule != 1 {
 		t.Errorf("rules over the headings: %v and %v, want only over the second", st.sharing.rule, st.start.rule)
 	}
 	if face := sharing.faceIn(nil); face != boldIn(nil) {
@@ -125,15 +125,31 @@ func TestAFormsPartsShareOneLabelColumn(t *testing.T) {
 	}
 }
 
+// startRule returns the rule the second part paints over its heading, in the window, and false where it paints none.
+func (st *partsStage) startRule(t *testing.T) (*paint.RRectOp, bool) {
+	t.Helper()
+	box := st.at(t, st.start)
+	for _, r := range rrects(painted(st.start, box.Size())) {
+		if r.Rect.Size().H == 1 && r.Rect.Size().W == box.Size().W {
+			out := *r
+			out.Rect = out.Rect.Add(box.Min)
+			return &out, true
+		}
+	}
+	return nil, false
+}
+
 // A part shut glides shut and open again: on every frame the part under it, the form's end and the button after the
-// form move with it, by no more than a share of the way, and a turn mid-glide starts from where it stands.
+// form move with it, by no more than a share of the way, and a turn mid-glide starts from where it stands. The rule
+// over the second heading and its gaps glide away with the first part, so the second heading ends at the form's top
+// with no rule, and they glide back as it opens.
 func TestAFormPartGlidesShutAndOpenAndWhatIsUnderMovesWithIt(t *testing.T) {
 	st := stageParts(t, false)
 	top := st.at(t, st.form).Min.Y
 	full := st.sharing.full
+	band := 2*FormPartGap.Default() + 1
 	afterGap := st.at(t, st.after).Min.Y - st.at(t, st.form).Max.Y
-	startTop := st.at(t, st.start).Min.Y - top
-	formH := st.at(t, st.form).Size().H
+	base := st.start.base
 	check := func(when string, last float32) float32 {
 		t.Helper()
 		shown := st.sharing.shown()
@@ -141,12 +157,29 @@ func TestAFormPartGlidesShutAndOpenAndWhatIsUnderMovesWithIt(t *testing.T) {
 		if d := st.at(t, st.after).Min.Y - form.Max.Y; abs32(d-afterGap) > 0.01 {
 			t.Fatalf("%s: the button after stands %v under the form, want %v", when, d, afterGap)
 		}
-		want := top + startTop - full*(1-shown)
-		if d := st.at(t, st.start).Min.Y - want; abs32(d) > 1 {
+		if d := st.at(t, st.start).Min.Y - (top + full*shown); abs32(d) > 1 {
 			t.Fatalf("%s: the second part stands %v off the first's end, %v shown", when, d, shown)
 		}
-		if h := form.Size().H; abs32(h-(formH-full*(1-shown))) > 1 {
-			t.Fatalf("%s: the form is %v high, %v shown, want %v", when, h, shown, formH-full*(1-shown))
+		if d := st.at(t, st.start.heading).Min.Y - (top + (full+band)*shown); abs32(d) > 1 {
+			t.Fatalf("%s: the second heading stands %v off the first part's end and the rule's band, %v shown", when,
+				d, shown)
+		}
+		rule, ok := st.startRule(t)
+		switch {
+		case shown > 0.001 && !ok:
+			t.Fatalf("%s: the rule is gone with the first part %v shown", when, shown)
+		case shown <= 0.001 && ok:
+			t.Fatalf("%s: the first part is shut and the rule still shows, at %v", when, rule.Rect.Min.Y)
+		case ok:
+			if d := rule.Rect.Min.Y - (top + (full+FormPartGap.Default())*shown); abs32(d) > 1 {
+				t.Fatalf("%s: the rule stands %v off its place, %v shown", when, d, shown)
+			}
+			if a, want := float32(rule.Fill.Solid.A), float32(FormRule.Default().A)*shown; abs32(a-want) > 1 {
+				t.Fatalf("%s: the rule's alpha is %v, %v shown, want %v", when, a, shown, want)
+			}
+		}
+		if h, want := form.Size().H, (full+band)*shown+base; abs32(h-want) > 1 {
+			t.Fatalf("%s: the form is %v high, %v shown, want %v", when, h, shown, want)
 		}
 		if last >= 0 && abs32(form.Size().H-last) > 0.35*full {
 			t.Fatalf("%s: the form jumped from %v to %v high", when, last, form.Size().H)
@@ -184,16 +217,27 @@ func TestAFormPartGlidesShutAndOpenAndWhatIsUnderMovesWithIt(t *testing.T) {
 		st.run(1)
 		last = check(fmt.Sprintf("frame %d of the opening", i), last)
 	}
-	if st.sharing.shown() != 1 || last != formH {
+	if formH := full + band + base; st.sharing.shown() != 1 || last != formH {
 		t.Fatalf("open again, the part is %v shown and the form %v high, want 1 and %v", st.sharing.shown(), last, formH)
 	}
 }
 
-// A part shut before the form is mounted takes no room from the first frame.
+// A part shut before the form is mounted takes no room from the first frame: the second part's heading stands at the
+// form's top, with no rule and no gaps over it, and the form is as tall as the second part alone.
 func TestAFormPartMadeShutTakesNoRoom(t *testing.T) {
 	st := stageParts(t, true)
-	if top, form := st.at(t, st.start).Min.Y, st.at(t, st.form).Min.Y; top != form {
-		t.Fatalf("the second part stands at %v, want the form's top %v", top, form)
+	form := st.at(t, st.form)
+	if top := st.at(t, st.start).Min.Y; top != form.Min.Y {
+		t.Fatalf("the second part stands at %v, want the form's top %v", top, form.Min.Y)
+	}
+	if top := st.at(t, st.start.heading).Min.Y; top != form.Min.Y {
+		t.Fatalf("the second heading stands %v under the form's top, want at it", top-form.Min.Y)
+	}
+	if rule, ok := st.startRule(t); ok {
+		t.Fatalf("a rule stands at %v over the second heading, with nothing above it", rule.Rect.Min.Y-form.Min.Y)
+	}
+	if h := form.Size().H; h != st.start.full || st.start.full != st.start.base {
+		t.Fatalf("the form is %v high, want the second part's %v alone", h, st.start.base)
 	}
 	if _, ok := st.u.Bounds(st.name); ok {
 		t.Fatal("a field of the part made shut is drawn")
@@ -288,4 +332,47 @@ func TestAFormRefusesAPartAfterItIsMounted(t *testing.T) {
 			fn()
 		}()
 	}
+}
+
+// A headed part with no rows stands apart from the part after it, by the gaps and the rule, as a part with rows does:
+// so made, and once the last of its rows leaves.
+func TestAnEmptyFormPartStandsApartFromTheNext(t *testing.T) {
+	band := 2*FormPartGap.Default() + 1
+	apart := func(t *testing.T, form *Form, u *gunim.UI, first, next *FormPart) {
+		t.Helper()
+		a, _ := u.Bounds(first.heading)
+		b, ok := u.Bounds(next.heading)
+		if !ok {
+			t.Fatal("the second heading is not drawn")
+		}
+		if d := b.Min.Y - a.Max.Y; abs32(d-band) > 1 {
+			t.Fatalf("the second heading stands %v under the first, want the gaps and the rule, %v", d, band)
+		}
+		if next.rule != 1 {
+			t.Fatalf("the rule over the second heading shows %v, want whole", next.rule)
+		}
+	}
+	t.Run("made empty", func(t *testing.T) {
+		form := NewForm()
+		empty := form.Part("Nothing yet")
+		next := form.Part("Next").Add("Name", NewTextField())
+		w, run := stage(t, &frame{child: form, size: geom.Sz(500, 300)})
+		run(2)
+		apart(t, form, stageUI(t, w, run), empty, next)
+	})
+	t.Run("emptied", func(t *testing.T) {
+		form := NewForm()
+		leaving := NewTextField()
+		first := form.Part("First").Add("Goes", leaving)
+		next := form.Part("Next").Add("Name", NewTextField())
+		w, run := stage(t, &frame{child: form, size: geom.Sz(500, 300)})
+		run(2)
+		u := stageUI(t, w, run)
+		do(t, w, func(u *gunim.UI) { u.Remove(leaving) })
+		run(120)
+		if len(first.rows) != 0 {
+			t.Fatalf("the first part keeps %d rows, want none", len(first.rows))
+		}
+		apart(t, form, u, first, next)
+	})
 }
