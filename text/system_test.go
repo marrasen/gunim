@@ -86,3 +86,33 @@ func TestTurningOffInstalledFontsLeavesMissingGlyphs(t *testing.T) {
 		}
 	}
 }
+
+// The faces given to WarmLater are kept in order, for a browser to parse after the first frame, and none are added.
+func TestWarmLaterKeepsTheFacesInOrder(t *testing.T) {
+	n := 0
+	for ; ; n++ {
+		if _, ok := warmLoad(n); !ok {
+			break
+		}
+	}
+	bold := func() *Face { return DejaVuMono(true, false) }
+	oblique := func() *Face { return DejaVuMono(false, true) }
+	WarmLater(bold, oblique)
+	t.Cleanup(func() {
+		warmMu.Lock()
+		warmLoads = warmLoads[:n]
+		warmMu.Unlock()
+	})
+	for i, want := range []*Face{DejaVuMono(true, false), DejaVuMono(false, true)} {
+		load, ok := warmLoad(n + i)
+		if !ok {
+			t.Fatalf("face %d given is missing", i)
+		}
+		if got := load(); got != want {
+			t.Errorf("face %d given loads %p, want %p", i, got, want)
+		}
+	}
+	if _, ok := warmLoad(n + 2); ok {
+		t.Error("there is a face after the two given")
+	}
+}

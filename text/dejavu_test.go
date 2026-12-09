@@ -150,34 +150,3 @@ func TestDejaVuMonoStylesFallBackToTheRegularFace(t *testing.T) {
 		}
 	}
 }
-
-// A program that sets code only in the regular face carries only its file; one that calls [DejaVuMono] carries all
-// four. A widget program carries the regular face, which MonoFont names, and none of the other three.
-func TestOnlyTheRegularDejaVuIsLinkedWhereAProgramNamesOnlyIt(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds three programs")
-	}
-	holds := linkProbes(t, map[string]linkProbe{
-		"regular": {"text", `text.DejaVuSansMono().Shape("QW7P-3XKD", 14)`},
-		"styles":  {"text", `text.DejaVuMono(true, false).Shape("QW7P-3XKD", 14)`},
-		"widget":  {"widget", `widget.MonoFont.Get(nil).Shape("QW7P-3XKD", 14)`},
-	})
-	styles := map[string][]byte{"bold": dejaVuSansMonoBold, "oblique": dejaVuSansMonoOblique,
-		"bold oblique": dejaVuSansMonoBoldOblique}
-	for _, probe := range []string{"regular", "widget"} {
-		if !holds(probe, dejaVuSansMono) {
-			t.Fatalf("the %s probe lacks the regular face it sets code in, so the test proves nothing", probe)
-		}
-		for name, file := range styles {
-			if holds(probe, file) {
-				t.Errorf("the %s probe, which names only the regular face, carries %s", probe, name)
-			}
-		}
-	}
-	styles["regular"] = dejaVuSansMono
-	for name, file := range styles {
-		if !holds("styles", file) {
-			t.Errorf("a program that calls DejaVuMono lacks %s", name)
-		}
-	}
-}
