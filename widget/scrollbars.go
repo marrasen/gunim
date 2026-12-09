@@ -20,9 +20,10 @@ type ScrollSpan struct {
 	Content geom.Size
 	// At is how far the content is scrolled right and down, from zero to Content less Window's size.
 	At geom.Point
-	// To is where At is heading, as the view glides: the place it lands. A view standing still gives At. A press on a
-	// track pages on from To, so presses made faster than the glide each move a full page.
-	To geom.Point
+	// Ahead is how far the view still glides before it lands: where it is heading, less At. A press on a track pages
+	// on from At plus Ahead, so presses made faster than the glide each move a full page. A view that jumps, or
+	// stands still, leaves it zero, and the presses page on from where it stands.
+	Ahead geom.Point
 }
 
 // A BarView is a view that scrolls itself, as a grid, a timeline or a map does. [ScrollBars] reads it on every frame
@@ -86,8 +87,8 @@ func (b *ScrollBars) spans() (x, y barSpan) {
 	s := b.view.ScrollSpan()
 	w, strip := s.Window, scrollStrip(b.th)
 	view := w.Size()
-	x = barSpan{view: view.W, content: s.Content.W, at: s.At.X, to: s.To.X}
-	y = barSpan{view: view.H, content: s.Content.H, at: s.At.Y, to: s.To.Y}
+	x = barSpan{view: view.W, content: s.Content.W, at: s.At.X, to: s.At.X + s.Ahead.X}
+	y = barSpan{view: view.H, content: s.Content.H, at: s.At.Y, to: s.At.Y + s.Ahead.Y}
 	xw, yh := view.W, view.H
 	if y.scrolls() {
 		xw -= strip

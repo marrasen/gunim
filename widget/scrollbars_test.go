@@ -24,6 +24,8 @@ type canvas struct {
 	wheels     int
 	// motions are the motions it was asked to move with, nil for a jump.
 	motions []anim.Motion
+	// noAhead leaves ScrollSpan's Ahead unset, as a view written before it was there.
+	noAhead bool
 }
 
 // canvasInk is what the canvas fills its box with, to tell its ops from the bars'.
@@ -35,7 +37,15 @@ func newCanvas(content geom.Size) *canvas {
 
 func (c *canvas) ScrollSpan() ScrollSpan {
 	return ScrollSpan{Window: geom.Rc(c.side, c.head, c.box.W-c.side, c.box.H-c.head), Content: c.content,
-		At: geom.Pt(c.x.Value(), c.y.Value()), To: geom.Pt(c.x.Target(), c.y.Target())}
+		At: geom.Pt(c.x.Value(), c.y.Value()), Ahead: c.ahead()}
+}
+
+// ahead is how far the canvas still glides, or zero where it leaves Ahead unset.
+func (c *canvas) ahead() geom.Point {
+	if c.noAhead {
+		return geom.Point{}
+	}
+	return geom.Pt(c.x.Target()-c.x.Value(), c.y.Target()-c.y.Value())
 }
 
 func (c *canvas) reach() geom.Point {
@@ -257,6 +267,38 @@ func TestQuickPressesOnATrackOfScrollBarsPageFromWhereTheViewHeads(t *testing.T)
 	run(60)
 	if math.Abs(float64(c.x.Value()-2*page)) > 0.5 {
 		t.Fatalf("two pages came to %v; want %v", c.x.Value(), 2*page)
+	}
+}
+
+// A view that leaves Ahead unset pages on from where it stands: scrolled part way, two presses on the track, each after
+// the glide lands, page it two pages on from there, on every frame, with no jump back toward the top.
+func TestPressesOnATrackPageAViewWithNoAheadFromWhereItStands(t *testing.T) {
+	b, c, w, run := stageBars(t, geom.Sz(2000, 1500))
+	c.noAhead = true
+	c.x.Jump(500)
+	run(1)
+	x, _ := b.spans()
+	at := geom.Pt(x.strip.Max.X-4, x.strip.Min.Y+x.strip.Size().H/2)
+	w.Input(input.PointerMove{Pos: at, Time: time.Now()})
+	run(1)
+	page := float32(360 * 0.9)
+	for i := range 2 {
+		from := 500 + page*float32(i)
+		w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+		w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
+		want := from + page
+		if c.x.Target() != want {
+			t.Fatalf("press %d heads the view to %v; want %v, a page on from %v", i+1, c.x.Target(), want, from)
+		}
+		for frame := range 60 {
+			run(1)
+			if v := c.x.Value(); v < from-0.5 || v > want+0.05*page {
+				t.Fatalf("press %d, frame %d: the view is at %v; want it between %v and %v", i+1, frame, v, from, want)
+			}
+		}
+		if v := c.x.Value(); math.Abs(float64(v-want)) > 0.5 {
+			t.Fatalf("press %d: the view came to %v; want %v", i+1, v, want)
+		}
 	}
 }
 

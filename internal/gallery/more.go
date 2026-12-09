@@ -135,7 +135,7 @@ func newCellGrid() *cellGrid { return &cellGrid{x: anim.NewFloat(0), y: anim.New
 func (g *cellGrid) ScrollSpan() widget.ScrollSpan {
 	return widget.ScrollSpan{Window: geom.Rect{Max: g.box.Point()},
 		Content: geom.Sz(gridCells*g.cell, gridCells*g.cell), At: geom.Pt(g.x.Value(), g.y.Value()),
-		To: geom.Pt(g.x.Target(), g.y.Target())}
+		Ahead: geom.Pt(g.x.Target()-g.x.Value(), g.y.Target()-g.y.Value())}
 }
 
 // reach is how far the grid scrolls each way.
