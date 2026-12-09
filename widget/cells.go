@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 	"unsafe"
@@ -44,7 +45,8 @@ import (
 type CellGrid struct {
 	anim.Group
 	// Faces are the faces for regular, bold, italic and bold italic
-	// text, in that order. They default to Go Mono.
+	// text, in that order. They default to DejaVu Sans Mono's regular,
+	// bold, oblique and bold oblique, from [text.DejaVuMono].
 	Faces [4]*text.Face
 	// Size is the font size in logical pixels; zero takes the theme's
 	// [TextSize].
@@ -243,6 +245,13 @@ type clusterKey struct {
 
 // NewCellGrid returns an empty grid.
 func NewCellGrid() *CellGrid {
+	cellFacesWarm.Do(func() {
+		loads := make([]func() *text.Face, 4)
+		for i := range loads {
+			loads[i] = func() *text.Face { return defaultCellFace(i) }
+		}
+		text.WarmLater(loads...)
+	})
 	g := &CellGrid{Background: Background, Foreground: Ink, at: anim.NewPoint(geom.Point{})}
 	g.lit, g.fade = anim.NewFloat(1), anim.NewFloat(1)
 	g.Add(g.at, g.lit, g.fade)
@@ -442,8 +451,14 @@ func (g *CellGrid) face(s CellStyle) *text.Face {
 	if g.Faces[0] != nil {
 		return g.Faces[0]
 	}
-	return text.GoMono(i&1 != 0, i&2 != 0)
+	return defaultCellFace(i)
 }
+
+// cellFacesWarm gives [text.WarmLater] a grid's default faces, once, so a browser parses them after the first frame.
+var cellFacesWarm sync.Once
+
+// defaultCellFace is the face a grid draws style i in where it sets none: i is 1 for bold, 2 for italic and 3 for both.
+func defaultCellFace(i int) *text.Face { return text.DejaVuMono(i&1 != 0, i&2 != 0) }
 
 // measure sets the cells' size for a font size and a display scale.
 // Sizes snap to whole device pixels, so every cell's edge falls on a

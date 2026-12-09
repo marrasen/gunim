@@ -2,6 +2,7 @@ package text
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/fontscan"
@@ -17,6 +18,33 @@ var (
 	systemTried bool
 	system      *fontscan.FontMap
 )
+
+// warmLoads are the faces [WarmLater] was given, in order. warmMu guards them.
+var (
+	warmMu    sync.Mutex
+	warmLoads []func() *Face
+)
+
+// WarmLater has a browser parse built-in faces after the first frame, one at a time with its frames running between,
+// rather than in the frame that first draws with one, which a browser's one thread takes tens of milliseconds over. A
+// widget gives it the faces it draws with by default, as a terminal grid does, so only a program with that widget
+// carries their files. A face given after the warming has run is parsed when it is first used, as it is everywhere
+// outside a browser.
+func WarmLater(loads ...func() *Face) {
+	warmMu.Lock()
+	warmLoads = append(warmLoads, loads...)
+	warmMu.Unlock()
+}
+
+// warmLoad returns the i'th face given to [WarmLater], and false past the last.
+func warmLoad(i int) (func() *Face, bool) {
+	warmMu.Lock()
+	defer warmMu.Unlock()
+	if i >= len(warmLoads) {
+		return nil, false
+	}
+	return warmLoads[i], true
+}
 
 // UseSystemFonts turns the system fallback on or off. It is on to start
 // with: a character that neither a face nor its fallbacks cover comes

@@ -296,7 +296,7 @@ func TestAGridTakesNewFaces(t *testing.T) {
 	g.Faces = [4]*text.Face{regular}
 	run(2)
 	if g.CellSize() == mono {
-		t.Fatalf("in Go Regular, the cells are still Go Mono's %v", mono)
+		t.Fatalf("in Go Regular, the cells are still DejaVu Sans Mono's %v", mono)
 	}
 }
 
@@ -461,7 +461,14 @@ func TestAGridTakesTheNewInkAfterAThemeSwitch(t *testing.T) {
 // firstRow returns what a grid draws cells as, and the text it draws over them.
 func firstRow(t *testing.T, cells []Cell) (row *paint.CellsOp, over []paint.Glyph) {
 	t.Helper()
+	return firstRowIn(t, [4]*text.Face{}, cells)
+}
+
+// firstRowIn is [firstRow] for a grid in faces.
+func firstRowIn(t *testing.T, faces [4]*text.Face, cells []Cell) (row *paint.CellsOp, over []paint.Glyph) {
+	t.Helper()
 	w, g, run := newCellStage(t)
+	g.Faces = faces
 	for y := range 12 {
 		g.SetRow(y, nil)
 	}
@@ -497,31 +504,45 @@ func TestALetterAndItsMarkDrawAsOneCharacter(t *testing.T) {
 
 func TestAMarkNoFaceHasLeavesItsLetter(t *testing.T) {
 	withoutSystemFonts(t)
-	row, _ := firstRow(t, []Cell{{Rune: 'x', Marks: "\u0302"}, {Rune: 'x'}})
+	row, _ := firstRow(t, []Cell{{Rune: 'x', Marks: "\u0350"}, {Rune: 'x'}})
 	if !row.Cells[0].Text || row.Cells[0].Glyph != row.Cells[1].Glyph {
 		t.Fatalf("x with a mark is drawn as %+v, want the x of %+v", row.Cells[0], row.Cells[1])
 	}
 }
 
 // The marks no face joins to their letter are each drawn over it, from the font that has them, and not in the cell
-// before or after.
+// before or after. The grid's face is Go Mono, which lacks the marks, and Inter, which has them, is its fallback.
 func TestMarksAreDrawnOverTheirLetter(t *testing.T) {
-	face := text.GoMono(false, false)
-	if _, _, ok := face.Glyph('\u0302', 14); !ok {
-		t.Skip("no font here has the mark")
+	withoutSystemFonts(t)
+	mono, err := text.Parse(gomono.TTF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marksFrom := text.InterRegular()
+	mono.Fallback(marksFrom)
+	for _, r := range "\u0300\u0301\u0302\u0303\u0323" {
+		g, _, ok := mono.Glyph(r, 14)
+		if from, _ := text.Lookup(g.Face); !ok || from != marksFrom {
+			t.Fatalf("the mark %+q is glyph %+v, found %v; want it from the fallback", r, g, ok)
+		}
 	}
 	for _, marks := range []string{"\u0302", "\u0302\u0301", "\u0303\u0301", "\u0323\u0302", "\u0302\u0301\u0300"} {
-		row, over := firstRow(t, []Cell{{Rune: 'a'}, {Rune: 'x', Marks: marks}})
+		row, over := firstRowIn(t, [4]*text.Face{mono}, []Cell{{Rune: 'a'}, {Rune: 'x', Marks: marks}})
 		if row.Cells[1].Text || len(over) < 2 {
 			t.Fatalf("x with marks %+q is drawn as %+v and %+v", marks, row.Cells[1], over)
 		}
+		fromFallback := false
 		for _, gly := range over {
 			f, _ := text.Lookup(gly.Face)
+			fromFallback = fromFallback || f == marksFrom
 			m := f.Rasterize(gly.ID, 14, 0, text.Raster{})
 			lo := gly.At.X + float32(m.Offset.X)
 			if hi := lo + float32(m.W); lo < row.Size.W-1 || hi > 2*row.Size.W+2 {
 				t.Errorf("a glyph of x with marks %+q is drawn from %v to %v, in cells %v wide", marks, lo, hi, row.Size.W)
 			}
+		}
+		if !fromFallback {
+			t.Errorf("x with marks %+q draws no glyph from the fallback that has them: %+v", marks, over)
 		}
 	}
 }
