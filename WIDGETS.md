@@ -138,8 +138,8 @@ screen reader, and says `Why` before how to turn it. `calendar.DateField` takes 
 the host says each frame. The mark shows the value handed on each frame, as a meter's bar does, and fades as it comes
 and goes.
 
-An app's widget outside the package draws the same way with the exported helpers `widget.Faint`, `widget.FocusRing`
-(round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar). The ring is one
+An app's widget outside the package draws the same way with the exported helpers `widget.Faint`, `widget.FaintRect`
+(one part of a view that paints its parts by hand), `widget.FocusRing` (round a control) and `widget.GroupRing` (round a view with a cursor of its own, such as a calendar). The ring is one
 stroke: `FocusWidth` wide in `FocusInk`, `FocusGap` out from the control, and `FocusPad` further out round text with no
 box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group's ring takes `FocusGroupInk`,
 `FocusGroupWidth`, `FocusGroupGap` (inside the view) and `FocusGroupRadius` (where the view gives no radius).
@@ -272,7 +272,8 @@ that sets only its base colours gets rows that match it.
 **An app's own rows.** Rows that hold widgets of their own, as a sidebar's rows hold marks and buttons, draw gunim's
 row look with the same code the views use. `widget.RowBand(w, top, h, th)` is a row's band, `row.inset` in from the
 sides. `widget.PaintRow(p, band, look, th)` draws the row's states in it, each from 0 to 1 in a `RowLook`, so the app
-glides them on its own springs: `Hover`, `Select` with `Focus` (the fill glides from `row.select.idle` to
+glides them on its own springs: `Hover`, `Press` (a deeper hover in `row.press` while the pointer holds a row that acts
+as it is let go, as a `Tree`'s row does), `Select` with `Focus` (the fill glides from `row.select.idle` to
 `row.select`), `Cursor` (the ring) and `Bar` (the accent mark at the band's left, `nav.mark` tall). `HoverFill` and
 `SelectFill` take a token that wins where a theme sets it, as `Tree` takes `tree.hover` and `Table` `table.mark`. Each
 state that shows is one quad. A band that glides to the row picked is a `widget.RowGlide`: the view calls `Pick(key,
@@ -315,7 +316,8 @@ where it lands. `SetEmpty` gives either one a node to show while it holds nothin
 
 **Faces.** A widget whose words a design sets heavier than body text has a face token, `<widget>.font`, and a `Face`
 field that wins over it. Unset, the token falls back to `MediumFont`, or to `Font` where a theme sets Font and leaves
-MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so.
+MediumFont, so a theme that picks another family keeps to it (`widgetFace`). `button.font` and `badge.font` work so. An app's own dialog card sets its title as a `Dialog` does with
+`widget.NewDialogTitle`, or with `widget.DialogTitleFace` at `DialogTitleSize`, so a theme's `dialog.title.font` reaches it.
 
 **Text set as a design sets it.** A widget that lays out text starts its `text.Style` from `f.TextStyle(size)`, which
 carries `f.Scale`, so line metrics round to device pixels as Chrome rounds them and the same text steps the same in

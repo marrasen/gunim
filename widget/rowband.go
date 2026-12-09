@@ -6,6 +6,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 )
@@ -17,6 +18,8 @@ func RowInk(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 	switch t.Key() {
 	case RowHover.Key():
 		return rowHoverInk(th)
+	case RowPress.Key():
+		return rowPressInk(th)
 	case RowSelect.Key():
 		return rowSelectInk(th)
 	case RowSelectIdle.Key():
@@ -39,6 +42,9 @@ func RowBand(w, top, h float32, th *theme.Live) geom.Rect {
 type RowLook struct {
 	// Hover lights the row under the pointer, in [RowHover].
 	Hover float32
+	// Press lights the row deeper while the pointer holds it down, in [RowPress], for a row that acts as it is let
+	// go. It glides the hover's fill to the press's, so the two are one quad.
+	Press float32
 	// Select fills a selected row. Focus glides that fill from [RowSelectIdle], the view without the keyboard, at 0,
 	// to [RowSelect], with it, at 1.
 	Select, Focus float32
@@ -52,9 +58,10 @@ type RowLook struct {
 	HoverFill, SelectFill theme.Token[color.NRGBA]
 }
 
-// PaintRow draws a row's states in band, as List, Table and Tree draw theirs: the hover, the selection, the cursor's
-// ring and the bar, in that order, each faded by its strength in l and rounded by [RowRadius]. The colours are those
-// [RowInk] gives, so an app's own rows, which hold widgets of their own, look as gunim's rows do in every theme.
+// PaintRow draws a row's states in band, as List, Table and Tree draw theirs: the hover and the press, the selection,
+// the cursor's ring and the bar, in that order, each faded by its strength in l and rounded by [RowRadius]. The
+// colours are those [RowInk] gives, so an app's own rows, which hold widgets of their own, look as gunim's rows do in
+// every theme.
 // [RowBand] makes the band. Draw the row's parts over it. A row whose springs only fade its states draws it under
 // [paint.Painter.Still], so the band stays on whole pixels. Each state that shows is one quad.
 func PaintRow(p *paint.Painter, band geom.Rect, l RowLook, th *theme.Live) {
@@ -62,8 +69,13 @@ func PaintRow(p *paint.Painter, band geom.Rect, l RowLook, th *theme.Live) {
 		return
 	}
 	radius := RowRadius.Get(th)
-	if v := min(l.Hover, 1); v > 0.01 {
-		p.RRect(band, radius, paint.Solid(paint.Faded(l.HoverFill.GetOr(th, rowHoverInk(th)), v)))
+	hover, press := min(max(l.Hover, 0), 1), min(max(l.Press, 0), 1)
+	if max(hover, press) > 0.01 {
+		lit := paint.Faded(l.HoverFill.GetOr(th, rowHoverInk(th)), hover)
+		if press > 0 {
+			lit = anim.MixColor(lit, rowPressInk(th), press)
+		}
+		p.RRect(band, radius, paint.Solid(lit))
 	}
 	if v := min(l.Select, 1); v > 0.01 {
 		p.RRect(band, radius, paint.Solid(paint.Faded(l.SelectFill.GetOr(th, selectInk(l.Focus, th)), v)))
@@ -126,6 +138,71 @@ func (r *rowFade) aim(on bool, th *theme.Live) {
 
 // at is the fade's value, kept from 0 to 1.
 func (r *rowFade) at() float32 { return min(max(r.Value(), 0), 1) }
+
+// rowPress lights a row while the primary button or a finger holds it down, for [RowLook.Press], on a row that acts
+// as it is let go. A finger's press inside something that scrolls waits [pressWait] to show, so a scroll lights no row
+// it starts on, and a tap quicker than that lights the row for [flash], as a control's does.
+type rowPress struct {
+	rowFade
+	// down says the press is held, and waiting that a finger's light waits to show. stop ends what waits.
+	down, waiting bool
+	stop          func()
+}
+
+func newRowPress() rowPress {
+	r := rowPress{rowFade: newRowFade()}
+	r.aimed = true
+	return r
+}
+
+// follow lights the row n for e, a press or a release of the primary button.
+func (r *rowPress) follow(e input.Event, u *gunim.UI, n gunim.Node) {
+	switch e := e.(type) {
+	case input.PointerDown:
+		if e.Button != input.ButtonPrimary {
+			return
+		}
+		r.end()
+		r.down = true
+		if e.Touch && scrollsAround(u, n) {
+			r.waiting = true
+			r.stop = u.After(pressWait, func(u *gunim.UI) {
+				r.waiting, r.stop = false, nil
+				r.aim(true, u.Theme())
+			})
+			return
+		}
+		r.aim(true, u.Theme())
+	case input.PointerUp:
+		if e.Button != input.ButtonPrimary || !r.down {
+			return
+		}
+		r.down = false
+		if !r.waiting {
+			r.aim(false, u.Theme())
+			return
+		}
+		r.end()
+		if away(e.Pos) {
+			// The finger went on to scroll.
+			return
+		}
+		r.aim(true, u.Theme())
+		r.stop = u.After(flash, func(u *gunim.UI) {
+			r.stop = nil
+			r.aim(false, u.Theme())
+		})
+	}
+}
+
+// end stops a light waiting to show, or a tap's light waiting to go.
+func (r *rowPress) end() {
+	if r.stop != nil {
+		r.stop()
+		r.stop = nil
+	}
+	r.waiting = false
+}
 
 // emptyNote holds a view's Empty node, centred in the room it is given. It fades in while the view has no rows and
 // out as rows come, and the view holds it only while it shows ([emptyNote.held]).

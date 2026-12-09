@@ -86,6 +86,14 @@ const (
 // says how to turn it. Tab brings the keyboard to it, and a focus ring
 // fades in round it. A second button pressed mid-turn ends the turn
 // where it got to.
+//
+// The knob's name is centred under its cap, 10.5 px tall, or 9.5 px on
+// a compact knob. It fits in the knob's width less 2 px, 52 px, so the
+// names of knobs side by side keep apart: "Threshold", 49.9 px in Inter,
+// fits as it is. A longer name is set smaller, down to 1.5 px under its
+// size, so "Lock to kick", 59.6 px, is set at 9 px. A name longer still
+// is cut short with an ellipsis, and the tooltip then says it whole.
+// Keep names to about 12 letters.
 type Knob struct {
 	anim.Group
 	// h is the host whose parameter the knob turns, nil for a knob
@@ -134,6 +142,8 @@ type Knob struct {
 	wheelRest, wheelFrom  float64
 	// Compact makes the knob smaller, its cap and its words.
 	Compact bool
+	// nameCut says the knob's name is cut short under it, as last laid out.
+	nameCut bool
 	// Tooltip, where set, says what the knob does, before how to turn it.
 	Tooltip string
 	// Taper, where set, turns the knob unevenly across its values.
@@ -398,11 +408,15 @@ func (k *Knob) Follow(v float64, u *gunim.UI) {
 
 // Layout implements [gunim.Node].
 func (k *Knob) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	k.lay(f)
+	size, text := geom.Sz(KnobW, KnobH), float32(10.5)
 	if k.Compact {
-		return c.Constrain(geom.Sz(CompactW, CompactH))
+		size, text = geom.Sz(CompactW, CompactH), 9.5
 	}
-	return c.Constrain(geom.Sz(KnobW, KnobH))
+	size = c.Constrain(size)
+	// The name is fitted before the tooltip is written, which says a name cut short whole.
+	k.nameCut = fitName(k.p.Name, text, size.W).cut != nil
+	k.lay(f)
+	return size
 }
 
 // Paint implements [gunim.Node].
@@ -455,14 +469,15 @@ func (k *Knob) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	a := knobFrom + knobSweep*t
 	audioui.Segment(p, geom.Pt(c.X+(r-13)*float32(math.Cos(a)), c.Y+(r-13)*float32(math.Sin(a))),
 		geom.Pt(c.X+(r-7)*float32(math.Cos(a)), c.Y+(r-7)*float32(math.Sin(a))), 2, ink)
-	name := audioui.Shaped(k.p.Name, text, false, false)
-	name.Paint(p, geom.Pt((box.W-name.Advance)/2, c.Y+r+4), paint.Faded(ink, 0.6+0.3*hover))
+	fit := fitName(k.p.Name, text, box.W)
+	name := fit.run(k.p.Name)
+	name.Paint(p, geom.Pt((box.W-name.Advance)/2, fit.top(name, c.Y+r+4)), paint.Faded(ink, 0.6+0.3*hover))
 	val := audioui.Shaped(k.p.Text(k.v), text, false, true)
 	col := paint.Faded(ink, 0.9)
 	if k.held {
 		col = accent
 	}
-	val.Paint(p, geom.Pt((box.W-val.Advance)/2, c.Y+r+4+name.Height()), col)
+	val.Paint(p, geom.Pt((box.W-val.Advance)/2, c.Y+r+4+fit.height), col)
 }
 
 // The turn runs three quarters round, clockwise from bottom left: from where it starts, in radians, and how far.
@@ -568,6 +583,10 @@ func (k *Knob) tooltip() string {
 	what := k.Tooltip
 	if k.Why != "" && (k.Disabled || k.Locked) {
 		what = k.Why
+	}
+	if k.nameCut && what != "" {
+		// The name drawn is cut short: the tooltip says it whole.
+		what = k.p.Name + ": " + what
 	}
 	if k.Locked {
 		if what == "" {

@@ -129,7 +129,7 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	ink, accent := widget.Ink.Get(th), widget.Accent.Get(th)
 	hover, glow := d.hover.Value(), d.glow.Value()
 	defer d.grey.faint(p, th, box)()
-	const r, text = float32(17), float32(10.5)
+	const r, text = float32(17), dialText
 	c := geom.Pt(box.W/2, 4+r)
 	if lit := max(hover, glow); lit > 0.01 {
 		p.ShadowRRect(geom.Rc(c.X-r+2, c.Y-r+2, 2*r-4, 2*r-4), r-2, paint.Solid(paint.Faded(accent, 0)),
@@ -156,8 +156,9 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	}
 	popCap()
 	capRing(p, c, r, d.grey.ring(d.ring.Value()), th)
-	name := audioui.Shaped(d.Title, text, false, false)
-	name.Paint(p, geom.Pt((box.W-name.Advance)/2, c.Y+r+4), paint.Faded(ink, 0.6+0.3*hover))
+	fit := fitName(d.Title, text, box.W)
+	name := fit.run(d.Title)
+	name.Paint(p, geom.Pt((box.W-name.Advance)/2, fit.top(name, c.Y+r+4)), paint.Faded(ink, 0.6+0.3*hover))
 	val := audioui.Shaped(d.Value, text, false, true)
 	col := paint.Faded(ink, 0.9)
 	switch {
@@ -169,7 +170,7 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	// Cut short where the value is wider than the dial.
 	vx := max((box.W-val.Advance)/2, 0)
 	clip := p.Layer(paint.LayerOpts{Bounds: geom.Rc(-8, c.Y+r, box.W+16, box.H-c.Y-r), Opacity: 1, Clip: true})
-	val.Paint(p, geom.Pt(vx, c.Y+r+4+name.Height()), col)
+	val.Paint(p, geom.Pt(vx, c.Y+r+4+fit.height), col)
 	clip()
 }
 
@@ -238,8 +239,18 @@ func (d *ActionDial) tipText() string {
 	if d.Disabled && d.Why != "" {
 		return d.Why
 	}
+	if d.size.W > 0 && fitName(d.Title, dialText, d.size.W).cut != nil {
+		// The title drawn is cut short: the tooltip says it whole.
+		if d.Tooltip == "" {
+			return d.Title
+		}
+		return d.Title + ": " + d.Tooltip
+	}
 	return d.Tooltip
 }
+
+// dialText is the size of a dial's title and value, as a knob's name and value.
+const dialText = float32(10.5)
 
 // click clicks it, unless it is disabled.
 func (d *ActionDial) click(u *gunim.UI) {

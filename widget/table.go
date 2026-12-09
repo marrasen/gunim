@@ -207,13 +207,15 @@ func (t *Table) RowAt(p geom.Point) (Key, bool) {
 }
 
 // RowRect returns where row key is drawn, in the table's space, which
-// may be outside the part in view.
+// may be outside the part in view. For a row that is not built, it walks
+// the rows between the cursor and key's row, once.
 func (t *Table) RowRect(key Key) (geom.Rect, bool) {
 	i := t.place(key)
 	if i < 0 || t.rowH <= 0 {
 		return geom.Rect{}, false
 	}
-	if top, h, ok := t.list.drawn(key); ok {
+	// The list looks for the row out from where place found it, and finds it at once while no row leaves.
+	if top, h, ok := t.list.drawnNear(key, i); ok {
 		return geom.Rc(0, t.headH+top, t.width, h), true
 	}
 	y := t.headH + float32(i)*t.rowH - t.list.Offset()
@@ -252,6 +254,9 @@ func NewTable(columns ...TableColumn) *Table {
 // for the keys set last, as the first letter is typed. Where the first
 // cells change under the same keys, as a file renamed in place, call
 // SetKeys again, with the same keys, for typing to find the new names.
+//
+// u may be nil, on a table in a window too: a row in view that goes
+// then collapses from the table's next layout.
 func (t *Table) SetKeys(keys []Key, u *gunim.UI) {
 	lo, tail := keySpan(t.keys, keys)
 	hi, khi := len(t.keys)-tail, len(keys)-tail
@@ -339,7 +344,8 @@ func (t *Table) SetCursor(key Key, u *gunim.UI) {
 // when it is in the first screenful. It is for a table showing rows that
 // are new rather than moved, as a file list does for a folder just
 // opened: its rows appear in place instead of gliding in from wherever
-// the rows before were scrolled to.
+// the rows before were scrolled to. It walks the rows between the cursor
+// and key's row when that row is not built.
 func (t *Table) JumpTo(key Key, u *gunim.UI) {
 	t.cursor = max(t.place(key), 0)
 	if len(t.keys) == 0 {
@@ -363,7 +369,9 @@ func (t *Table) Offset() float32 { return t.list.Offset() }
 
 // ShowAt is JumpTo with the view put back where it was, offset down,
 // as a file list does going back to a folder: the rows are where the
-// user left them. The cursor's row is kept in view.
+// user left them. The cursor's row is kept in view. It walks the rows
+// between the cursor and key's row when that row is not built, as
+// JumpTo does.
 func (t *Table) ShowAt(key Key, offset float32, u *gunim.UI) {
 	t.JumpTo(key, u)
 	h := TableRowHeight.Get(u.Theme())

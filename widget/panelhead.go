@@ -30,6 +30,19 @@ func boldIn(th *theme.Live) *text.Face { return faceIn(boldFace, th) }
 // boldFace is [BoldFont] where a theme sets it, and else [Font] where a theme sets that, and else BoldFont's default.
 var boldFace = BoldFont.Or(Font.Or(BoldFont))
 
+// DialogTitleFace is the face a [Dialog] sets its title in: [DialogTitleFont] where a theme sets it, and else the bold
+// face, [BoldFont], or [Font] where a theme sets Font and leaves BoldFont. An app's own dialog card sets its title in
+// it, as [NewDialogTitle] does, so the title follows the theme as a stock dialog's does.
+var DialogTitleFace = DialogTitleFont.Or(boldFace)
+
+// NewDialogTitle returns a label set as a dialog's title: in [DialogTitleFace] at [DialogTitleSize], in [Ink]. It is
+// for an app's own card over a veil, such as a busy view, that should read as a stock [Dialog].
+func NewDialogTitle(s string) *Label {
+	l := NewLabel(s)
+	l.Face, l.Size = DialogTitleFace, DialogTitleSize
+	return l
+}
+
 // dialogCloseInk is the close button's cross: [DialogCloseInk] where a theme sets it, and else [Placeholder].
 var dialogCloseInk = DialogCloseInk.Or(Placeholder)
 
