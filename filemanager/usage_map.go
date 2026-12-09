@@ -2,7 +2,6 @@ package filemanager
 
 import (
 	"image/color"
-	"math"
 	"strings"
 
 	"github.com/marrasen/gunim"
@@ -329,7 +328,7 @@ func (m *usageMap) paintLeaf(p *paint.Painter, th *theme.Live, r geom.Rect, radi
 		return
 	}
 	ink := UsageInk.Get(th)
-	if dark := UsageInkDark.Get(th); contrast(fills[0].c, dark) > contrast(fills[0].c, ink) {
+	if dark := UsageInkDark.Get(th); paint.ContrastRatio(fills[0].c, dark) > paint.ContrastRatio(fills[0].c, ink) {
 		ink = dark
 	}
 	if !lit {
@@ -400,25 +399,6 @@ func cushion(r geom.Rect, c color.NRGBA, lit bool) paint.Fill {
 func mix(a, b color.NRGBA, t float32) color.NRGBA {
 	l := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t) }
 	return color.NRGBA{R: l(a.R, b.R), G: l(a.G, b.G), B: l(a.B, b.B), A: l(a.A, b.A)}
-}
-
-// contrast is how far apart a and b stand, as the ratio of their
-// luminances that WCAG reads.
-func contrast(a, b color.NRGBA) float64 {
-	la, lb := luminance(a), luminance(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-}
-
-// luminance is the relative luminance of c, as WCAG defines it.
-func luminance(c color.NRGBA) float64 {
-	lin := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.04045 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
 // Handle implements [gunim.Handler]: the pointer lights the box under it,
