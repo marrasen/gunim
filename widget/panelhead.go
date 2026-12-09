@@ -62,7 +62,8 @@ type panelHead struct {
 	// in says the close button is in the tree, or is to be as the holder is inserted.
 	in bool
 	// run and ell are the title shaped, and its ellipsis.
-	run, ell shapedText
+	run shapedText
+	ell fitText
 }
 
 // newPanelHead returns a header whose close button runs onClose. A click on it leaves the keyboard where it is.
@@ -140,6 +141,7 @@ func (h *panelHead) paintTitle(p *paint.Painter, face *text.Face, s string, size
 	if s == "" || room <= 0 {
 		return
 	}
-	run := fitRun(h.run.shape(face, s, size), &h.ell, room)
+	h.run.shape(face, s, size)
+	run := h.ell.fit(&h.run, room)
 	run.Paint(p, geom.Pt(x, top+(rowH-run.Height())/2), ink)
 }

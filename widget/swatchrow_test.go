@@ -168,10 +168,10 @@ func TestASwatchOfTheGroundsColourShowsItsRound(t *testing.T) {
 		live := theme.NewLive(th)
 		ground := Background.Get(live)
 		edge := swatchEdge(ground, ground, live)
-		if r := ratio(onGround(edge.Color, ground), ground); r < 3 {
+		if r := paint.ContrastRatio(onGround(edge.Color, ground), ground); r < 3 {
 			t.Errorf("%s: a swatch of the ground's colour has an edge at %.2f:1 on it; want 3:1", name, r)
 		}
-		if r := ratio(onGround(SwatchRing.Get(live), ground), ground); r < 3 {
+		if r := paint.ContrastRatio(onGround(SwatchRing.Get(live), ground), ground); r < 3 {
 			t.Errorf("%s: the chosen swatch's ring reads at %.2f:1 on the ground; want 3:1", name, r)
 		}
 		bright := color.NRGBA{R: 0xf5, G: 0xb9, B: 0x42, A: 0xff}

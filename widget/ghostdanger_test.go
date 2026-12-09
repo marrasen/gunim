@@ -46,7 +46,7 @@ func TestAGhostDangerButtonsWordsReadOnEveryFrame(t *testing.T) {
 								ground := g.Get(live)
 								ground.A = 0xff
 								under := onGround(fill, ground)
-								if r := ratio(onGround(ink, under), under); r < 4.5 {
+								if r := paint.ContrastRatio(onGround(ink, under), under); r < 4.5 {
 									t.Fatalf("%s frame %d: the words %v read at %.2f:1 on %v over %s %v, want 4.5:1",
 										phase, i, ink, r, fill, g.Key(), ground)
 								}

@@ -393,16 +393,10 @@ func (s *SwatchRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 // as c's contrast with the ground falls from swatchEdgeFrom to none.
 func swatchEdge(c, ground color.NRGBA, th *theme.Live) paint.Shadow {
 	e := pickEdgeOf(th)
-	if t := (swatchEdgeFrom - contrastRatio(c, ground)) / (swatchEdgeFrom - 1); t > 0 {
+	if t := (swatchEdgeFrom - paint.ContrastRatio(c, ground)) / (swatchEdgeFrom - 1); t > 0 {
 		e.Color = blendColor(e.Color, SwatchRing.Get(th), swatchEdgeMost*float32(min(t, 1)))
 	}
 	return e
-}
-
-// contrastRatio is the contrast of a and b, as WCAG measures it, from 1 to 21.
-func contrastRatio(a, b color.NRGBA) float64 {
-	la, lb := relLuminance(a), relLuminance(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
 // light is how lit swatch i is under the pointer, from 0 to 1.

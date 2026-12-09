@@ -106,7 +106,7 @@ type Button struct {
 	bare bool
 	// tool is the [Toolbar] the button is one of, or nil: the toolbar sizes it, and it lights by its fill alone.
 	tool *Toolbar
-	ell  shapedText
+	ell  fitText
 	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
 	// most lines the last layout had height for, 0 for no limit.
 	lines    laidText
@@ -475,7 +475,8 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return
 	}
 	if b.Label != "" && x < end {
-		run := fitRun(b.text.shape(b.face(th), b.Label, TextSize.Get(th)), &b.ell, end-x)
+		b.text.shape(b.face(th), b.Label, TextSize.Get(th))
+		run := b.ell.fit(&b.text, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), inked)
 	}
 }
@@ -612,13 +613,13 @@ func (c *activeInk) of(th *theme.Live) color.NRGBA {
 	for i, g := range from[4:] {
 		g.A = 0xff
 		for k, tint := range tints {
-			under[2*i+k] = relLuminance(laidOver(tint, g, tint.A))
+			under[2*i+k] = paint.Luminance(laidOver(tint, g, tint.A))
 		}
 	}
 	reads := func(t float32) bool {
 		at := anim.Mix(anim.ColorCodec, accent, solid, t)
 		at.A = 0xff
-		l := relLuminance(at)
+		l := paint.Luminance(at)
 		for _, bg := range under {
 			if (max(l, bg)+0.05)/(min(l, bg)+0.05) < readable {
 				return false

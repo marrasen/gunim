@@ -358,3 +358,41 @@ func sentenceCase(s string) string {
 	}
 	return text.Upper(string(r)) + s[n:]
 }
+
+// cutRunWith returns run cut to the glyphs that fit in room with ell, an ellipsis shaped in the same face and size,
+// after them, and with no glyphs where even the ellipsis is wider than room. It cuts between glyphs, for a stretch
+// of a [markedText], which has no string of its own to shape again. A whole line is cut with [text.Face.Fit].
+func cutRunWith(run, ell text.Run, room float32) text.Run {
+	avail := room - ell.Advance
+	if avail < 0 {
+		run.Glyphs, run.Advance = nil, 0
+		return run
+	}
+	n := 0
+	for n < len(run.Glyphs) {
+		end := run.Advance
+		if n+1 < len(run.Glyphs) {
+			end = run.Glyphs[n+1].At.X
+		}
+		if end > avail {
+			break
+		}
+		n++
+	}
+	if n == len(run.Glyphs) {
+		return run
+	}
+	pen := float32(0)
+	if n > 0 {
+		pen = run.Glyphs[n].At.X
+	}
+	out := run
+	out.Glyphs = make([]paint.Glyph, 0, n+len(ell.Glyphs))
+	out.Glyphs = append(out.Glyphs, run.Glyphs[:n]...)
+	for _, gl := range ell.Glyphs {
+		gl.At.X += pen
+		out.Glyphs = append(out.Glyphs, gl)
+	}
+	out.Advance = pen + ell.Advance
+	return out
+}

@@ -72,24 +72,6 @@ func TestEverySolidHighlightFillCarriesTheHighlightText(t *testing.T) {
 	}
 }
 
-// luminance is c's relative luminance, as WCAG measures it.
-func luminance(c color.NRGBA) float64 {
-	ch := func(v uint8) float64 {
-		s := float64(v) / 255
-		if s <= 0.03928 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
-}
-
-// ratio is the contrast ratio of a and b, from 1 to 21.
-func ratio(a, b color.NRGBA) float64 {
-	la, lb := luminance(a), luminance(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-}
-
 // onGround is c laid over the opaque ground.
 func onGround(c, ground color.NRGBA) color.NRGBA {
 	a := float64(c.A) / 255
@@ -103,12 +85,12 @@ func TestTheWindowTextStaysReadableOnAContrastThemesTints(t *testing.T) {
 		th := ForLook(Dark(), gunim.SystemLook{TextScale: 1, Contrast: &c})
 		for _, tok := range g.tints {
 			under := onGround(tok.In(th), c.Window)
-			if r := ratio(c.WindowText, under); r < 4.5 {
+			if r := paint.ContrastRatio(c.WindowText, under); r < 4.5 {
 				t.Errorf("the window text %v on %s, %v over %v, has a contrast of %.1f, want 4.5 or more",
 					c.WindowText, tok.Key(), tok.In(th), c.Window, r)
 			}
 		}
-		if r := ratio(c.HighlightText, c.Highlight); r < 4.5 {
+		if r := paint.ContrastRatio(c.HighlightText, c.Highlight); r < 4.5 {
 			t.Errorf("the highlight text on the highlight has a contrast of %.1f", r)
 		}
 	}
@@ -227,7 +209,7 @@ func TestADisabledLabelReadsAtFourPointTwoToOne(t *testing.T) {
 	for name, th := range map[string]theme.Theme{"dark": Dark(), "light": Light()} {
 		ink, ground := Ink.In(th), Background.In(th)
 		ink.A = uint8(math.Round(float64(ink.A) * float64(FaintOpacity.In(th))))
-		if r := ratio(onGround(ink, ground), ground); r < 4.2 {
+		if r := paint.ContrastRatio(onGround(ink, ground), ground); r < 4.2 {
 			t.Errorf("%s: a disabled label reads at %.2f:1 on the window's ground, want 4.2:1 or more", name, r)
 		}
 	}

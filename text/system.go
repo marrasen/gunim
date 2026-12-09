@@ -86,7 +86,7 @@ func systemFace(r rune) *font.Face {
 	if _, ok := ff.NominalGlyph(r); !ok {
 		return nil
 	}
-	faceOf(ff)
+	faceOf(ff).system = true
 	return ff
 }
 
@@ -105,7 +105,7 @@ func systemEmoji(r rune) *font.Face {
 	if _, ok := ff.NominalGlyph(r); !ok {
 		return nil
 	}
-	faceOf(ff)
+	faceOf(ff).system = true
 	return ff
 }
 

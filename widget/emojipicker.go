@@ -133,7 +133,8 @@ type emojiCard struct {
 	// footOf is the name the foot shows, and footName it in sentence case. footRun, name, ell and none are the
 	// foot's emoji, its name, an ellipsis to cut it with and the words for no emoji, shaped once.
 	footOf, footName   string
-	footRun, name, ell shapedText
+	footRun, name      shapedText
+	ell                fitText
 	none               shapedText
 	in                 *anim.Float
 	square             bool
@@ -421,7 +422,7 @@ func (c *emojiCard) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gun
 	medium := mediumIn(th)
 	name := c.name.shape(medium, c.footName, TextSize.Get(th))
 	if room := foot.Max.X - x; name.Advance > room {
-		name = cutRunWith(name, c.ell.shape(medium, "…", name.Size), room)
+		name = c.ell.fit(&c.name, room)
 	}
 	name.Paint(p, geom.Pt(x, mid-name.Height()/2), Ink.Get(th))
 }

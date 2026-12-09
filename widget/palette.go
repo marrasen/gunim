@@ -282,6 +282,7 @@ type paletteCard struct {
 	esc          keycaps
 	card         geom.Rect
 	status       shapedText
+	statusCut    fitText
 	// square says the card fills a popup's window that cannot blend, and tallest that the window is kept at the
 	// palette's tallest, as a popup's that blends is.
 	square, tallest bool
@@ -707,7 +708,7 @@ func (c *paletteCard) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids g
 		run := c.status.shape(face, c.p.Status, TextSize.Get(th)*0.85)
 		room := c.card.Size().W - 2*c.pad - MenuRowPadding.Get(th)
 		if run.Advance > room {
-			run = cutRunWith(run, face.Shape("…", run.Size), room)
+			run = c.statusCut.fit(&c.status, room)
 		}
 		y := c.card.Min.Y + c.queryH + (paletteStatus(th)-run.Height())/2
 		run.Paint(p, geom.Pt(c.card.Min.X+c.pad+MenuRowPadding.Get(th), y), PaletteHint.Get(th))
@@ -732,7 +733,9 @@ type paletteRow struct {
 	on     bool
 	title  markedText
 	detail shapedText
-	hint   keycaps
+	// detailCut is the detail cut to fit.
+	detailCut fitText
+	hint      keycaps
 	// chipText are the chips shaped, and chipHits where they were drawn, for a click, while the row is lit.
 	chipText []shapedText
 	chipHits []geom.Rect
@@ -842,7 +845,7 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	if x := lead + drawn + size*0.8; item.Detail != "" && end-x > size {
 		detail := r.detail.shape(face, item.Detail, size*0.85)
 		if detail.Advance > end-x {
-			detail = cutRunWith(detail, face.Shape("…", detail.Size), end-x)
+			detail = r.detailCut.fit(&r.detail, end-x)
 		}
 		detail.Paint(p, geom.Pt(x, (box.H-detail.Height())/2), quiet)
 	}

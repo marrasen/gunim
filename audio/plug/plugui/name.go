@@ -5,7 +5,6 @@ import (
 
 	"github.com/marrasen/gunim/audioui"
 	"github.com/marrasen/gunim/text"
-	"github.com/marrasen/gunim/widget"
 )
 
 // A control's name fits under it, as WIDGETS.md asks of text. A name wider than the control less nameGap is set
@@ -42,7 +41,8 @@ type nameKey struct {
 }
 
 // names holds the names fitted already, as [audioui.Shaped] holds runs, so a control keeps nothing of its own and
-// a frame fits nothing again. Every window paints on a goroutine of its own, so a lock guards it.
+// a frame fits nothing again. It also keeps the size the shrinking found, and gives its run with no copy, where
+// [text.Face.Fit]'s own cache copies the run on each call. Every window paints on a goroutine of its own, so a lock guards it.
 var (
 	namesMu   sync.Mutex
 	names     = map[nameKey]fitted{}
@@ -86,7 +86,8 @@ func fit(k nameKey) fitted {
 			return n
 		}
 	}
-	cut := widget.CutRun(audioui.Shaped(k.s, floor, false, false), k.room)
+	// The face audioui.Shaped sets a name in.
+	cut := text.InterRegular().Fit(k.s, floor, k.room)
 	n.at, n.cut = floor, &cut
 	return n
 }

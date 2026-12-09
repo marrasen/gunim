@@ -109,6 +109,7 @@ type PinPad struct {
 	// deleteName is the delete key's name for a screen reader, in the theme of the last layout.
 	deleteName string
 	waitText   shapedText
+	waitCut    fitText
 	// waitFormat is PinWaitWords in the theme of the last layout.
 	waitFormat string
 	// dots fill from 0 to 1 as a digit is typed; lit lights each key while it is pressed.
@@ -130,6 +131,7 @@ type PinPad struct {
 	dotRow  geom.Rect
 	size    geom.Size
 	texts   [pinKeys]shapedText
+	cuts    [pinKeys]fitText
 	ring    []paint.RibbonPoint
 	// keysPainted counts the keys painted since the pad was made, for a test to see which frames paint them.
 	keysPainted int
@@ -534,8 +536,8 @@ func (p *PinPad) paintDots(pt *paint.Painter, th *theme.Live) {
 		d := r.Size().H * 0.6
 		width, gap := PinRing.Get(th), IconGap.Get(th)
 		col := fadedBy(colorOr(PinWaitInk, ToastErrorInk, th), p.dim.Value())
-		run := p.waitText.shape(mediumIn(th), p.waitWords(th), TextSize.Get(th))
-		run = fitRun(run, &p.waitText, max(r.Size().W-d-gap, 0))
+		p.waitText.shape(mediumIn(th), p.waitWords(th), TextSize.Get(th))
+		run := p.waitCut.fit(&p.waitText, max(r.Size().W-d-gap, 0))
 		x := c.X - (d+gap+run.Advance)/2
 		p.ring = arc(p.ring[:0], geom.Pt(x+d/2, c.Y), d/2-width/2, width, w, col)
 		pt.Ribbon(p.ring)
@@ -595,8 +597,8 @@ func (p *PinPad) paintKey(pt *paint.Painter, th *theme.Live, i int, r geom.Rect,
 	if i == pinEnter {
 		label, face, size = p.Enter, widgetFace(theme.Token[*text.Face]{}, ButtonFont, th), TextSize.Get(th)
 	}
-	run := p.texts[i].shape(face, label, size)
-	run = fitRun(run, &p.texts[i], r.Size().W-8)
+	p.texts[i].shape(face, label, size)
+	run := p.cuts[i].fit(&p.texts[i], r.Size().W-8)
 	run.Paint(pt, geom.Pt(r.Center().X-run.Advance/2, r.Center().Y-run.Height()/2), ink)
 }
 

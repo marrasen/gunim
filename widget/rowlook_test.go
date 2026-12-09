@@ -553,7 +553,7 @@ func TestARowsHoverAndSelectionsReadApart(t *testing.T) {
 			{"the selection without the keyboard and the hover", idle, hover, 1.15},
 			{"the selection and the hover", sel, hover, 1.06},
 		} {
-			if r := ratio(c.a, c.b); r < c.min {
+			if r := paint.ContrastRatio(c.a, c.b); r < c.min {
 				t.Errorf("%s: %s are %.3f:1 apart, want %.2f:1 or more", name, c.what, r, c.min)
 			}
 		}
@@ -571,12 +571,12 @@ func TestAContrastThemeKeepsRowSelection(t *testing.T) {
 		}
 		for _, tok := range []theme.Token[color.NRGBA]{RowSelect, RowSelectIdle} {
 			under := onGround(RowInk(tok, live), c.Window)
-			if r := ratio(under, c.Window); r < 1.3 {
+			if r := paint.ContrastRatio(under, c.Window); r < 1.3 {
 				t.Errorf("%s: %s is %.2f:1 from the window, want 1.3:1 or more", name, tok.Key(), r)
 			}
 			for _, hover := range []color.NRGBA{RowInk(RowHover, live), fieldColor(TreeHover, live, rowHoverInk)} {
 				lit := onGround(hover, c.Window)
-				if ratio(under, c.Window) <= ratio(lit, c.Window) {
+				if paint.ContrastRatio(under, c.Window) <= paint.ContrastRatio(lit, c.Window) {
 					t.Errorf("%s: the hover %v reads as strong as %s %v", name, hover, tok.Key(), RowInk(tok, live))
 				}
 			}

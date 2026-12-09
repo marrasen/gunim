@@ -240,11 +240,11 @@ func TestAnAppsLightThemeLightsItsToolbarAndBadges(t *testing.T) {
 	if d := apart(hover, white); d < 0x0c {
 		t.Errorf("the hover fill %v is %d from the toolbar's white, too near to see", hover, d)
 	}
-	if luminance(press) >= luminance(hover) {
+	if paint.Luminance(press) >= paint.Luminance(hover) {
 		t.Errorf("the press fill %v is no deeper than the hover fill %v", press, hover)
 	}
 	for _, c := range []color.NRGBA{hover, press} {
-		if r := ratio(ink, c); r < 4.5 {
+		if r := paint.ContrastRatio(ink, c); r < 4.5 {
 			t.Errorf("the ink reads at %.2f:1 on %v, want 4.5:1", r, c)
 		}
 	}
@@ -258,7 +258,7 @@ func TestAnAppsLightThemeLightsItsToolbarAndBadges(t *testing.T) {
 		t.Errorf("the badge is %v ringed with %v, want %v ringed 2 wide with the bar's %v", badge.Fill.Solid,
 			badge.Shadow, ButtonDangerFill.Get(th), side)
 	}
-	if r := ratio(ButtonStrongInk.Get(th), badge.Fill.Solid); r < 4.5 {
+	if r := paint.ContrastRatio(ButtonStrongInk.Get(th), badge.Fill.Solid); r < 4.5 {
 		t.Errorf("the count reads at %.2f:1 on its badge, want 4.5:1", r)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
@@ -178,7 +179,7 @@ func buildGallery(Gallery) *gallery {
 	notes.Placeholder = "Notes: several lines, wrapped to the width"
 
 	list := widget.NewList()
-	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), ownRowsCard(), choices(), moreWidgets(), callout, notes}, list: widget.NewScroll(list)}
+	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), ownRowsCard(), choices(), moreWidgets(), fitCard(), tintCard(), callout, notes}, list: widget.NewScroll(list)}
 	return &gallery{page: widget.NewScroll(widget.NewPad(body)), body: body, list: list, toasts: widget.NewToasts()}
 }
 
@@ -461,4 +462,110 @@ func choices() *widget.Card {
 	)
 	g.Tooltip = "Restore"
 	return widget.NewCard(widget.Row(widget.NewSized(g, 360, 0)))
+}
+
+// Tokens of the gallery's own cards.
+var (
+	// fitPad is the room at each end of a name in fitCard's boxes, and fitGap the room between the boxes.
+	fitPad = theme.Length("gallery.fit.pad", 10)
+	fitGap = theme.Length("gallery.fit.gap", 6)
+)
+
+// fitNames are the names fitCard cuts, each with the share of the card's width its box takes: Latin text, an accent
+// made of two characters and emoji that each stay whole, and Arabic, whose letters join at the cut.
+var fitNames = []fitName{
+	{"Lead vocals, doubled and pitched up an octave", 1},
+	{"Cafe\u0301 au lait with the 👨‍👩‍👧 family", 0.55},
+	{"مرحبا بالعالم، أهلا وسهلا", 0.35},
+	{"Overdrive", 0.12},
+}
+
+// fitName is a name and the share of the card's width its box takes.
+type fitName struct {
+	name  string
+	share float32
+}
+
+// fitCard lays out a card of names in boxes of a share of its width each, cut short with "…" where they are wider,
+// as text.Face.Fit cuts them: make the window narrower and each name is cut again.
+func fitCard() *widget.Card {
+	return widget.NewCard(&fitBoxes{names: fitNames})
+}
+
+// fitBoxes draws names, each cut to its box.
+type fitBoxes struct{ names []fitName }
+
+// SteadyKey implements [gunim.Steady]: the boxes change only with the width and the theme.
+func (*fitBoxes) SteadyKey(f gunim.Frame) (any, bool) { return f.Theme, true }
+
+// Layout implements [gunim.Node]: the card's width, and a chip's height for each name.
+func (b *fitBoxes) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	row := widget.ChipHeight.Get(f.Theme) + fitGap.Get(f.Theme)
+	return c.Constrain(geom.Sz(c.Max.W, row*float32(len(b.names))-fitGap.Get(f.Theme)))
+}
+
+// Paint implements [gunim.Node].
+func (b *fitBoxes) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+	th := f.Theme
+	face := widget.Font.Get(th)
+	h, pad, size := widget.ChipHeight.Get(th), fitPad.Get(th), widget.TextSize.Get(th)
+	y := float32(0)
+	for _, n := range b.names {
+		w := box.W * n.share
+		p.RRect(geom.Rc(0, y, w, h), h/2, paint.Solid(widget.ChipFill.Get(th)))
+		run := face.Fit(n.name, size, w-2*pad)
+		run.Paint(p, geom.Pt(pad, y+(h-run.Height())/2), widget.Ink.Get(th))
+		y += h + fitGap.Get(th)
+	}
+}
+
+// Access implements [gunim.Accessible]: the names whole, as a screen reader reads them.
+func (b *fitBoxes) Access() access.Info {
+	names := make([]string, len(b.names))
+	for i, n := range b.names {
+		names[i] = n.name
+	}
+	return access.Info{Role: access.RoleLabel, Name: strings.Join(names, "; ")}
+}
+
+// Label colours for tintCard's mail, as an app keeps them for the labels its user made.
+var (
+	workTint    = widget.Tint{Color: color.NRGBA{R: 0x4c, G: 0x9a, B: 0xff, A: 0xff}, Share: 1, Label: "Work"}
+	homeTint    = widget.Tint{Color: color.NRGBA{R: 0x2b, G: 0xc4, B: 0xb0, A: 0xff}, Share: 1, Label: "Home"}
+	travelTint  = widget.Tint{Color: color.NRGBA{R: 0xf5, G: 0xb8, B: 0x41, A: 0xff}, Share: 1, Label: "Travel"}
+	financeTint = widget.Tint{Color: color.NRGBA{R: 0xff, G: 0x7a, B: 0x6b, A: 0xff}, Share: 1, Label: "Finance"}
+)
+
+// tintLabels are the labels the mail in tintCard takes, turn by turn, one list for each letter.
+var tintLabels = [][][]widget.Tint{
+	{{workTint, financeTint}, {homeTint}, {travelTint, homeTint, workTint}},
+	{{workTint}, {homeTint, financeTint}, {travelTint}},
+	{{financeTint, workTint, homeTint}, {homeTint}, {travelTint, workTint}},
+}
+
+// tintCard lays out a card of letters, each with a bar beside it split among its labels' colours, and a button that
+// moves the labels round, so the bars glide: a colour turns into another, and a label that comes grows in.
+func tintCard() *widget.Card {
+	subjects := []string{"Quarterly report", "Dinner on Friday", "Flight to Oslo"}
+	bars := make([]*widget.TintBar, len(subjects))
+	rows := make([]gunim.Node, 0, len(subjects)+1)
+	for i, s := range subjects {
+		bars[i] = widget.NewTintBar(tintLabels[0][i]...)
+		bars[i].Axis, bars[i].Label = widget.Vertical, "Labels"
+		row := widget.Row(widget.NewSized(bars[i], 0, 28), widget.NewLabel(s))
+		row.Cross = widget.CrossCenter
+		rows = append(rows, row)
+	}
+	turn := 0
+	again := widget.NewButton("Move the labels")
+	again.Icon = icon.Tags
+	again.OnClick = func(u *gunim.UI) gunim.Intent {
+		turn = (turn + 1) % len(tintLabels)
+		for i, b := range bars {
+			b.SetTints(tintLabels[turn][i], u)
+		}
+		return nil
+	}
+	rows = append(rows, again)
+	return widget.NewCard(widget.Column(rows...))
 }

@@ -435,7 +435,7 @@ func TestShiftOnFillsTheKeyOnEveryFrame(t *testing.T) {
 				was = fill
 				if v := k.shiftOn.Value(); v > 0.99 || v < 0.01 {
 					shown := laidOver(fill, panel, fill.A)
-					if got := ratio(laidOver(ink, shown, ink.A), shown); got < 4.5 {
+					if got := paint.ContrastRatio(laidOver(ink, shown, ink.A), shown); got < 4.5 {
 						t.Fatalf("%s, zoom %v, frame %d: Shift's arrow %v reads at %.2f:1 on its fill %v, want 4.5:1",
 							name, zoom, frame, ink, got, fill)
 					}
@@ -540,7 +540,7 @@ func TestTheTouchKitsPressedStatesRead(t *testing.T) {
 			{"the delete key's icon", pinDeleteOver(th),
 				Background.Get(th), 3},
 		} {
-			if got := ratio(c.fg, c.bg); got < c.least {
+			if got := paint.ContrastRatio(c.fg, c.bg); got < c.least {
 				t.Errorf("%s: %s reads at %.2f:1, want %.1f:1 or more", name, c.what, got, c.least)
 			}
 		}

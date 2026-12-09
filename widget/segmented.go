@@ -113,8 +113,6 @@ type Segmented struct {
 	pointer float32
 	in      bool
 	click   Clicker
-	// ell and ellOn hold the ellipsis a cut label ends in.
-	ell, ellOn shapedText
 	// inset is [SegmentedInset], where the first option starts, and pad is [SegmentedPadding], from the last
 	// layout. size is the control's size from the last layout.
 	inset, pad float32
@@ -148,7 +146,9 @@ type segOption struct {
 	// shaped and shapedOn hold the label in [Font] and in [SegmentedSelectedFont], and content is the width of the
 	// icon and label, from the last layout.
 	shaped, shapedOn shapedText
-	content          float32
+	// cuts are the label in each face cut to fit.
+	cuts    [2]fitText
+	content float32
 	// wide is the width the option makes room for: content, gliding to a new label's width. sized says it has been
 	// measured once, and resize that the label changed and the width glides to the new one.
 	wide          *anim.Float
@@ -163,6 +163,7 @@ type segOption struct {
 type segFade struct {
 	item             SegmentedItem
 	shaped, shapedOn shapedText
+	cuts             [2]fitText
 	content          float32
 	shown            *anim.Float
 }
@@ -833,10 +834,10 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		// The words sit in the middle of the option's share, in the room they have once it is whole.
 		whole := s.full[k]
 		left += (width - whole) / 2
-		s.paintContent(p, th, o.item, &o.shaped, &o.shapedOn, o.content, left, whole, h,
+		s.paintContent(p, th, o.item, &o.shaped, &o.shapedOn, &o.cuts, o.content, left, whole, h,
 			fadedBy(ink, show*o.swap.Value()), near)
 		for _, g := range o.gone {
-			s.paintContent(p, th, g.item, &g.shaped, &g.shapedOn, g.content, left, whole, h,
+			s.paintContent(p, th, g.item, &g.shaped, &g.shapedOn, &g.cuts, g.content, left, whole, h,
 				fadedBy(ink, show*g.shown.Value()), near)
 		}
 	}
@@ -853,7 +854,7 @@ func (s *Segmented) cover(k int, px, pw float32) float32 {
 
 // paintContent draws an option's icon and label, content wide, in the middle of a share width wide at left, in ink.
 // near is how far the pill is on it: the label fades from [Font] to [SegmentedSelectedFont] as it comes.
-func (s *Segmented) paintContent(p *paint.Painter, th *theme.Live, it SegmentedItem, sh, shOn *shapedText,
+func (s *Segmented) paintContent(p *paint.Painter, th *theme.Live, it SegmentedItem, sh, shOn *shapedText, cuts *[2]fitText,
 	content, left, width, h float32, ink color.NRGBA, near float32) {
 	if ink.A == 0 {
 		return
@@ -882,7 +883,7 @@ func (s *Segmented) paintContent(p *paint.Painter, th *theme.Live, it SegmentedI
 	for _, r := range [2]struct {
 		run  text.Run
 		show float32
-	}{{fitRun(sh.run, &s.ell, room), off}, {fitRun(shOn.run, &s.ellOn, room), on}} {
+	}{{cuts[0].fit(sh, room), off}, {cuts[1].fit(shOn, room), on}} {
 		if c := fadedBy(ink, r.show); c.A > 0 {
 			r.run.Paint(p, geom.Pt(x+max(0, min(words, room)-r.run.Advance)/2, (h-r.run.Height())/2), c)
 		}

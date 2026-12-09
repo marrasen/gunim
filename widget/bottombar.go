@@ -401,8 +401,9 @@ type barStrip struct {
 
 // barText is a place's shaped words.
 type barText struct {
-	label, ell, count shapedText
-	cut               bool
+	label, count shapedText
+	ell          fitText
+	cut          bool
 }
 
 func newBarStrip(b *BottomBar) *barStrip {
@@ -724,7 +725,7 @@ func (s *barStrip) paintPlace(p *paint.Painter, th *theme.Live, i int) {
 	if room <= 0 {
 		return
 	}
-	run = fitRun(run, &t.ell, room)
+	run = t.ell.fit(&t.label, room)
 	y := pill.Max.Y + BarLabelGap.Get(th)
 	run.Paint(p, geom.Pt(slot.Min.X+(slot.Size().W-run.Advance)/2, y), ink)
 }

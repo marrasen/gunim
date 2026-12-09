@@ -122,60 +122,28 @@ func (pr *laidText) layout(face *text.Face, s string, st text.Style, width float
 	return pr.p
 }
 
-// CutRun returns run cut short to fit in room, ending in an ellipsis,
-// or run as it is when it fits.
-func CutRun(run text.Run, room float32) text.Run {
-	if run.Advance <= room || run.Face == nil {
-		return run
-	}
-	return cutRunWith(run, run.Face.Shape("…", run.Size), room)
+// fitText holds a shaped string cut to fit a room, as [text.Face.FitStyle] cuts it, and cuts it again only when the
+// string, face, style or room changes, or the fonts do. A string that fits costs nothing to check.
+type fitText struct {
+	face  *text.Face
+	s     string
+	style text.Style
+	room  float32
+	run   text.Run
+	ok    bool
+	from  text.Stamp
 }
 
-// cutRunWith returns run cut to the glyphs that fit in room with ell, an
-// ellipsis shaped in the same face and size, after them. Where even the
-// ellipsis is wider than room, it returns run with no glyphs.
-func cutRunWith(run, ell text.Run, room float32) text.Run {
-	avail := room - ell.Advance
-	if avail < 0 {
-		run.Glyphs, run.Advance = nil, 0
-		return run
+// fit returns the text l holds, cut to fit in room: l's run itself where it fits.
+func (t *fitText) fit(l *shapedText, room float32) text.Run {
+	if !l.ok || l.run.Advance <= room {
+		return l.run
 	}
-	n := 0
-	for n < len(run.Glyphs) {
-		end := run.Advance
-		if n+1 < len(run.Glyphs) {
-			end = run.Glyphs[n+1].At.X
-		}
-		if end > avail {
-			break
-		}
-		n++
+	if t.from.Moved() || !t.ok || t.face != l.face || t.s != l.s || t.style != l.style || t.room != room {
+		t.face, t.s, t.style, t.room, t.ok = l.face, l.s, l.style, room, true
+		t.run = l.face.FitStyle(l.s, l.style, room)
 	}
-	if n == len(run.Glyphs) {
-		return run
-	}
-	pen := float32(0)
-	if n > 0 {
-		pen = run.Glyphs[n].At.X
-	}
-	out := run
-	out.Glyphs = make([]paint.Glyph, 0, n+len(ell.Glyphs))
-	out.Glyphs = append(out.Glyphs, run.Glyphs[:n]...)
-	for _, gl := range ell.Glyphs {
-		gl.At.X += pen
-		out.Glyphs = append(out.Glyphs, gl)
-	}
-	out.Advance = pen + ell.Advance
-	return out
-}
-
-// fitRun returns run whole where it fits in room, and otherwise cut with
-// an ellipsis, shaped into ell in run's face and size.
-func fitRun(run text.Run, ell *shapedText, room float32) text.Run {
-	if run.Advance <= room || run.Face == nil {
-		return run
-	}
-	return cutRunWith(run, ell.shape(run.Face, "…", run.Size), room)
+	return t.run
 }
 
 // noFace is the zero face token, for a widget with no face field of its own.

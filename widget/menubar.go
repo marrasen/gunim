@@ -150,7 +150,7 @@ type Menubar struct {
 	titles   []shapedText
 	titleRun shapedText
 	subRun   shapedText
-	subEll   shapedText
+	subEll   fitText
 	// spans holds each title's left and right edges, and height the
 	// bar's height, from the last layout.
 	spans    [][2]float32
@@ -951,7 +951,7 @@ func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size, i
 		faint := quietInk(Ink.Get(th), MenubarFill.Get(th), 0.5, 4.5)
 		run := b.subRun.shape(face, b.Subtitle, size)
 		if run.Advance > room {
-			run = cutRunWith(run, b.subEll.shape(face, "…", size), room)
+			run = b.subEll.fit(&b.subRun, room)
 		}
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), faint)
 	}
