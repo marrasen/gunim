@@ -258,7 +258,7 @@ func platformWarm() bool {
 	// one thread takes tens of milliseconds over.
 	step(loadSymbols)
 	for i := range 4 {
-		GoMono(i&1 != 0, i&2 != 0)
+		DejaVuMono(i&1 != 0, i&2 != 0)
 		time.Sleep(time.Millisecond)
 	}
 	mu.Lock()

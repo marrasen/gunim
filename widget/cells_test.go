@@ -296,7 +296,7 @@ func TestAGridTakesNewFaces(t *testing.T) {
 	g.Faces = [4]*text.Face{regular}
 	run(2)
 	if g.CellSize() == mono {
-		t.Fatalf("in Go Regular, the cells are still Go Mono's %v", mono)
+		t.Fatalf("in Go Regular, the cells are still DejaVu Sans Mono's %v", mono)
 	}
 }
 
@@ -497,7 +497,7 @@ func TestALetterAndItsMarkDrawAsOneCharacter(t *testing.T) {
 
 func TestAMarkNoFaceHasLeavesItsLetter(t *testing.T) {
 	withoutSystemFonts(t)
-	row, _ := firstRow(t, []Cell{{Rune: 'x', Marks: "\u0302"}, {Rune: 'x'}})
+	row, _ := firstRow(t, []Cell{{Rune: 'x', Marks: "\u0350"}, {Rune: 'x'}})
 	if !row.Cells[0].Text || row.Cells[0].Glyph != row.Cells[1].Glyph {
 		t.Fatalf("x with a mark is drawn as %+v, want the x of %+v", row.Cells[0], row.Cells[1])
 	}
@@ -506,7 +506,7 @@ func TestAMarkNoFaceHasLeavesItsLetter(t *testing.T) {
 // The marks no face joins to their letter are each drawn over it, from the font that has them, and not in the cell
 // before or after.
 func TestMarksAreDrawnOverTheirLetter(t *testing.T) {
-	face := text.GoMono(false, false)
+	face := text.DejaVuMono(false, false)
 	if _, _, ok := face.Glyph('\u0302', 14); !ok {
 		t.Skip("no font here has the mark")
 	}

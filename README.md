@@ -1027,7 +1027,9 @@ Regular, `MediumFont` Inter Medium, `BoldFont` Inter SemiBold, and
 `text.Inter(weight, italic)` gives Inter at `text.Regular` (400),
 `text.Medium` (500) or `text.SemiBold` (600). It links all six files;
 `text.InterMedium()` and its five kin each link one. Code and logs are in DejaVu Sans Mono
-(`widget.MonoFont`). Each face is parsed the first time it draws. Until
+(`widget.MonoFont`, `text.DejaVuSansMono()`, which links only the regular face).
+`text.DejaVuMono(bold, italic)` gives its regular, bold, oblique and bold oblique
+styles, for a terminal's cells, and `widget.CellGrid` uses them. Each face is parsed the first time it draws. Until
 December 2026 the default was Go Regular, Go Bold and Go Mono. At 14 px a
 line of Inter is about 4% wider than Go Regular and 5% taller, so an app
 laid out for Go's widths reflows. To keep Go, set the tokens to
@@ -1042,6 +1044,9 @@ th := widget.Dark().With(
     theme.Set(widget.BoldItalicFont, text.GoSans(true, true)),
     theme.Set(widget.MonoFont, text.GoMono(false, false)))
 ```
+
+A `widget.CellGrid` takes Go Mono back through its `Faces`, set to
+`text.GoMono` for each style.
 
 A subtree can wear a theme of its own. `widget.NewThemed(child, th)`
 sets th's tokens inside it, and the rest come from the theme around it

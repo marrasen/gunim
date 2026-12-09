@@ -31,12 +31,14 @@ func GoMono(bold, italic bool) *Face { return monoFaces.get(bold, italic) }
 
 // builtins is a family of up to four built-in faces, each parsed on first use: regular, bold, italic and bold
 // italic. fonts returns their files. It is a function, so the files are linked into a program only where it asks
-// for the family.
+// for the family. fallback, where set, returns the face each one falls back to for the characters it lacks, before
+// the system's fonts.
 type builtins struct {
-	name  string
-	fonts func() [4][]byte
-	once  [4]sync.Once
-	faces [4]*Face
+	name     string
+	fonts    func() [4][]byte
+	fallback func() *Face
+	once     [4]sync.Once
+	faces    [4]*Face
 }
 
 func (b *builtins) get(bold, italic bool) *Face {
@@ -51,6 +53,13 @@ func (b *builtins) get(bold, italic bool) *Face {
 		f, err := Parse(b.fonts()[i])
 		if err != nil {
 			panic("text: the built-in " + b.name + " font fails to parse: " + err.Error())
+		}
+		if b.fallback != nil {
+			// Set before anything shapes with f, so no shaped text goes stale: the generations stay.
+			fb := b.fallback()
+			mu.Lock()
+			f.fallback = []*Face{fb}
+			mu.Unlock()
 		}
 		b.faces[i] = f
 	})

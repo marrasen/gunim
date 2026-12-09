@@ -44,7 +44,8 @@ import (
 type CellGrid struct {
 	anim.Group
 	// Faces are the faces for regular, bold, italic and bold italic
-	// text, in that order. They default to Go Mono.
+	// text, in that order. They default to DejaVu Sans Mono's regular,
+	// bold, oblique and bold oblique, from [text.DejaVuMono].
 	Faces [4]*text.Face
 	// Size is the font size in logical pixels; zero takes the theme's
 	// [TextSize].
@@ -442,7 +443,7 @@ func (g *CellGrid) face(s CellStyle) *text.Face {
 	if g.Faces[0] != nil {
 		return g.Faces[0]
 	}
-	return text.GoMono(i&1 != 0, i&2 != 0)
+	return text.DejaVuMono(i&1 != 0, i&2 != 0)
 }
 
 // measure sets the cells' size for a font size and a display scale.

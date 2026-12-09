@@ -16,6 +16,37 @@ func TestOnlyTheWeightsAProgramNamesAreLinked(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds three programs")
 	}
+	holds := linkProbes(t, map[string]linkProbe{
+		"plain":  {"text", `text.InterSemiBoldItalic().Shape("Plants", 14); text.Default().Shape("Plants", 14)`},
+		"medium": {"text", `text.InterMedium().Shape("Plants", 14)`},
+		"widget": {"widget", `widget.Font.Get(nil).Shape("Plants", 14); widget.BoldFont.Get(nil).Shape("Plants", 14)`},
+	})
+	if !holds("plain", interSemiboldItalic) || !holds("plain", interRegular) {
+		t.Fatal("the plain probe lacks the faces it sets text in, so the test proves nothing")
+	}
+	for name, file := range map[string][]byte{"Italic": interItalic, "Medium": interMedium,
+		"Medium Italic": interMediumItalic, "SemiBold": interSemibold} {
+		if holds("plain", file) {
+			t.Errorf("a program that never names Inter %s carries it", name)
+		}
+	}
+	if !holds("medium", interMedium) {
+		t.Error("a program that sets text in Medium lacks Inter Medium")
+	}
+	if !holds("widget", interMedium) || !holds("widget", interRegular) {
+		t.Fatal("the widget probe lacks the faces widget's tokens name, so the test proves nothing")
+	}
+	if holds("widget", interMediumItalic) {
+		t.Error("a widget program carries Inter Medium Italic, which none of widget's tokens names")
+	}
+}
+
+// A linkProbe is a program for [linkProbes] to build: a body for main, in a program that imports gunim's package pkg.
+type linkProbe struct{ pkg, body string }
+
+// linkProbes builds each probe, named by its key, and returns a test of whether the probe of a name carries a file.
+func linkProbes(t *testing.T, probes map[string]linkProbe) (holds func(name string, file []byte) bool) {
+	t.Helper()
 	gobin, err := exec.LookPath("go")
 	if err != nil {
 		t.Skip("no go command")
@@ -26,11 +57,6 @@ func TestOnlyTheWeightsAProgramNamesAreLinked(t *testing.T) {
 	}
 	// The probes live only in an overlay, under this package, so they build in this module and leave no files in it.
 	tmp := t.TempDir()
-	probes := map[string]struct{ pkg, body string }{
-		"plain":  {"text", `text.InterSemiBoldItalic().Shape("Plants", 14); text.Default().Shape("Plants", 14)`},
-		"medium": {"text", `text.InterMedium().Shape("Plants", 14)`},
-		"widget": {"widget", `widget.Font.Get(nil).Shape("Plants", 14); widget.BoldFont.Get(nil).Shape("Plants", 14)`},
-	}
 	replace := map[string]string{}
 	pkgs := make([]string, 0, len(probes))
 	for name, p := range probes {
@@ -59,7 +85,7 @@ func TestOnlyTheWeightsAProgramNamesAreLinked(t *testing.T) {
 	}
 	// A stretch from the middle of each file stands for it.
 	mark := func(b []byte) []byte { return b[len(b)/2 : len(b)/2+256] }
-	holds := func(name string, file []byte) bool {
+	return func(name string, file []byte) bool {
 		exe := filepath.Join(tmp, "bin", name)
 		if _, err := os.Stat(exe + ".exe"); err == nil {
 			exe += ".exe"
@@ -69,23 +95,5 @@ func TestOnlyTheWeightsAProgramNamesAreLinked(t *testing.T) {
 			t.Fatal(err)
 		}
 		return bytes.Contains(b, mark(file))
-	}
-	if !holds("plain", interSemiboldItalic) || !holds("plain", interRegular) {
-		t.Fatal("the plain probe lacks the faces it sets text in, so the test proves nothing")
-	}
-	for name, file := range map[string][]byte{"Italic": interItalic, "Medium": interMedium,
-		"Medium Italic": interMediumItalic, "SemiBold": interSemibold} {
-		if holds("plain", file) {
-			t.Errorf("a program that never names Inter %s carries it", name)
-		}
-	}
-	if !holds("medium", interMedium) {
-		t.Error("a program that sets text in Medium lacks Inter Medium")
-	}
-	if !holds("widget", interMedium) || !holds("widget", interRegular) {
-		t.Fatal("the widget probe lacks the faces widget's tokens name, so the test proves nothing")
-	}
-	if holds("widget", interMediumItalic) {
-		t.Error("a widget program carries Inter Medium Italic, which none of widget's tokens names")
 	}
 }
