@@ -41,8 +41,17 @@ func TestASignalEndsRun(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatalf("%v did not end Run", sig)
 			}
-			if _, open := <-w.Input(); open {
-				t.Error("the window's input is still open")
+			// The window's input closes, after what it said as it opened
+			for deadline := time.After(5 * time.Second); ; {
+				select {
+				case _, open := <-w.Input():
+					if open {
+						continue
+					}
+				case <-deadline:
+					t.Error("the window's input is still open")
+				}
+				break
 			}
 		})
 	}

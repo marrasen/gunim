@@ -3,7 +3,7 @@
 // Windows are laid out and their animations step, so their sizes and state are right, but nothing is painted unless
 // something reads what a window drew, as [gunim.Client.Access] does, and no GL is loaded. A window builds frames only
 // while something changes, paced at the pretend monitor's rate, and an idle app runs nothing on a timer. The
-// clipboard is kept in memory, and there is no tray and no notifications.
+// clipboard is kept in memory, no window has the keyboard, and there is no tray and no notifications.
 //
 //	err := gunim.MainWith(ctx, headless.New(), fn)
 //
@@ -128,10 +128,12 @@ func (d *Driver) NewWindow(o driver.Options) (driver.Window, error) {
 		size:      size,
 		title:     o.Title,
 		presented: make(chan driver.Frame, 1),
-		input:     make(chan any),
+		input:     make(chan any, 1),
 		due:       make(chan struct{}, 1),
 		quit:      make(chan struct{}),
 	}
+	// Nobody types into it, so it never has the keyboard, and no cursor blinks in it
+	w.input <- driver.WindowFocus{Focused: false}
 	d.mu.Lock()
 	if d.stopped {
 		d.mu.Unlock()
@@ -234,7 +236,7 @@ func (w *window) end() {
 // Presented implements [driver.Window].
 func (w *window) Presented() <-chan driver.Frame { return w.presented }
 
-// Input implements [driver.Window]: it carries nothing, and closes as Run ends.
+// Input implements [driver.Window]: it says the window is without the keyboard, and closes as Run ends.
 func (w *window) Input() <-chan any { return w.input }
 
 // Scale implements [driver.Window]: the pretend [Monitor]'s.

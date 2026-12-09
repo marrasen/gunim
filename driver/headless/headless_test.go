@@ -307,3 +307,20 @@ func TestAHeldClockStepsAnUnseenWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A window opens without the keyboard, as nobody types into it.
+func TestAWindowHasNoKeyboard(t *testing.T) {
+	dw, err := headless.New().NewWindow(driver.Options{Title: "keys"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dw.Close() }()
+	select {
+	case e := <-dw.Input():
+		if e != (driver.WindowFocus{Focused: false}) {
+			t.Errorf("the first input is %#v, want the keyboard away", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no input came")
+	}
+}
