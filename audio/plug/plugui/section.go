@@ -3,6 +3,7 @@ package plugui
 import (
 	"image/color"
 	"math"
+	"slices"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -19,6 +20,9 @@ import (
 // greyed while it is off; after them any other controls it has, as a
 // selector or a button; and, at the right of its head, a bar of how far
 // it turns the sound down, where it has a meter.
+//
+// Given more width than [Section.Width], as [PlaceSectionsIn] gives it to fill a row, it spaces its knobs and other
+// controls evenly across it: each stands in the middle of an even share of the room left.
 type Section struct {
 	Name   string
 	On     uint32
@@ -163,10 +167,14 @@ func (s *Section) Children() []gunim.Node {
 	return kids
 }
 
+// controls is how many controls stand in the section's row: its knobs and the others after them.
+func (s *Section) controls() int { return len(s.Knobs) + len(s.extras) }
+
 // Layout implements [gunim.Node]: the knobs in a row under the name,
 // the other controls after them, each in the middle of the knobs'
 // height, the switch at the top left, and the bar at the top right, as
-// wide as the room after the name lets it.
+// wide as the room after the name lets it. Wider than [Section.Width], each control stands in the middle of an
+// even share of the room left beside it.
 func (s *Section) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	s.size = c.Constrain(geom.Sz(s.Width(), SectionH))
 	if s.Switch != nil {
@@ -174,19 +182,24 @@ func (s *Section) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children
 		k.Layout(gunim.Tight(geom.Sz(PowerSize, PowerSize)))
 		k.Place(geom.Pt(SectionPad-3, (SectionHead-PowerSize)/2+2))
 	}
+	// share is the room left each control has round it, half on either side.
+	share := float32(0)
+	if n := s.controls(); n > 0 {
+		share = max(s.size.W-s.Width(), 0) / float32(n)
+	}
 	x := float32(SectionPad)
 	for _, n := range s.Knobs {
 		k := kids.Of(n)
 		k.Layout(gunim.Tight(geom.Sz(KnobW, KnobH)))
-		k.Place(geom.Pt(x, SectionHead))
-		x += KnobW
+		k.Place(geom.Pt(x+share/2, SectionHead))
+		x += KnobW + share
 	}
 	for _, e := range s.extras {
 		x += SectionPad
 		k := kids.Of(e.n)
 		sz := k.Layout(gunim.Constraints{Min: geom.Sz(e.w, 0), Max: geom.Sz(e.w, KnobH)})
-		k.Place(geom.Pt(x, SectionHead+(KnobH-sz.H)/2))
-		x += e.w
+		k.Place(geom.Pt(x+share/2, SectionHead+(KnobH-sz.H)/2))
+		x += e.w + share
 	}
 	if s.bar != nil {
 		k := kids.Of(s.bar)
@@ -209,27 +222,85 @@ func (s *Section) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gun
 	}
 }
 
+// RowFit is how [PlaceSectionsIn] sets each row of sections across the view.
+type RowFit int
+
+const (
+	// RowCentred stands each row in the middle of the view, reaching as near the edges as half the inset.
+	RowCentred RowFit = iota
+	// RowFill runs each row from the inset at the left to the inset at the right, as a strip of tabs or a toolbar
+	// across the view above the sections runs. The room a row leaves is shared among its sections, each taking as
+	// many shares as it has controls, and each spaces its controls evenly across its width.
+	RowFill
+)
+
 // PlaceSections places sections along the foot of a view size big, in
 // from its edges by inset: in rows as many as fit, each row centred,
 // reaching as near the edges as half the inset. It tells place where
 // each goes, and returns where the first row's top is.
 func PlaceSections(size geom.Size, inset float32, sections []*Section, place func(i int, r geom.Rect)) float32 {
+	return PlaceSectionsIn(size, inset, RowCentred, sections, place)
+}
+
+// PlaceSectionsIn places sections along the foot of a view size big, in from its edges by inset, in rows as many as
+// fit, each row set across the view as fit says. It tells place where each goes, and returns where the first row's
+// top is. Give each section the size place gets.
+func PlaceSectionsIn(size geom.Size, inset float32, fit RowFit, sections []*Section, place func(i int, r geom.Rect)) float32 {
 	widths := make([]float32, len(sections))
 	for i, s := range sections {
 		widths[i] = s.Width()
 	}
-	rows := balancedRows(widths, size.W-inset)
+	room := size.W - inset
+	if fit == RowFill {
+		room = size.W - 2*inset
+	}
+	rows := balancedRows(widths, room)
 	top := size.H - inset - (float32(len(rows))*(SectionH+SectionGap) - SectionGap)
 	y := top
 	for _, r := range rows {
-		x := (size.W - rowWidth(widths[r[0]:r[1]])) / 2
+		row := widths[r[0]:r[1]]
+		x := (size.W - rowWidth(row)) / 2
+		if fit == RowFill {
+			x = inset
+			row = filled(sections[r[0]:r[1]], row, room)
+		}
 		for i := r[0]; i < r[1]; i++ {
-			place(i, geom.Rc(x, y, widths[i], SectionH))
-			x += widths[i] + SectionGap
+			w := row[i-r[0]]
+			place(i, geom.Rc(x, y, w, SectionH))
+			x += w + SectionGap
 		}
 		y += SectionH + SectionGap
 	}
 	return top
+}
+
+// filled returns the widths of sections, now widths wide, grown to fill room in a row: the room left is shared
+// among them, each taking as many shares as it has controls, or, where none has a control, in step with its width.
+// A row wider than room stays as it is.
+func filled(sections []*Section, widths []float32, room float32) []float32 {
+	left := room - rowWidth(widths)
+	out := slices.Clone(widths)
+	if left <= 0 || len(out) == 0 {
+		return out
+	}
+	shares := float32(0)
+	for _, s := range sections {
+		shares += float32(s.controls())
+	}
+	for i, s := range sections {
+		if shares > 0 {
+			out[i] += left * float32(s.controls()) / shares
+		} else {
+			out[i] += left * widths[i] / rowWidth(widths)
+		}
+	}
+	// The last ends at the row's end exactly, whatever the sum's rounding.
+	end := float32(0)
+	for _, w := range out[:len(out)-1] {
+		end += w + SectionGap
+	}
+	out[len(out)-1] = room - end
+	return out
 }
 
 // rowWidth is how wide sections of widths stand in a row.

@@ -48,7 +48,7 @@ func TestAChildLeavingLeavesTheOthersInTheirSlots(t *testing.T) {
 			f.Add("First name", first)
 			f.Add("Age", middle)
 			f.Add("Last name", last)
-			return f, middle, []gunim.Node{f.rows[0].label, first}
+			return f, middle, []gunim.Node{f.allRows()[0].label, first}
 		}},
 	}
 	for _, tc := range cases {

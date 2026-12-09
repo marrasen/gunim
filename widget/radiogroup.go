@@ -236,6 +236,17 @@ func (g *RadioGroup) span(i int) (top, h float32) {
 	return float32(g.tree.sum(i)), g.heights[i] - g.look.gap
 }
 
+// lead implements [leader]: the group leads with its first choice's label's first line, so a [Form] sets its label
+// level with that line.
+func (g *RadioGroup) lead() (geom.Rect, bool) {
+	if len(g.items) == 0 || len(g.gens) == 0 || g.gens[0] != g.gen {
+		return geom.Rect{}, false
+	}
+	card := g.card(0)
+	h := g.labels[0].p.LineHeight
+	return geom.Rc(card.Min.X, card.Min.Y+g.look.pad.Top, card.Size().W, h), h > 0
+}
+
 // at returns the choice at pt, or -1 for none, as in a gap.
 func (g *RadioGroup) at(pt geom.Point) int {
 	if len(g.heights) == 0 || pt.X < 0 || pt.X >= g.size.W || pt.Y < 0 {

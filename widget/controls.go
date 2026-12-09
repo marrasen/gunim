@@ -252,6 +252,13 @@ func (t *toggle) top(box geom.Size) float32 {
 	return 0
 }
 
+// lead implements [leader]: a control with a detail, or content under its label or at its end, leads with its first
+// row, the mark beside the label's first line, so a [Form] sets its label level with the control's own. A bare
+// control centres in its box and has no lead.
+func (t *toggle) lead() (geom.Rect, bool) {
+	return geom.Rc(0, 0, t.size.W, t.row), !t.bare && t.row > 0
+}
+
 // markAt returns the top of a mark h high, in the middle of the first row.
 func (t *toggle) markAt(box geom.Size, h float32) float32 { return t.top(box) + (t.row-h)/2 }
 

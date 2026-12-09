@@ -116,8 +116,9 @@ type Flex struct {
 	last gunim.Constraints
 	laid bool
 	// first is the box the last layout gave the first child, at the place it springs to: where a [Form]'s label
-	// beside a column lines up.
-	first geom.Rect
+	// beside a column lines up, and firstNode that child.
+	first     geom.Rect
+	firstNode gunim.Node
 	// gen counts layouts, so a child not seen in the last one is
 	// forgotten.
 	gen uint32
@@ -733,12 +734,13 @@ const sameSpot = 0.01
 func (f *Flex) place(fr gunim.Frame, kids gunim.Children, sizes, wants []geom.Size, at, moved []geom.Point, resized bool) {
 	motion := Reflow.Get(fr.Theme)
 	f.gen++
-	f.first = geom.Rect{}
+	f.first, f.firstNode = geom.Rect{}, nil
 	for i, target := range at {
 		kid := kids.At(i)
 		node := kid.Node()
 		if i == 0 {
 			f.first = geom.Rect{Min: target, Max: geom.Pt(target.X+sizes[0].W, target.Y+sizes[0].H)}
+			f.firstNode = node
 		}
 		p, ok := f.at[node]
 		switch {
@@ -774,9 +776,16 @@ func (f *Flex) place(fr gunim.Frame, kids gunim.Children, sizes, wants []geom.Si
 	}
 }
 
-// lead implements [leader]: a column leads with its first child.
+// lead implements [leader]: a column leads with its first child, or with that child's own lead where it has one, as a
+// checkbox with a detail leads with its label's first line.
 func (f *Flex) lead() (geom.Rect, bool) {
-	return f.first, f.Axis == Vertical && f.first.Size().H > 0
+	if f.Axis != Vertical || f.first.Size().H <= 0 {
+		return geom.Rect{}, false
+	}
+	if in, ok := leadOf(f.firstNode); ok {
+		return in.Add(f.first.Min), true
+	}
+	return f.first, true
 }
 
 // Paint implements [gunim.Node].

@@ -54,10 +54,15 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			r.SetRefreshing(true, u)
 			r.SetRefreshing(false, u)
 		},
-		"TextField.SetText":      func() { NewTextField().SetText("t", u) },
-		"TextField.SetShown":     func() { f := NewTextField(); f.Secret = true; f.SetShown(true, u) },
-		"Histogram.SetCounts":    func() { NewHistogram().SetCounts([3][256]uint32{}, u) },
-		"Fold.SetOpen":           func() { NewFold(newSpot(1, 1), false).SetOpen(true, u) },
+		"TextField.SetText":   func() { NewTextField().SetText("t", u) },
+		"TextField.SetShown":  func() { f := NewTextField(); f.Secret = true; f.SetShown(true, u) },
+		"Histogram.SetCounts": func() { NewHistogram().SetCounts([3][256]uint32{}, u) },
+		"Fold.SetOpen":        func() { NewFold(newSpot(1, 1), false).SetOpen(true, u) },
+		"FormPart.SetOpen": func() {
+			p := NewForm().Part("p").Add("a", newSpot(1, 1))
+			p.SetOpen(false, u)
+			p.SetOpen(true, u)
+		},
 		"Image.SetSource":        func() { NewImage(nil).SetSource(nil, u) },
 		"NumberField.SetValue":   func() { NewNumberField(0, 10).SetValue(5, u) },
 		"ProgressBar.SetValue":   func() { NewProgressBar().SetValue(0.5, u) },
