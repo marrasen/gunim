@@ -286,7 +286,20 @@ type numberControl struct {
 	// row shows.
 	whole bool
 	view  gunim.Node
+	// at is the value the field shows as the theme has it, and typed
+	// says the field has edited the theme since. The field handing back
+	// at with no edit between, as Enter on it unchanged does, or Escape
+	// after a number held past the range, is no edit.
+	at    float64
+	typed bool
 }
+
+// same reports whether the field hands back the value the theme has,
+// with no edit of its own since.
+func (c *numberControl) same(v float64) bool { return !c.typed && v == c.at }
+
+// settled notes that the field shows the value the theme has.
+func (c *numberControl) settled() { c.at, c.typed = c.field.Value(), false }
 
 func newNumberControl(info theme.Info, f Field, label string, dense bool, edit editFunc) *numberControl {
 	def, _ := info.Default.(float32)
@@ -322,9 +335,10 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 	// field holds it to the range, as Enter or leaving does, so typing
 	// 16 over a text size draws no 1 on the way.
 	c.field.OnChange = func(v float64, u *gunim.UI) gunim.Intent {
-		if f.Max > f.Min && (v < float64(f.Min) || v > float64(f.Max)) {
+		if n := float32(v); f.Max > f.Min && (n < f.Min || n > f.Max) || c.same(v) {
 			return nil
 		}
+		c.typed = true
 		if c.slider != nil {
 			c.slider.SetValue(float32(v), u)
 		}
@@ -332,6 +346,9 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 		return nil
 	}
 	c.field.OnCommit = func(v float64, u *gunim.UI) gunim.Intent {
+		if c.same(v) {
+			return nil
+		}
 		edit(float32(v), true, c, u)
 		return nil
 	}
@@ -346,6 +363,7 @@ func newNumberControl(info theme.Info, f Field, label string, dense bool, edit e
 		}
 		c.slider.OnChange = func(v float32, u *gunim.UI) gunim.Intent {
 			c.field.SetValue(float64(v), u)
+			c.settled()
 			edit(v, false, c, u)
 			return nil
 		}
@@ -406,6 +424,7 @@ func (c *numberControl) show(v any, u *gunim.UI) {
 		c.slider.SetValue(f, u)
 	}
 	c.field.SetValue(float64(f), u)
+	c.settled()
 }
 
 // insetsControl is four small fields, top, right, bottom and left, each

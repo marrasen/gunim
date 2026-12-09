@@ -43,6 +43,8 @@ type sizeStage struct {
 	u   *gunim.UI
 	run func(int)
 	d   *drawn
+	// commits counts the times OnCommit ran.
+	commits *int
 }
 
 // textSizeStage mounts an editor on base with the text size field in a window that takes every edit, as a program
@@ -50,8 +52,10 @@ type sizeStage struct {
 // the window drew in.
 func textSizeStage(t *testing.T, base theme.Theme) sizeStage {
 	t.Helper()
+	commits := new(int)
 	e := New(Options{Base: base, Sections: []Section{{Title: "Look", Fields: []Field{TextSizeField}}},
-		OnChange: func(th theme.Theme, u *gunim.UI) gunim.Intent { u.UseTheme(th); return nil }})
+		OnChange: func(th theme.Theme, u *gunim.UI) gunim.Intent { u.UseTheme(th); return nil },
+		OnCommit: func(theme.Theme, *gunim.UI) gunim.Intent { *commits++; return nil }})
 	d := &drawn{child: e}
 	w := gunimtest.New(t, geom.Sz(1200, 800), nil)
 	w.PaintWhenLooked(false)
@@ -76,7 +80,7 @@ func textSizeStage(t *testing.T, base theme.Theme) sizeStage {
 	if len(rows) != 1 {
 		t.Fatalf("the text size has %d rows", len(rows))
 	}
-	return sizeStage{e: e, c: ctlOf[*numberControl](t, rows[0]), w: w, u: u, run: run, d: d}
+	return sizeStage{e: e, c: ctlOf[*numberControl](t, rows[0]), w: w, u: u, run: run, d: d, commits: commits}
 }
 
 // Typing 16 over a text size of 15 stores the scale that draws 16, in a theme that shapes its text at 15 and in one
@@ -201,5 +205,61 @@ func TestTheTextSizeFieldFollowsTheTheme(t *testing.T) {
 	}
 	if got := e.label(theme.TextScale.Key()); got == TextSizeField.Label {
 		t.Fatalf("the text scale's own row is named %q", got)
+	}
+}
+
+// Going into the field and out again, Enter on it unchanged, and a number held past the range then taken back by
+// Escape or by emptying the field all change nothing: the overrides stay empty and OnCommit never runs. The themes
+// draw sizes the field writes rounded, as 14.984375 for "15".
+func TestTheTextSizeFieldLeftUnchangedChangesNothing(t *testing.T) {
+	for name, base := range map[string]theme.Theme{
+		"scale 1.07":   theme.ScaleText(widget.Dark(), 1.07),
+		"scale 1.15":   theme.ScaleText(widget.Dark(), 1.15),
+		"shaped 14.98": widget.Dark().With(theme.Set(widget.TextSize, 14.98)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := textSizeStage(t, base)
+			e, c, w, u, run := st.e, st.c, st.w, st.u, st.run
+			drawn := widget.TextSize.In(base)
+			unchanged := func(step string) {
+				t.Helper()
+				run(1)
+				if e.Overrides().Len() != 0 || *st.commits != 0 {
+					t.Fatalf("%s: the overrides are %v and OnCommit ran %d times", step, e.Overrides().Keys(), *st.commits)
+				}
+				if step != "typing 1" && c.field.Value() != float64(drawn) {
+					t.Fatalf("%s: the field holds %v, want %v", step, c.field.Value(), drawn)
+				}
+			}
+			u.Focus(c.field)
+			unchanged("focus")
+			if err := w.Client().Focus(""); err != nil {
+				t.Fatal(err)
+			}
+			unchanged("leave")
+			u.Focus(c.field)
+			key(w, run, input.KeyEnter, 0)
+			unchanged("Enter")
+
+			for _, back := range []func(){
+				func() { key(w, run, input.KeyEscape, 0) },
+				func() {
+					key(w, run, input.KeyBackspace, 0)
+					if err := w.Client().Focus(""); err != nil {
+						t.Fatal(err)
+					}
+				},
+			} {
+				u.Focus(c.field)
+				run(1)
+				// The 1 goes over the whole number, selected.
+				key(w, run, input.KeyA, input.ModControl)
+				w.Input(input.TextInput{Text: "1"})
+				run(1)
+				unchanged("typing 1")
+				back()
+				unchanged("taking the 1 back")
+			}
+		})
 	}
 }

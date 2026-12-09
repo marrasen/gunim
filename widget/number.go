@@ -46,7 +46,10 @@ var (
 // tenth of the speed and Ctrl for ten times. The value keeps to Min
 // and Max and to steps of Increment, OnChange hears it as it goes,
 // OnCommit when the button is let go, and OnDragEnd as any drag ends.
-// Escape puts the value from before the drag back. A click that does
+// Escape puts the value from before the drag back. Escape also takes
+// back a number typed, where a Clearable field clears, and a field left
+// empty goes back to the value it had. Left or Enter pressed with its text unchanged, the field keeps
+// its value as it is, even one with more places than it writes. A click that does
 // not move puts the caret in to type, and from then on presses select
 // text, until the field is left. Over the field the pointer is an up and down arrow while a
 // drag would change the value. While pressed, the field's edge turns the
@@ -106,6 +109,9 @@ type NumberField struct {
 	DragRate float64
 
 	value float64
+	// kept is the value as last settled, by the program, a step, a drag
+	// or the field left: what Escape and an emptied field go back to.
+	kept float64
 	// typing says a click put the caret in, or keys were typed, since
 	// the field took the keyboard: presses then select text rather than
 	// drag.
@@ -185,7 +191,7 @@ const (
 
 // NewNumberField returns a field holding lo, bounded by lo and hi.
 func NewNumberField(lo, hi float64) *NumberField {
-	n := &NumberField{TextField: NewTextField(), Min: lo, Max: hi, value: lo, pressed: anim.NewFloat(0)}
+	n := &NumberField{TextField: NewTextField(), Min: lo, Max: hi, value: lo, kept: lo, pressed: anim.NewFloat(0)}
 	n.Align = text.AlignEnd
 	n.TextField.pressed = n.pressed
 	// Every click on a stepper steps, the quick second of a double click too, as a button counts them.
@@ -225,6 +231,7 @@ func (n *NumberField) Dragging() bool { return n.drag.moving }
 // sends no intent. u may be nil, as before the field is laid out.
 func (n *NumberField) SetValue(v float64, u *gunim.UI) {
 	n.value = n.clamp(v)
+	n.kept = n.value
 	n.SetText(n.format(n.value), u)
 }
 
@@ -243,6 +250,9 @@ func (n *NumberField) format(v float64) string {
 	s := strconv.FormatFloat(v, 'f', n.Decimals, 64)
 	if n.TrimZeros && strings.Contains(s, ".") {
 		s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+		if s == "-0" {
+			s = "0"
+		}
 	}
 	return s
 }
@@ -274,13 +284,37 @@ func (n *NumberField) nudge(delta float64, u *gunim.UI) {
 }
 
 // settle holds the value to the bounds and rewrites the text, which is
-// what leaving the field or pressing Enter does.
+// what leaving the field or pressing Enter does. A field whose text is
+// still the settled value's keeps that value as it is, more places than
+// it writes included, and an emptied field goes back to it.
 func (n *NumberField) settle(u *gunim.UI) {
+	if n.Text() == n.format(n.kept) && n.value == n.kept {
+		return
+	}
 	v, ok := parseNumber(n.Text())
 	if !ok {
-		v = n.value
+		n.restore(u)
+		return
 	}
 	n.commit(v, u)
+}
+
+// takesBack reports whether Escape takes back what was typed: whether
+// the text was changed from the settled value's. A Clearable field
+// leaves Escape to clear it.
+func (n *NumberField) takesBack() bool {
+	return !n.Clearable && (n.Text() != n.format(n.kept) || n.value != n.kept)
+}
+
+// restore puts the settled value back, as Escape does to what was
+// typed. OnChange hears it where it heard another value on the way.
+func (n *NumberField) restore(u *gunim.UI) {
+	changed := n.value != n.kept
+	n.value = n.kept
+	n.SetText(n.format(n.kept), u)
+	if changed && n.OnChange != nil {
+		send(u, n, n.OnChange(n.kept, u))
+	}
 }
 
 // snap returns v held to a whole number of steps from Min, and to the
@@ -321,7 +355,7 @@ func (n *NumberField) commit(v float64, u *gunim.UI) {
 	}
 	v = n.clamp(v)
 	changed := v != n.value
-	n.value = v
+	n.value, n.kept = v, v
 	n.SetText(n.format(v), u)
 	if !changed {
 		return
@@ -370,6 +404,14 @@ func (n *NumberField) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		case input.KeyPageDown:
 			n.nudge(-10*n.step(), u)
+			return true
+		case input.KeyEscape:
+			// Escape takes back what was typed. A Clearable field
+			// clears instead, as a text field does.
+			if !n.takesBack() {
+				break
+			}
+			n.restore(u)
 			return true
 		case input.KeyEnter:
 			n.settle(u)
@@ -474,9 +516,10 @@ func (n *NumberField) handleSteps(e input.Event, u *gunim.UI) bool {
 	return false
 }
 
-// TakesEscape implements [gunim.EscapeTaker]: while Escape calls a drag off, or clears the text.
+// TakesEscape implements [gunim.EscapeTaker]: while Escape calls a drag off, takes back what was typed, or clears the
+// text.
 func (n *NumberField) TakesEscape(u *gunim.UI) bool {
-	return n.drag.moving || n.TextField.TakesEscape(u)
+	return n.drag.moving || n.takesBack() || n.TextField.TakesEscape(u)
 }
 
 // handleDrag takes the presses and moves of a drag, and reports whether

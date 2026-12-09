@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -174,7 +175,7 @@ func TestNumberFieldWritesDecimalsAndASuffix(t *testing.T) {
 func TestNumberFieldTrimsZerosAtTheEnd(t *testing.T) {
 	n := NewNumberField(0, 100)
 	n.Decimals, n.TrimZeros, n.Suffix = 2, true, " px"
-	for v, want := range map[float64]string{15: "15", 15.5: "15.5", 15.25: "15.25", 0: "0", 10: "10", 15.126: "15.13"} {
+	for v, want := range map[float64]string{15: "15", 15.5: "15.5", 15.25: "15.25", 0: "0", 10: "10", 15.126: "15.13", -0.004: "0"} {
 		n.SetValue(v, nil)
 		if n.Text() != want {
 			t.Errorf("%v reads %q, want %q", v, n.Text(), want)
@@ -183,6 +184,67 @@ func TestNumberFieldTrimsZerosAtTheEnd(t *testing.T) {
 	n.SetValue(16, nil)
 	if v := n.Access().Value; v != "16 px" {
 		t.Fatalf("a screen reader hears %q", v)
+	}
+}
+
+// A field left, or Enter pressed on it, with its text unchanged keeps its value, even one with more places than it
+// writes, and tells no one.
+func TestNumberFieldLeftUnchangedKeepsItsValue(t *testing.T) {
+	n := NewNumberField(8, 32)
+	n.SetValue(14.984375, nil)
+	var heard []float64
+	n.OnChange = func(v float64, u *gunim.UI) gunim.Intent { heard = append(heard, v); return nil }
+	w, run := numberStage(t, n)
+	if n.Text() != "15" {
+		t.Fatalf("the field writes %q", n.Text())
+	}
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	run(1)
+	if err := w.Client().Focus(""); err != nil {
+		t.Fatal(err)
+	}
+	run(1)
+	if n.Value() != 14.984375 || len(heard) != 0 {
+		t.Fatalf("Enter and leaving gave %v and told OnChange %v", n.Value(), heard)
+	}
+}
+
+// Escape takes back what was typed, and a field emptied and left goes back to the value it had. OnChange hears the
+// value it goes back to, since it heard what was typed on the way.
+func TestNumberFieldEscapeAndAnEmptyFieldGoBack(t *testing.T) {
+	for name, back := range map[string]func(w *gunim.Window){
+		"escape": func(w *gunim.Window) { w.Input(input.KeyPress{Key: input.KeyEscape}) },
+		"empty": func(w *gunim.Window) {
+			w.Input(input.KeyPress{Key: input.KeyBackspace})
+			if err := w.Client().Focus(""); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := NewNumberField(8, 32)
+			n.SetValue(14.984375, nil)
+			var heard []float64
+			n.OnChange = func(v float64, u *gunim.UI) gunim.Intent { heard = append(heard, v); return nil }
+			w, run := numberStage(t, n)
+			for range 2 {
+				w.Input(input.KeyPress{Key: input.KeyBackspace})
+			}
+			w.Input(input.TextInput{Text: "1"})
+			run(1)
+			if n.Value() != 1 {
+				t.Fatalf("typing 1 gave %v", n.Value())
+			}
+			back(w)
+			run(1)
+			if n.Value() != 14.984375 || n.Text() != "15" {
+				t.Fatalf("the field went back to %v, %q", n.Value(), n.Text())
+			}
+			// Clearing "15" a letter at a time reads 1 on the way, and typing 1 again sends 1 again.
+			if want := []float64{1, 1, 14.984375}; !slices.Equal(heard, want) {
+				t.Fatalf("OnChange heard %v, want %v", heard, want)
+			}
+		})
 	}
 }
 

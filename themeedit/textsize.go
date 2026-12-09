@@ -10,13 +10,13 @@ import (
 // shapes its text at times its [theme.TextScale]. The theme stores the
 // size as that scale, so every size of text grows with it in step,
 // and the size the theme shapes text at stays as it is. The field
-// moves by half pixels from 10 to 22, and a size typed in half pixels
+// moves by half pixels from 8 to 32, and a size typed in half pixels
 // draws at exactly that. A program copies it to give it a Detail or a
 // range of its own.
 var TextSizeField = Field{
 	Key: theme.TextScale.Key(), Label: "Text size",
 	Detail: "How large the words are. Every size of text grows with it.",
-	Min:    10, Max: 22, Step: 0.5, Unit: "px",
+	Min:    8, Max: 32, Step: 0.5, Unit: "px",
 	Show: textPixels, Store: textScaleFor,
 }
 
