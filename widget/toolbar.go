@@ -29,6 +29,10 @@ var (
 	// they are [Ink] 8% and 12% of the way from [ToolbarFill].
 	ToolbarButtonHover = theme.Color("toolbar.button.hover", color.NRGBA{R: 0x37, G: 0x3c, B: 0x48, A: 0xff})
 	ToolbarButtonPress = theme.Color("toolbar.button.press", color.NRGBA{R: 0x3e, G: 0x43, B: 0x4f, A: 0xff})
+	// ToolbarActiveEdge rings a toolbar's button with Active set, inside its edge, [ButtonEdgeWidth] wide. It is
+	// clear, so the button lights by its fill and its accent ink, unless a theme sets it, as a contrast theme does
+	// in its highlight, where the ink is the window text.
+	ToolbarActiveEdge = theme.Color("toolbar.active.edge", color.NRGBA{})
 )
 
 // toolbarShadows is the shadows a toolbar casts where the theme leaves [ToolbarShadows], in shadow.

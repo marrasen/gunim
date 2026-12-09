@@ -150,8 +150,9 @@ func (r GridRow) Text() string {
 // context menu around the grid.
 //
 // The row under the pointer lights. A selected row sits on the
-// selection's fill, [RowSelect], which turns a quiet grey,
-// [RowSelectIdle], while the grid is without the keyboard. While the grid
+// selection's fill, [RowSelect], with the row mark, [RowMark], at its
+// left. The fill turns a quiet grey, [RowSelectIdle], while the grid is
+// without the keyboard. While the grid
 // has the keyboard by Tab, or since Ctrl moved it, a ring inside the row
 // the keyboard is on shows where it is, and glides from row to row. The
 // titles take the header tokens Table takes, as [TableHeaderHeight].
@@ -1175,7 +1176,10 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 		p.RRect(band, 0, paint.Solid(row.Tint.Get(th)))
 	}
 	if selected {
-		p.RRect(RowBand(bodyW, y, g.rowH, th), RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
+		band := RowBand(bodyW, y, g.rowH, th)
+		p.RRect(band, RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
+		paintSelectEdge(p, band, RowRadius.Get(th), 1, th)
+		paintRowMark(p, band, 1, th)
 	}
 	if row.Rule {
 		p.RRect(geom.Rc(0, y, bodyW, 1), 0, paint.Solid(GridRule.Get(th)))
@@ -2227,6 +2231,8 @@ func (g *DataGrid) paintGlide(p *paint.Painter, th *theme.Live, bodyW float32) {
 	end := g.rowY(g.glideTo[1]-1) + g.rowH + float32((g.glideAt[1]-float64(g.glideTo[1]))*float64(g.rowH))
 	band := RowBand(bodyW, top, max(0, end-top), th)
 	p.RRect(band, RowRadius.Get(th), paint.Solid(selectInk(g.focusIn.at(), th)))
+	paintSelectEdge(p, band, RowRadius.Get(th), 1, th)
+	paintRowMark(p, band, 1, th)
 }
 
 // pick changes the selection for a click on row i, with Multi.

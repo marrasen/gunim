@@ -300,6 +300,8 @@ func (l *List) paintLifted(p *paint.Painter, f gunim.Frame, _ geom.Size, kid gun
 	p.DrawRRect(op)
 	if on := r.onValue(); on > 0.001 {
 		p.RRect(box, radius, paint.Solid(paint.Faded(l.selectInk(th), on)))
+		paintSelectEdge(p, box, radius, on, th)
+		paintRowMark(p, box, on, th)
 	}
 	kid.Paint(p)
 }

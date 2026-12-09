@@ -69,6 +69,9 @@ type contrastGroups struct {
 	hovers []theme.Token[color.NRGBA]
 	// marks are lines, edges and marks in the highlight, with nothing drawn on them.
 	marks []theme.Token[color.NRGBA]
+	// inverse are fills of the highlight text that stand on a fill of the highlight, each with the ink drawn on
+	// them, which takes the highlight: a chip lit on a menu's lit row.
+	inverse []contrastPair
 	// entries are the rest.
 	entries []theme.Entry
 }
@@ -163,7 +166,10 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
 		hovers: []theme.Token[color.NRGBA]{RowHover, RowPress, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo, ButtonActiveEdge},
+			GridRule, BandEdge, TileCursor, RowCursor, RowMarkInk, GridMark, ColorPickerKnobHalo, ButtonActiveEdge,
+			// A tint of the highlight is too faint to show a chosen row or an active toolbar button on its own.
+			RowSelectEdge, ToolbarActiveEdge},
+		inverse: []contrastPair{{PaletteChipFill, PaletteChipInk}},
 		entries: entries,
 	}
 }
@@ -171,7 +177,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 // Contrast gives every colour of package widget's tokens one of a contrast theme's colours. Text and lines take the
 // window text, and grounds the window. A fill of the highlight that holds text, as a menu's hot row, takes the
 // highlight, with the highlight text on it. Hover, selection and cursor tints take a tint of the highlight, under
-// the window text. Shadows go, and status shows in its icon and words.
+// the window text, with a line round a chosen row in the highlight. A chip lit on a row of the highlight turns it
+// round: the highlight text, with the highlight on it. Shadows go, and status shows in its icon and words.
 func Contrast(c gunim.ContrastColors) []theme.Entry {
 	g := contrastSorted(c)
 	out := g.entries
@@ -186,6 +193,9 @@ func Contrast(c gunim.ContrastColors) []theme.Entry {
 	}
 	for _, t := range g.marks {
 		out = append(out, theme.Set(t, c.Highlight))
+	}
+	for _, p := range g.inverse {
+		out = append(out, theme.Set(p.fill, c.HighlightText), theme.Set(p.ink, c.Highlight))
 	}
 	return out
 }
