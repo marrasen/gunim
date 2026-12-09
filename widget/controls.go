@@ -1117,13 +1117,22 @@ func FocusRing(p *paint.Painter, r geom.Rect, radius, t float32, th *theme.Live)
 }
 
 // FocusRings counts the focus rings in ops that [FocusRing] drew in full in th, for a test that checks one control
-// at a time shows it has the keyboard. A ring still fading in or out is left out.
+// at a time shows it has the keyboard. A ring still fading in or out is left out. With th nil, a ring in any colour
+// counts where the theme's accent is opaque, as the built-in themes' are.
 func FocusRings(ops []paint.Op, th *theme.Live) int {
 	ring := Accent.Get(th)
 	ring.A = uint8(float32(ring.A) * 0.56)
+	if th == nil {
+		opaque := float32(0xff)
+		ring.A = uint8(opaque * 0.56)
+	}
 	n := 0
 	for _, op := range ops {
-		if r, ok := op.(*paint.RRectOp); ok && r.Stroke.Width == 2 && r.Stroke.Color == ring && r.Fill == (paint.Fill{}) {
+		r, ok := op.(*paint.RRectOp)
+		if !ok || r.Stroke.Width != 2 || r.Fill != (paint.Fill{}) {
+			continue
+		}
+		if c := r.Stroke.Color; c == ring || th == nil && c.A == ring.A {
 			n++
 		}
 	}

@@ -20,6 +20,9 @@ func TestFocusRingsCountsTheRingsDrawnInFull(t *testing.T) {
 		if n := FocusRings(p.Ops(), live); n != 1 {
 			t.Errorf("in the %s theme FocusRings counts %d rings, want 1", th.Name, n)
 		}
+		if n := FocusRings(p.Ops(), nil); n != 1 {
+			t.Errorf("in the %s theme FocusRings with no theme counts %d rings, want 1", th.Name, n)
+		}
 	}
 }
 
@@ -34,5 +37,8 @@ func TestFocusRingsFindsTheRingOfTheButtonTabbedTo(t *testing.T) {
 	run(60)
 	if n := FocusRings(w.Offscreen().Ops(), theme.NewLive(Dark())); n != 1 {
 		t.Fatalf("after Tab the window draws %d focus rings, want 1", n)
+	}
+	if n := FocusRings(w.Offscreen().Ops(), nil); n != 1 {
+		t.Fatalf("after Tab the window draws %d focus rings by no theme, want 1", n)
 	}
 }
