@@ -401,8 +401,12 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	edge = anim.Mix(anim.ColorCodec, edge, Accent.Get(th), open)
 	switch {
 	case flat:
-		// The open look keeps its accent line; the plain edge stays off, and on, the button lights by its fill alone.
+		// The open look keeps its accent line; the plain edge stays off, and on, the button lights by its fill and
+		// ink, with [ToolbarActiveEdge] where a theme sets it.
 		edge = paint.Faded(Accent.Get(th), open)
+		if on := ToolbarActiveEdge.Get(th); on.A > 0 && tinted > 0 {
+			edge = anim.Mix(anim.ColorCodec, paint.Faded(on, tinted), edge, open)
+		}
 	case ghost:
 		edge = paint.Faded(edge, clamp01(max(lit, open, tinted)))
 	}

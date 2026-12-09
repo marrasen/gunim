@@ -16,8 +16,8 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// Tree tokens. The cursor's pill takes the row tokens: [RowSelect], [RowSelectIdle], [RowCursor], [RowInset] and
-// [RowRadius].
+// Tree tokens. The cursor's pill takes the row tokens: [RowSelect], [RowSelectIdle], [RowCursor], [RowMark],
+// [RowInset] and [RowRadius].
 var (
 	TreeRowHeight = theme.TextRow("tree.row", 26)
 	// TreeIndent is how far each level sits in from the one above it.
@@ -64,7 +64,7 @@ type TreeItem struct {
 // The application keeps the hierarchy and gives the tree the rows of the open branches, in order, with SetKeys. Rows
 // that arrive grow into place and rows that go collapse, so a branch opens and shuts with motion, and its chevron
 // turns as it does. The row under the pointer lights. The cursor's row sits on the selection's pill, which slides
-// to it, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
+// to it, with the row mark at its left, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
 // ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
 // shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
 // A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
@@ -74,9 +74,6 @@ type Tree struct {
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
-	// Bar draws an accent bar at the left of the cursor's pill, growing from its middle, as a sidebar marks its page,
-	// [NavMark] tall and [NavMarkWidth] wide.
-	Bar bool
 	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
 	// and out. Nil shows nothing.
 	Empty gunim.Node
@@ -445,12 +442,8 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if t.pill.Shown() > 0.01 {
 		func() {
 			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
-			bar := float32(0)
-			if t.Bar {
-				// An accent bar that grows from the middle of the pill's left side, as a sidebar's mark
-				bar = 1
-			}
-			t.pill.Paint(p, box.W, -t.list.Offset(), RowLook{Select: 1, Focus: t.focus.at(), Cursor: t.ring.at(), Bar: bar}, th)
+			// The selection carries the row mark at the pill's left, as a sidebar marks its page.
+			t.pill.Paint(p, box.W, -t.list.Offset(), RowLook{Select: 1, Focus: t.focus.at(), Cursor: t.ring.at()}, th)
 		}()
 	}
 	for k := range kids.All {

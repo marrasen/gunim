@@ -231,12 +231,12 @@ func TestADataGridsSelectionRunsTheWholeWidthWhileNoScrollBarShows(t *testing.T)
 		if !ok || r.Size().W != c.want {
 			t.Fatalf("%d rows: row %d is %v wide, want %v", c.rows, g.Selected(), r.Size().W, c.want)
 		}
-		// The selection's band stands RowInset in from the edge the rows end at.
+		// The selection's band stands RowInset in from the edge the rows end at. Its mark, a few pixels wide, is apart.
 		band := false
 		for _, op := range rrects(w.Offscreen().Ops()) {
 			b := geom.Rect{Min: op.Transform.Apply(op.Rect.Min), Max: op.Transform.Apply(op.Rect.Max)}
 			if op.Fill.Solid.A > 0 && b.Min.Y >= r.Min.Y-0.5 && b.Max.Y <= r.Max.Y+0.5 && b.Size().H > r.Size().H/2 &&
-				b.Min.X == RowInset.Default() {
+				b.Min.X == RowInset.Default() && b.Size().W > 2*RowMarkWidth.Default() {
 				band = true
 				if want := c.want - RowInset.Default(); b.Max.X < want-0.5 || b.Max.X > want+0.5 {
 					t.Errorf("%d rows: the selection ends at %v, want %v", c.rows, b.Max.X, want)

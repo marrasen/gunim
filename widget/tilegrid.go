@@ -1346,6 +1346,7 @@ func (c *tileCell) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	}
 	if sel > 0.01 {
 		p.RRect(r, radius, paint.Solid(paint.Faded(setOr(TileSelected, th, rowSelectInk(th)), sel)))
+		paintSelectEdge(p, r, radius, sel, th)
 	}
 	kids.At(0).Paint(p)
 	if sel > 0.01 {

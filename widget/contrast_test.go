@@ -44,6 +44,9 @@ func TestEverySolidHighlightFillCarriesTheHighlightText(t *testing.T) {
 	for _, m := range g.marks {
 		marks[m.Key()] = true
 	}
+	for _, p := range g.inverse {
+		marks[p.ink.Key()] = true
+	}
 	th := contrastThemes()["Night sky"]
 	for key, def := range theme.Declared() {
 		if _, ok := def.(color.NRGBA); !ok {

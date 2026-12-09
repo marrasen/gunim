@@ -25,6 +25,19 @@ var (
 	// RowCursor is the ring inside the row the keys are on. Through [RowInk], unset, it is the focus ring's ink,
 	// [FocusInk].
 	RowCursor = theme.Color("row.cursor", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// RowMark is the accent mark at the left of a chosen row: RowMark tall, held to the row's height, and RowMarkWidth
+	// wide, in RowMarkInk, or [Accent] where a theme leaves that unset. It grows from the middle of the row's left side
+	// as the row is chosen. The row's fill is quiet, so the mark is what shows which row is chosen, at 3:1 or more
+	// against the ground. A view of rows, a menu's lit row and a palette's draw it. A RowMarkWidth of 0 leaves it out,
+	// for an app whose rows show their state another way, such as their own ink.
+	RowMark      = theme.Length("row.mark", 16)
+	RowMarkWidth = theme.Length("row.mark.width", 3)
+	RowMarkInk   = theme.Color("row.mark.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// RowSelectEdge is a line round a selected row, inside its band, RowSelectEdgeWidth wide. It is clear, and so left
+	// out, unless a theme sets it, as a contrast theme does in its highlight, where the row's tint of the highlight is
+	// too faint to show the row on its own.
+	RowSelectEdge      = theme.Color("row.select.edge", color.NRGBA{})
+	RowSelectEdgeWidth = theme.Length("row.select.edge.width", 1)
 	// RowInset is how far a row's band stands in from the view's sides, and RowRadius rounds the band.
 	RowInset  = theme.Length("row.inset", 4)
 	RowRadius = theme.Length("row.radius", 6)

@@ -1110,7 +1110,10 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 		if rest && !m.hotY.Active() {
 			unstill = p.Still()
 		}
-		p.RRect(geom.Rc(card.Min.X+inset, hotY, card.Size().W-2*inset, m.row), max(0, radius-inset), paint.Solid(c))
+		hot := geom.Rc(card.Min.X+inset, hotY, card.Size().W-2*inset, m.row)
+		p.RRect(hot, max(0, radius-inset), paint.Solid(c))
+		// The row mark shows the lit row at 3:1 or more, where the quiet fill alone may not.
+		paintRowMark(p, hot, hotOn, th)
 		unstill()
 	}
 	hotInk := inkOr(MenuHotInk, th)

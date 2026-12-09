@@ -246,7 +246,8 @@ page := widget.NewOverlay(screen).Add(menu, widget.AtTopRight, geom.Pt(-28, 96))
 ```
 
 **States look alike.** Hover lightens the fill through the hover spring. Press squashes through its spring. A
-toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. A button that
+toolbar's buttons light by their fill alone, with no edge, and the fill deepens as they are pressed. A toolbar's
+button that is on shows its accent ink too, and a contrast theme rings it (`toolbar.active.edge`). A button that
 shows an icon alone with no fill at rest rests in the quieter `button.icon.ink`, and its icon brightens to
 `button.icon.hover` under the pointer. A danger one rests in danger's red (`button.danger.icon`), and under the
 pointer fills with `button.danger.hover` and turns its icon to `button.strong.ink`. A button that is on (`Active`) takes
@@ -264,7 +265,10 @@ field takes the keyboard, its placeholder slides `field.placeholder.gap` clear o
 **Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
 pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
 and rounded by `row.radius`, filled with `row.select` while the view has the keyboard and `row.select.idle`, a quiet
-grey, without it. The row the keys are on shows a ring inside its band, `FocusWidth` wide in `row.cursor`, while the
+grey, without it. Both fills are quiet, so a selected row also carries the row mark: an accent bar at the middle of
+the band's left side, `row.mark` tall and `row.mark.width` wide in `row.mark.ink`, which grows in with the selection.
+A menu's and a palette's lit rows carry it too. A contrast theme also rings a selected row in its highlight
+(`row.select.edge`). The row the keys are on shows a ring inside its band, `FocusWidth` wide in `row.cursor`, while the
 view has the keyboard by Tab. That ring is the view's one focus mark: `GroupRing` shows only for a view with
 no cursor row, as an empty one. A colour a theme leaves unset comes from its `Ink`, `Accent` and focus ink, so a theme
 that sets only its base colours gets rows that match it.
@@ -274,7 +278,7 @@ row look with the same code the views use. `widget.RowBand(w, top, h, th)` is a 
 sides. `widget.PaintRow(p, band, look, th)` draws the row's states in it, each from 0 to 1 in a `RowLook`, so the app
 glides them on its own springs: `Hover`, `Press` (a deeper hover in `row.press` while the pointer holds a row that acts
 as it is let go, as a `Tree`'s row does), `Select` with `Focus` (the fill glides from `row.select.idle` to
-`row.select`), `Cursor` (the ring) and `Bar` (the accent mark at the band's left, `nav.mark` tall). `HoverFill` and
+`row.select`, with the row mark), `Cursor` (the ring) and `Bar` (the row mark alone, with no fill). `HoverFill` and
 `SelectFill` take a token that wins where a theme sets it, as `Tree` takes `tree.hover` and `Table` `table.mark`. Each
 state that shows is one quad. A band that glides to the row picked is a `widget.RowGlide`: the view calls `Pick(key,
 top, h, th)` from its `Layout` on every frame, and from its input handler as a key or a click picks a row, so the
@@ -283,7 +287,14 @@ look, th)` under its rows. A new key glides the band from where it is drawn; the
 once as the row moves. Add the glide to the view's group. `Tree` draws its pill so, and `internal/gallery` shows a list
 of the app's own rows built this way. `widget.RowInk` gives the row colours alone.
 A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
-and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, and `Tree` draws one with `Bar`.
+and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, in `nav.mark` and `nav.mark.width`.
+
+**A chosen state shows at 3:1.** A state that tells which item is chosen, current, lit or checked shows at 3:1 or
+more against what is round it (WCAG 2.2, 1.4.11), in Dark, Light and the contrast theme. A quiet fill may sit under
+that, as the row tokens do, when the state carries a second cue that reaches 3:1: a mark, a ring, a line, a check
+mark, a heavier face or an ink in a colour. The contrast theme shows each state more strongly than the theme under it.
+`TestEveryChosenStateShowsAtThreeToOne` checks every stock state, listed in `chosenStates` in `widget/chosen_test.go`.
+A new widget with a chosen state adds an entry there.
 
 **Crisp at rest.** The engine draws each node at rest on the whole device pixel nearest where layout put it. It puts
 the straight edges of the rounded rectangles the node paints on whole device pixels too, as a browser snaps a box; a
@@ -544,7 +555,8 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
 3. State has a getter and a setter taking `u`; the setter animates once laid out, jumps before, and takes nil. Add the
    setter to `TestEverySetterTakesANilUI` (`widget/nilui_test.go`, or `calendar/nilui_test.go`).
 4. An interactive widget embeds `Control`, uses `Clicker` for clicks, and works from the keyboard.
-5. Every look is a token, with a light value in `Light()`; text and icons use `Foreground` tokens.
+5. Every look is a token, with a light value in `Light()`; text and icons use `Foreground` tokens. A chosen state
+   shows at 3:1 or carries a second cue: add it to `chosenStates` in `widget/chosen_test.go`.
 6. Springs come from `Quick`, `Settle` or `Bounce`; the first layout jumps; `Step` rests when nothing moves.
 7. Paint stays inside the box; text is cut to fit; popups implement `PopupFitter`; long content scrolls.
 8. A collection does work only for what shows, with a benchmark at 100 000 items.

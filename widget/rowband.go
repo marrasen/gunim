@@ -26,6 +26,8 @@ func RowInk(t theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 		return rowIdleInk(th)
 	case RowCursor.Key():
 		return rowCursorInk(th)
+	case RowMarkInk.Key():
+		return rowMarkInk(th)
 	}
 	return t.Get(th)
 }
@@ -50,16 +52,17 @@ type RowLook struct {
 	Select, Focus float32
 	// Cursor is the ring inside the band of the row the keys are on, [FocusWidth] wide in [RowCursor].
 	Cursor float32
-	// Bar is the accent mark that grows from the middle of the band's left side, [NavMark] tall and [NavMarkWidth]
-	// wide, as a sidebar marks its chosen row.
+	// Bar is the accent mark that grows from the middle of the band's left side, [RowMark] tall and [RowMarkWidth]
+	// wide, as a sidebar marks its chosen row. A selected row draws it at the strength of its selection, so Bar is
+	// for a row marked with no fill under it.
 	Bar float32
 	// HoverFill and SelectFill take the place of the hover's and the selection's fills where a theme sets them, as a
 	// Tree's rows take [TreeHover] and a Table's marked rows [TableMark]. Left zero, the row tokens fill.
 	HoverFill, SelectFill theme.Token[color.NRGBA]
 }
 
-// PaintRow draws a row's states in band, as List, Table and Tree draw theirs: the hover and the press, the selection,
-// the cursor's ring and the bar, in that order, each faded by its strength in l and rounded by [RowRadius]. The
+// PaintRow draws a row's states in band, as List, Table and Tree draw theirs: the hover and the press, the selection
+// with its edge where a theme draws one, the cursor's ring and the mark, in that order, each faded by its strength in l and rounded by [RowRadius]. The
 // colours are those [RowInk] gives, so an app's own rows, which hold widgets of their own, look as gunim's rows do in
 // every theme.
 // [RowBand] makes the band. Draw the row's parts over it. A row whose springs only fade its states draws it under
@@ -79,17 +82,38 @@ func PaintRow(p *paint.Painter, band geom.Rect, l RowLook, th *theme.Live) {
 	}
 	if v := min(l.Select, 1); v > 0.01 {
 		p.RRect(band, radius, paint.Solid(paint.Faded(l.SelectFill.GetOr(th, selectInk(l.Focus, th)), v)))
+		paintSelectEdge(p, band, radius, v, th)
 	}
 	paintRowCursor(p, band, radius, l.Cursor, th)
-	if v := min(l.Bar, 1); v > 0.01 {
-		w := NavMarkWidth.Get(th)
-		if w <= 0 {
-			return
-		}
-		h := band.Size().H
-		edge := min(NavMark.Get(th), h) * v
-		p.RRect(geom.Rc(band.Min.X, band.Min.Y+h/2-edge/2, w, edge), w/2, paint.Solid(paint.Faded(Accent.Get(th), v)))
+	paintRowMark(p, band, max(l.Bar, l.Select), th)
+}
+
+// paintSelectEdge draws the line round a selected row's band, [RowSelectEdge], at strength t from 0 to 1, where a
+// theme sets it.
+func paintSelectEdge(p *paint.Painter, band geom.Rect, radius, t float32, th *theme.Live) {
+	c := paint.Faded(RowSelectEdge.Get(th), min(t, 1))
+	w := RowSelectEdgeWidth.Get(th)
+	if t <= 0.01 || c.A == 0 || w <= 0 || band.Size().H < w || band.Size().W < w {
+		return
 	}
+	p.RRectStroke(band.Inset(geom.Uniform(w/2)), max(radius-w/2, 0), paint.Fill{}, paint.Stroke{Width: w, Color: c})
+}
+
+// paintRowMark draws the accent mark at the middle of band's left side at strength t, from 0 to 1: [RowMark] tall,
+// held to the band's height, and [RowMarkWidth] wide, in [RowMarkInk]. It grows from the middle and fades in as t
+// rises.
+func paintRowMark(p *paint.Painter, band geom.Rect, t float32, th *theme.Live) {
+	t = min(t, 1)
+	w := RowMarkWidth.Get(th)
+	if t <= 0.01 || w <= 0 || band.Size().W < w {
+		return
+	}
+	h := band.Size().H
+	edge := min(RowMark.Get(th), h) * t
+	if edge <= 0 {
+		return
+	}
+	p.RRect(geom.Rc(band.Min.X, band.Min.Y+h/2-edge/2, w, edge), w/2, paint.Solid(paint.Faded(rowMarkInk(th), t)))
 }
 
 // selectInk is the selection's fill at focus from 0, the view without the keyboard, to 1, with it.

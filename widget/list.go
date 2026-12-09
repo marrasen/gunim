@@ -37,9 +37,10 @@ type Key string
 //
 // A list that takes clicks lights the row under the pointer with
 // [RowHover]. The row picked, from SetSelected, sits on a fill of
-// [ListSelected], or [RowSelect] where a theme leaves it unset, that
-// glides from row to row. With Multi the list picks rows itself, and
-// shows each run of rows picked next to each other as one band. A row
+// [ListSelected], or [RowSelect] where a theme leaves it unset, with
+// the row mark, [RowMark], at its left, and both glide from row to row. With Multi the list picks rows itself, and
+// shows each run of rows picked next to each other as one band, with a
+// mark at the left of each row in it. A row
 // whose node is a [RowStater] learns whether it is picked, under the
 // pointer and under the keys' cursor, to light its own text and icon.
 //
@@ -619,6 +620,8 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			still = p.Still()
 		}
 		p.RRect(l.sel.Value(), RowRadius.Get(th), paint.Solid(c))
+		paintSelectEdge(p, l.sel.Value(), RowRadius.Get(th), t, th)
+		paintRowMark(p, l.sel.Value(), t, th)
 		still()
 	}
 	var lifted gunim.Child
@@ -744,6 +747,21 @@ func (l *List) paintRuns(p *paint.Painter, box geom.Size, th *theme.Live) {
 		p.RRect(rect, radius, paint.Solid(paint.Faded(ink, t)))
 		end()
 		above, bottom = true, rect.Max.Y
+	}
+	// Each row picked carries the row mark, so a run shows how many rows it holds.
+	for _, k := range l.order {
+		r, ok := l.picks(k)
+		if !ok {
+			continue
+		}
+		rect, still := listRowRect(r, box.W)
+		end := func() {}
+		if still {
+			end = p.Still()
+		}
+		paintSelectEdge(p, rect, radius, r.onValue(), th)
+		paintRowMark(p, rect, r.onValue(), th)
+		end()
 	}
 }
 

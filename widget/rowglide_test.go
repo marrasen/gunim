@@ -48,15 +48,21 @@ func TestPaintRowDrawsTheRowTokens(t *testing.T) {
 			t.Fatalf("%s: the cursor's ring is %v, %v wide, want RowCursor's ink FocusWidth wide", c.name,
 				ring.Stroke.Color, ring.Stroke.Width)
 		}
-		if bar.Fill.Solid != Accent.Get(th) || bar.Rect.Size() != geom.Sz(NavMarkWidth.Get(th), NavMark.Get(th)) ||
+		if bar.Fill.Solid != Accent.Get(th) || bar.Rect.Size() != geom.Sz(RowMarkWidth.Get(th), RowMark.Get(th)) ||
 			bar.Rect.Min.X != band.Min.X || bar.Rect.Min.Y+bar.Rect.Size().H/2 != band.Min.Y+band.Size().H/2 {
-			t.Fatalf("%s: the bar is %v at %v, want the accent NavMark tall at the middle of the band's left side",
+			t.Fatalf("%s: the bar is %v at %v, want the accent RowMark tall at the middle of the band's left side",
 				c.name, bar.Fill.Solid, bar.Rect)
 		}
-		// Without the keyboard the selection is the quiet grey, and each state fades by its strength.
+		// Without the keyboard the selection is the quiet grey, and each state fades by its strength. The selection
+		// carries the mark, which grows from the middle as it fades in.
 		ops = rrects(paintRowOps(band, RowLook{Select: 0.5}, th))
-		if want := paint.Faded(RowInk(RowSelectIdle, th), 0.5); len(ops) != 1 || ops[0].Fill.Solid != want {
-			t.Fatalf("%s: half selected without the keyboard drew %v, want %v", c.name, ops, want)
+		if want := paint.Faded(RowInk(RowSelectIdle, th), 0.5); len(ops) != 2 || ops[0].Fill.Solid != want {
+			t.Fatalf("%s: half selected without the keyboard drew %v, want %v and the mark", c.name, ops, want)
+		}
+		if mark := ops[1]; mark.Fill.Solid != paint.Faded(RowInk(RowMarkInk, th), 0.5) ||
+			mark.Rect.Size() != geom.Sz(RowMarkWidth.Get(th), RowMark.Get(th)/2) {
+			t.Fatalf("%s: half selected, the mark is %v in %v, want the mark's ink at half, half as tall", c.name,
+				mark.Fill.Solid, mark.Rect)
 		}
 	}
 }
@@ -67,7 +73,7 @@ func TestPaintRowTakesAFillOfItsOwn(t *testing.T) {
 	own := color.NRGBA{R: 0x40, G: 0x80, B: 0x40, A: 0xff}
 	look := RowLook{Hover: 1, Select: 1, HoverFill: TreeHover, SelectFill: TableMark}
 	ops := rrects(paintRowOps(geom.Rc(0, 0, 100, 20), look, theme.NewLive(Dark().With(theme.Set(TableMark, own)))))
-	if len(ops) != 2 || ops[0].Fill.Solid != RowInk(RowHover, theme.NewLive(Dark())) || ops[1].Fill.Solid != own {
+	if len(ops) != 3 || ops[0].Fill.Solid != RowInk(RowHover, theme.NewLive(Dark())) || ops[1].Fill.Solid != own {
 		t.Fatalf("the fills are %v, want the row's hover and the theme's own selection %v", ops, own)
 	}
 }
@@ -167,8 +173,8 @@ func TestARowGlideDroppedFirstFadesIn(t *testing.T) {
 	var p paint.Painter
 	g.Paint(&p, 200, -10, RowLook{Select: 1, Focus: 1}, th)
 	ops := rrects(p.Ops())
-	if len(ops) != 1 || ops[0].Rect != RowBand(200, 0, 28, th) {
-		t.Fatalf("the band drew %v, want one fill at its row, moved up by the scroll", ops)
+	if len(ops) != 2 || ops[0].Rect != RowBand(200, 0, 28, th) {
+		t.Fatalf("the band drew %v, want one fill at its row, moved up by the scroll, and its mark", ops)
 	}
 	if want := paint.Faded(RowInk(RowSelect, th), g.Shown()); ops[0].Fill.Solid != want {
 		t.Fatalf("the band's fill is %v, want the selection faded by how far it shows, %v", ops[0].Fill.Solid, want)

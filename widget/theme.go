@@ -417,6 +417,7 @@ func Light() theme.Theme {
 		theme.Set(SplitHandle, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(GridRule, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x90}),
 		theme.Set(PaletteMarkInk, color.NRGBA{R: 0x1f, G: 0x5c, B: 0xc8, A: 0xff}),
+		theme.Set(PaletteChipInk, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
 		theme.Set(OverviewMark, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xe6}),
 		theme.Set(OverviewBox, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x22}),
 		theme.Set(OverviewBoxEdge, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x80}),
@@ -605,8 +606,9 @@ var (
 	MenuFill   = theme.Color("menu.fill", color.NRGBA{R: 0x24, G: 0x28, B: 0x33, A: 0xff})
 	MenuBorder = theme.Color("menu.border", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 	MenuShadow = theme.Color("menu.shadow", color.NRGBA{A: 0x90})
-	// MenuHot is the highlight behind the item under the pointer, and MenuHotInk colours the item on it where a theme
-	// sets it, as a contrast theme does, and else [Ink].
+	// MenuHot is the highlight behind the item under the pointer or the keys, with the row mark, [RowMark], at its
+	// left, and MenuHotInk colours the item on it where a theme sets it, as a contrast theme does, and else [Ink]. A
+	// palette's lit row takes both too.
 	MenuHot    = theme.Color("menu.hot", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x48})
 	MenuHotInk = theme.Foreground("menu.hot.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// MenuHint colours an item's hint, such as its shortcut.

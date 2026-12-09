@@ -32,3 +32,6 @@ func rowIdleInk(th *theme.Live) color.NRGBA {
 func rowCursorInk(th *theme.Live) color.NRGBA {
 	return fieldColor(RowCursor, th, focusInk)
 }
+
+// rowMarkInk is [RowMarkInk], or [Accent].
+func rowMarkInk(th *theme.Live) color.NRGBA { return colorOr(RowMarkInk, Accent, th) }

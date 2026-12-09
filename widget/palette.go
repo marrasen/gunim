@@ -38,6 +38,11 @@ var (
 	// takes its row's ink. On the hot row it glides to [MenuHotInk] where a theme sets that, as the hint and the
 	// keycaps do. A problem item's icon keeps [DialogProblem].
 	PaletteIconInk = theme.Foreground("palette.icon.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// PaletteChipFill fills the chip lit on the lit row, and PaletteChipInk colours its words. Unset, the fill is
+	// [Accent], at 3:1 or more against the lit row. The chips not lit are outlined, their words in [MenuHotInk] where
+	// a theme sets it, and else [PaletteHint].
+	PaletteChipFill = theme.Color("palette.chip.fill", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	PaletteChipInk  = theme.Foreground("palette.chip.ink", color.NRGBA{R: 0x16, G: 0x18, B: 0x1e, A: 0xff})
 	// PaletteHint colours an item's detail, and the line under the query.
 	PaletteHint = theme.Foreground("palette.hint", color.NRGBA{R: 0x8a, G: 0x93, B: 0xa6, A: 0xff})
 	// The keycaps a hint such as "Ctrl O" shows as, one for each word: their words' ink and size, their height,
@@ -786,6 +791,8 @@ func (r *paletteRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 		hot := MenuHot.Get(th)
 		hot.A = uint8(float32(hot.A) * t)
 		p.RRect(geom.Rect{Max: box.Point()}, MenuRadius.Get(th)/2, paint.Solid(hot))
+		// The row mark shows the lit row at 3:1 or more, where the quiet fill alone may not.
+		paintRowMark(p, geom.Rect{Max: box.Point()}, t, th)
 	}
 	pad := MenuRowPadding.Get(th)
 	size := TextSize.Get(th)
@@ -908,8 +915,8 @@ func (r *paletteRow) paintChips(p *paint.Painter, th *theme.Live, chips []string
 	o := start - c.chipOff.Value()
 	area := geom.Rc(start, 0, room, rowH)
 	defer p.Layer(paint.LayerOpts{Bounds: area, Opacity: 1, Clip: true})()
-	p.RRect(geom.Rc(o+c.chipAt.Value(), top, c.chipW.Value(), h), h/2, paint.Solid(ButtonPrimaryFill.Get(th)))
-	faint, onLit := PaletteHint.Get(th), ButtonPrimaryInk.Get(th)
+	p.RRect(geom.Rc(o+c.chipAt.Value(), top, c.chipW.Value(), h), h/2, paint.Solid(colorOr(PaletteChipFill, Accent, th)))
+	faint, onLit := MenuHotInk.GetOr(th, PaletteHint.Get(th)), PaletteChipInk.Get(th)
 	edge := faint
 	edge.A = uint8(float32(edge.A) * 0.35)
 	at, upto := c.chipAt.Value(), c.chipAt.Value()+c.chipW.Value()

@@ -70,7 +70,22 @@ func llFills(ops []paint.Op, c color.NRGBA) []*paint.RRectOp {
 	var out []*paint.RRectOp
 	for _, op := range ops {
 		if r, ok := op.(*paint.RRectOp); ok && r.Stroke.Width == 0 && r.Fill.Solid.A > 0 && llSameRGB(r.Fill.Solid, c) &&
-			r.Shadow.Blur == 0 {
+			r.Shadow.Blur == 0 && !llIsMark(r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// llIsMark reports whether r is a row mark: a fill no wider than a few pixels, which llFills leaves out.
+func llIsMark(r *paint.RRectOp) bool { return llRect(r).Size().W < 2*RowMarkWidth.Default() }
+
+// llMarks returns the row marks drawn in c's colour, at any alpha.
+func llMarks(ops []paint.Op, c color.NRGBA) []*paint.RRectOp {
+	var out []*paint.RRectOp
+	for _, op := range ops {
+		if r, ok := op.(*paint.RRectOp); ok && r.Stroke.Width == 0 && r.Fill.Solid.A > 0 && llSameRGB(r.Fill.Solid, c) &&
+			llIsMark(r) {
 			out = append(out, r)
 		}
 	}
@@ -123,6 +138,11 @@ func TestAListLightsTheRowUnderThePointerAndTellsItsRows(t *testing.T) {
 			sel := llFills(w.Offscreen().Ops(), accent)
 			if len(sel) != 1 || sel[0].Fill.Solid.A != 0x24 || !llNear(llRect(sel[0]), llRowRect(2, z)) {
 				t.Fatalf("the selection is %v, want one fill of the accent at 14%% over row 2", sel)
+			}
+			// The row mark shows the row picked at 3:1 or more, at the middle of its left side.
+			mark := llMarks(w.Offscreen().Ops(), accent)
+			if len(mark) != 1 || mark[0].Fill.Solid.A != 0xff || !llInside(llRect(mark[0]), llRowRect(2, z)) {
+				t.Fatalf("the row mark is %v, want one mark of the accent inside row 2", mark)
 			}
 
 			w.Input(input.PointerMove{Pos: geom.Pt(100, 15), Time: time.Now()})
