@@ -18,7 +18,6 @@ import (
 	"os"
 	"os/signal"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/marrasen/gunim/driver"
@@ -36,9 +35,6 @@ var Monitor = driver.Monitor{
 	CoordsPerLogical: 1,
 	Primary:          true,
 }
-
-// stopSignals end Run.
-var stopSignals = []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM}
 
 // ErrStopped is returned by NewWindow once Run has ended.
 var ErrStopped = errors.New("headless: the driver has stopped")
