@@ -63,8 +63,9 @@ type Pages struct {
 
 	cur *pageFrame
 	// height is the height laid out with GlideHeight, gliding while
-	// gliding is set; grew is how far the last step moved it, and laid says
-	// the pages have been laid out, so a first layout jumps.
+	// gliding is set, made at the first layout that asks for it; grew is
+	// how far the last step moved it, and laid says the pages have been
+	// laid out, so a first layout jumps.
 	height  *anim.Float
 	gliding bool
 	grew    float32
@@ -76,8 +77,7 @@ type Pages struct {
 
 // NewPages returns pages showing first, which arrives with no motion.
 func NewPages(first gunim.Node) *Pages {
-	p := &Pages{height: anim.NewFloat(0)}
-	p.Add(p.height)
+	p := &Pages{}
 	if first != nil {
 		p.cur = newPageFrame(p, first, geom.Point{})
 		p.cur.shown.Jump(1)
@@ -97,12 +97,14 @@ func (p *Pages) Page() gunim.Node {
 // points to: (0, 1) from below, as for a row picked further down a
 // sidebar; (0, -1) from above; (1, 0) from the right. A zero from fades
 // it in where it stands. Before the pages are mounted, u may be nil.
+// Pages out of the tree, not yet mounted or gone, take page at once, and
+// show it as they are mounted.
 func (p *Pages) Show(page gunim.Node, from geom.Point, u *gunim.UI) {
 	if p.cur != nil && p.cur.child == page {
 		return
 	}
 	old := p.cur
-	if u == nil {
+	if !u.Holds(p) {
 		p.cur = newPageFrame(p, page, from)
 		p.cur.shown.Jump(1)
 		return
@@ -174,6 +176,9 @@ func (p *Pages) Children() []gunim.Node {
 
 // Step implements [gunim.Animator].
 func (p *Pages) Step(dt time.Duration) bool {
+	if p.height == nil {
+		return p.Group.Step(dt)
+	}
 	was := p.height.Value()
 	moving := p.Group.Step(dt)
 	p.grew = p.height.Value() - was
@@ -227,6 +232,10 @@ func (p *Pages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 // shown's, and returns it: on the pages' motion after a change, and at
 // once at the first layout and between changes.
 func (p *Pages) glide(h float32, th *theme.Live) float32 {
+	if p.height == nil {
+		p.height = anim.NewFloat(h)
+		p.Add(p.height)
+	}
 	switch {
 	case !p.laid || !p.gliding || p.cur == nil:
 		p.gliding = false

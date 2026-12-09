@@ -40,6 +40,20 @@ type Swatch struct {
 	// Name says the colour, as "Coral": a screen reader reads it, and it shows after the row for the chosen
 	// swatch. Unset, a screen reader reads the colour in hex.
 	Name string
+	// Key tells the swatch apart from the others, so the chosen one stays chosen as SetItems moves it. Unset, the
+	// name is the key, and for a swatch with no name, the colour.
+	Key Key
+}
+
+// key returns the key that tells the swatch apart: its Key, else its Name, else its colour in hex.
+func (w Swatch) key() Key {
+	switch {
+	case w.Key != "":
+		return w.Key
+	case w.Name != "":
+		return Key(w.Name)
+	}
+	return Key("#" + hexDigits(w.Color))
 }
 
 // SwatchRow is a row of round swatches of colour, one of them chosen, for a colour from a small fixed set, as a
@@ -99,12 +113,29 @@ func NewSwatchRow(swatches ...Swatch) *SwatchRow {
 // Items returns the swatches.
 func (s *SwatchRow) Items() []Swatch { return s.items }
 
-// SetItems makes items the swatches, keeping the chosen one's place, and sends no intent.
+// SetItems makes items the swatches and sends no intent. The chosen swatch stays chosen where items holds its
+// [Swatch.Key], and its rings glide to where it now stands once the row is laid out. Where items leaves it out, the
+// swatch at its place is chosen, or the last where items are fewer.
 func (s *SwatchRow) SetItems(items []Swatch, u *gunim.UI) {
+	to := min(max(s.selected, 0), max(len(items)-1, 0))
+	if s.selected >= 0 && s.selected < len(s.items) {
+		k := s.items[s.selected].key()
+		for i, w := range items {
+			if w.key() == k {
+				to = i
+				break
+			}
+		}
+	}
 	s.items = items
-	s.selected = min(max(s.selected, 0), max(len(items)-1, 0))
+	s.selected = to
 	s.was, s.hot, s.cold = -1, -1, -1
 	s.name.Text = s.nameOf(s.selected)
+	if s.laid && u != nil {
+		s.placeRing(u.Theme())
+	} else {
+		s.placeRing(nil)
+	}
 	u.Invalidate()
 }
 

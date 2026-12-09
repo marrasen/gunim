@@ -180,17 +180,6 @@ type Dialog struct {
 	cover [1]geom.Rect
 	// slots hold the buttons, each in one of its own.
 	slots map[*Button]*dialogButton
-	// self is the node the dialog is mounted as, where a widget embeds it,
-	// as [ProgressDialog] does; nil for the dialog itself.
-	self gunim.Node
-}
-
-// node is the node the dialog is mounted as.
-func (d *Dialog) node() gunim.Node {
-	if d.self != nil {
-		return d.self
-	}
-	return d
 }
 
 // dialogProblemSize is the size of the words under a dialog's body: [DialogProblemSize] where a theme sets it, and
@@ -268,21 +257,21 @@ func (d *Dialog) SetButtonShown(b *Button, shown bool, u *gunim.UI) {
 	} else {
 		s.in.Animate(to, motion.Get(u.Theme()))
 	}
-	if u == nil || u.Presence(d.node()) == gunim.Exiting {
+	if u == nil || u.Presence(d) == gunim.Exiting {
 		return
 	}
 	if shown {
-		u.Insert(d.node(), s)
+		u.Insert(d, s)
 		// In the tree in the order they stand, for a screen reader.
 		for _, b := range d.standing() {
-			u.InsertAt(d.node(), math.MaxInt32, d.slots[b])
+			u.InsertAt(d, math.MaxInt32, d.slots[b])
 		}
 		return
 	}
 	had := u.Focused() == gunim.Node(b)
 	u.Remove(s)
 	if had {
-		u.Focus(d.node())
+		u.Focus(d)
 	}
 }
 
@@ -311,7 +300,7 @@ func (d *Dialog) AddButton(label string, onClick func(u *gunim.UI) gunim.Intent)
 // buttons before mounting the dialog.
 func (d *Dialog) AddAction(label string, onClick func(u *gunim.UI) gunim.Intent) *Button {
 	return d.add(label, func(u *gunim.UI) gunim.Intent {
-		send(u, d.node(), onClick(u))
+		send(u, d, onClick(u))
 		return nil
 	})
 }
@@ -347,7 +336,7 @@ func (d *Dialog) accept(u *gunim.UI) {
 		what = d.OnAccept(u)
 	}
 	if d.StayOpen {
-		send(u, d.node(), what)
+		send(u, d, what)
 		return
 	}
 	d.finish(u, what)
@@ -474,9 +463,9 @@ func (d *Dialog) finish(u *gunim.UI, what gunim.Intent) {
 		d.lent = false
 		u.HideFocusRing()
 	}
-	u.Remove(d.node())
+	u.Remove(d)
 	if what != nil {
-		u.Send(d.node(), what)
+		u.Send(d, what)
 	}
 }
 
@@ -724,7 +713,7 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	if d.Danger {
 		d.ok.Kind = ButtonDanger
 	}
-	d.head.keep(d.closes(), d.node(), f, kids)
+	d.head.keep(d.closes(), d, f, kids)
 	// As wide as the theme says, or as the buttons need in a row,
 	// whichever is wider, and no wider than the window. Each child is
 	// found by its node, so the rest keep their places once one leaves.

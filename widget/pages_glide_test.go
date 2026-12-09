@@ -149,3 +149,31 @@ func TestPagesWithoutGlideHeightJump(t *testing.T) {
 		t.Fatalf("without GlideHeight the pages are %v a frame after the change; want 300 tall", r)
 	}
 }
+
+// Pages built as a struct literal work as NewPages's do: with no page, then shown one before they are mounted, and
+// gliding to the next once mounted.
+func TestPagesBuiltAsALiteralWork(t *testing.T) {
+	for _, glide := range []bool{false, true} {
+		g := &glideStage{short: newSpot(200, 100), tall: newSpot(200, 300), under: newSpot(200, 20)}
+		g.p = &Pages{GlideHeight: glide}
+		g.w, g.run = stage(t, &frame{child: Column(g.p, g.under), size: geom.Sz(400, 600)})
+		g.u = stageUI(t, g.w, g.run)
+		g.run(2)
+		// Empty, the pages take no height, and the spot stands a column's gap down.
+		g.gap = g.under.at.Y
+		g.p.Show(g.short, geom.Point{}, g.u)
+		g.run(60)
+		if g.under.at.Y != g.gap+100 {
+			t.Fatalf("glide %v: the spot under the pages stands at %v; want %v", glide, g.under.at.Y, g.gap+100)
+		}
+		g.p.Show(g.tall, geom.Point{}, g.u)
+		if glide {
+			g.glide(t, 100, 300)
+		} else {
+			g.run(60)
+		}
+		if g.p.Page() != gunim.Node(g.tall) {
+			t.Fatalf("glide %v: the pages show %T; want the tall page", glide, g.p.Page())
+		}
+	}
+}

@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"slices"
 	"testing"
 	"time"
 
@@ -226,6 +227,56 @@ func TestSetItemsKeepsTheChosenSwatchInside(t *testing.T) {
 	run(30)
 	if s.Selected() != 1 || s.name.Text != "Amber" {
 		t.Fatalf("with two swatches left, the chosen is %d, named %q; want the last, Amber", s.Selected(), s.name.Text)
+	}
+}
+
+// SetItems keeps the chosen swatch chosen by its key as the swatches move, by its Key where set, else its name, else
+// its colour, and its ring glides to its new place on every frame, with no jump.
+func TestSetItemsKeepsTheChosenSwatchByKey(t *testing.T) {
+	for _, by := range []string{"key", "name", "colour"} {
+		t.Run(by, func(t *testing.T) {
+			items := laneColours()
+			for i := range items {
+				if by == "key" {
+					items[i].Key = Key(rune('a' + i))
+				}
+			}
+			chosen := 3
+			if by == "colour" {
+				chosen = 5
+			}
+			s := NewSwatchRow(items...)
+			s.SetSelected(chosen, nil)
+			_, u, run := stageSwatches(t, s)
+			from := s.cellOf(chosen).Min.X
+			moved := slices.Clone(items)
+			slices.Reverse(moved)
+			if by == "key" {
+				moved[len(moved)-1-chosen].Name = "Himmel"
+			}
+			s.SetItems(moved, u)
+			want := len(moved) - 1 - chosen
+			if s.Selected() != want {
+				t.Fatalf("the chosen swatch moved to %d, and the row chose %d", want, s.Selected())
+			}
+			to := s.cellOf(want).Min.X
+			prev := from
+			for frame := range 60 {
+				run(1)
+				x := s.ringX.Value()
+				if frame == 0 && x == to {
+					t.Fatalf("the ring jumped from %v to %v", from, to)
+				}
+				if (x-prev)*(to-from) < -0.01 && (prev-to)*(to-from) < 0 {
+					t.Fatalf("frame %d: the ring went back from %v to %v on its way from %v to %v", frame, prev, x, from,
+						to)
+				}
+				prev = x
+			}
+			if prev != to {
+				t.Fatalf("the ring came to %v; want %v", prev, to)
+			}
+		})
 	}
 }
 

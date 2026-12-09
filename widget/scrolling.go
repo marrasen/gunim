@@ -208,7 +208,7 @@ func (s *scrolling) DragsTouch() bool { return s.ybar.gripped }
 func (s *scrolling) span(th *theme.Live) barSpan {
 	strip := scrollStrip(th)
 	return barSpan{strip: geom.Rc(s.width-strip, 0, strip, s.viewport), view: s.viewport, content: s.content,
-		at: s.offset.Value()}
+		at: s.offset.Value(), to: s.base()}
 }
 
 // barEvent follows the pointer over the widget and takes what is aimed

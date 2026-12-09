@@ -20,6 +20,9 @@ type ScrollSpan struct {
 	Content geom.Size
 	// At is how far the content is scrolled right and down, from zero to Content less Window's size.
 	At geom.Point
+	// To is where At is heading, as the view glides: the place it lands. A view standing still gives At. A press on a
+	// track pages on from To, so presses made faster than the glide each move a full page.
+	To geom.Point
 }
 
 // A BarView is a view that scrolls itself, as a grid, a timeline or a map does. [ScrollBars] reads it on every frame
@@ -83,8 +86,8 @@ func (b *ScrollBars) spans() (x, y barSpan) {
 	s := b.view.ScrollSpan()
 	w, strip := s.Window, scrollStrip(b.th)
 	view := w.Size()
-	x = barSpan{view: view.W, content: s.Content.W, at: s.At.X}
-	y = barSpan{view: view.H, content: s.Content.H, at: s.At.Y}
+	x = barSpan{view: view.W, content: s.Content.W, at: s.At.X, to: s.To.X}
+	y = barSpan{view: view.H, content: s.Content.H, at: s.At.Y, to: s.To.Y}
 	xw, yh := view.W, view.H
 	if y.scrolls() {
 		xw -= strip
@@ -187,7 +190,7 @@ func (b *ScrollBars) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		b.fade.show(th)
 		if page := bar.press(e.Pos, s, th); page != 0 {
-			b.move(bar, s.clamp(s.at+float32(page)*s.view*0.9), Quick.Get(th), u)
+			b.move(bar, s.clamp(s.to+float32(page)*s.view*0.9), Quick.Get(th), u)
 		}
 		u.Invalidate()
 		return true
@@ -315,6 +318,8 @@ func (b *barFade) value() float32 { return min(max(b.shown.Value(), 0), 1) }
 type barSpan struct {
 	strip             geom.Rect
 	view, content, at float32
+	// to is where at is heading.
+	to float32
 }
 
 // end returns the furthest the content scrolls.

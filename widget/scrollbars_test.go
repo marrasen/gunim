@@ -35,7 +35,7 @@ func newCanvas(content geom.Size) *canvas {
 
 func (c *canvas) ScrollSpan() ScrollSpan {
 	return ScrollSpan{Window: geom.Rc(c.side, c.head, c.box.W-c.side, c.box.H-c.head), Content: c.content,
-		At: geom.Pt(c.x.Value(), c.y.Value())}
+		At: geom.Pt(c.x.Value(), c.y.Value()), To: geom.Pt(c.x.Target(), c.y.Target())}
 }
 
 func (c *canvas) reach() geom.Point {
@@ -231,6 +231,32 @@ func TestAPressOnATrackOfScrollBarsPages(t *testing.T) {
 	}
 	if math.Abs(float64(prev-want)) > 0.5 || c.y.Value() != 0 || c.presses != 0 {
 		t.Fatalf("paged to %v, %v, with %d presses on the view; want %v, 0 and none", prev, c.y.Value(), c.presses, want)
+	}
+}
+
+// Presses on a track made faster than the view glides each page on from where the view is heading, so two quick
+// presses move two full pages.
+func TestQuickPressesOnATrackOfScrollBarsPageFromWhereTheViewHeads(t *testing.T) {
+	b, c, w, run := stageBars(t, geom.Sz(2000, 1500))
+	x, _ := b.spans()
+	at := geom.Pt(x.strip.Max.X-4, x.strip.Min.Y+x.strip.Size().H/2)
+	w.Input(input.PointerMove{Pos: at, Time: time.Now()})
+	run(1)
+	page := float32(360 * 0.9)
+	for i := range 2 {
+		w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+		w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
+		if want := page * float32(i+1); c.x.Target() != want {
+			t.Fatalf("press %d heads the view to %v; want %v", i+1, c.x.Target(), want)
+		}
+		run(2)
+		if i == 0 && c.x.Value() >= page {
+			t.Fatalf("the first page had landed, at %v, before the second press", c.x.Value())
+		}
+	}
+	run(60)
+	if math.Abs(float64(c.x.Value()-2*page)) > 0.5 {
+		t.Fatalf("two pages came to %v; want %v", c.x.Value(), 2*page)
 	}
 }
 

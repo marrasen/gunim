@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -183,5 +184,170 @@ func TestAProgressDialogTurnsToSayWhatWentWrong(t *testing.T) {
 	run(1)
 	if got := sentNow(w); len(got) != 1 || got[0] != "again" {
 		t.Fatalf("Enter sent %v; want the first answer", got)
+	}
+}
+
+// heardThen checks that a screen reader heard want, and nothing else, since before, and then runs n frames of w,
+// checking on each that it hears nothing more and that check passes.
+func heardThen(t *testing.T, w *gunim.Window, step string, before, n int, check func(frame int), want ...string) {
+	t.Helper()
+	if got := w.Offscreen().Announced()[before:]; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("%s: heard %q, want %q", step, got, want)
+	}
+	for i := range n {
+		was := len(w.Offscreen().Announced())
+		w.Frame(time.Second / 60)
+		if got := w.Offscreen().Announced()[was:]; len(got) != 0 {
+			t.Fatalf("%s, frame %d: heard %q, want nothing more", step, i, got)
+		}
+		check(i)
+	}
+}
+
+// A screen reader hears a progress dialog busy while the work runs, with no line of the engine's own, and then how
+// the work ended, once, in the dialog's words: done as the app closes it, the problem and the help as the work fails,
+// and cancelled as the user cancels it, by Escape or by Cancel. Closing a failed dialog says nothing more.
+func TestAScreenReaderHearsHowTheWorkEnds(t *testing.T) {
+	for _, end := range []string{"done", "failed", "escape", "cancel"} {
+		t.Run(end, func(t *testing.T) {
+			p := NewProgressDialog("Exporting")
+			p.OnDismiss = Sends("cancelled")
+			p.SetStatus("Writing the mix", nil)
+			w, u, run := stageProgress(t, p)
+			w.Offscreen().ListenForAccess()
+			reads := func(step string, busy, there bool) func(int) {
+				return func(frame int) {
+					t.Helper()
+					n := find(w.Offscreen().AccessTree().Root, access.RoleDialog, "Exporting")
+					switch {
+					case !there:
+					case n == nil:
+						t.Fatalf("%s, frame %d: a screen reader finds no dialog", step, frame)
+					case n.State.Has(access.StateBusy) != busy:
+						t.Fatalf("%s, frame %d: the dialog reads %+v, want busy %v", step, frame, n, busy)
+					}
+				}
+			}
+			heardThen(t, w, "working", len(w.Offscreen().Announced()), 30, reads("working", true, true))
+			before := len(w.Offscreen().Announced())
+			switch end {
+			case "done":
+				p.Close(u)
+				heardThen(t, w, "closed", before, 120, reads("closed", true, false), "Exporting, done")
+			case "failed":
+				p.SetProblem("The disk is full", "Free some room and try again.", u)
+				heardThen(t, w, "failed", before, 60, reads("failed", false, true),
+					"The disk is full. Free some room and try again.")
+				before = len(w.Offscreen().Announced())
+				pressKey(w, input.KeyEscape)
+				heardThen(t, w, "left after failing", before, 120, reads("left", false, false))
+			case "escape":
+				pressKey(w, input.KeyEscape)
+				heardThen(t, w, "cancelled", before, 120, reads("cancelled", true, false), "Exporting, cancelled")
+			case "cancel":
+				pressKey(w, input.KeyTab)
+				run(1)
+				before = len(w.Offscreen().Announced())
+				pressKey(w, input.KeySpace)
+				heardThen(t, w, "cancelled", before, 120, reads("cancelled", true, false), "Exporting, cancelled")
+			}
+			if _, ok := u.Bounds(p); ok {
+				t.Fatal("the dialog is still there")
+			}
+		})
+	}
+}
+
+// The setters work on a dialog not yet mounted, given a nil UI or a live one, and it opens showing what they set.
+// Once it starts to close they do nothing, through its fade and after.
+func TestAProgressDialogsSettersWaitForItAndStopAfter(t *testing.T) {
+	t.Run("before", func(t *testing.T) {
+		w := gunimtest.New(t, geom.Sz(1000, 600), nil)
+		w.PaintWhenLooked(false)
+		p := NewProgressDialog("Opening the song")
+		gunim.RegisterView(w, "page", func(struct{}) gunim.Node { return NewLabel("A page") }, nil)
+		gunim.RegisterView(w, "busy", func(struct{}) gunim.Node { return p }, nil)
+		c := w.Client()
+		if err := c.Mount(gunim.Root, "page", "page", nil); err != nil {
+			t.Fatal(err)
+		}
+		run := func(n int) {
+			for range n {
+				w.Frame(time.Second / 60)
+			}
+		}
+		run(1)
+		u := viewUI(t, w, "page", run)
+		p.SetStatus("Starting the plugins", u)
+		p.SetCount("1 of 3", u)
+		p.SetValue(0.5, u)
+		p.SetProblem("A plugin would not start.", "Open the song without it.", u)
+		if got := w.Offscreen().Announced(); len(got) != 0 {
+			t.Fatalf("a dialog not yet open had a screen reader hear %q", got)
+		}
+		if err := c.Mount(gunim.Root, "busy", "busy", nil); err != nil {
+			t.Fatal(err)
+		}
+		run(1)
+		if !p.failing() || p.Problem() != "A plugin would not start." || p.Status() != "Starting the plugins" ||
+			p.Count() != "1 of 3" || p.Value() != 0.5 {
+			t.Fatalf("opened showing problem %q, status %q, count %q, value %v; want what the setters set",
+				p.Problem(), p.Status(), p.Count(), p.Value())
+		}
+		if !u.Holds(p.failed) || u.Holds(p.working) {
+			t.Fatal("the dialog opened with the work under way in it; want the problem alone")
+		}
+	})
+	for _, how := range []string{"closed", "cancelled"} {
+		t.Run(how, func(t *testing.T) {
+			p := NewProgressDialog("Exporting")
+			p.SetStatus("Writing the mix", nil)
+			p.SetValue(0.25, nil)
+			w, u, run := stageProgress(t, p)
+			if how == "closed" {
+				p.Close(u)
+			} else {
+				pressKey(w, input.KeyEscape)
+			}
+			before := len(w.Offscreen().Announced())
+			for frame := range 150 {
+				p.SetStatus("Writing the stems", u)
+				p.SetCount("2 of 2", u)
+				p.SetValue(0.75, u)
+				p.SetProblem("The disk is full.", "Free some room.", u)
+				p.Close(u)
+				if p.Status() != "Writing the mix" || p.Count() != "" || p.Value() != 0.25 || p.failing() {
+					t.Fatalf("frame %d: the setters changed a dialog that is %s: status %q, count %q, value %v, "+
+						"failing %v", frame, how, p.Status(), p.Count(), p.Value(), p.failing())
+				}
+				if got := w.Offscreen().Announced()[before:]; len(got) != 0 {
+					t.Fatalf("frame %d: a dialog that is %s had a screen reader hear %q", frame, how, got)
+				}
+				run(1)
+			}
+			if _, ok := u.Bounds(p); ok {
+				t.Fatal("the dialog is still there")
+			}
+		})
+	}
+}
+
+// Once the work has failed, Escape closes the dialog through OnDismiss, as in any Dialog, with NoCancel and only OK
+// showing too.
+func TestEscapeClosesAFailedDialog(t *testing.T) {
+	p := NewProgressDialog("Saving")
+	p.NoCancel = true
+	p.OnAccept, p.OnDismiss = Sends("ok"), Sends("left")
+	w, u, run := stageProgress(t, p)
+	p.SetProblem("The disk is full.", "", u)
+	p.SetButtonShown(p.OK(), true, u)
+	run(60)
+	if bs := p.Buttons(); len(bs) != 1 || bs[0] != gunim.Node(p.OK()) {
+		t.Fatalf("the failed dialog shows %d buttons; want OK alone", len(bs))
+	}
+	pressKey(w, input.KeyEscape)
+	run(1)
+	if got := sentNow(w); len(got) != 1 || got[0] != "left" || u.Presence(p) != gunim.Exiting {
+		t.Fatalf("Escape sent %v, the dialog %v; want left, leaving", got, u.Presence(p))
 	}
 }
