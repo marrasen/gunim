@@ -178,14 +178,15 @@ type window struct {
 	quit     chan struct{}
 	endOnce  sync.Once
 	quitOnce sync.Once
-	// shown is when the last frame was reported.
-	shown time.Time
 }
 
-// pace reports each frame asked for on presented, a refresh after the one before at the soonest, until the window
-// closes.
+// pace reports each frame asked for on presented, at the next refresh, until the window closes. Refreshes fall on a
+// fixed grid from when pace started, as a display's do, and each frame is reported at a later one than the frame
+// before.
 func (w *window) pace() {
 	interval := time.Duration(float64(time.Second) / Monitor.RefreshRate)
+	start := time.Now()
+	var shown time.Time
 	timer := time.NewTimer(0)
 	<-timer.C
 	for {
@@ -194,22 +195,31 @@ func (w *window) pace() {
 			return
 		case <-w.due:
 		}
-		if wait := time.Until(w.shown.Add(interval)); wait > 0 {
-			timer.Reset(wait)
-			select {
-			case <-w.quit:
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+		at := time.Now()
+		if shown.After(at) {
+			at = shown
 		}
-		w.shown = time.Now()
+		next := nextRefresh(start, at, interval)
+		timer.Reset(time.Until(next))
 		select {
-		case w.presented <- driver.Frame{Shown: w.shown}:
+		case <-w.quit:
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		shown = next
+		select {
+		case w.presented <- driver.Frame{Shown: shown}:
 		case <-w.quit:
 			return
 		}
 	}
+}
+
+// nextRefresh is the first refresh strictly after t, on the grid of interval from start.
+func nextRefresh(start, t time.Time, interval time.Duration) time.Time {
+	n := int64(t.Sub(start)/interval) + 1
+	return start.Add(time.Duration(n) * interval)
 }
 
 // report asks for a frame to be reported.
@@ -225,11 +235,19 @@ func (w *window) end() {
 	w.endOnce.Do(func() { close(w.input) })
 }
 
+// Presented implements [driver.Window].
 func (w *window) Presented() <-chan driver.Frame { return w.presented }
-func (w *window) Input() <-chan any              { return w.input }
-func (w *window) Scale() float32                 { return Monitor.Scale }
-func (w *window) RefreshRate() float64           { return Monitor.RefreshRate }
 
+// Input implements [driver.Window]: it carries nothing, and closes as Run ends.
+func (w *window) Input() <-chan any { return w.input }
+
+// Scale implements [driver.Window]: the pretend [Monitor]'s.
+func (w *window) Scale() float32 { return Monitor.Scale }
+
+// RefreshRate implements [driver.Window]: the pretend [Monitor]'s.
+func (w *window) RefreshRate() float64 { return Monitor.RefreshRate }
+
+// Size implements [driver.Window].
 func (w *window) Size() geom.Size {
 	w.mu.Lock()
 	defer w.mu.Unlock()

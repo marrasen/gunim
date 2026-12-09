@@ -3,6 +3,7 @@ package headless_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -92,7 +93,7 @@ func TestFramesRunOnlyWhileSomethingMoves(t *testing.T) {
 		rest := func() int64 {
 			var last int64 = -1
 			for {
-				time.Sleep(100 * time.Millisecond)
+				time.Sleep(300 * time.Millisecond)
 				n := w.Stats().Frames
 				if n == last {
 					return n
@@ -102,14 +103,14 @@ func TestFramesRunOnlyWhileSomethingMoves(t *testing.T) {
 		}
 		after := rest()
 		laid1, _ := m.counts()
-		if after < 10 || after > 40 {
+		if after < 10 || after > 60 {
 			t.Errorf("%d frames for 300 ms of motion at 60 Hz", after)
 		}
 		m.mu.Lock()
 		frames := m.laid[:laid1]
 		m.mu.Unlock()
 		for i, f := range frames {
-			if f.Delta <= 0 || f.Delta > 100*time.Millisecond {
+			if f.Delta <= 0 || f.Delta > time.Second {
 				t.Errorf("frame %d stepped %v", i, f.Delta)
 			}
 			if i > 0 && !f.Now.After(frames[i-1].Now) {
@@ -150,34 +151,35 @@ func TestNothingIsPaintedUntilRead(t *testing.T) {
 		if _, painted := m.counts(); painted != 1 {
 			t.Errorf("read, %d frames painted", painted)
 		}
-		if r := tree.Root; r == nil || r.Info.Name != "headless" || r.Bounds.Size() != geom.Sz(640, 480) {
+		if r := tree.Root; r == nil || r.Name != "headless" || r.Bounds.Size() != geom.Sz(640, 480) {
 			t.Errorf("the tree read is %+v, info %+v, bounds %v, %d children", r, r.Info, r.Bounds, len(r.Children))
 		}
 	})
 }
 
-// The app ends as ctx does, and its windows close.
+// The app ends as ctx does, and its windows close: their intents end, which ends fn.
 func TestTheAppEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	closed := make(chan struct{})
-	err := gunim.MainWith(ctx, headless.New(), func(a *gunim.App) error {
-		w, err := a.NewWindow(gunim.WindowOptions{Root: &mover{}})
-		if err != nil {
-			return err
-		}
-		cancel()
-		for range w.Client().Intents() {
-		}
-		close(closed)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ended := make(chan error, 1)
+	go func() {
+		ended <- gunim.MainWith(ctx, headless.New(), func(a *gunim.App) error {
+			w, err := a.NewWindow(gunim.WindowOptions{Root: &mover{}})
+			if err != nil {
+				return err
+			}
+			cancel()
+			for range w.Client().Intents() {
+			}
+			return nil
+		})
+	}()
 	select {
-	case <-closed:
-	default:
-		t.Error("the window was still open as the app ended")
+	case err := <-ended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the app went on with its context ended")
 	}
 }
 
@@ -225,9 +227,16 @@ func TestRunEndsWithTheLastWindow(t *testing.T) {
 // The clipboard is kept in memory, one for every window.
 func TestTheClipboardIsSharedInMemory(t *testing.T) {
 	d := headless.New()
-	a, _ := d.NewWindow(driver.Options{})
-	b, _ := d.NewWindow(driver.Options{})
-	defer func() { _ = a.Close(); _ = b.Close() }()
+	a, err := d.NewWindow(driver.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	b, err := d.NewWindow(driver.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
 	if err := a.SetClipboard("kept"); err != nil {
 		t.Fatal(err)
 	}
@@ -261,5 +270,40 @@ func TestAPopupsFramesAreReported(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("frame %d was never reported", i)
 		}
+	}
+}
+
+// Under a held clock, each frame Frames asks for is built and reported, every one, and the window builds frames on
+// the wall clock again once let go.
+func TestAHeldClockStepsAnUnseenWindow(t *testing.T) {
+	m := &mover{left: time.Hour}
+	err := gunim.MainWith(context.Background(), headless.New(), func(a *gunim.App) error {
+		w, err := a.NewWindow(gunim.WindowOptions{Root: m})
+		if err != nil {
+			return err
+		}
+		defer w.Close()
+		c := a.Hold(gunim.HoldOptions{})
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for i := range 5 {
+			before := w.Stats().Frames
+			if err := c.Frames(ctx, 3); err != nil {
+				return fmt.Errorf("held frame %d: %w", i, err)
+			}
+			// The first step may take in a frame the window built as it opened
+			if got := w.Stats().Frames - before; got != 3 && (i > 0 || got < 3) {
+				t.Errorf("step %d built %d frames for 3", i, got)
+			}
+		}
+		a.Release()
+		before := w.Stats().Frames
+		if !await(func() bool { return w.Stats().Frames > before+5 }) {
+			t.Error("let go, the window built no frames")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

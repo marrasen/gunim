@@ -2167,9 +2167,6 @@ func (w *Window) draw() {
 		fb.BeginFrame(t0)
 	}
 	w.ui.frame(due, present, delta)
-	if uw, ok := w.dw.(driver.Unseen); ok {
-		uw.Built()
-	}
 	w.sent = time.Now()
 	if took := w.sent.Sub(start); took > slowFrame {
 		pointerf("a frame took %.0f ms to build", float64(took.Microseconds())/1000)
@@ -2177,8 +2174,17 @@ func (w *Window) draw() {
 	if uiFramesDebug {
 		w.uiTimes.add(w, applied, w.sent.Sub(start), present.Sub(start))
 	}
+	w.handed()
+}
+
+// handed counts a frame handed to the driver, which reports it on Presented. An Unseen window is told the frame was
+// built, painted or not.
+func (w *Window) handed() {
 	w.unshown++
 	w.unreleased++
+	if uw, ok := w.dw.(driver.Unseen); ok {
+		uw.Built()
+	}
 }
 
 // presentAt returns when a frame due at due is expected to light the
@@ -4067,8 +4073,7 @@ func (u *UI) paintOwed() {
 			return
 		}
 		u.paintFrame(u.owedFrame)
-		u.w.unshown++
-		u.w.unreleased++
+		u.w.handed()
 		return
 	}
 	u.paintFrame(u.owedFrame)
