@@ -13,6 +13,9 @@ import (
 var (
 	// RowHover lights the row under the pointer. Through [RowInk], unset, it is [Ink] at 5%.
 	RowHover = theme.Color("row.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0d})
+	// RowPress lights a row while the pointer holds it down, a deeper hover. Through [RowInk], unset, it is [Ink] at
+	// 12%, as a section's header is lit pressed.
+	RowPress = theme.Color("row.press", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x1f})
 	// RowSelect fills a selected row while its view has the keyboard. Through [RowInk], unset, it is [Accent] at
 	// 14%.
 	RowSelect = theme.Color("row.select", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})

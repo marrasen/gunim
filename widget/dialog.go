@@ -1043,7 +1043,7 @@ func (d *Dialog) hasBar() bool { return d.Title != "" && !d.NoHeader }
 func (d *Dialog) closes() bool { return d.hasBar() && !d.Strip && !d.NoClose }
 
 // titleFace and titleSize are the header's title's face and size.
-func (d *Dialog) titleFace(th *theme.Live) *text.Face { return headFace(DialogTitleFont, th) }
+func (d *Dialog) titleFace(th *theme.Live) *text.Face { return faceIn(DialogTitleFace, th) }
 
 // rowHeight is the height of the header's row: the close button's, the
 // title's line or the mark's tile, whichever is tallest.

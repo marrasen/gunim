@@ -961,16 +961,15 @@ func (e *editor) replace(start, end int, with []rune, u *gunim.UI) {
 	}
 }
 
-// aim sends a to v: at once after an edit, gliding with m otherwise.
-func (e *editor) aim(a interface {
-	Jump(float32)
-	Animate(float32, anim.Motion)
-}, v float32, m anim.Motion) {
+// aim sends a to v: at once after an edit, gliding with m otherwise. A
+// spring already heading to v is left alone, with no allocation, since
+// aim runs on every layout.
+func (e *editor) aim(a *anim.Float, v float32, m anim.Spring) {
 	if e.edited {
 		a.Jump(v)
 		return
 	}
-	a.Animate(v, m)
+	toward(a, v, m)
 }
 
 func abs32(v float32) float32 {
