@@ -420,6 +420,7 @@ func Light() theme.Theme {
 		theme.Set(SplitLine, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressTrack, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressFillDisabled, color.NRGBA{R: 0xa0, G: 0xa7, B: 0xb4, A: 0xff}),
+		theme.Set(SwatchRing, color.NRGBA{R: 0x1c, G: 0x20, B: 0x28, A: 0xff}),
 		theme.Set(DropZoneFill, color.NRGBA{R: 0xfa, G: 0xfb, B: 0xfd, A: 0xff}),
 		theme.Set(DropZoneEdge, color.NRGBA{R: 0xb8, G: 0xc0, B: 0xcc, A: 0xff}),
 		theme.Set(OverviewFill, color.NRGBA{R: 0xe9, G: 0xec, B: 0xf2, A: 0xff}),

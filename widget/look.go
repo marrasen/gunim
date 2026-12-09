@@ -104,7 +104,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
-			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack,
+			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack, SwatchRing,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk, KeyboardEdge, PinWaitInk,

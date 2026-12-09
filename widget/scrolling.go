@@ -49,13 +49,9 @@ type scrolling struct {
 
 	offset *anim.Float
 	target float32
-	bar    *anim.Float
-	// stillSince is when the content last moved, or the pointer left,
-	// zero while it moves or the pointer keeps the bar up, and still the
-	// frames' time since then; the bar fades once either has reached
-	// barLinger, the window sleeping meanwhile.
-	stillSince time.Time
-	still      time.Duration
+	// bars shows the bar while the content moves or the pointer is over
+	// the widget, and fades it once both have stopped for barLinger.
+	bars barFade
 	// th is the window's live theme, kept from Layout for Step, which
 	// has no frame. It is a handle to the live values, never a copy.
 	th *theme.Live
@@ -85,13 +81,10 @@ type scrolling struct {
 	reach    float32
 	reaching bool
 
-	// over is set while the pointer is over the widget, and onBar
-	// while it is over the bar's strip. gripped is set while the
-	// pointer drags the thumb, from grabY and grabAt as a drag of the
-	// content does.
-	over, onBar, gripped bool
-	// wide grows the bar from 0 to 1 while the pointer is on it.
-	wide *anim.Float
+	// over is set while the pointer is over the widget.
+	over bool
+	// ybar is the bar down the right edge.
+	ybar scrollBar
 }
 
 type sample struct {
@@ -100,7 +93,7 @@ type sample struct {
 }
 
 func newScrolling() scrolling {
-	return scrolling{offset: anim.NewFloat(0), bar: anim.NewFloat(0), wide: anim.NewFloat(0)}
+	return scrolling{offset: anim.NewFloat(0), bars: newBarFade(), ybar: newScrollBar(false)}
 }
 
 // Offset returns how far the content is scrolled right now.
@@ -129,10 +122,7 @@ func (s *scrolling) ScrollTo(y float32, motion anim.Motion) {
 	s.showBar()
 }
 
-func (s *scrolling) showBar() {
-	s.bar.Animate(1, Quick.Get(s.th))
-	s.stillSince, s.still = time.Time{}, 0
-}
+func (s *scrolling) showBar() { s.bars.show(s.th) }
 
 // end returns the largest offset.
 func (s *scrolling) end() float32 { return max(0, s.content-s.viewport) }
@@ -177,44 +167,15 @@ func (s *scrolling) Step(dt time.Duration) bool {
 	// counts from when it leaves.
 	// The linger is counted by the clock, and the window sleeps through
 	// it: WakeIn asks for the frame that fades the bar.
-	kept := s.over || s.gripped
-	switch {
-	case moving || s.held || kept:
-		s.stillSince, s.still = time.Time{}, 0
-	case s.bar.Target() > 0:
-		// Before its first layout the widget has no window, and a nil UI's clock is the wall's: the frames alone
-		// count until it has one.
-		if s.stillSince.IsZero() && s.u != nil {
-			s.stillSince = s.u.Clock()
-		}
-		s.still += dt
-		if s.lingered() >= barLinger {
-			s.bar.Animate(0, Settle.Get(s.th))
-			s.stillSince, s.still = time.Time{}, 0
-		}
-	}
-	barMoving := s.bar.Step(dt)
-	wideMoving := s.wide.Step(dt)
+	kept := moving || s.held || s.over || s.ybar.gripped
+	barMoving := s.bars.step(dt, kept, s.th, s.u)
+	wideMoving := s.ybar.step(dt)
 	return moving || barMoving || wideMoving
 }
 
 // WakeIn implements [gunim.Waker]: the frame that fades the bar, once
 // it has stayed barLinger.
-func (s *scrolling) WakeIn() time.Duration {
-	if s.stillSince.IsZero() || s.bar.Target() <= 0 {
-		return 0
-	}
-	return max(barLinger-s.lingered(), time.Millisecond)
-}
-
-// lingered is how long the bar has stayed since the content was still:
-// the frames' time, or the clock's where the window slept through it.
-func (s *scrolling) lingered() time.Duration {
-	if s.stillSince.IsZero() {
-		return s.still
-	}
-	return max(s.still, s.u.Clock().Sub(s.stillSince))
-}
+func (s *scrolling) WakeIn() time.Duration { return s.bars.wakeIn(s.u) }
 
 // scrollable reports whether the content is taller than the view.
 func (s *scrolling) scrollable() bool { return s.content > s.viewport }
@@ -222,7 +183,7 @@ func (s *scrolling) scrollable() bool { return s.content > s.viewport }
 // ClaimsPointer implements [gunim.PointerClaimer]: the strip along the
 // right edge is the bar's, over whatever content lies under it.
 func (s *scrolling) ClaimsPointer(p geom.Point) bool {
-	if s.gripped {
+	if s.ybar.gripped {
 		return true
 	}
 	if !s.scrollable() || s.th == nil {
@@ -237,40 +198,17 @@ func scrollStrip(th *theme.Live) float32 {
 	return ScrollbarGrabWidth.Get(th) + 2*ScrollbarInset.Get(th)
 }
 
-// barWidth returns the bar's width now, between its resting width and
-// the width it grows to under the pointer.
-func (s *scrolling) barWidth(th *theme.Live) float32 {
-	rest, grab := ScrollbarWidth.Get(th), ScrollbarGrabWidth.Get(th)
-	// The spring may swing a little past either end; the bar keeps between its two widths.
-	return rest + (grab-rest)*min(max(s.wide.Value(), 0), 1)
-}
-
 // DragsTouch implements [gunim.TouchDragger] for the widgets that
 // scroll: a finger on the bar's thumb drags it, and anywhere else
 // scrolls the content.
-func (s *scrolling) DragsTouch() bool { return s.gripped }
+func (s *scrolling) DragsTouch() bool { return s.ybar.gripped }
 
-// thumb returns the part of the bar that stands for the view, w wide,
-// in the widget's space.
-func (s *scrolling) thumb(w float32) geom.Rect {
-	length := min(s.viewport, max(s.viewport*s.viewport/s.content, 2*w, ScrollbarMinLength.Get(s.th)))
-	at := max(0, min(s.offset.Value(), s.end()))
-	top := (s.viewport - length) * at / s.end()
-	return geom.Rc(s.width-w-ScrollbarInset.Get(s.th), top, w, length)
-}
-
-// setOnBar notes whether the pointer is on the bar, and grows or
-// shrinks the bar to match.
-func (s *scrolling) setOnBar(on bool, u *gunim.UI) {
-	s.onBar = on
-	var to float32
-	if on || s.gripped {
-		to = 1
-	}
-	if s.wide.Target() != to {
-		s.wide.Animate(to, Quick.Get(u.Theme()))
-		u.Invalidate()
-	}
+// span returns where the bar runs, down the strip along the right edge,
+// and what it stands for.
+func (s *scrolling) span(th *theme.Live) barSpan {
+	strip := scrollStrip(th)
+	return barSpan{strip: geom.Rc(s.width-strip, 0, strip, s.viewport), view: s.viewport, content: s.content,
+		at: s.offset.Value()}
 }
 
 // barEvent follows the pointer over the widget and takes what is aimed
@@ -281,17 +219,16 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 	case input.PointerEnter:
 		s.over = true
 		s.showBar()
-		s.setOnBar(s.ClaimsPointer(e.Pos), u)
+		s.ybar.setOn(s.ClaimsPointer(e.Pos), u)
 		u.Invalidate()
 	case input.PointerLeave:
 		s.over = false
-		s.setOnBar(false, u)
+		s.ybar.setOn(false, u)
 		u.Invalidate()
 	case input.PointerMove:
-		if s.gripped {
-			span := s.viewport - s.thumb(s.barWidth(u.Theme())).Size().H
-			if span > 0 {
-				s.target = s.clamp(s.grabAt + (e.Pos.Y-s.grabY)*s.end()/span)
+		if s.ybar.gripped {
+			if to, ok := s.ybar.drag(e.Pos, s.span(u.Theme()), u.Theme()); ok {
+				s.target = to
 				s.offset.Jump(s.target)
 			}
 			u.Invalidate()
@@ -299,33 +236,31 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 		}
 		// A move only passes over the bar: a drag of the content, or
 		// the widget's own, goes on under it.
-		s.setOnBar(s.ClaimsPointer(e.Pos), u)
+		s.ybar.setOn(s.ClaimsPointer(e.Pos), u)
 	case input.PointerDown:
 		if e.Button != input.ButtonPrimary || !s.ClaimsPointer(e.Pos) {
 			return false
 		}
 		s.flinging = false
 		s.showBar()
-		thumb := s.thumb(s.barWidth(u.Theme()))
-		switch {
-		case e.Pos.Y < thumb.Min.Y:
+		switch s.ybar.press(e.Pos, s.span(u.Theme()), u.Theme()) {
+		case -1:
 			s.ScrollTo(s.base()-s.viewport*0.9, Quick.Get(u.Theme()))
-		case e.Pos.Y >= thumb.Max.Y:
+		case 1:
 			s.ScrollTo(s.base()+s.viewport*0.9, Quick.Get(u.Theme()))
 		default:
-			s.gripped, s.reaching = true, false
-			s.grabY, s.grabAt = e.Pos.Y, s.clamp(s.offset.Value())
-			s.target = s.grabAt
-			s.offset.Jump(s.grabAt)
+			s.reaching = false
+			s.target = s.ybar.grabAt
+			s.offset.Jump(s.ybar.grabAt)
 		}
 		u.Invalidate()
 		return true
 	case input.PointerUp:
-		if !s.gripped {
+		if !s.ybar.gripped {
 			return false
 		}
-		s.gripped = false
-		s.setOnBar(s.over && s.ClaimsPointer(e.Pos), u)
+		s.ybar.gripped = false
+		s.ybar.setOn(s.over && s.ClaimsPointer(e.Pos), u)
 		return true
 	}
 	return false
@@ -584,30 +519,27 @@ func fadeFor(past, fade float32) float32 { return max(0, min(past, fade)) }
 // between its rest and its shown colour and lights and widens under the
 // pointer, and the track under it while the pointer is on the bar.
 func (s *scrolling) paintBar(p *paint.Painter, f gunim.Frame) {
-	if !s.scrollable() {
-		return
-	}
-	th := f.Theme
-	shown, wide := min(max(s.bar.Value(), 0), 1), min(max(s.wide.Value(), 0), 1)
-	if wide > 0 {
-		paintTrack(p, th, geom.Rc(s.width-scrollStrip(th), 0, scrollStrip(th), s.viewport), wide)
-	}
-	col := blendColor(blendColor(ScrollbarRest.Get(th), ScrollbarColor.Get(th), shown), ScrollbarHover.Get(th), wide)
-	if col.A == 0 {
-		return
-	}
-	w := s.barWidth(th)
-	p.RRect(s.thumb(w), w/2, paint.Solid(col))
+	s.ybar.paint(p, f.Theme, s.span(f.Theme), s.bars.value())
 }
 
-// paintTrack draws a scroll bar's track over r, faded to shown of it: [ScrollbarTrack] with [ScrollbarTrackEdge] down
+// paintTrack draws a scroll bar's track down r, faded to shown of it: [ScrollbarTrack] with [ScrollbarTrackEdge] down
 // its left side, toward the content.
 func paintTrack(p *paint.Painter, th *theme.Live, r geom.Rect, shown float32) {
+	paintTrackAlong(p, th, r, shown, false)
+}
+
+// paintTrackAlong draws a scroll bar's track over r, faded to shown of it: [ScrollbarTrack] with [ScrollbarTrackEdge]
+// along its side toward the content: the top of a bar across, and the left side of a bar down.
+func paintTrackAlong(p *paint.Painter, th *theme.Live, r geom.Rect, shown float32, across bool) {
 	if track := fadeColor(ScrollbarTrack.Get(th), shown); track.A > 0 {
 		p.RRect(r, 0, paint.Solid(track))
 	}
-	if edge := fadeColor(ScrollbarTrackEdge.Get(th), shown); edge.A > 0 {
-		p.RRect(geom.Rc(r.Min.X, r.Min.Y, 1, r.Size().H), 0, paint.Solid(edge))
+	edge := geom.Rc(r.Min.X, r.Min.Y, 1, r.Size().H)
+	if across {
+		edge = geom.Rc(r.Min.X, r.Min.Y, r.Size().W, 1)
+	}
+	if c := fadeColor(ScrollbarTrackEdge.Get(th), shown); c.A > 0 {
+		p.RRect(edge, 0, paint.Solid(c))
 	}
 }
 

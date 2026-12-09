@@ -877,7 +877,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	spacing := l.Spacing.Get(f.Theme)
 	if l.StickToEnd {
 		// A view the pointer holds, or that coasts, goes where it is taken.
-		l.stuck = !l.held && !l.gripped && !l.flinging && (!l.laidOut && l.openAt == "" || l.laidOut && l.AtEnd())
+		l.stuck = !l.held && !l.ybar.gripped && !l.flinging && (!l.laidOut && l.openAt == "" || l.laidOut && l.AtEnd())
 	}
 	l.th, l.viewport = f.Theme, own.H
 
