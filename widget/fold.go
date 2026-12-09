@@ -18,7 +18,9 @@ var FoldMotion = theme.Spring("motion.fold", anim.Spring{Response: 0.3, Damping:
 // height springs between nought and the child's, the child clipped to it
 // and fading, so what lies below glides up and down rather than jumps, and
 // it sounds the open or the close cue. A fold shut takes no room and no
-// pointer, and its child keeps its state.
+// pointer, and its child keeps its state. As it starts to shut, its child
+// leaves the keyboard's order: Tab passes it by, and the keyboard in it
+// goes to the place before it, as Shift+Tab would take it.
 //
 // What lies after it in a [Flex] moves with it, frame by frame, and, in
 // one with PartGaps, the gap beside it opens and shuts with it.
@@ -84,6 +86,10 @@ func (f *Fold) SetOpen(open bool, u *gunim.UI) {
 	f.open.Animate(to, FoldMotion.Get(u.Theme()))
 	u.Invalidate()
 }
+
+// Closing implements [gunim.Closer]: a fold shut, or gliding shut, is out of the keyboard's order, and the keyboard
+// leaves it.
+func (f *Fold) Closing() bool { return f.shut }
 
 // Shown implements [Partial]: how far open the fold is shown, from 0 to
 // 1, so a [Flex] with PartGaps opens the gap beside it as it opens, and a

@@ -313,7 +313,8 @@ func (l *usageList) Handle(e input.Event, u *gunim.UI) bool {
 				pg.pick(pg.state.Items[it.Parent].Key, u)
 			}
 		case input.KeyEnter, input.KeyKPEnter:
-			if it.Dir && it.Rest == 0 {
+			// Held down, Enter opens the folder once.
+			if it.Dir && it.Rest == 0 && !e.Repeat {
 				pg.focusOn(it.Key, u)
 			}
 		case input.KeyMenu, input.KeyF10:

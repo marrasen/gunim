@@ -499,6 +499,34 @@ func followRing(ring *anim.Float, e input.Event, u *gunim.UI) bool {
 	return true
 }
 
+// dropKeys ends a press by Space on a control of this package, as it acts some other way or turns disabled, so the
+// gesture acts once: squash springs back, unless held says the pointer holds the control down.
+func dropKeys(keys *widget.ActKey, squash *anim.Float, held bool, u *gunim.UI) {
+	if !keys.Held() {
+		return
+	}
+	keys.Drop()
+	if !held {
+		squash.Animate(0, widget.Bounce.Get(u.Theme()))
+	}
+}
+
+// pressKeys follows Space and Enter on a control of this package that squashes as it is pressed, by
+// [widget.ActKey]'s rule, keys holding its state: squash goes in as Space goes down and springs back as it comes up,
+// unless held says the pointer holds the control down. It reports whether the control acts now, and whether e was
+// such a key, for the control to take.
+func pressKeys(keys *widget.ActKey, squash *anim.Float, held bool, e input.Event, u *gunim.UI) (act, took bool) {
+	was := keys.Held()
+	act, took = keys.Follow(e, true)
+	switch now := keys.Held(); {
+	case now && !was:
+		squash.Animate(1, widget.Quick.Get(u.Theme()))
+	case was && !now && !held:
+		squash.Animate(0, widget.Bounce.Get(u.Theme()))
+	}
+	return act, took
+}
+
 // Handle implements [gunim.Handler]: Up and Down, with the keyboard in the browser, play the preset before or after
 // the one playing.
 func (b *PresetBrowser) Handle(e input.Event, u *gunim.UI) bool {
@@ -530,8 +558,9 @@ const (
 // columns under it.
 func (b *PresetBrowser) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	size := c.Max
-	kids.At(0).Layout(gunim.Tight(geom.Sz(size.W, fieldH)))
-	kids.At(0).Place(geom.Point{})
+	field, groups, presets := kids.Of(b.field), kids.Of(b.gs), kids.Of(b.ps)
+	field.Layout(gunim.Tight(geom.Sz(size.W, fieldH)))
+	field.Place(geom.Point{})
 	top := float32(fieldH + colGap)
 	h := max(size.H-top, 0)
 	b.colH = h
@@ -541,10 +570,10 @@ func (b *PresetBrowser) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Ch
 		b.centre(true, f.Theme)
 	}
 	gw := float32(int(size.W * groupsW))
-	kids.At(1).Layout(gunim.Tight(geom.Sz(gw, h)))
-	kids.At(1).Place(geom.Pt(0, top))
-	kids.At(2).Layout(gunim.Tight(geom.Sz(max(size.W-gw-colGap, 0), h)))
-	kids.At(2).Place(geom.Pt(gw+colGap, top))
+	groups.Layout(gunim.Tight(geom.Sz(gw, h)))
+	groups.Place(geom.Pt(0, top))
+	presets.Layout(gunim.Tight(geom.Sz(max(size.W-gw-colGap, 0), h)))
+	presets.Place(geom.Pt(gw+colGap, top))
 	if reveal && !jump {
 		b.centre(false, f.Theme)
 	}
@@ -564,8 +593,8 @@ func (b *PresetBrowser) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, ki
 	for _, r := range wells {
 		p.RRect(r, 10, paint.Solid(paint.Faded(ink, 0.035)))
 	}
-	for i := range kids.Len() {
-		kids.At(i).Paint(p)
+	for k := range kids.All {
+		k.Paint(p)
 	}
 	widget.FocusRing(p, wells[0], 10, b.groups.ring.Value(), f.Theme)
 	widget.FocusRing(p, wells[1], 10, b.presets.ring.Value(), f.Theme)

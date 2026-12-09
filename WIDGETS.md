@@ -153,8 +153,19 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   - Act on the release, so a press dragged away cancels.
   - For a control drawn by hand, whose parts are something other than an index, use `widget.Click[T]`. Every press
     starts a click there, so check `Clicks` to act once on a double click.
-- **Keys.** Space and Enter activate, a button once however long they are held; arrows move; Home and End go to the ends; Escape closes what is open; Tab moves
+- **Keys.** Space and Enter activate; arrows move; Home and End go to the ends; Escape closes what is open; Tab moves
   on. Ctrl+Shift+key is its own shortcut, apart from Ctrl+key. A disabled control takes no keys.
+  - A button-like control acts on Enter as it goes down, and on Space as it comes up, as on Windows and in a browser.
+    Space squashes it as it goes down. Button-like controls are buttons, checkboxes, switches, links, a section's
+    head, and controls that open something: a drop-down, a colour button, a date field and a bottom bar's places.
+  - The press by Space ends with nothing done when the control loses the keyboard or the window loses it. It ends too
+    when the control acts some other way first, as by a click or Enter, so one gesture acts once.
+  - Lists, trees, grids, menus and menu bars act on Space and Enter as they go down, as they move with the arrows. So
+    do controls that measure a press, as the calibrator's tap and a `HoldButton`.
+  - A held key acts once. Its repeats (`input.KeyPress.Repeat`) are taken and do nothing, so a held Space flips a
+    checkbox once and a held Enter opens one row. Arrows, Page Up and Down, and keys that step a value repeat.
+  - A control outside the package follows the same rule with `widget.ActKey`. Pass it every event, and call `Drop`
+    where the control acts some other way.
 - **Keys the browser keeps.** In a browser a page hears no Ctrl+R or F5, so give a control other keys. A view that must
   have every key, as a terminal must, implements `gunim.KeyClaimer`, and reports `ClaimsKeys` only while it does.
 - **Back.** A phone's Back is Escape first, so what closes on Escape closes on Back. A widget with pages to go back to
@@ -163,6 +174,9 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   something. Popups that a press outside closes, modals and drags need neither.
 - **Focus.** A control is focusable while enabled. The ring follows `input.FocusRing` with a spring. When something
   hides, move the keyboard off it (`UI.FocusFirstLaidOut` reaches a node laid out this frame).
+  - A node that hides a subtree over a glide, as a `Fold` shutting, implements `gunim.Closer`. While `Closing` is
+    true, Tab passes the subtree by, a press inside it gives it no keyboard, and the keyboard inside it moves to the
+    control before it in Tab order before the next key and the next frame.
 - **Hit tests use where things are drawn.** While rows, tiles or events spring to new places, test the pointer
   against their drawn position (`anim.Float.Value()`), never against where they are heading (`Target()`).
 - **Hover follows content.** When content scrolls under a resting pointer, work out the hover again from the last

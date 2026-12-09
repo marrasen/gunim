@@ -504,7 +504,8 @@ func (t *Table) Handle(e input.Event, u *gunim.UI) bool {
 			}
 			return t.scrollBy(dx, u)
 		case input.KeyEnter, input.KeyKPEnter:
-			if k, ok := t.Cursor(); ok && t.OnActivate != nil {
+			// Held down, the key opens the row once.
+			if k, ok := t.Cursor(); ok && t.OnActivate != nil && !e.Repeat {
 				act(u, t, gunim.CuePress, t.OnActivate, k)
 			}
 		case input.KeyBackspace:
@@ -680,13 +681,15 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	t.rowH, t.headH, t.width, t.wide, t.viewH = TableRowHeight.Get(f.Theme), hh, own.W, x+pad, max(0, own.H-hh)
 	t.left = max(0, min(t.left, t.wide-own.W))
 	body := geom.Sz(own.W, max(0, own.H-hh))
-	kids.At(0).Layout(gunim.Tight(geom.Sz(own.W, hh)))
-	kids.At(0).Place(geom.Point{})
-	kids.At(1).Layout(gunim.Tight(body))
-	kids.At(1).Place(geom.Pt(0, hh))
-	if kids.Len() > 2 {
-		kids.At(2).Layout(gunim.Tight(body))
-		kids.At(2).Place(geom.Pt(0, hh))
+	head, list := kids.Of(t.header), kids.Of(t.list)
+	head.Layout(gunim.Tight(geom.Sz(own.W, hh)))
+	head.Place(geom.Point{})
+	list.Layout(gunim.Tight(body))
+	list.Place(geom.Pt(0, hh))
+	if t.blank != nil {
+		e := kids.Of(t.blank)
+		e.Layout(gunim.Tight(body))
+		e.Place(geom.Pt(0, hh))
 	}
 	t.laid = true
 	return own

@@ -237,6 +237,8 @@ func (b *BottomBar) Rail() bool { return b.rail.Target() > 0.5 }
 
 // choose goes to place i for the user.
 func (b *BottomBar) choose(i int, u *gunim.UI) {
+	// A place chosen ends a press by Space, so the gesture chooses once.
+	b.strip.keys.Drop()
 	if i < 0 || i >= len(b.items) {
 		return
 	}
@@ -598,13 +600,25 @@ func (s *barStrip) Handle(e input.Event, u *gunim.UI) bool {
 		case input.KeyEnd:
 			s.moveCursor(n-1, u)
 		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
-			s.b.choose(s.cursor, u)
+			// Enter chooses as it goes down, and Space as it comes up; held down, either chooses once.
+			if act, _ := s.keys.Follow(e, true); act {
+				s.b.choose(s.cursor, u)
+			}
 		default:
+			return false
+		}
+	case input.KeyRelease:
+		act, took := s.keys.Follow(e, true)
+		if act {
+			s.b.choose(s.cursor, u)
+		}
+		if !took {
 			return false
 		}
 	case input.FocusGained:
 		s.ring.Jump(float32(s.cursor))
 	default:
+		s.keys.Follow(e, true)
 		if !s.ringFollows(e, th) {
 			return false
 		}

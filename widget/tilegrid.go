@@ -628,10 +628,12 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		return false
 	}
 	if e.Key == input.KeySpace && e.Mods == 0 && g.cursor >= 0 && !hasRun(g.runs, g.cursor) {
-		// Space selects the tile the keyboard was moved to with Ctrl.
+		// Space selects the tile the keyboard was moved to with Ctrl, once however long it is held.
 		g.keyed = true
 		g.typed.tookSpace()
-		g.toggle(g.cursor, u)
+		if !e.Repeat {
+			g.toggle(g.cursor, u)
+		}
 		return true
 	}
 	at, gap := g.keyFrom()
@@ -642,7 +644,10 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		if g.cursor < 0 || g.OnActivate == nil {
 			return false
 		}
-		act(u, g, gunim.CuePress, g.OnActivate, g.cursor)
+		// Held down, the key opens the tile once.
+		if !e.Repeat {
+			act(u, g, gunim.CuePress, g.OnActivate, g.cursor)
+		}
 		return true
 	case e.Key == input.KeyEscape:
 		if !g.TakesEscape(u) {
@@ -737,7 +742,9 @@ func (g *TileGrid) cursorKey(e input.KeyPress, u *gunim.UI) bool {
 			return false
 		}
 		g.keyed = true
-		g.toggle(g.cursor, u)
+		if !e.Repeat {
+			g.toggle(g.cursor, u)
+		}
 		return true
 	}
 	if e.Key == input.KeyPageUp || e.Key == input.KeyPageDown || g.n == 0 {

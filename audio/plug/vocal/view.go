@@ -288,11 +288,12 @@ const panelInset = 16
 // sections along the foot.
 func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	size := p.Lay(c.Max, p.least)
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
+	kids.Of(p.hist).Layout(gunim.Tight(size))
+	kids.Of(p.hist).Place(geom.Point{})
 	plugui.PlaceSections(size, panelInset, p.sections, func(i int, r geom.Rect) {
-		kids.At(1 + i).Layout(gunim.Tight(r.Size()))
-		kids.At(1 + i).Place(r.Min)
+		k := kids.Of(p.sections[i])
+		k.Layout(gunim.Tight(r.Size()))
+		k.Place(r.Min)
 	})
 	return c.Max
 }

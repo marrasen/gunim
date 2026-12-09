@@ -817,6 +817,13 @@ func (g *graph) key(k input.KeyPress, u *gunim.UI) bool {
 	if k.Key == input.KeyF10 && !fine {
 		return false
 	}
+	switch k.Key {
+	case input.KeySpace, input.KeyDelete, input.KeyBackspace, input.KeyMenu, input.KeyF10:
+		if k.Repeat {
+			// Held down, the key turns, removes or opens once.
+			return true
+		}
+	}
 	if g.sel == 0 {
 		// The first key picks the first band, to act on with the next.
 		if len(g.bands) == 0 || k.Key == input.KeyMenu || k.Key == input.KeyF10 {

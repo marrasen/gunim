@@ -539,7 +539,7 @@ func (k *Keyboard) movingKeys() uint64 {
 type restKey struct {
 	th              *theme.Live
 	size            geom.Size
-	top, dim        float32
+	top             float32
 	signs           bool
 	shift           int
 	moving          uint64
@@ -549,7 +549,7 @@ type restKey struct {
 // restKey is the key of the keys at rest in f. Shift's springs are in it as they stand while Shift is still, and
 // left out while they glide, as Shift is then painted with the keys that move.
 func (k *Keyboard) restKey(f gunim.Frame) (any, bool) {
-	key := restKey{th: f.Theme, size: k.size, top: k.top, dim: k.dim.Value(), signs: k.signs, shift: k.shift,
+	key := restKey{th: f.Theme, size: k.size, top: k.top, signs: k.signs, shift: k.shift,
 		moving: k.moving}
 	if !k.shiftOn.Active() && !k.locked.Active() {
 		key.shiftOn, key.locked = k.shiftOn.Value(), k.locked.Value()
@@ -562,14 +562,19 @@ func (k *Keyboard) restKey(f gunim.Frame) (any, bool) {
 }
 
 // Paint implements [gunim.Node]: the content, the panel and the keys at rest, and over them the keys whose look moves.
+// While the keyboard is disabled, one faint covers the panel and all the keys, so a key that moves covers the panel
+// under it as a key at rest does, and the panel never shows through it.
 func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	kids.At(0).Paint(p)
+	if k.top >= box.H-0.5 {
+		return
+	}
+	defer k.faint(p, box)()
 	kids.At(1).Paint(p)
-	if k.moving == 0 || k.top >= box.H-0.5 {
+	if k.moving == 0 {
 		return
 	}
 	th := f.Theme
-	defer k.faint(p, box)()
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, k.top, box.W, box.H-k.top), Clip: true, Opacity: 1})()
 	radius := KeyboardRadius.Get(th)
 	for i, r := range k.rects {
@@ -582,13 +587,13 @@ func (k *Keyboard) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	}
 }
 
-// paintRest draws the panel and the keys whose look stands still.
+// paintRest draws the panel and the keys whose look stands still, at full strength: [Keyboard.Paint] fades them, with
+// the keys that move, while the keyboard is disabled.
 func (k *Keyboard) paintRest(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	if k.top >= box.H-0.5 {
 		return
 	}
 	th := f.Theme
-	defer k.faint(p, box)()
 	panel := geom.Rc(0, k.top, box.W, box.H-k.top)
 	// Part way up, the rows still below the edge are cut off there; a clip to a rectangle costs no layer.
 	defer p.Layer(paint.LayerOpts{Bounds: panel, Clip: true, Opacity: 1})()

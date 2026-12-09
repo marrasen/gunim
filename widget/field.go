@@ -420,7 +420,10 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 			if t.OnCommit == nil {
 				return false
 			}
-			send(u, t, t.OnCommit(t.Text(), u))
+			// Held down, Enter commits once.
+			if !e.Repeat {
+				send(u, t, t.OnCommit(t.Text(), u))
+			}
 			return true
 		}
 		if e.Key == input.KeyEscape && e.Mods == 0 && t.clearable() {

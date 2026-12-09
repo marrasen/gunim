@@ -235,16 +235,16 @@ func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) 
 	// The sound's history fills the panel; over it, on glass, the
 	// sections along the foot, in rows as many as fit, each row centred,
 	// and the meters side by side above them, centred.
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
-	n := 3 + len(p.sections)
+	kids.Of(p.hist).Layout(gunim.Tight(size))
+	kids.Of(p.hist).Place(geom.Point{})
 	top := plugui.PlaceSections(size, panelInset, p.sections, func(i int, r geom.Rect) {
-		kids.At(3 + i).Layout(gunim.Tight(r.Size()))
-		kids.At(3 + i).Place(r.Min)
+		k := kids.Of(p.sections[i])
+		k.Layout(gunim.Tight(r.Size()))
+		k.Place(r.Min)
 		if i == keySection {
 			// Key's bolt, at the right of the section's head.
-			kids.At(n).Layout(gunim.Tight(geom.Sz(keyBoltBox, keyBoltBox)))
-			kids.At(n).Place(geom.Pt(r.Max.X-plugui.SectionPad-keyBoltBox+4, r.Min.Y+(plugui.SectionHead-keyBoltBox)/2+2))
+			kids.Of(p.key).Layout(gunim.Tight(geom.Sz(keyBoltBox, keyBoltBox)))
+			kids.Of(p.key).Place(geom.Pt(r.Max.X-plugui.SectionPad-keyBoltBox+4, r.Min.Y+(plugui.SectionHead-keyBoltBox)/2+2))
 		}
 	})
 	// The meters, as a meter's face is, wider than tall, on their pane.
@@ -253,21 +253,19 @@ func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) 
 	mw := mh / 0.62
 	pw := 2*mw + plugui.SectionGap + 2*meterPad
 	p.metersAt = geom.Rc((size.W-pw)/2, top-plugui.SectionGap-mh-2*meterPad, pw, mh+2*meterPad)
-	for i := range 2 {
-		kids.At(1 + i).Layout(gunim.Tight(geom.Sz(mw, mh)))
-		kids.At(1 + i).Place(p.metersAt.Min.Add(geom.Pt(meterPad+float32(i)*(mw+plugui.SectionGap), meterPad)))
+	for i, m := range []gunim.Node{p.gr, p.out} {
+		kids.Of(m).Layout(gunim.Tight(geom.Sz(mw, mh)))
+		kids.Of(m).Place(p.metersAt.Min.Add(geom.Pt(meterPad+float32(i)*(mw+plugui.SectionGap), meterPad)))
 	}
 	// The 0 VU trim pot, in the output meter's lower right corner.
-	n++
 	outAt := p.metersAt.Min.Add(geom.Pt(meterPad+mw+plugui.SectionGap, meterPad))
-	kids.At(n).Layout(gunim.Tight(geom.Sz(plugui.TrimPotSize, plugui.TrimPotSize)))
-	kids.At(n).Place(outAt.Add(geom.Pt(mw-plugui.TrimPotSize-11, mh-plugui.TrimPotSize-11)))
+	kids.Of(p.zero).Layout(gunim.Tight(geom.Sz(plugui.TrimPotSize, plugui.TrimPotSize)))
+	kids.Of(p.zero).Place(outAt.Add(geom.Pt(mw-plugui.TrimPotSize-11, mh-plugui.TrimPotSize-11)))
 	// The tuner's button at the top right, its card under it.
-	n++
-	kids.At(n).Layout(gunim.Tight(geom.Sz(32, 32)))
-	kids.At(n).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
-	cs := kids.At(n + 1).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
-	kids.At(n + 1).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
+	kids.Of(p.tuner.Button).Layout(gunim.Tight(geom.Sz(32, 32)))
+	kids.Of(p.tuner.Button).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
+	cs := kids.Of(p.tuner.Card).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
+	kids.Of(p.tuner.Card).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
 	return c.Max
 }
 
@@ -288,10 +286,12 @@ const (
 // box and scrolled where it was laid out larger.
 func (p *panel) Paint(pt *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
 	defer p.Room.Paint(pt, f)()
-	kids.At(0).Paint(pt)
+	kids.Of(p.hist).Paint(pt)
 	plugui.PaintGlass(pt, f.Theme, p.metersAt, widget.CardRadius.Get(f.Theme)+4)
-	for i := 1; i < kids.Len(); i++ {
-		kids.At(i).Paint(pt)
+	for k := range kids.All {
+		if k.Node() != p.hist {
+			k.Paint(pt)
+		}
 	}
 }
 

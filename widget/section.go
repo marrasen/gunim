@@ -86,11 +86,9 @@ func NewSection(title string, body gunim.Node, open bool) *Section {
 func (s *Section) Open() bool { return s.fold.Open() }
 
 // SetOpen opens or shuts the body and sends no intent. Once the section is laid out the body glides; before that, or
-// with a nil u, it jumps. Shutting the body with the keyboard inside it moves the keyboard to the header.
+// with a nil u, it jumps. Shutting the body with the keyboard inside it moves the keyboard to the header, before
+// the next key and the next frame, as the [Fold] leaves the keyboard's order.
 func (s *Section) SetOpen(open bool, u *gunim.UI) {
-	if !open && u != nil && u.HasFocus(s.fold) {
-		u.Focus(s.head)
-	}
 	s.fold.SetOpen(open, u)
 }
 
@@ -102,6 +100,7 @@ func (s *Section) Focusable() bool { return false }
 
 // flip opens or shuts the body for the user, and runs OnChange.
 func (s *Section) flip(u *gunim.UI) {
+	s.keys.Drop()
 	open := !s.fold.Open()
 	s.SetOpen(open, u)
 	if s.OnChange != nil {
@@ -113,14 +112,10 @@ func (s *Section) flip(u *gunim.UI) {
 func (s *Section) Children() []gunim.Node { return []gunim.Node{s.head, s.fold} }
 
 // Layout implements [gunim.Node]: the header row across the top, and the body under it, as far open as the fold is.
-// Bounded, the section is as wide as the room. Unbounded, it is as wide as the header or the body, the wider. While
-// the body is shut or shutting, the keyboard stays out of it: on any frame it is found inside, it goes to the header.
+// Bounded, the section is as wide as the room. Unbounded, it is as wide as the header or the body, the wider.
 func (s *Section) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	s.follow(th)
-	if u := f.UI(); u != nil && !s.fold.Open() && u.HasFocus(s.fold) {
-		u.Focus(s.head)
-	}
 	indent := SectionIndent.Get(th)
 	if indent <= 0 {
 		indent = s.head.lead(th)
@@ -321,18 +316,15 @@ func (h *sectionHead) Handle(e input.Event, u *gunim.UI) bool {
 		if h.click.Release(e, over(e.Pos, h.size)) {
 			s.flip(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter && e.Key != input.KeyKPEnter {
-			return false
-		}
-		if e.Repeat {
-			// Held down, the key opens or shuts the body once.
-			return true
-		}
+	case input.KeyPress, input.KeyRelease:
 		// The key presses the row as a click does, so it shows however it was reached.
-		s.keyPress(u, Settle)
-		s.flip(u)
+		act, took := s.keyAct(e, u, true, Settle)
+		if act {
+			s.flip(u)
+		}
+		return took
 	default:
+		s.keyAct(e, u, true, Settle)
 		return s.ringFollows(e, th)
 	}
 	return true
@@ -410,6 +402,7 @@ func (h *sectionHead) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || h.s.Disabled {
 		return false
 	}
+	h.s.keyPress(u, Settle)
 	h.s.flip(u)
 	return true
 }

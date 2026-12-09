@@ -309,7 +309,10 @@ func (m *MiniMonth) Handle(e input.Event, u *gunim.UI) bool {
 		case e.Key == input.KeyPageDown:
 			m.pick(m.From.AddDate(0, 1, 0), u)
 		case e.Key == input.KeyEnter:
-			m.pick(m.From, u)
+			// Held down, Enter picks the day once.
+			if !e.Repeat {
+				m.pick(m.From, u)
+			}
 		default:
 			return false
 		}

@@ -81,6 +81,7 @@ func TestTabReachesALinkAndEnterFollowsIt(t *testing.T) {
 	}
 	for _, k := range []input.Key{input.KeyEnter, input.KeySpace} {
 		w.Input(input.KeyPress{Key: k})
+		w.Input(input.KeyRelease{Key: k})
 		run(1)
 		if got := sent(w); len(got) != 1 || got[0] != (followed{}) {
 			t.Fatalf("%v on the link sent %v, want the link's intent", k, got)

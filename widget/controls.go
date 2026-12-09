@@ -79,6 +79,7 @@ func (t *toggle) SetChecked(on bool, u *gunim.UI) {
 }
 
 func (t *toggle) flip(n gunim.Node, u *gunim.UI) {
+	t.keys.Drop()
 	t.checked = !t.checked
 	if t.checked {
 		u.Cue(gunim.CueToggleOn, n)
@@ -128,15 +129,19 @@ func (t *toggle) handle(n gunim.Node, e input.Event, u *gunim.UI) bool {
 		if t.click.Release(e, over(e.Pos, geom.Sz(t.size.W-t.end, t.head))) {
 			t.flip(n, u)
 		}
-	case input.KeyPress:
+	case input.KeyPress, input.KeyRelease:
 		// Space flips the control only while it holds the keyboard itself, so a Space that what goes below lets
 		// pass on flips nothing.
-		if e.Key != input.KeySpace || u.Focused() != n {
+		if u.Focused() != n {
 			return false
 		}
-		t.keyPress(u, Bounce)
-		t.flip(n, u)
+		act, took := t.keyAct(e, u, false, Bounce)
+		if act {
+			t.flip(n, u)
+		}
+		return took
 	default:
+		t.keyAct(e, u, false, Bounce)
 		return t.ringFollows(e, th)
 	}
 	return true
@@ -1182,17 +1187,18 @@ type Tabs struct {
 	// whole width.
 	RuleInset theme.Token[float32]
 
-	bar   *tabBar
+	bar *tabBar
+	// pages holds the pages in their slots, tab by tab: those given, then those inserted since, as the views mounted
+	// under the tabs' view are. A page that has left leaves its slot empty, nil, so the pages after it stay under
+	// their titles. A page inserted later takes the first empty slot, or a new one at the end.
 	pages []gunim.Node
 	// bare is set on a row of titles made with no pages: every title can
 	// be chosen, and the tabs are as tall as the titles.
 	bare bool
-	// count is how many pages there are: those given, and those inserted
-	// since, as the views mounted under the tabs' view are. laidPages
-	// holds them all, as at the last layout.
-	count     int
-	laidPages []gunim.Node
-	selected  int
+	// count is how many tabs there are: a row of titles alone has one for each title, and tabs with pages one for
+	// each slot in pages.
+	count    int
+	selected int
 	// prev is the page leaving, or -1, and from is the side the new
 	// page comes from: 1 from the right, -1 from the left.
 	prev int
@@ -1254,7 +1260,15 @@ func NewTabBar(titles ...string) *Tabs {
 
 // Children implements [gunim.Composite]: the row of titles, then the
 // pages.
-func (t *Tabs) Children() []gunim.Node { return append([]gunim.Node{t.bar}, t.pages...) }
+func (t *Tabs) Children() []gunim.Node {
+	kids := []gunim.Node{t.bar}
+	for _, p := range t.pages {
+		if p != nil {
+			kids = append(kids, p)
+		}
+	}
+	return kids
+}
 
 // Selected returns the chosen tab.
 func (t *Tabs) Selected() int { return t.selected }
@@ -1302,17 +1316,33 @@ func (t *Tabs) refocus(i int, u *gunim.UI) {
 	}
 }
 
-// page returns page i, or nil while it has not arrived.
+// page returns page i, or nil while it has not arrived and once it has left.
 func (t *Tabs) page(i int) gunim.Node {
-	switch {
-	case i < 0:
+	if i < 0 || i >= len(t.pages) {
 		return nil
-	case i < len(t.laidPages):
-		return t.laidPages[i]
-	case i < len(t.pages):
-		return t.pages[i]
 	}
-	return nil
+	return t.pages[i]
+}
+
+// slot keeps the pages' slots in step with the children: a page that has left empties its slot, and one that has
+// come takes the first empty slot, or a new one at the end.
+func (t *Tabs) slot(kids gunim.Children) {
+	for i, p := range t.pages {
+		if p != nil && kids.Of(p).Node() == nil {
+			t.pages[i] = nil
+		}
+	}
+	for k := range kids.All {
+		n := k.Node()
+		if n == gunim.Node(t.bar) || slices.Contains(t.pages, n) {
+			continue
+		}
+		if i := slices.Index(t.pages, nil); i >= 0 {
+			t.pages[i] = n
+		} else {
+			t.pages = append(t.pages, n)
+		}
+	}
 }
 
 func (t *Tabs) choose(i int, u *gunim.UI) {
@@ -1688,15 +1718,12 @@ func (t *Tabs) paintCount(p *paint.Painter, i int, at geom.Point, open float32, 
 // at the size left. The other pages stay mounted, unlaid, and so keep
 // their state and their scroll.
 func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
-	t.count = kids.Len() - 1
+	t.slot(kids)
+	t.count = len(t.pages)
 	if t.bare {
 		t.count = len(t.Titles)
 	}
-	t.laidPages = t.laidPages[:0]
-	for i := 1; i < kids.Len(); i++ {
-		t.laidPages = append(t.laidPages, kids.At(i).Node())
-	}
-	bar := kids.At(0)
+	bar := kids.Of(t.bar)
 	bs := bar.Layout(gunim.Constraints{Max: geom.Sz(c.Max.W, 0)})
 	bar.Place(geom.Point{})
 	if t.bare {
@@ -1713,11 +1740,11 @@ func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	// Asked for no particular height, the tabs are as tall as their tallest page, so a dialog holding them keeps its
 	// size from tab to tab; every page is measured for that. Given a height, only the pages showing are laid out.
 	measure := size.H <= 0
-	for i := 1; i < kids.Len(); i++ {
-		if !measure && i-1 != t.selected && i-1 != t.prev {
+	for i, pg := range t.pages {
+		if !measure && i != t.selected && i != t.prev {
 			continue
 		}
-		kid := kids.At(i)
+		kid := kids.Of(pg)
 		s := kid.Layout(gunim.Constraints{Min: geom.Sz(page.W, 0), Max: page})
 		kid.Place(geom.Pt(0, top))
 		tallest = max(tallest, s.H)
@@ -1730,7 +1757,7 @@ func (t *Tabs) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 
 // Paint implements [gunim.Node].
 func (t *Tabs) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.Children) {
-	kids.At(0).Paint(p)
+	kids.Of(t.bar).Paint(p)
 	if t.bare {
 		return
 	}
@@ -1740,20 +1767,20 @@ func (t *Tabs) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.
 	body := geom.Rect{Min: geom.Pt(0, t.head), Max: box.Point()}
 	defer p.Layer(paint.LayerOpts{Bounds: body, Opacity: 1, Clip: true})()
 	s := min(max(t.slide.Value(), 0), 1)
-	if t.prev >= 0 && t.prev+1 < kids.Len() && s < 1 {
+	if old := t.page(t.prev); old != nil && s < 1 {
 		closeOld := p.Layer(paint.LayerOpts{Bounds: body, Opacity: 1 - s})
-		kids.At(t.prev + 1).Paint(p)
+		kids.Of(old).Paint(p)
 		closeOld()
 	}
 	if s >= 1 {
 		t.prev = -1
 	}
-	if t.selected+1 < kids.Len() {
+	if shown := t.page(t.selected); shown != nil {
 		shift := t.from * (1 - t.slide.Value()) * box.W * 0.15
 		closeNew := p.Layer(paint.LayerOpts{Bounds: body, Opacity: s})
 		defer closeNew()
 		defer p.Push(paint.Translate(geom.Pt(shift, 0)))()
-		kids.At(t.selected + 1).Paint(p)
+		kids.Of(shown).Paint(p)
 	}
 }
 
