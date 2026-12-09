@@ -26,8 +26,8 @@ var bothThemes = map[string]bool{
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
-	"form.label.ink": true,
-	"chip.ink":       true, "chip.cross.hover": true,
+	"form.label.ink": true, "form.heading.ink": true,
+	"chip.ink": true, "chip.cross.hover": true,
 	// Quiet inks that follow the ink of the words beside them unless a theme sets them.
 	"chip.icon.ink": true, "chip.cross.ink": true, "menu.icon.ink": true,
 	// A button's icon inks, which follow its ink, and an active button's colours and the reset mark's backdrop,
@@ -86,8 +86,8 @@ var bothThemes = map[string]bool{
 	// them, and its rings and shadow, which are clear unless a theme sets them.
 	"segmented.pill": true, "segmented.ink": true, "segmented.ink.selected": true,
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
-	// The rule under a row of tabs, which follows FieldBorder unless a theme sets it.
-	"tab.rule": true,
+	// The rule under a row of tabs and over a form part's heading, which follow FieldBorder unless a theme sets them.
+	"tab.rule": true, "form.rule": true,
 	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
 	// which follow RowHover and Accent.
 	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,

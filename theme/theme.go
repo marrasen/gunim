@@ -309,7 +309,7 @@ func (t Token[T]) Get(l *Live) T {
 	}
 	s, ok := l.slots[t.key]
 	if !ok {
-		if l.parent != nil && !l.active.hasKey(t.key) {
+		if l.parent != nil && l.active.inherits(t.key) {
 			// Remember the token, so a later switch to a theme that sets
 			// it starts from the value it shows now.
 			if _, seen := l.reads[t.key]; !seen {
@@ -341,11 +341,11 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 			return typed
 		}
 	}
-	if parent != nil {
+	if parent != nil && th.inherits(t.key) {
 		return t.Get(parent)
 	}
 	if t.text {
-		return scaled(t.Default(), TextScale.In(th))
+		return scaled(t.Default(), TextScale.target(th, parent))
 	}
 	return t.Default()
 }
@@ -402,6 +402,33 @@ func (t Token[T]) inOr(th Theme, fallback T) T {
 type Theme struct {
 	Name   string
 	values map[string]any
+	// alone marks a theme made by [Theme.Alone].
+	alone bool
+}
+
+// Alone returns th as a theme that stands alone. In a scope, a token th leaves out takes its default, and a token
+// read with a fallback, by [Token.GetOr] or [Token.Or], follows its fallback, as in a window's own theme. Neither
+// comes from the theme around the scope. The text scale alone still does, so the scope keeps to the user's text
+// size. A theme editor's preview wears its theme so: it shows the theme as it is, whatever the window around it wears.
+func (th Theme) Alone() Theme {
+	out := th.With()
+	out.alone = true
+	return out
+}
+
+// IsAlone reports whether th stands alone, as [Theme.Alone] makes it.
+func (th Theme) IsAlone() bool { return th.alone }
+
+// inherits reports whether a scope that wears th takes the token named key, or its set slot, from the theme around
+// it: where th leaves it out and doesn't stand alone, and for the text scale, where th leaves that out.
+func (th Theme) inherits(key string) bool {
+	if th.hasKey(key) {
+		return false
+	}
+	if key != "" && key[0] == 0 {
+		key = key[1:]
+	}
+	return !th.alone || key == TextScale.key
 }
 
 // Has reports whether th gives the token named key a value.
@@ -422,7 +449,7 @@ func (th Theme) hasKey(key string) bool {
 //
 //	light := widget.Light().With(theme.Set(Background, white))
 func (th Theme) With(entries ...Entry) Theme {
-	out := Theme{Name: th.Name, values: make(map[string]any, len(th.values)+len(entries))}
+	out := Theme{Name: th.Name, values: make(map[string]any, len(th.values)+len(entries)), alone: th.alone}
 	for k, v := range th.values {
 		out.values[k] = v
 	}
@@ -649,7 +676,7 @@ func (s *setSlot[T]) retarget(th Theme, parent *Live, m anim.Motion) {
 	switch {
 	case th.hasKey(s.token.key):
 		s.head(1, s.token.target(th, parent), m)
-	case parent != nil:
+	case parent != nil && th.inherits(s.token.key):
 		// A scope that leaves the token out heads for the theme around it.
 		s.toward(s.token.setIn(parent), m, false)
 	default:
@@ -692,7 +719,7 @@ func (s *setSlot[T]) follow(th Theme, parent *Live, m anim.Motion) {
 	case th.hasKey(s.token.key):
 		// A size the scope sets follows the text scale around it, as [Live.Step] says.
 		s.held.followTo(s.token.target(th, parent), m)
-	default:
+	case th.inherits(s.token.key):
 		s.toward(s.token.setIn(parent), m, true)
 	}
 }
@@ -706,7 +733,7 @@ func (s *setSlot[T]) moving() bool { return s.share.Active() || s.held.moving() 
 func (t Token[T]) setIn(l *Live) *setSlot[T] {
 	s, ok := l.slots[t.setKey]
 	if !ok {
-		if l.parent != nil && !l.active.hasKey(t.key) {
+		if l.parent != nil && l.active.inherits(t.key) {
 			if _, seen := l.reads[t.setKey]; !seen {
 				l.reads[t.setKey] = func() stepper {
 					p := t.setIn(l.parent)
@@ -825,7 +852,7 @@ func (l *Live) Use(th Theme) {
 		s.retarget(th, l.parent, m)
 	}
 	for key, mk := range l.reads {
-		if _, ok := l.slots[key]; !ok && th.hasKey(key) {
+		if _, ok := l.slots[key]; !ok && !th.inherits(key) {
 			s := mk()
 			s.retarget(th, l.parent, m)
 			l.slots[key] = s
@@ -846,7 +873,7 @@ func (l *Live) Step(dt time.Duration) bool {
 	m := l.motion(l.active)
 	followScale := l.parent != nil && !l.active.hasKey(TextScale.key)
 	for key, s := range l.slots {
-		inherited := l.parent != nil && !l.active.hasKey(key)
+		inherited := l.parent != nil && l.active.inherits(key)
 		if inherited || followScale && s.scaled() {
 			s.follow(l.active, l.parent, m)
 		}

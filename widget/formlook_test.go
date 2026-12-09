@@ -42,7 +42,7 @@ func TestAFormLabelStandsAtTheMiddleOfATallRowsField(t *testing.T) {
 	run(10)
 	u := stageUI(t, w, run)
 	for i, f := range []gunim.Node{email, port} {
-		if d := mid(t, u, form.rows[i+1].label) - mid(t, u, f); d < -0.5 || d > 0.5 {
+		if d := mid(t, u, form.allRows()[i+1].label) - mid(t, u, f); d < -0.5 || d > 0.5 {
 			t.Errorf("row %d: the label stands %v off its field's middle", i+1, d)
 		}
 	}
@@ -50,7 +50,7 @@ func TestAFormLabelStandsAtTheMiddleOfATallRowsField(t *testing.T) {
 	if !ok {
 		t.Fatal("the area does not show")
 	}
-	if d := mid(t, u, form.rows[3].label) - (top.Min.Y + 17); d < -0.5 || d > 0.5 {
+	if d := mid(t, u, form.allRows()[3].label) - (top.Min.Y + 17); d < -0.5 || d > 0.5 {
 		t.Errorf("the label beside the area stands %v off the middle of its first field's height", d)
 	}
 }
@@ -84,7 +84,7 @@ func TestAFormsLabelsFollowTheirTokens(t *testing.T) {
 			u := stageUI(t, w, run)
 			th := theme.NewLive(c.th)
 			fr := gunim.Frame{Theme: th, Scale: 1}
-			for _, r := range form.rows {
+			for _, r := range form.allRows() {
 				if got := r.label.color(th); got != c.ink {
 					t.Errorf("%q is in %v, want %v", r.label.Text, got, c.ink)
 				}
@@ -95,7 +95,7 @@ func TestAFormsLabelsFollowTheirTokens(t *testing.T) {
 					t.Errorf("%q is %v px, want %v", r.label.Text, got, c.size)
 				}
 			}
-			name, long := form.rows[0], form.rows[1]
+			name, long := form.allRows()[0], form.allRows()[1]
 			// Labels stand on whole pixels, so their ends line up to within half of one.
 			if c.end && abs32(name.labelRight-long.labelRight) > 0.5 || !c.end && name.labelLeft != 0 {
 				t.Errorf("the labels stand from %v to %v and %v to %v, want aligned at the %s",
@@ -142,7 +142,7 @@ func TestAFormsLabelsScaleWithTheText(t *testing.T) {
 		{"own size", formTheme(theme.Set(FormLabelSize, 12)), 12 * 1.5},
 	} {
 		th := theme.NewLive(theme.ScaleText(c.th, 1.5))
-		l := NewForm().Add("Name", NewTextField()).rows[0].label
+		l := NewForm().Add("Name", NewTextField()).allRows()[0].label
 		if got := l.style(gunim.Frame{Theme: th, Scale: 1}).Size; abs32(got-c.want) > 0.01 {
 			t.Errorf("%s at text 1.5: the label is %v px, want %v", c.name, got, c.want)
 		}
@@ -169,7 +169,7 @@ func formRowsLeave(t *testing.T, zoom float32, two bool) {
 	if two {
 		leavers = append(leavers, l2)
 	}
-	gone := []*Label{form.rows[1].label, form.rows[3].label}[:len(leavers)]
+	gone := []*Label{form.allRows()[1].label, form.allRows()[3].label}[:len(leavers)]
 	w, run := stageLook(t, &frame{child: form, size: geom.Sz(470, 400)}, formTheme(), zoom)
 	run(30)
 	u := stageUI(t, w, run)
@@ -178,9 +178,9 @@ func formRowsLeave(t *testing.T, zoom float32, two bool) {
 		label *Label
 		field gunim.Node
 	}
-	pairs := []pair{{form.rows[0].label, name}, {form.rows[2].label, port}, {form.rows[4].label, notes}}
+	pairs := []pair{{form.allRows()[0].label, name}, {form.allRows()[2].label, port}, {form.allRows()[4].label, notes}}
 	if !two {
-		pairs = append(pairs, pair{form.rows[3].label, l2})
+		pairs = append(pairs, pair{form.allRows()[3].label, l2})
 	}
 	// The offset of each label from its field, settled.
 	offset := map[gunim.Node]geom.Point{}
@@ -202,7 +202,7 @@ func formRowsLeave(t *testing.T, zoom float32, two bool) {
 		}
 		// The rows in the form's order: Name, Port, Goes too where it stays, and Notes.
 		rest := NewForm()
-		for _, r := range form.rows {
+		for _, r := range form.allRows() {
 			if s, ok := stand[r.field]; ok {
 				rest.Add(r.label.Text, s)
 			}
@@ -239,7 +239,7 @@ func formRowsLeave(t *testing.T, zoom float32, two bool) {
 				t.Fatalf("%s: the field of %q went from x %v to %v, beside the first field at %v", when, p.label.Text,
 					fieldX, fr.Min.X, first.Min.X)
 			}
-			if got := form.AccessName(p.field); got != p.label.Text {
+			if got := form.parts[0].AccessName(p.field); got != p.label.Text {
 				t.Fatalf("%s: the field of %q is called %q", when, p.label.Text, got)
 			}
 			if a := p.label.color(th).A; a != 0xff {
@@ -301,8 +301,8 @@ func formRowsLeave(t *testing.T, zoom float32, two bool) {
 				at.Min.Y, want[p.field])
 		}
 	}
-	if len(form.rows) != len(pairs) || len(form.Focusables()) != len(pairs) {
-		t.Fatalf("the form keeps %d rows and %d fields, want %d", len(form.rows), len(form.Focusables()), len(pairs))
+	if len(form.allRows()) != len(pairs) || len(form.Focusables()) != len(pairs) {
+		t.Fatalf("the form keeps %d rows and %d fields, want %d", len(form.allRows()), len(form.Focusables()), len(pairs))
 	}
 	for _, g := range gone {
 		if _, ok := u.Bounds(g); ok {
@@ -328,7 +328,7 @@ func TestAFormRefusesARowAfterItIsMounted(t *testing.T) {
 func TestAFormsLabelsTakeAContrastThemesText(t *testing.T) {
 	app := formTheme(theme.Set(FormLabelInk, color.NRGBA{R: 0x70, G: 0x70, B: 0x70, A: 0xff}))
 	th := theme.NewLive(ForLook(app, gunim.SystemLook{TextScale: 1, Contrast: &desertContrast}))
-	l := NewForm().Add("Name", NewTextField()).rows[0].label
+	l := NewForm().Add("Name", NewTextField()).allRows()[0].label
 	if got := l.color(th); got != desertContrast.WindowText {
 		t.Fatalf("under a contrast theme the label is in %v, want the window text %v", got, desertContrast.WindowText)
 	}

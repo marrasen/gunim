@@ -210,12 +210,10 @@ type Editor struct {
 	name     string
 	sections []Section
 	choices  map[string][]Preset
-	// tokens are every token declared, by key, labels the labels the
-	// sections give some of them, and defaults a theme of every token
-	// at its default, which pins a theme's every value.
-	tokens   map[string]theme.Info
-	labels   map[string]string
-	defaults theme.Theme
+	// tokens are every token declared, by key, and labels the labels the
+	// sections give some of them.
+	tokens map[string]theme.Info
+	labels map[string]string
 
 	// themed dresses everything but the preview's window in the base
 	// theme, and frame lays it out.
@@ -248,15 +246,8 @@ func New(o Options) *Editor {
 		tokens: map[string]theme.Info{}, labels: map[string]string{},
 		chosen: map[string][]*row{},
 	}
-	e.defaults = theme.Make("")
 	for _, info := range theme.Tokens() {
 		e.tokens[info.Key] = info
-		if !pins(info) {
-			continue
-		}
-		if over, err := e.defaults.WithValue(info.Key, info.Default); err == nil {
-			e.defaults = over
-		}
 	}
 	for _, s := range e.sections {
 		for _, f := range s.Fields {
@@ -270,25 +261,6 @@ func New(o Options) *Editor {
 	e.build(o)
 	return e
 }
-
-// pins reports whether [Editor.pinned] gives the token info describes its default. It leaves out the text scale, so
-// the parts that wear a pinned theme keep to the user's text size, and a size of text whose default is 0: that zero
-// means unset, a size that follows another, as the toast's body follows the text size, and set to 0 it would draw
-// nothing.
-func pins(info theme.Info) bool {
-	if info.Key == theme.TextScale.Key() {
-		return false
-	}
-	if v, ok := info.Default.(float32); ok && info.Text && v == 0 {
-		return false
-	}
-	return true
-}
-
-// pinned returns th with every token it leaves out at its default, so a
-// part of the window that wears it takes nothing from the theme around
-// it, but the user's text size and the sizes [pins] leaves unset.
-func (e *Editor) pinned(th theme.Theme) theme.Theme { return th.Over(e.defaults) }
 
 // baseName returns the base theme's name as the user knows it.
 func (e *Editor) baseName() string {
@@ -363,8 +335,11 @@ func (e *Editor) build(o Options) {
 			title = "Notes"
 		}
 	}
-	e.preview = newPreviewPanel(content, e.spec, title, e.pinned(e.Theme()))
-	e.preview.use(e.pinned(e.Theme()))
+	// The preview and the editor's own parts wear themes that stand alone ([theme.Theme.Alone]): a token the theme
+	// leaves out takes its default, or follows its fallback, as a dropdown's fill follows a button's, and never the
+	// window's theme around the editor. The user's text size alone comes from the window.
+	e.preview = newPreviewPanel(content, e.spec, title, e.Theme().Alone())
+	e.preview.use(e.Theme().Alone())
 
 	e.all = newAllValues(e)
 	if len(e.sections) == 0 {
@@ -378,7 +353,7 @@ func (e *Editor) build(o Options) {
 	}
 	e.tabs.Inset, e.tabs.RuleInset = TabInset, TabInset
 	e.frame = &frame{header: header, tabs: e.tabs, preview: e.preview}
-	e.themed = widget.NewThemed(e.frame, e.pinned(e.base))
+	e.themed = widget.NewThemed(e.frame, e.base.Alone())
 	e.showCount(nil)
 }
 
@@ -517,7 +492,7 @@ func (e *Editor) Overrides() theme.Theme { return e.over }
 // overrides leave out show th's values, and the controls take th.
 func (e *Editor) SetBase(th theme.Theme, u *gunim.UI) {
 	e.base = th
-	e.themed.Use(e.pinned(th))
+	e.themed.Use(th.Alone())
 	e.undo = nil
 	e.refreshAll(u)
 }
@@ -661,7 +636,7 @@ func (e *Editor) Play(key string, u *gunim.UI) {
 	if e.spec == nil && (d == demoCaret || d == demoQuick) {
 		d = demoSlide
 	}
-	e.preview.play(d, s, label, e.pinned(e.base), e.pinned(e.Theme()), u)
+	e.preview.play(d, s, label, e.base.Alone(), e.Theme().Alone(), u)
 }
 
 // playIfMotion plays the token named key, where it is a motion.
@@ -692,7 +667,7 @@ func (e *Editor) edit(key string, v any, commit bool, src control, u *gunim.UI) 
 
 // changed dresses the preview in the edits and tells the program.
 func (e *Editor) changed(commit bool, u *gunim.UI) {
-	e.preview.use(e.pinned(e.Theme()))
+	e.preview.use(e.Theme().Alone())
 	e.showCount(u)
 	if e.OnChange != nil {
 		send(u, e, e.OnChange(e.Theme(), u))
@@ -796,7 +771,7 @@ func (e *Editor) refreshAll(u *gunim.UI) {
 			e.refresh(r.key, nil, u)
 		}
 	}
-	e.preview.use(e.pinned(e.Theme()))
+	e.preview.use(e.Theme().Alone())
 	e.showCount(u)
 }
 

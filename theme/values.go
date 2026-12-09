@@ -196,7 +196,8 @@ func (th Theme) Without(keys ...string) Theme {
 }
 
 // Over returns base with th's values laid over it: every value th gives,
-// and base's for the tokens th leaves out. It keeps base's name. It is
+// and base's for the tokens th leaves out. It keeps base's name, and
+// stands alone where base does ([Theme.Alone]). It is
 // how a program applies a user's changes to the theme they started
 // from.
 func (th Theme) Over(base Theme) Theme {
