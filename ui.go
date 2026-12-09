@@ -1737,10 +1737,8 @@ func (w *Window) Input(ev any) {
 // screen off, would act on the state from before the window went out of
 // sight. So such a window applies the queue first.
 func (w *Window) platform(ev any) {
-	// Input lands where the last frame drew things; word of the window itself lands nowhere
-	switch ev.(type) {
-	case driver.WindowFocus, driver.WindowShown, driver.WindowCovered:
-	default:
+	// Input lands where the last frame drew things; the keyboard coming or going lands nowhere
+	if _, focus := ev.(driver.WindowFocus); !focus {
 		w.ui.paintOwed()
 	}
 	if _, asked := ev.(driver.CloseAsked); asked {
