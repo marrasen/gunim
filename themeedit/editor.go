@@ -149,9 +149,24 @@ type Field struct {
 	// name the times they have, such as "Jumps" for nought.
 	Min, Max float32
 	// Step, when set, is how finely a length or a number with a range
-	// moves: 1 for whole numbers. Unset, a number with a whole default
-	// moves by whole numbers, and any other by hundredths.
+	// moves: 1 for whole numbers, 0.5 for halves. The field writes as
+	// many places as Step has, and none for a whole value. Unset, a
+	// number with a whole default moves by whole numbers, and any other
+	// by hundredths.
 	Step float32
+	// Unit, when set, is written after the number, such as "px".
+	Unit string
+	// Show and Store, when set, show the token through another number,
+	// worked out from the theme, such as a text size in pixels for a
+	// theme that stores a scale: [TextSizeField] does so. Show returns
+	// the number in th, the theme as edited, and Store the token's
+	// value that makes Show give v. The row then shows a field for the
+	// number, with a slider over Min to Max where Max is above Min,
+	// whatever kind the token is, and shows the number again as any
+	// value of the theme changes. Its reset button takes the token
+	// back.
+	Show  func(th theme.Theme) float32
+	Store func(th theme.Theme, v float32) any
 }
 
 // A Preset is a value with a name, such as "Jumps" for an instant
@@ -217,8 +232,10 @@ type Editor struct {
 	preview       *previewPanel
 	spec          *specimen
 	all           *allValues
-	// chosen are the rows of the first tab, by key.
-	chosen map[string][]*row
+	// chosen are the rows of the first tab, by key, and derived those
+	// of them shown through [Field.Show].
+	chosen  map[string][]*row
+	derived []*row
 	// undo is the overrides Reset all took back, while it can be undone.
 	undo *theme.Theme
 }
@@ -234,13 +251,18 @@ func New(o Options) *Editor {
 	e.defaults = theme.Make("")
 	for _, info := range theme.Tokens() {
 		e.tokens[info.Key] = info
+		if !pins(info) {
+			continue
+		}
 		if over, err := e.defaults.WithValue(info.Key, info.Default); err == nil {
 			e.defaults = over
 		}
 	}
 	for _, s := range e.sections {
 		for _, f := range s.Fields {
-			if _, ok := e.labels[f.Key]; !ok && f.Label != "" {
+			// A field shown through another number names that number,
+			// which the token's own row in All values is not.
+			if _, ok := e.labels[f.Key]; !ok && f.Label != "" && f.Show == nil {
 				e.labels[f.Key] = f.Label
 			}
 		}
@@ -249,9 +271,23 @@ func New(o Options) *Editor {
 	return e
 }
 
+// pins reports whether [Editor.pinned] gives the token info describes its default. It leaves out the text scale, so
+// the parts that wear a pinned theme keep to the user's text size, and a size of text whose default is 0: that zero
+// means unset, a size that follows another, as the toast's body follows the text size, and set to 0 it would draw
+// nothing.
+func pins(info theme.Info) bool {
+	if info.Key == theme.TextScale.Key() {
+		return false
+	}
+	if v, ok := info.Default.(float32); ok && info.Text && v == 0 {
+		return false
+	}
+	return true
+}
+
 // pinned returns th with every token it leaves out at its default, so a
 // part of the window that wears it takes nothing from the theme around
-// it.
+// it, but the user's text size and the sizes [pins] leaves unset.
 func (e *Editor) pinned(th theme.Theme) theme.Theme { return th.Over(e.defaults) }
 
 // baseName returns the base theme's name as the user knows it.
@@ -340,7 +376,7 @@ func (e *Editor) build(o Options) {
 		}
 		e.tabs = widget.NewTabs([]string{title, "All values"}, widget.NewScroll(&page{child: e.buildChosen()}), e.all)
 	}
-	e.tabs.Inset = TabInset
+	e.tabs.Inset, e.tabs.RuleInset = TabInset, TabInset
 	e.frame = &frame{header: header, tabs: e.tabs, preview: e.preview}
 	e.themed = widget.NewThemed(e.frame, e.pinned(e.base))
 	e.showCount(nil)
@@ -721,16 +757,32 @@ func (e *Editor) rowsOf(key string) []*row {
 	return append(rows[:len(rows):len(rows)], e.all.rowsOf(key)...)
 }
 
-// refresh shows key's value in every row of it but the one of src.
+// refresh shows key's value in every row of it but the one of src,
+// and every number shown through [Field.Show] again, since that may
+// read key.
 func (e *Editor) refresh(key string, src control, u *gunim.UI) {
-	v, on := e.value(key), e.over.Has(key)
+	on := e.over.Has(key)
 	for _, r := range e.rowsOf(key) {
 		if r.ctl != src {
-			r.ctl.show(v, u)
+			r.ctl.show(e.shown(r), u)
 		}
 		r.mark(on, u)
 	}
+	for _, r := range e.derived {
+		if r.ctl != src && r.key != key {
+			r.ctl.show(e.shown(r), u)
+		}
+	}
 	u.Invalidate()
+}
+
+// shown returns what row r shows: its token's value as edited, or the
+// number its field's Show gives in the theme as edited.
+func (e *Editor) shown(r *row) any {
+	if r.field.Show != nil {
+		return r.field.Show(e.Theme())
+	}
+	return e.value(r.key)
 }
 
 // refreshAll shows every row's value, and dresses the preview in the

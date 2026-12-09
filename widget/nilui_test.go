@@ -7,6 +7,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 )
 
 // Every setter that takes the UI also takes nil, as a view does when it builds a widget before mounting it: the
@@ -30,6 +31,12 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			g.SetSelectedRows([][2]int{{1, 3}}, 1, u)
 		},
 		"Drawer.SetOpen": func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
+		"Button.SetOpen": func() { NewButton("b").SetOpen(true, u) },
+		"IconButton.SetOpen": func() {
+			b := NewIconButton(icon.Ellipsis, "More")
+			b.SetOpen(true, u)
+			b.SetOpen(false, u)
+		},
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},
@@ -37,6 +44,11 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"BottomBar.SetCursor":     func() { NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}).SetCursor(1, u) },
 		"BottomSheet.SetExpanded": func() { NewBottomSheet("s", newSpot(1, 1)).SetExpanded(true, u) },
 		"TintBar.SetTints":        func() { NewTintBar().SetTints(EvenTints(color.NRGBA{R: 1, A: 255}), u) },
+		"Section.SetOpen": func() {
+			s := NewSection("s", newSpot(1, 1), false)
+			s.SetOpen(true, u)
+			s.SetOpen(false, u)
+		},
 		"PullRefresh.SetRefreshing": func() {
 			r := NewPullRefresh(NewScroll(newSpot(1, 1)))
 			r.SetRefreshing(true, u)
@@ -58,6 +70,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Table.SetKeys":          func() { NewTable(TableColumn{Title: "a"}).SetKeys([]Key{"a"}, u) },
 		"Table.SetCursor":        func() { tb := NewTable(TableColumn{Title: "a"}); tb.SetKeys([]Key{"a"}, u); tb.SetCursor("a", u) },
 		"Segmented.SetSelected":  func() { NewSegmented("a", "b").SetSelected(1, u) },
+		"Segmented.SetItems":     func() { NewSegmented("a", "b").SetItems(SegmentedLabels("c"), u) },
 		"NavList.SetSelected":    func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetSelected(1, u) },
 		"NavList.SetItems":       func() { NewNavList().SetItems([]NavItem{{Label: "a", Count: 2}}, u) },
 		"NavList.SetCursor":      func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetCursor(1, u) },

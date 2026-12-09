@@ -1152,7 +1152,8 @@ func (c *CodeEditor) paintPlaceholder(p *paint.Painter, th *theme.Live, at geom.
 	if !c.hintShows() || shown <= 0 || c.laidFace == nil {
 		return
 	}
-	run := c.hintEll.fit(c.hintRun.shape(c.laidFace, c.Placeholder, c.laidSize), c.Placeholder, c.view.W)
+	c.hintRun.shape(c.laidFace, c.Placeholder, c.laidSize)
+	run := c.hintEll.fit(&c.hintRun, c.view.W)
 	run.Paint(p, at, fadedBy(Placeholder.Get(th), shown))
 }
 

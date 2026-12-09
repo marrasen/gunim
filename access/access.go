@@ -66,6 +66,15 @@ const (
 	RoleAlert
 	// RoleRadioButton is one choice of several in a RoleGroup, with StateChecked on the chosen one.
 	RoleRadioButton
+	// RoleTree holds the rows of a hierarchy, each a RoleTreeItem: a branch's rows follow it, a level deeper.
+	RoleTree
+	// RoleTreeItem is one row of a RoleTree. Its Level says how deep it sits, from 1, and PosInSet and SetSize where
+	// it stands among the rows of its branch. A branch has StateExpandable, and StateExpanded while open.
+	RoleTreeItem
+	// RoleNone says the node has nothing to say right now, as a status dot with no words of its own. The engine leaves
+	// it out of the tree, and the nodes inside it belong to the node above, as if it were not Accessible. A name an
+	// AccessNamer gives passes on to the next node that says something.
+	RoleNone
 )
 
 var roleNames = [...]string{
@@ -73,7 +82,7 @@ var roleNames = [...]string{
 	"label", "heading", "image", "list", "list item", "tab list", "tab",
 	"menu", "menu item", "combo box", "dialog", "tooltip", "scroll area", "link",
 	"table", "row", "cell", "column header", "menu bar", "progress bar", "scroll bar",
-	"status", "alert", "radio button",
+	"status", "alert", "radio button", "tree", "tree item", "none",
 }
 
 func (r Role) String() string {
@@ -105,6 +114,10 @@ const (
 	StateHasPopup
 	// StateModal marks a dialog that holds the window until it closes.
 	StateModal
+	// StateBusy marks a node at work, as a switch whose connection is on its way or a list loading its rows: a
+	// spinner shows. A screen reader hears it once as it starts and once as it ends; see
+	// [github.com/marrasen/gunim.AccessBusy] and [Info.TellsBusy].
+	StateBusy
 )
 
 // Has reports whether every state in want is set.
@@ -147,6 +160,18 @@ type Info struct {
 	// away. A node's keyed parts have Keys apart. Zero names a part by
 	// its place among the node's parts.
 	Key uint64
+	// Leaf says the node and its Parts tell all it shows: the engine leaves the nodes inside it out of the tree, as a
+	// menu leaves out the avatars beside the names it reads. With RoleNone, the node and everything inside it say
+	// nothing, as a list whose rows the view round it reads its own way.
+	Leaf bool
+	// TellsBusy says the node announces its own words as it turns busy and as it ends, as a pull to refresh says
+	// "Refreshing" and "Refreshed": the engine says nothing of the node's StateBusy changing.
+	TellsBusy bool
+	// Level is how deep a node sits in a hierarchy, from 1, as a tree's row; zero for a node outside one.
+	Level int
+	// PosInSet and SetSize say where a node stands among the nodes it belongs with, from 1, as "3 of 7": a tree's
+	// row among the rows of its branch. Zero leaves it to the platform to count.
+	PosInSet, SetSize int
 	// Active is the index of the part the node's focus is on, such as
 	// the highlighted item of an open menu, or -1 for none. The zero
 	// Info has none: it counts from 1, so set it to the index plus one.
@@ -164,8 +189,8 @@ type Range struct {
 // action of the app's own, in plain words a person hears, such as "Solo
 // alone": AT-SPI offers it by that name, and a request for it comes back
 // with that name as its Action. UI Automation has no pattern for an
-// action of the app's own, so there only ActionPress, ActionOpen and
-// ActionClose reach a node; give what a named action does another way in
+// action of the app's own, so there only ActionPress, ActionOpen,
+// ActionClose and ActionSelect reach a node; give what a named action does another way in
 // too, such as a context menu.
 const (
 	// ActionPress presses a button, flips a checkbox or a switch,
@@ -174,6 +199,10 @@ const (
 	// ActionOpen opens a drop-down's list, and ActionClose closes it.
 	ActionOpen  = "open"
 	ActionClose = "close"
+	// ActionSelect selects an item, as a list's cursor moving to it does, and opens nothing. An item offers it beside
+	// ActionPress where a press does more, as a tree's row, which a press opens. UI Automation's Select sends it to
+	// an item that offers it, and ActionPress to others.
+	ActionSelect = "select"
 )
 
 // Node is one node of a [Tree]: what it said about itself, and where

@@ -190,7 +190,8 @@ const entryOverhead = int(unsafe.Sizeof(cacheEntry{})) + 64
 func runCost(r *Run) int {
 	return len(r.Glyphs)*int(unsafe.Sizeof(r.Glyphs[0])) +
 		len(r.carets)*int(unsafe.Sizeof(float32(0))) +
-		len(r.stops)*int(unsafe.Sizeof(stop{}))
+		len(r.stops)*int(unsafe.Sizeof(stop{})) +
+		len(r.owners)*int(unsafe.Sizeof(cluster{}))
 }
 
 func paragraphCost(p *Paragraph) int {
@@ -207,6 +208,7 @@ func (r Run) clone() Run {
 	r.Glyphs = slices.Clone(r.Glyphs)
 	r.carets = slices.Clone(r.carets)
 	r.stops = slices.Clone(r.stops)
+	r.owners = slices.Clone(r.owners)
 	return r
 }
 

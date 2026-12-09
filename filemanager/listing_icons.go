@@ -196,7 +196,7 @@ func (iv *iconView) rowRect(i int) (geom.Rect, bool) {
 		return geom.Rect{}, false
 	}
 	g := iv.pg.grid
-	head, rowH := widget.GridHeaderHeight.Get(iv.th), widget.GridRowHeight.Get(iv.th)
+	head, rowH := widget.TableHeaderHeight.Get(iv.th), widget.GridRowHeight.Get(iv.th)
 	y := head + float32(float64(i)-g.Top())*rowH
 	if y < head-rowH || y > iv.box.H {
 		return geom.Rect{}, false
@@ -623,7 +623,7 @@ func newViewBar() *viewBar {
 		slider: widget.NewSlider(minTile, maxTile)}
 	v.Add(v.open)
 	v.scope = widget.NewThemed(v.modes, viewTheme)
-	v.modes.Icons = []*icon.Icon{icon.List, icon.LayoutGrid}
+	v.modes.SetItems([]widget.SegmentedItem{{Icon: icon.List}, {Icon: icon.LayoutGrid}}, nil)
 	v.modes.IconSize = viewIcon
 	v.slider.Label = "Tile size"
 	v.modes.OnChange = func(i int, u *gunim.UI) gunim.Intent {

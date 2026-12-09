@@ -85,8 +85,10 @@ type Mixer struct {
 	rate atomic.Int64
 	// news are the voices with news to tell, of an end or a turn: the
 	// teller, a goroutine running while voices play, tells it, as
-	// mixing touches no channel.
-	news    atomic.Pointer[Voice]
+	// mixing touches no channel. It is an allocation of its own, which
+	// the teller holds, so a voice on it keeps the mixer alive until its
+	// news is told.
+	news    *atomic.Pointer[Voice]
 	telling atomic.Bool
 	// closed says Close was called; own is held by a mix, or by Close as it drops the voices.
 	closed, own atomic.Bool
@@ -115,13 +117,15 @@ func NewMixer() *Mixer {
 	m.rate.Store(SampleRate)
 	m.rings.Store(&mixRings{})
 	m.quit = make(chan struct{})
+	m.news = new(atomic.Pointer[Voice])
 	return m
 }
 
 // Close ends every voice, lets go of their sounds and stops the goroutine that tells their news. Whoever stops
 // mixing the mixer calls it, as when its speakers close for good. A closed mixer mixes silence, and a sound played
-// into it is done at once. It is safe to call twice, and during a mix, and returns nil. A caller that drops a mixer
-// and its voices without Close, and keeps only a Done, may wait on it for ever.
+// into it is done at once. It is safe to call twice, and during a mix, and returns nil. Close is what ends a voice
+// still playing: a caller that drops a mixer without Close, while a voice plays, and keeps only that voice's Done,
+// waits on it for ever. A voice whose end the mixer already mixed is done either way.
 func (m *Mixer) Close() error {
 	if !m.closed.CompareAndSwap(false, true) {
 		return nil
@@ -913,15 +917,18 @@ const (
 // startTelling starts the teller, where it is not running.
 func (m *Mixer) startTelling() {
 	if m.telling.CompareAndSwap(false, true) {
-		go tellNews(weak.Make(m), m.quit)
+		go tellNews(weak.Make(m), m.news, m.quit)
 	}
 }
 
 // tellNews tells the voices' news, as the mixer leaves it: it closes
 // the Done of each that ended, and sends on the Turned of each that
 // turned. It runs while voices play, and a moment after, until the
-// mixer closes or nothing holds it.
-func tellNews(w weak.Pointer[Mixer], quit <-chan struct{}) {
+// mixer closes or nothing holds it. It holds the mixer weakly, and
+// list, the mixer's news, strongly: each voice on the list holds its
+// mixer, so the mixer lives until its news is told, and a dropped
+// mixer with no news left is freed, which stops the teller.
+func tellNews(w weak.Pointer[Mixer], list *atomic.Pointer[Voice], quit <-chan struct{}) {
 	t := time.NewTimer(tellEvery)
 	defer t.Stop()
 	var p tellPace
@@ -931,7 +938,7 @@ func tellNews(w weak.Pointer[Mixer], quit <-chan struct{}) {
 		case <-quit:
 			return
 		}
-		every, more := tellOnce(w, &p)
+		every, more := tellOnce(w, list, &p)
 		if !more {
 			return
 		}
@@ -944,12 +951,12 @@ type tellPace struct{ idle, quiet time.Duration }
 
 // tellOnce tells the news there is, and returns how long to wait before it looks again, or false where the teller
 // stops.
-func tellOnce(w weak.Pointer[Mixer], p *tellPace) (time.Duration, bool) {
+func tellOnce(w weak.Pointer[Mixer], list *atomic.Pointer[Voice], p *tellPace) (time.Duration, bool) {
 	m := w.Value()
 	if m == nil || m.closed.Load() {
 		return 0, false
 	}
-	news := m.news.Swap(nil)
+	news := list.Swap(nil)
 	every := tellEvery
 	if news == nil {
 		if p.quiet += every; p.quiet > 100*time.Millisecond {
@@ -996,7 +1003,9 @@ func (v *Voice) finish() {
 }
 
 // Done is closed when the voice has ended or stopped, a moment after
-// the mixer drops it.
+// the mixer mixes its end, even where the mixer and the voice are
+// dropped since. A voice still playing when its mixer is dropped
+// without [Mixer.Close] stays open for ever.
 func (v *Voice) Done() <-chan struct{} { return v.done }
 
 // Err returns the error that ended the voice early, if any.

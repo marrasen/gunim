@@ -139,6 +139,10 @@ func eventKeys(k input.KeyPress, u *gunim.UI, n gunim.Node, stops []stop, select
 		if selected == "" || open == nil {
 			return false
 		}
+		if k.Repeat {
+			// Held down, Enter opens the event once.
+			return true
+		}
 		for _, s := range stops {
 			if s.id == selected {
 				send(u, n, open(s.id, s.box, u))

@@ -73,6 +73,17 @@ func (w *Window) accessFocus(in bool) {
 // AccessWanted implements [driver.AccessPublisher].
 func (w *Window) AccessWanted() bool { return w.acc.aw.Load() != nil }
 
+// Announce implements [driver.Announcer]: it reports false until a screen reader, or another tool that reads
+// applications, turns accessibility on.
+func (w *Window) Announce(text string) bool {
+	aw := w.acc.aw.Load()
+	if aw == nil {
+		return false
+	}
+	aw.a.announce(aw, text)
+	return true
+}
+
 // PublishAccess implements [driver.AccessPublisher].
 func (w *Window) PublishAccess(t *access.Tree) {
 	if aw := w.acc.aw.Load(); aw != nil {

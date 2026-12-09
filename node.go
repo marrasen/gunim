@@ -358,6 +358,26 @@ type TabSkipper interface {
 	SkipsTab()
 }
 
+// A Closer is a node whose subtree leaves the keyboard's order while it still shows, as a fold gliding shut does.
+// While Closing reports true, Tab passes the subtree by, a press inside it gives it no keyboard, and [UI.Focus] into
+// it does nothing. The keyboard leaves it before the next key and the next frame: for the place before it in Tab
+// order, as Shift+Tab goes, or for nowhere where nothing comes before it. It never wraps round to the last control.
+type Closer interface {
+	Node
+	Closing() bool
+}
+
+// closing returns the outermost node round s, s too, that is a [Closer] closing, or nil.
+func (s *state) closing() *state {
+	var out *state
+	for a := s; a != nil; a = a.parent {
+		if c, ok := a.node.(Closer); ok && c.Closing() {
+			out = a
+		}
+	}
+	return out
+}
+
 // A TabGroup is a node whose [Focusable] nodes Tab visits as one stop: the one that last had the focus, or the first.
 // The group moves the focus among them itself, such as with the arrow keys, through [UI.FocusWithin]. The outermost
 // group round the focus hears [input.FocusRing], to show that it has the keyboard.
@@ -462,6 +482,18 @@ type RegionShaped interface {
 type PointerClaimer interface {
 	Node
 	ClaimsPointer(p geom.Point) bool
+}
+
+// An Overhanger draws part of itself past its box and takes the pointer there too, as a slider's knob at the end of a
+// track that spans the slider. Overhang returns how far past each side of the box it draws now, in the node's own
+// space; it may change as the node moves.
+//
+// A point in the overhang reaches the node only where the test by boxes alone lands on one of its ancestors, such as
+// the row it sits in. A sibling whose box holds the point keeps it, drawn under the node or over it, and a clip round
+// the node cuts the overhang off.
+type Overhanger interface {
+	Node
+	Overhang() geom.Insets
 }
 
 // A Caption is part of the title bar of a chromeless window, one the
@@ -619,12 +651,19 @@ type Frame struct {
 	// windows, it is false, and the popup should fill its whole box.
 	Transparent bool
 
+	// popup says the frame is a popup's; see [Frame.InPopup].
+	popup bool
 	// seq numbers the frame, so the engine can tell which nodes this
 	// frame drew.
 	seq uint64
 	// u is the UI laying out and painting the frame.
 	u *UI
 }
+
+// InPopup reports whether the frame is a popup's, as for a menu or a tooltip opened with [UI.OpenPopup]. A node that
+// draws its own card, as a menu does, fills its whole box in a popup whose window cannot blend, where
+// [Frame.Transparent] is false, and draws round corners and a shadow everywhere else, in the window's tree too.
+func (f Frame) InPopup() bool { return f.popup }
 
 // Measuring reports whether the node is laid out only to be measured, by
 // [Child.Measure]: the Layout that follows lays it out to be shown. A node
@@ -693,8 +732,31 @@ func (c Children) Drop(n Node) {
 // Len returns the number of children, including any that are exiting.
 func (c Children) Len() int { return len(c.ns) }
 
-// At returns the i'th child.
-func (c Children) At(i int) Child { return Child{n: c.ns[i], f: c.f} }
+// At returns the i'th child. Past the end it returns an empty child: one
+// that has left the tree, as a dialog that removed itself has once its exit
+// ends. An empty child lays out at the constraints' least size and draws
+// nothing, so a node that holds one child lays out and paints the same
+// whether the child is there or gone. [Children.Len] counts only the
+// children that are there.
+func (c Children) At(i int) Child {
+	if i < 0 || i >= len(c.ns) {
+		return Child{f: c.f}
+	}
+	return Child{n: c.ns[i], f: c.f}
+}
+
+// Of returns the child that is n, or an empty child, as [Children.At]
+// gives past the end, where n is not among them. A node that keeps its
+// children in fixed slots, as a main view and a side panel, finds each by
+// its node: once one leaves, the rest move up a place.
+func (c Children) Of(n Node) Child {
+	for _, s := range c.ns {
+		if s.node == n {
+			return Child{n: s, f: c.f}
+		}
+	}
+	return Child{f: c.f}
+}
 
 // All ranges over the children in order.
 func (c Children) All(yield func(Child) bool) {
@@ -705,15 +767,21 @@ func (c Children) All(yield func(Child) bool) {
 	}
 }
 
-// A Child is one child of the node currently being laid out or painted.
+// A Child is one child of the node currently being laid out or painted, or
+// an empty child, which [Children.At] gives past the end.
 type Child struct {
 	n *state
 	f Frame
 }
 
 // Node returns the underlying node, for the rare case a container needs
-// to ask it something directly.
-func (c Child) Node() Node { return c.n.node }
+// to ask it something directly. It is nil for an empty child.
+func (c Child) Node() Node {
+	if c.n == nil {
+		return nil
+	}
+	return c.n.node
+}
 
 // Presence reports where the child is in its lifecycle.
 //
@@ -721,7 +789,14 @@ func (c Child) Node() Node { return c.n.node }
 // keep an [Exiting] row's slot open and collapse it as the row shrinks;
 // a dialog stack can ignore exiting entries when deciding which dialog
 // is on top.
-func (c Child) Presence() Presence { return c.n.presence }
+//
+// An empty child has left the tree, and reports [Exiting].
+func (c Child) Presence() Presence {
+	if c.n == nil {
+		return Exiting
+	}
+	return c.n.presence
+}
 
 // Layout lays the child out within cs and returns the size it chose.
 //
@@ -730,6 +805,9 @@ func (c Child) Presence() Presence { return c.n.presence }
 // before only where it was laid out once, as now. To try a child at other
 // constraints first, as to find a row's height, use [Child.Measure].
 func (c Child) Layout(cs Constraints) geom.Size {
+	if c.n == nil {
+		return cs.Min
+	}
 	if u := c.f.u; u != nil && u.measuring > 0 {
 		// Inside a measure, what is laid out is only measured.
 		return c.Measure(cs)
@@ -761,6 +839,9 @@ func (c Child) Layout(cs Constraints) geom.Size {
 // child that is no [Steady], a measure costs a whole layout.
 func (c Child) Measure(cs Constraints) geom.Size {
 	u, n := c.f.u, c.n
+	if n == nil {
+		return cs.Min
+	}
 	if u == nil {
 		return n.node.Layout(cs, c.f, Children{ns: n.kids, f: c.f, s: n})
 	}
@@ -791,18 +872,31 @@ func (c Child) Measure(cs Constraints) geom.Size {
 // Place positions the child's top-left corner in this node's
 // coordinate space. It must be called after Layout.
 func (c Child) Place(at geom.Point) {
-	c.n.origin = at
+	if c.n != nil {
+		c.n.origin = at
+	}
 }
 
-// Size returns the size the child chose at its last Layout.
-func (c Child) Size() geom.Size { return c.n.size }
+// Size returns the size the child chose at its last Layout, and zero for an
+// empty child.
+func (c Child) Size() geom.Size {
+	if c.n == nil {
+		return geom.Size{}
+	}
+	return c.n.size
+}
 
 // SizeMoved returns the most that the motion of the [SizeMover]s in the
 // child's subtree, the child among them, can have grown and shrunk it by in
 // this frame's Step, across and down: what they grew by in all, and what
 // they shrank by, which is zero or less. A change of the child's size
 // within them is theirs, and any beyond came at once.
-func (c Child) SizeMoved() (grew, shrank geom.Size) { return c.n.grew, c.n.shrank }
+func (c Child) SizeMoved() (grew, shrank geom.Size) {
+	if c.n == nil {
+		return geom.Size{}, geom.Size{}
+	}
+	return c.n.grew, c.n.shrank
+}
 
 // Paint draws the child's subtree at the position it was placed, under
 // whatever transform the parent has pushed.
@@ -813,6 +907,9 @@ func (c Child) SizeMoved() (grew, shrank geom.Size) { return c.n.grew, c.n.shran
 // visible: inside every clipping layer around it, and only when its
 // parent painted it at all.
 func (c Child) Paint(p *paint.Painter) {
+	if c.n == nil {
+		return
+	}
 	u := c.f.u
 	unsnapped := u.unsnapped
 	at, snap := u.snapPlace(c.n, p.Transform(), p.Snap().Shift, c.f.Scale)
@@ -828,9 +925,13 @@ func (c Child) Paint(p *paint.Painter) {
 	}
 	if kp := c.n.keep; kp != nil {
 		u.paintKept(c, kp, p, f, unsnapped)
-		return
+	} else {
+		c.paintNode(p, f)
 	}
-	c.paintNode(p, f)
+	// Read once painted, for the overhang this frame drew.
+	if o, ok := c.n.node.(Overhanger); ok {
+		u.noteOverhang(o.Overhang())
+	}
 }
 
 // snapPlace returns where to put node s in its parent's space, which t
@@ -957,6 +1058,9 @@ type state struct {
 	// settled records the result of the last transition pass, so reap
 	// can unlink finished subtrees from a single walk.
 	settled bool
+	// lost is the frame reap last unlinked one of the node's children in:
+	// a [Steady] node above it lays out and paints anew in that frame.
+	lost uint64
 	// toWindow is the transform the node was last painted under, from
 	// its own space to the window's, and drawn is the frame that painted
 	// it. Hit testing reads both, so input follows what is on screen.

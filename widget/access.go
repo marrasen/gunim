@@ -31,7 +31,18 @@ func (b *Button) Access() access.Info {
 }
 
 // state is the button's state: active, disabled, both or neither.
-func (b *Button) state() access.State { return activeState(b.Active) | b.accessState() }
+func (b *Button) state() access.State {
+	st := activeState(b.Active) | b.accessState()
+	if b.Chevron {
+		// The chevron says the button opens a menu or a list.
+		st |= access.StateExpandable | access.StateHasPopup
+	}
+	if b.opened {
+		// What the button opened shows.
+		st |= access.StateHasPopup | access.StateExpanded
+	}
+	return st
+}
 
 // activeState is the state of a button that is active, as a toggle that is on, or none.
 func activeState(active bool) access.State {
@@ -54,6 +65,8 @@ func (b *Button) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || b.Disabled {
 		return false
 	}
+	// It presses as a key does, so it shows however it was reached.
+	b.keyPress(u, Bounce)
 	b.fire(u)
 	return true
 }
@@ -63,16 +76,19 @@ func (t *TextField) Access() access.Info {
 	value := ""
 	if !t.Secret || t.showing {
 		value = t.Text()
+		if value != "" {
+			value = t.Prefix + value
+		}
 	}
 	return t.accessHeld(access.Info{Role: access.RoleTextField, Name: t.accessName(t.Placeholder), Hint: true, Value: value,
-		State: access.StateEditable | t.accessState()})
+		Description: t.Problem, State: access.StateEditable | t.accessState()})
 }
 
 // Access implements [gunim.Accessible].
 func (a *TextArea) Access() access.Info {
 	return a.accessHeld(access.Info{
 		Role: access.RoleTextField, Name: a.accessName(a.Placeholder), Hint: true, Value: a.textString(),
-		State: access.StateEditable | access.StateMultiline | a.accessState(),
+		Description: a.Problem, State: access.StateEditable | access.StateMultiline | a.accessState(),
 	})
 }
 
@@ -92,50 +108,53 @@ func (c *CodeEditor) Access() access.Info {
 }
 
 // access is what a checkbox or a switch says.
-func (t *toggle) access(role access.Role) access.Info {
+func (t *toggle) access(role access.Role, detail string) access.Info {
 	s := access.StateCheckable | t.accessState()
 	if t.checked {
 		s |= access.StateChecked
 	}
-	return t.accessHeld(access.Info{Role: role, Name: t.accessName(t.Label), State: s,
+	return t.accessHeld(access.Info{Role: role, Name: t.accessName(t.Label), Description: detail, State: s,
 		Actions: []string{access.ActionPress}})
 }
 
-// Access implements [gunim.Accessible].
-func (c *Checkbox) Access() access.Info { return c.access(access.RoleCheckbox) }
+// Access implements [gunim.Accessible]: the label is the name, and the detail the description.
+func (c *Checkbox) Access() access.Info { return c.access(access.RoleCheckbox, c.Detail) }
 
 // AccessAct implements [gunim.AccessActor].
 func (c *Checkbox) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || c.Disabled {
 		return false
 	}
+	c.keyPress(u, Bounce)
 	c.flip(c, u)
 	return true
 }
 
 // Access implements [gunim.Accessible].
-func (s *Switch) Access() access.Info { return s.access(access.RoleSwitch) }
+func (s *Switch) Access() access.Info { return s.access(access.RoleSwitch, "") }
 
 // AccessAct implements [gunim.AccessActor].
 func (s *Switch) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || s.Disabled {
 		return false
 	}
+	s.keyPress(u, Bounce)
 	s.flip(s, u)
 	return true
 }
 
-// Access implements [gunim.Accessible]. The slider is named by its Label, the row it is in, or its tooltip.
+// Access implements [gunim.Accessible]. The slider is named by its Label, the row it is in, or its tooltip, and its
+// value reads as the row's readout shows it, or as Format writes it.
 func (s *Slider) Access() access.Info {
 	name := s.Label
-	if name == "" {
-		name = s.row
+	if name == "" && s.row != nil {
+		name = s.row.Label
 	}
 	return s.accessHeld(access.Info{
 		Role:  access.RoleSlider,
 		Name:  s.accessName(name),
 		State: s.accessState(),
-		Value: strconv.FormatFloat(float64(s.value), 'g', 4, 32),
+		Value: s.valueText(),
 		Range: &access.Range{Min: float64(s.Min), Max: float64(s.Max), Value: float64(s.value), Step: float64(s.Snap)},
 	})
 }
@@ -158,6 +177,9 @@ func (b *tabBar) Access() access.Info {
 		part := access.Info{Role: access.RoleTab, Name: title, Actions: []string{access.ActionPress}}
 		if i == t.selected {
 			part.State = access.StateSelected
+		}
+		if i < len(t.Counts) && t.Counts[i] > 0 {
+			part.Description = strconv.Itoa(t.Counts[i])
 		}
 		if i < len(t.spans) {
 			part.Bounds = geom.Rc(t.spans[i][0], 0, t.spans[i][1]-t.spans[i][0], t.head)
@@ -188,7 +210,8 @@ func (d *Dropdown) Access() access.Info {
 	}
 	items := d.list.items
 	if it := d.chosen(); it != nil {
-		info.Value = it.Label
+		// The hint the closed drop-down shows beside its choice
+		info.Value, info.Description = it.Label, it.Hint
 	}
 	if d.IsOpen() {
 		info.State |= access.StateExpanded
@@ -224,9 +247,11 @@ func (d *Dropdown) AccessAct(r access.Request, u *gunim.UI) bool {
 // entry, the highlighted one active, each where it shows: a row
 // scrolled out of sight has no bounds. An item says whether it is ticked
 // or greyed out, and the shortcut beside it as its description, as the
-// command palette's rows do; a caption is a label.
+// command palette's rows do; a caption is a label. An item reads once, as
+// its label: a lead beside it, such as an avatar of the person it names,
+// says nothing of its own.
 func (m *Menu) Access() access.Info {
-	info := access.Info{Role: access.RoleMenu, Active: m.hot + 1}
+	info := access.Info{Role: access.RoleMenu, Active: m.hot + 1, Leaf: true}
 	// The rows show inside the card's padding, scrolled where they are
 	// taller than it.
 	rows := geom.Rect{Min: geom.Pt(m.card.Min.X, m.card.Min.Y+m.pad), Max: geom.Pt(m.card.Max.X, m.card.Max.Y-m.pad)}
@@ -285,7 +310,7 @@ func (m *Menu) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible].
-func (t *tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.text} }
+func (t *Tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.words} }
 
 // Access implements [gunim.Accessible].
 func (i *Image) Access() access.Info { return access.Info{Role: access.RoleImage, Name: i.Alt} }
@@ -298,12 +323,45 @@ func (d *Dialog) Access() access.Info {
 // Access implements [gunim.Accessible].
 func (l *List) Access() access.Info { return access.Info{Role: access.RoleList} }
 
+// listVoice is what a [VirtualList] says to a screen reader.
+type listVoice uint8
+
+const (
+	// listSpeaks reads the list as a list, each row an item holding what the row's node says.
+	listSpeaks listVoice = iota
+	// listThrough leaves out the list and its items, and reads what the rows' nodes say as the view's, as a [Tree]'s
+	// rows read as its items.
+	listThrough
+	// listSilent leaves out the list and everything in it, for a view that reads its rows as parts, as a [Table]
+	// does.
+	listSilent
+)
+
 // Access implements [gunim.Accessible].
-func (l *VirtualList) Access() access.Info { return access.Info{Role: access.RoleList} }
+func (l *VirtualList) Access() access.Info {
+	switch l.voice {
+	case listThrough:
+		return access.Info{Role: access.RoleNone}
+	case listSilent:
+		return access.Info{Role: access.RoleNone, Leaf: true}
+	case listSpeaks:
+	}
+	return access.Info{Role: access.RoleList}
+}
 
 // Access implements [gunim.Accessible]: each of a list's rows is an
-// item, holding what its node says.
-func (r *row) Access() access.Info { return access.Info{Role: access.RoleListItem} }
+// item, holding what its node says, and selected while its list shows it
+// picked.
+func (r *row) Access() access.Info {
+	if r.bare {
+		return access.Info{Role: access.RoleNone}
+	}
+	info := access.Info{Role: access.RoleListItem}
+	if r.state.Selected {
+		info.State |= access.StateSelected
+	}
+	return info
+}
 
 // Access implements [gunim.Accessible].
 func (s *Scroll) Access() access.Info { return access.Info{Role: access.RoleScrollArea} }

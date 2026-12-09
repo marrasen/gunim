@@ -344,7 +344,13 @@ type Run struct {
 	// stops are every place a caret can sit on screen, by x. Where
 	// text of two directions meets, one rune index has two places.
 	stops []stop
+	// owners holds, for each of Glyphs, the runes its cluster draws.
+	owners []cluster
 }
+
+// cluster is the runes a glyph draws: n of them from rune at, counted
+// as Start and End are.
+type cluster struct{ at, n int32 }
 
 // stop is one place a caret can sit: an x, and the rune index a caret
 // there is before.
@@ -421,6 +427,19 @@ func (r Run) Hit(x float32) (i int, caretX float32) {
 		}
 	}
 	return best.i, best.x
+}
+
+// Draws reports whether glyph g of Glyphs draws any of runes start to
+// end, counted as Start and End are. In text of two directions the
+// glyphs that draw a run of runes can stand in more than one stretch on
+// screen; Draws tells each glyph apart, where carets alone cannot. It
+// reports false for a run whose Glyphs were changed after shaping.
+func (r Run) Draws(g, start, end int) bool {
+	if len(r.owners) != len(r.Glyphs) || g < 0 || g >= len(r.owners) {
+		return false
+	}
+	c := r.owners[g]
+	return int(c.at) < end && int(c.at+c.n) > start
 }
 
 // Places reports whether a caret before rune i can sit at x.
@@ -704,7 +723,7 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 			cfg.Truncator = ellipsis
 			cfg.TextContinues = i < len(paras)-1
 		}
-		lines, cut := f.wrapLocked(runes, o, width, cfg)
+		lines, cut := f.wrapLineCut(runes, o, width, cfg)
 		if cut > 0 {
 			out.Truncated = true
 		}
@@ -756,22 +775,49 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 // Chrome does: the font's ascent, descent and gap each round to a whole
 // pixel, and the leading's half above the line rounds down.
 func (f *Face) lineBox(st Style) (ascent, descent, step, top float32) {
-	px := st.Scale
-	if !(px > 0) {
-		px = 1
+	px := st.pixel()
+	a, d, g := f.devMetrics(st.Size, px)
+	step, half := st.lineStep(a, d, g)
+	return a / px, d / px, step / px, half / px
+}
+
+// LineStep returns how far apart [Face.Layout] sets lines of f in st, in
+// logical pixels: Chrome's rounded `line-height: normal`, or st's
+// LineHeight or LineScale. [LayoutSpans] steps a line of one span in f
+// the same.
+func (f *Face) LineStep(st Style) float32 {
+	_, _, step, _ := f.lineBox(st)
+	return step
+}
+
+// pixel is st's device pixels per logical pixel: its Scale, or 1.
+func (st Style) pixel() float32 {
+	if !(st.Scale > 0) {
+		return 1
 	}
-	k := st.Size * px / f.upem
+	return st.Scale
+}
+
+// devMetrics returns f's ascent, descent and gap at size, in device pixels at px to a logical pixel, each rounded
+// to a whole pixel, as Chrome rounds them.
+func (f *Face) devMetrics(size, px float32) (ascent, descent, gap float32) {
+	k := size * px / f.upem
 	round := func(v float32) float32 { return float32(math.Floor(float64(v) + 0.5)) }
-	a, d, g := round(f.ascent*k), round(f.descent*k), round(f.gap*k)
+	return round(f.ascent * k), round(f.descent * k), round(f.gap * k)
+}
+
+// lineStep returns the step from one line's top to the next and the room above a line's text, both in device
+// pixels, for a line whose text has ascent a, descent d and gap g in device pixels. The leading's half above the
+// line rounds down, as Chrome splits it.
+func (st Style) lineStep(a, d, g float32) (step, half float32) {
 	step = a + d + g
 	switch {
 	case st.LineHeight > 0:
-		step = st.LineHeight * px
+		step = st.LineHeight * st.pixel()
 	case st.LineScale > 0:
 		step *= st.LineScale
 	}
-	half := float32(math.Floor(float64(step-a-d) / 2))
-	return a / px, d / px, step / px, half / px
+	return step, float32(math.Floor(float64(step-a-d) / 2))
 }
 
 // shapeOpts are what shaping takes from a [Style]: the size, the tracking
@@ -963,6 +1009,50 @@ func (f *Face) wrapLocked(runes []rune, o shapeOpts, width float32, cfg shaping.
 	return wrapper.WrapParagraphF(cfg, maxWidth, breakText(runes), shaping.NewSliceIterator(outs))
 }
 
+// wrapLineCut wraps runes as [Face.wrapLocked] does. Where cfg cuts the text after a number of lines, the last line
+// ends at a break between words where one fits with the ellipsis, as Chrome's line clamp ends, and within a word only
+// where the lines would otherwise run past width. It runs with mu held.
+func (f *Face) wrapLineCut(runes []rune, o shapeOpts, width float32, cfg shaping.WrapConfig) (lines []shaping.Line, cut int) {
+	if cfg.TruncateAfterLines == 0 || width <= 0 {
+		return f.wrapLocked(runes, o, width, cfg)
+	}
+	cfg.BreakPolicy = shaping.Never
+	lines, cut = f.wrapLocked(runes, o, width, cfg)
+	if wordsFit(lines, cut, width) {
+		return lines, cut
+	}
+	// A word wider than the line breaks within it: wrap again as without a cut. The lines above are only valid
+	// until then.
+	cfg.BreakPolicy = shaping.WhenNecessary
+	return f.wrapLocked(runes, o, width, cfg)
+}
+
+// wordsFit reports whether lines, wrapped without breaking a word, each fit in width, and a last line cut short
+// keeps a word before its ellipsis.
+func wordsFit(lines []shaping.Line, cut int, width float32) bool {
+	limit := toFixed(width) + 1
+	for i, ln := range lines {
+		var adv fixed.Int26_6
+		for _, out := range ln {
+			adv += out.Advance
+		}
+		if adv > limit {
+			return false
+		}
+		// The ellipsis is the cut line's last output.
+		if i == len(lines)-1 && cut > 0 {
+			kept := 0
+			for _, out := range ln[:max(len(ln)-1, 0)] {
+				kept += out.Runes.Count
+			}
+			if kept == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // respace moves spaces out of runs set in a face other than their own.
 // The segmenter leaves a space in the face of the text before it, so it
 // starts no run of its own, and an emoji font sets a space as wide as an
@@ -1054,15 +1144,16 @@ func (f *Face) lineRun(ln shaping.Line, size float32) Run {
 			g := out.Glyphs[gi]
 			n := max(g.GlyphsCount(), 1)
 			x0 := pen
+			runes := max(g.RunesCount(), 1)
 			for _, cg := range out.Glyphs[gi:min(gi+n, len(out.Glyphs))] {
 				run.Glyphs = append(run.Glyphs, paint.Glyph{
 					ID:   uint32(cg.GlyphID),
 					At:   geom.Pt(pen+fromFixed(cg.XOffset), -fromFixed(cg.YOffset)),
 					Face: id,
 				})
+				run.owners = append(run.owners, cluster{at: int32(g.TextIndex()), n: int32(runes)})
 				pen += fromFixed(cg.Advance)
 			}
-			runes := max(g.RunesCount(), 1)
 			for k := range runes + 1 {
 				frac := float32(k) / float32(runes)
 				edge := x0 + (pen-x0)*frac

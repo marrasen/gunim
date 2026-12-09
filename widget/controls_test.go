@@ -67,6 +67,7 @@ func TestCheckboxFlipsOnClickAndSpace(t *testing.T) {
 		t.Fatal("a click left the checkbox off")
 	}
 	w.Input(input.KeyPress{Key: input.KeySpace})
+	w.Input(input.KeyRelease{Key: input.KeySpace})
 	run(60)
 	if c.Checked() || c.lit.Value() != 0 {
 		t.Fatalf("Space left the checkbox on at %v", c.lit.Value())

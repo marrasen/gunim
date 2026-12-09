@@ -178,7 +178,7 @@ func buildGallery(Gallery) *gallery {
 	notes.Placeholder = "Notes: several lines, wrapped to the width"
 
 	list := widget.NewList()
-	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), choices(), fitCard(), tintCard(), callout, notes}, list: widget.NewScroll(list)}
+	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), ownRowsCard(), choices(), fitCard(), tintCard(), callout, notes}, list: widget.NewScroll(list)}
 	return &gallery{page: widget.NewScroll(widget.NewPad(body)), body: body, list: list, toasts: widget.NewToasts()}
 }
 
@@ -272,7 +272,7 @@ func places() *widget.Card {
 	nav := widget.NewNavList(
 		widget.NavItem{Label: "Overview", Icon: icon.Home},
 		widget.NavItem{Label: "Storage", Icon: icon.HardDrive},
-		widget.NavItem{Label: "Can't sync", Icon: icon.CircleAlert, Count: 4, CountLabel: "4 files", CountInk: widget.ToastWarningInk},
+		widget.NavItem{Label: "Can't sync", Icon: icon.CircleAlert, Count: 4, BadgeLabel: "4 files", BadgeInk: widget.ToastWarningInk},
 		widget.NavItem{Label: "Time travel", Icon: icon.History, Trail: icon.ExternalLink, Acts: true},
 	)
 	nav.Tooltip = "Pages"

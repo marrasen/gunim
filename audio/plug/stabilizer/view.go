@@ -660,19 +660,19 @@ const panelInset = 16
 // and the tuner at its top right.
 func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	size := p.Lay(c.Max, p.least)
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
+	kids.Of(p.disp).Layout(gunim.Tight(size))
+	kids.Of(p.disp).Place(geom.Point{})
 	top := plugui.PlaceSections(size, panelInset, p.sections, func(i int, r geom.Rect) {
-		kids.At(1 + i).Layout(gunim.Tight(r.Size()))
-		kids.At(1 + i).Place(r.Min)
+		k := kids.Of(p.sections[i])
+		k.Layout(gunim.Tight(r.Size()))
+		k.Place(r.Min)
 	})
 	p.disp.line = top - plugui.SectionGap - 12
-	n := 1 + len(p.sections)
-	kids.At(n).Layout(gunim.Tight(geom.Sz(32, 32)))
-	kids.At(n).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
+	kids.Of(p.tuner.Button).Layout(gunim.Tight(geom.Sz(32, 32)))
+	kids.Of(p.tuner.Button).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
 	p.disp.button = geom.Rc(size.W-32-panelInset/2, panelInset/2, 32, 32)
-	cs := kids.At(n + 1).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
-	kids.At(n + 1).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
+	cs := kids.Of(p.tuner.Card).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
+	kids.Of(p.tuner.Card).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
 	return c.Max
 }
 

@@ -10,7 +10,6 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
-	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -160,7 +159,9 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	back, next := m.arrows()
 	// The month's name keeps to one line left of the arrows, cut short with an ellipsis.
 	if room := back.Min.X - 4 - 8; room > 0 {
-		title := bold.Layout(m.month.Format("January 2006"), text.Style{Size: widget.TextSize.Get(th), MaxLines: 1}, room)
+		st := f.TextStyle(widget.TextSize.Get(th))
+		st.MaxLines = 1
+		title := bold.Layout(m.month.Format("January 2006"), st, room)
 		title.Paint(p, geom.Pt(8, 4+(28-title.Size.H)/2), ink)
 	}
 	widget.PaintIcon(p, th, icon.ChevronLeft, back.Inset(geom.Uniform(6)), ink)
@@ -308,7 +309,10 @@ func (m *MiniMonth) Handle(e input.Event, u *gunim.UI) bool {
 		case e.Key == input.KeyPageDown:
 			m.pick(m.From.AddDate(0, 1, 0), u)
 		case e.Key == input.KeyEnter:
-			m.pick(m.From, u)
+			// Held down, Enter picks the day once.
+			if !e.Repeat {
+				m.pick(m.From, u)
+			}
 		default:
 			return false
 		}

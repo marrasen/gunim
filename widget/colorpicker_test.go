@@ -55,7 +55,7 @@ func TestAColorPickerPicksByPointer(t *testing.T) {
 	if len(*changed) != 1 || len(*committed) != 1 {
 		t.Fatalf("a click told OnChange %d times and OnCommit %d, want once each", len(*changed), len(*committed))
 	}
-	if p.hex.Text() != "#ff0000" {
+	if p.hex.Text() != "FF0000" {
 		t.Fatalf("the hex field says %q", p.hex.Text())
 	}
 
@@ -132,13 +132,19 @@ func TestAColorPickerWorksFromTheKeyboard(t *testing.T) {
 		t.Fatalf("Home on the opacity strip leaves alpha %d", p.Value().A)
 	}
 
-	// The hex field takes #rgb and commits on Enter.
+	// The hex field takes #rgb, which keeps the opacity, and #rrggbbaa, which sets it, and commits on Enter.
 	u.Focus(p.hex)
 	p.hex.SetText("", u)
 	w.Input(input.TextInput{Text: "#0f0"})
 	run(1)
+	if got := p.Value(); got != (color.NRGBA{G: 0xff}) {
+		t.Fatalf("typing #0f0 at opacity 0 picks %v", got)
+	}
+	p.hex.SetText("", u)
+	w.Input(input.TextInput{Text: "00ff00ff"})
+	run(1)
 	if got := p.Value(); got != (color.NRGBA{G: 0xff, A: 0xff}) {
-		t.Fatalf("typing #0f0 picks %v", got)
+		t.Fatalf("typing 00ff00ff picks %v", got)
 	}
 	before := len(*committed)
 	key(w, run, input.KeyEnter, 0)
@@ -148,7 +154,7 @@ func TestAColorPickerWorksFromTheKeyboard(t *testing.T) {
 	// Text that is no colour is put back once Enter is pressed.
 	p.hex.SetText("#12", u)
 	key(w, run, input.KeyEnter, 0)
-	if p.hex.Text() != "#00ff00" {
+	if p.hex.Text() != "00FF00" {
 		t.Fatalf("after bad text and Enter the field says %q", p.hex.Text())
 	}
 
@@ -188,7 +194,7 @@ func TestAColorPickerSpeaks(t *testing.T) {
 	if a := p.plane.Access(); a.Value != "saturation 100%, brightness 100%" {
 		t.Fatalf("the square says %q", a.Value)
 	}
-	if a := p.Access(); a.Value != "#ff000080" {
+	if a := p.Access(); a.Value != "#FF000080" {
 		t.Fatalf("the picker says %q", a.Value)
 	}
 }
@@ -201,7 +207,7 @@ func TestAColorPickerPaintsInsideItsBox(t *testing.T) {
 		case p.plane:
 			box = geom.Sz(200, 200)
 		case p.swatch:
-			box = geom.Sz(72, 36)
+			box = geom.Sz(36, 36)
 		default:
 			box = geom.Sz(200, 14)
 		}
@@ -341,7 +347,7 @@ func TestTabsWithAnInsetStartTheirTitlesThere(t *testing.T) {
 	tabs.Inset = ControlHeight
 	_, run := stage(t, &frame{child: tabs, size: geom.Sz(400, 100)})
 	run(1)
-	if got, want := tabs.spans[0][0]+TabPadding.Default(), ControlHeight.Default(); got != want {
+	if got, want := tabs.spans[0][0]+TabPadding.Default().Left, ControlHeight.Default(); got != want {
 		t.Fatalf("the first title's words start at %v, want %v", got, want)
 	}
 }

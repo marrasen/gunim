@@ -30,9 +30,10 @@ const (
 	emojiRows    = 7
 )
 
-// EmojiPicker finds an emoji. It opens in a popup with a search field, a tab for each group of emoji, and the emoji
-// in their groups; typing narrows them to those whose names hold the words typed. The emoji under the pointer shows
-// large with its name at the foot. Only emoji the system's fonts draw show.
+// EmojiPicker finds an emoji. It opens in a popup with a query row, a tab for each group of emoji, and the emoji in
+// their groups; typing narrows them to those whose names hold the words typed, and hides the tabs. The emoji under the
+// pointer shows large with its name at the foot, or else the first showing, which Enter picks. Only emoji the
+// system's fonts draw show.
 //
 // A click on an emoji, or Enter for the first one showing, picks it. Escape, a click outside or the window losing the
 // keyboard closes the picker, and the keyboard goes back where it was.
@@ -129,12 +130,16 @@ type emojiCard struct {
 	rows  map[Key]pickerRow
 	// first is the first emoji showing, which Enter picks, and hot the one under the pointer.
 	first, hot emoji.Emoji
-	hotRun     text.Run
-	name       text.Run
-	in         *anim.Float
-
-	transparent        bool
+	// footOf is the name the foot shows, and footName it in sentence case. footRun, name, ell and none are the
+	// foot's emoji, its name, an ellipsis to cut it with and the words for no emoji, shaped once.
+	footOf, footName   string
+	footRun, name      shapedText
+	ell                fitText
+	none               shapedText
+	in                 *anim.Float
+	square             bool
 	margin, pad, footH float32
+	queryH             float32
 	card               geom.Rect
 	// room and wide are how tall and how wide the screen lets the picker's window be, from FitPopup, or 0 where
 	// nothing says. cell is the size of an emoji's cell, smaller where the screen is narrow.
@@ -157,6 +162,8 @@ func (c *emojiCard) FitPopup(r driver.Room) {
 func newEmojiCard(p *EmojiPicker) *emojiCard {
 	c := &emojiCard{p: p, field: NewTextField(), in: anim.NewFloat(0), rows: map[Key]pickerRow{}}
 	c.field.Placeholder = "Search emoji"
+	// The query row: a field with no edge of its own, after a search icon, and a rule under it.
+	c.field.Bare, c.field.Icon = true, icon.Search
 	c.field.OnChange = func(q string, u *gunim.UI) gunim.Intent {
 		c.filter(q, u)
 		return nil
@@ -187,7 +194,8 @@ func (c *emojiCard) filter(q string, u *gunim.UI) {
 			add(Key(prefix+strconv.Itoa(i)), pickerRow{emoji: es[i:min(i+emojiColumns, len(es))]})
 		}
 	}
-	c.first = emoji.Emoji{}
+	// The foot shows the first emoji found until the pointer lights another.
+	c.first, c.hot = emoji.Emoji{}, emoji.Emoji{}
 	c.tabs.groups = c.tabs.groups[:0]
 	if strings.TrimSpace(q) == "" {
 		var recent []emoji.Emoji
@@ -267,7 +275,8 @@ func (c *emojiCard) Handle(e input.Event, u *gunim.UI) bool {
 	}
 	switch k.Key {
 	case input.KeyEnter, input.KeyKPEnter:
-		if c.first.Text != "" {
+		// Held down, Enter picks once.
+		if c.first.Text != "" && !k.Repeat {
 			c.p.pick(c.first.Text, u)
 		}
 	case input.KeyEscape:
@@ -306,13 +315,13 @@ func (c *emojiCard) setHot(e emoji.Emoji, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// Layout implements [gunim.Node].
+// Layout implements [gunim.Node]: the query row across the top of the card, the tabs, the list and the foot.
 func (c *emojiCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
-	c.transparent = f.Transparent
+	c.square = f.InPopup() && !f.Transparent
 	c.margin = 0
-	if f.Transparent {
-		c.margin = MenuMargin.Get(th)
+	if !c.square {
+		c.margin = wholePixels(MenuMargin.Get(th), f.Scale)
 	}
 	c.pad = MenuPadding.Get(th) * 2
 	// Too wide for its box or the screen, the cells shrink to fit a row of emoji.
@@ -323,15 +332,15 @@ func (c *emojiCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 	cell := max(min(EmojiCell.Get(th), (wide-2*c.margin-2*c.pad)/emojiColumns), 8)
 	c.cell = cell
 	inner := cell * emojiColumns
-	x, y := c.margin+c.pad, c.margin+c.pad
+	x, y := c.margin+c.pad, c.margin
 	var kidsAt []gunim.Child
 	for k := range kids.All {
 		kidsAt = append(kidsAt, k)
 	}
 	field, tabs := kidsAt[0], kidsAt[1]
-	fh := field.Layout(gunim.Tight(geom.Sz(inner, FieldHeight.Get(th)))).H
+	c.queryH = field.Layout(gunim.Tight(geom.Sz(inner, PaletteQueryHeight.Get(th)))).H
 	field.Place(geom.Pt(x, y))
-	y += fh + c.pad/2
+	y += c.queryH + c.pad/2
 	th2 := tabs.Layout(gunim.Tight(geom.Sz(inner, cell))).H
 	tabs.Place(geom.Pt(x, y))
 	y += th2 + c.pad/2
@@ -347,8 +356,6 @@ func (c *emojiCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 		k.Place(geom.Pt(x, y))
 	}
 	y += lh
-	c.name = faceIn(Font, th).Shape(c.hot.Name, TextSize.Get(th))
-	c.hotRun = text.Default().Shape(c.hot.Text, cell*0.8)
 	h := y + c.footH + c.pad - c.margin
 	w := inner + 2*c.pad
 	c.card = geom.Rc(c.margin, c.margin, w, h)
@@ -364,10 +371,10 @@ func (c *emojiCard) cellOr(th *theme.Live) float32 {
 }
 
 // Covers implements [gunim.Shaped].
-func (c *emojiCard) Covers(p geom.Point) bool { return !c.transparent || c.card.Contains(p) }
+func (c *emojiCard) Covers(p geom.Point) bool { return c.square || c.card.Contains(p) }
 
 // CoverRects implements [gunim.RegionShaped].
-func (c *emojiCard) CoverRects() []geom.Rect { return coverCard(c.transparent, c.card) }
+func (c *emojiCard) CoverRects() []geom.Rect { return coverCard(!c.square, c.card) }
 
 // coverCard is where a popup's card kept in a window at its largest takes the pointer: the card, where the window
 // shows what is behind it, and else, nil, the whole window, which is the card's colour all over.
@@ -378,45 +385,46 @@ func coverCard(transparent bool, card geom.Rect) []geom.Rect {
 	return []geom.Rect{card}
 }
 
-// Paint implements [gunim.Node]: a card like a menu's, fading in and unfolding from its top edge, with the emoji
-// under the pointer and its name at its foot.
+// Paint implements [gunim.Node]: a card like a menu's, fading in and unfolding from its top edge, with a rule under
+// the query row, and at the foot the emoji under the pointer, or the first showing, with its name.
 func (c *emojiCard) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Children) {
 	th := f.Theme
-	radius := MenuRadius.Get(th)
 	t := c.in.Value()
-	if c.transparent {
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: c.card.Max.Add(geom.Pt(c.margin, c.margin))}, Opacity: min(1, max(0, t))})()
-		defer p.Push(paint.Scale(0.96+0.04*t, geom.Pt(c.card.Center().X, c.card.Min.Y)))()
-		p.ShadowRRect(c.card, radius, paint.Solid(MenuFill.Get(th)), paint.Shadow{
-			Offset: geom.Pt(0, 3), Blur: c.margin * 0.6, Color: MenuShadow.Get(th),
-		})
-	} else {
-		radius = 0
-		p.RRect(c.card, 0, paint.Solid(MenuFill.Get(th)))
-	}
-	p.RRectStroke(c.card, radius, paint.Fill{}, paint.Stroke{Width: 1, Color: MenuBorder.Get(th)})
+	defer paintCard(p, th, c.card, c.margin, t, !c.square && (c.in.Active() || t < 1), c.square)()
+	rule := paint.Solid(MenuBorder.Get(th))
+	p.RRect(geom.Rc(c.card.Min.X, c.card.Min.Y+c.queryH, c.card.Size().W, 1), 0, rule)
 	for k := range kids.All {
 		k.Paint(p)
 	}
 	foot := geom.Rc(c.card.Min.X+c.pad, c.card.Max.Y-c.pad-c.footH, c.card.Size().W-2*c.pad, c.footH)
-	p.RRect(geom.Rc(foot.Min.X, foot.Min.Y, foot.Size().W, 1), 0, paint.Solid(MenuBorder.Get(th)))
-	if c.hot.Name == "" {
-		if c.first.Text == "" {
-			none := faceIn(Font, th).Shape("No emoji found", TextSize.Get(th))
-			none.Paint(p, geom.Pt(foot.Min.X+4, foot.Center().Y-none.Height()/2), PaletteHint.Get(th))
-		}
+	p.RRect(geom.Rc(c.card.Min.X, foot.Min.Y, c.card.Size().W, 1), 0, rule)
+	face := faceIn(Font, th)
+	e := c.hot
+	if e.Name == "" {
+		e = c.first
+	}
+	if e.Name == "" {
+		none := c.none.shape(face, "No emoji found", TextSize.Get(th))
+		none.Paint(p, geom.Pt(foot.Min.X+4, foot.Center().Y-none.Height()/2), PaletteHint.Get(th))
 		return
+	}
+	if e.Name != c.footOf {
+		// Made once for each emoji shown, never for each frame.
+		c.footOf, c.footName = e.Name, sentenceCase(e.Name)
 	}
 	mid := foot.Center().Y + 2
 	x := foot.Min.X + 2
-	if c.hot.Text != "" {
-		c.hotRun.Paint(p, geom.Pt(x, mid-c.hotRun.Height()/2), Ink.Get(th))
-		x += c.hotRun.Advance + 8
+	if e.Text != "" {
+		run := c.footRun.shape(text.Default(), e.Text, c.cellOr(th)*0.8)
+		run.Paint(p, geom.Pt(x, mid-run.Height()/2), Ink.Get(th))
+		x += run.Advance + 8
 	}
-	if room := foot.Max.X - x; c.name.Advance > room {
-		c.name = faceIn(Font, th).Fit(c.hot.Name, c.name.Size, room)
+	medium := mediumIn(th)
+	name := c.name.shape(medium, c.footName, TextSize.Get(th))
+	if room := foot.Max.X - x; name.Advance > room {
+		name = c.ell.fit(&c.name, room)
 	}
-	c.name.Paint(p, geom.Pt(x, mid-c.name.Height()/2), Ink.Get(th))
+	name.Paint(p, geom.Pt(x, mid-name.Height()/2), Ink.Get(th))
 }
 
 // tabGroup is a group's tab: the key of its title's row, its icon, and its name.
@@ -481,6 +489,10 @@ func (t *emojiTabs) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children
 
 // Paint implements [gunim.Node].
 func (t *emojiTabs) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+	if len(t.groups) == 0 {
+		// A search hides the tabs, and their rule and bar with them.
+		return
+	}
 	th := f.Theme
 	s := IconSize.Get(th)
 	for i, g := range t.groups {
@@ -492,8 +504,8 @@ func (t *emojiTabs) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		if i == t.shown {
 			ink = Ink.Get(th)
 		}
-		if i == t.hover && th.Sets(MenuHotInk.Key()) {
-			ink = MenuHotInk.Get(th)
+		if i == t.hover {
+			ink = MenuHotInk.GetOr(th, ink)
 		}
 		c := cellBox.Center()
 		drawIcon(p, th, g.icon, geom.Rc(c.X-s/2, c.Y-s/2, s, s), ink, 1)
@@ -548,15 +560,19 @@ func (t *emojiTabs) Cursor(geom.Point) input.Cursor { return input.CursorHand }
 
 // emojiRow is a row of the picker's list: a group's title, or a row of emoji to pick from.
 type emojiRow struct {
-	c     *emojiCard
-	row   pickerRow
-	runs  []text.Run
-	title text.Run
-	from  text.Stamp
-	size  float32
-	cell  float32
-	hover int
-	click Clicker
+	c    *emojiCard
+	row  pickerRow
+	runs []text.Run
+	// title is a group's title, shaped as a menu sets a caption, and upper the title in capitals where the theme
+	// shows captions so.
+	title  shapedText
+	upper  string
+	titled captionLook
+	from   text.Stamp
+	size   float32
+	cell   float32
+	hover  int
+	click  Clicker
 }
 
 // Layout implements [gunim.Node].
@@ -564,8 +580,16 @@ func (r *emojiRow) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children)
 	th := f.Theme
 	r.cell = r.c.cellOr(th)
 	if r.row.title != "" {
-		r.title = faceIn(BoldFont, th).Shape(r.row.title, TextSize.Get(th)*0.85)
-		return geom.Sz(cs.Max.W, r.title.Height()+10)
+		r.titled = captionLookIn(th, faceIn(Font, th))
+		words := r.row.title
+		if r.titled.upper {
+			if r.upper == "" {
+				r.upper = text.Upper(words)
+			}
+			words = r.upper
+		}
+		run := r.title.shapeStyle(r.titled.face, words, r.titled.style)
+		return geom.Sz(cs.Max.W, run.Height()+10)
 	}
 	if size := min(EmojiSize.Get(th), r.cell*2/3); r.from.Moved() || size != r.size || len(r.runs) != len(r.row.emoji) {
 		r.size = size
@@ -581,7 +605,8 @@ func (r *emojiRow) Layout(cs gunim.Constraints, f gunim.Frame, _ gunim.Children)
 func (r *emojiRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	if r.row.title != "" {
-		r.title.Paint(p, geom.Pt(4, box.H-r.title.Height()-3), PaletteHint.Get(th))
+		run := r.title.run
+		run.Paint(p, geom.Pt(4, box.H-run.Height()-3), MenuHint.Get(th))
 		return
 	}
 	for i, run := range r.runs {

@@ -43,6 +43,8 @@ type DateField struct {
 	// tip shows Why, and over says the pointer is on the field.
 	tip  widget.PartTip
 	over bool
+	// keys follows Space and Enter, which open the calendar.
+	keys widget.ActKey
 	// text is the day as last laid out, for key.
 	text    text.Paragraph
 	from    text.Stamp
@@ -77,6 +79,8 @@ func (f *DateField) set(day time.Time, u *gunim.UI) {
 
 // open shows the small month under the field.
 func (f *DateField) open(u *gunim.UI) {
+	// The calendar opening ends a press by Space, so the gesture opens it once.
+	f.keys.Drop()
 	if f.popup != nil && f.popup.Open() {
 		return
 	}
@@ -127,8 +131,8 @@ func (f *DateField) Layout(c gunim.Constraints, fr gunim.Frame, _ gunim.Children
 
 // Paint implements [gunim.Node].
 func (f *DateField) Paint(p *paint.Painter, fr gunim.Frame, box geom.Size, _ gunim.Children) {
-	defer widget.Faint(p, box, f.dim.Value())()
 	th := fr.Theme
+	defer widget.Faint(p, th, box, f.dim.Value())()
 	focus := min(max(f.focus.Value(), 0), 1)
 	border := widget.FieldBorder.Get(th)
 	if focus > 0.5 || (f.popup != nil && f.popup.Open()) {
@@ -141,9 +145,11 @@ func (f *DateField) Paint(p *paint.Painter, fr gunim.Frame, box geom.Size, _ gun
 	pad := widget.FieldPadding.Get(th)
 	// The day keeps to one line in the room left of the icon, cut short with an ellipsis.
 	if room := ic.Min.X - 6 - pad; room > 0 {
-		k := textKey{s: f.value.Format("Mon 2 Jan 2006"), w: room, lines: 1, fontSize: widget.TextSize.Get(th)}
+		k := textKey{s: f.value.Format("Mon 2 Jan 2006"), w: room, lines: 1, fontSize: widget.TextSize.Get(th), scale: fr.Scale}
 		if f.from.Moved() || k != f.textKey {
-			f.text = widget.Font.Get(th).Layout(k.s, text.Style{Size: k.fontSize, MaxLines: 1}, room)
+			st := fr.TextStyle(k.fontSize)
+			st.MaxLines = 1
+			f.text = widget.Font.Get(th).Layout(k.s, st, room)
 			f.textKey = k
 		}
 		f.text.Paint(p, geom.Pt(pad, (box.H-f.text.Size.H)/2), widget.Ink.Get(th))
@@ -194,6 +200,9 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 		f.over = false
 	}
 	f.tip.Handle(e, u, f, f.tipText())
+	if f.Disabled {
+		f.keys.Drop()
+	}
 	if _, lost := e.(input.FocusLost); f.Disabled && !lost {
 		// A click on it reaches nothing round it; a right click passes to a context menu.
 		if d, ok := e.(input.PointerDown); ok {
@@ -205,7 +214,12 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 	case input.FocusGained:
 		f.focus.Animate(1, widget.Quick.Get(u.Theme()))
 	case input.FocusLost:
+		f.keys.Drop()
 		f.focus.Animate(0, widget.Quick.Get(u.Theme()))
+	case input.WindowFocusLost:
+		// The window's keys go with it, and Space held on the field lets go with nothing opening.
+		f.keys.Drop()
+		return false
 	case input.PointerDown:
 		if e.Button != input.ButtonPrimary {
 			return false
@@ -218,8 +232,11 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.KeyPress:
 		switch e.Key {
-		case input.KeyEnter, input.KeySpace:
-			f.open(u)
+		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+			// Enter opens the calendar as it goes down, and Space as it comes up; held down, either opens it once.
+			if act, _ := f.keys.Follow(e, true); act {
+				f.open(u)
+			}
 		case input.KeyUp:
 			f.set(AddDays(f.value, -1), u)
 		case input.KeyDown:
@@ -228,6 +245,12 @@ func (f *DateField) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		return true
+	case input.KeyRelease:
+		act, took := f.keys.Follow(e, true)
+		if act {
+			f.open(u)
+		}
+		return took
 	}
 	return false
 }

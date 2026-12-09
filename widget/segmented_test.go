@@ -62,7 +62,7 @@ func TestASegmentedControlChoosesByClickAndArrows(t *testing.T) {
 
 func TestTabReachesASegmentedControl(t *testing.T) {
 	b, s := NewButton("B"), NewSegmented()
-	s.Icons = []*icon.Icon{icon.List, icon.LayoutGrid}
+	s.SetItems([]SegmentedItem{{Icon: icon.List}, {Icon: icon.LayoutGrid}}, nil)
 	w, run := stage(t, &frame{child: Column(b, s), size: geom.Sz(400, 200)})
 	focused := focusProbe(t, w, run)
 	tab(w, run, 0)
@@ -165,8 +165,8 @@ func TestAFittedSegmentedControlGivesEachOptionItsOwnWidth(t *testing.T) {
 	if changed <= all {
 		t.Fatalf("Changed is %v wide and All %v: not each its own width", changed, all)
 	}
-	if s.lefts[3] != s.size.W {
-		t.Fatalf("the options end at %v, the control at %v", s.lefts[3], s.size.W)
+	if s.lefts[0] != s.inset || s.lefts[3] != s.size.W-s.inset {
+		t.Fatalf("the options run from %v to %v, the control to %v with an inset of %v", s.lefts[0], s.lefts[3], s.size.W, s.inset)
 	}
 	// A click hits the option drawn there, and the pill takes its span.
 	click(w, s.lefts[1]+changed-4, 14)
@@ -199,20 +199,20 @@ func TestASegmentedOptionsLabelFadesInUnderThePointerAndOut(t *testing.T) {
 	run(1)
 	w.Input(input.PointerMove{Pos: geom.Pt(s.width*1.5, 14)})
 	run(1)
-	if g := s.glow[1].Value(); g <= 0 || g >= 1 {
+	if g := s.opts[1].glow.Value(); g <= 0 || g >= 1 {
 		t.Fatalf("a frame after the pointer came over Two its label has lit %v, want on its way", g)
 	}
 	run(60)
-	if g := s.glow[1].Value(); g < 0.99 {
+	if g := s.opts[1].glow.Value(); g < 0.99 {
 		t.Fatalf("Two's label has lit %v under the pointer, want fully", g)
 	}
 	w.Input(input.PointerMove{Pos: geom.Pt(s.width*2.5, 14)})
 	run(1)
-	if g, h := s.glow[1].Value(), s.glow[2].Value(); g <= 0 || g >= 1 || h <= 0 {
+	if g, h := s.opts[1].glow.Value(), s.opts[2].glow.Value(); g <= 0 || g >= 1 || h <= 0 {
 		t.Fatalf("a frame after the pointer moved on to Three, Two has lit %v and Three %v, want Two fading and Three lighting", g, h)
 	}
 	run(120)
-	if g := s.glow[1].Value(); g > 0.01 {
+	if g := s.opts[1].glow.Value(); g > 0.01 {
 		t.Fatalf("Two's label is still lit %v after the pointer left it", g)
 	}
 }

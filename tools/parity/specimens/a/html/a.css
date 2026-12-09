@@ -1,0 +1,53 @@
+/* The specimens' shared look: the parity mockup's colours and type (tools/parity/mockup/index.html). */
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-Medium.ttf); font-weight: 500; }
+@font-face { font-family: "InterLocal"; src: url(../../../../../text/fonts/Inter-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: "MonoLocal"; src: url(../../../../../text/fonts/DejaVuSansMono.ttf); }
+
+:root {
+  --win: #111318;
+  --side: #15171d;
+  --panel: #1a1d24;
+  --raised: #20242d;
+  --hover: #262a34;
+  --field: #0f1115;
+  --line: #262a33;
+  --line-strong: #323844;
+  --line-hover: #434a58;
+  --ink: #e8eaef;
+  --ink-2: #a2a8b5;
+  --ink-3: #7b8291;
+  --accent: #5b8cff;
+  --accent-ink: #9dbbff;
+  --accent-soft: rgba(91, 140, 255, 0.14);
+  --accent-ring: rgba(91, 140, 255, 0.28);
+  --sel: rgba(91, 140, 255, 0.35);
+  --green: #3fbf7f;
+  --red: #ef5b52;
+  --red-soft: rgba(239, 91, 82, 0.12);
+  --red-ring: rgba(239, 91, 82, 0.25);
+  --menu: #252a34;
+  --menu-line: #3a404d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--win); }
+body {
+  position: relative; overflow: hidden;
+  font-family: InterLocal; font-size: 13px; line-height: 18px; color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s14 { width: 14px; height: 14px; }
+svg.i.s20 { width: 20px; height: 20px; }
+
+/* A cell: a caption, and the widget 40 px down and 16 px in. */
+.cell { position: absolute; }
+.cap { position: absolute; left: 16px; top: 16px; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.w { position: absolute; left: 16px; top: 40px; }
+
+.msg { font-size: 12px; line-height: 16px; margin-top: 6px; color: var(--ink-3); }
+.msg.err { color: var(--red); }
+.caret { display: inline-block; width: 1.5px; height: 16px; margin: 0 -0.75px; background: var(--accent); vertical-align: -3px; border-radius: 1px; }
+.sel { background: var(--sel); border-radius: 2px; }
+.ph { color: var(--ink-3); }
+.dim { opacity: 0.45; }

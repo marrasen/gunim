@@ -1,13 +1,23 @@
 package gunim
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
+)
+
+// AccessBusy is what a screen reader hears after a node's name as the node turns [access.StateBusy], as "Connecting,
+// busy", and AccessDone as it ends, as "Connected, done".
+var (
+	AccessBusy = theme.Choice("access.busy", "busy")
+	AccessDone = theme.Choice("access.done", "done")
 )
 
 // An Accessible is a node that means something to a person using a
@@ -27,6 +37,26 @@ type Accessible interface {
 type AccessNamer interface {
 	Node
 	AccessName(child Node) string
+}
+
+// An AccessOrderer is a node whose children reach a screen reader in an
+// order of its own, the order they stand on screen, rather than the order
+// they joined the tree in: a list that builds its rows as they scroll into
+// view, or open above rows built before. AccessOrder is child's place:
+// lower comes first, and children with the same place keep the order they
+// joined in.
+type AccessOrderer interface {
+	Node
+	AccessOrder(child Node) int
+}
+
+// An AccessFocusHolder is a node that holds the keyboard for another, as a menu does for the button it was opened
+// from. While it has the focus, a screen reader hears that AccessFocus has it, or the nearest node round AccessFocus
+// that says anything. A nil result leaves the focus with the holder, and a node left out of the tree, such as a row
+// scrolled out of view, leaves it with the nearest node round that one in the tree.
+type AccessFocusHolder interface {
+	Node
+	AccessFocus() Node
 }
 
 // An AccessActor is an [Accessible] that carries out a screen reader's
@@ -125,10 +155,12 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 	for r := range u.byAID {
 		if r != u.root && !slices.ContainsFunc(u.popups, func(p *surface) bool { return p.root == r }) {
 			delete(u.byAID, r)
+			delete(u.busy, r)
 		}
 	}
 	ids := map[uint64]*state{}
 	u.byAID[root] = ids
+	u.aFocus = u.accessFocus()
 	top := &access.Node{
 		Info:   access.Info{Role: access.RoleWindow, Name: title},
 		ID:     u.accessID(root),
@@ -136,7 +168,20 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 	}
 	ids[top.ID] = root
 	u.gather(root, top, ids, new(string))
-	return access.NewTree(top)
+	t := access.NewTree(top)
+	if t.Focus == nil && u.aFocus != nil {
+		// The focus is on a node the tree left out: one the last frame left undrawn, as a row scrolled out of
+		// view, or one inside a leaf. The nearest node round it in the tree has the focus.
+		for s := u.aFocus; s != nil; s = s.parent {
+			if ids[s.aid] == s {
+				if n := t.Find(s.aid); n != nil {
+					n.Focused, t.Focus = true, n
+				}
+				break
+			}
+		}
+	}
+	return t
 }
 
 // gather adds what s's children say to parent, skipping nodes that say
@@ -145,7 +190,19 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 // the first node beneath s that says anything, taken by that one.
 func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *string) {
 	namer, names := s.node.(AccessNamer)
-	for _, k := range s.kids {
+	kids := s.kids
+	if o, ok := s.node.(AccessOrderer); ok && len(kids) > 1 {
+		// A copy, sorted, on a stack the gathering of the children's own children stacks onto and gives back.
+		start := len(u.accessKids)
+		u.accessKids = append(u.accessKids, kids...)
+		kids = u.accessKids[start:]
+		slices.SortStableFunc(kids, func(a, b *state) int { return cmp.Compare(o.AccessOrder(a.node), o.AccessOrder(b.node)) })
+		defer func() {
+			clear(u.accessKids[start:])
+			u.accessKids = u.accessKids[:start]
+		}()
+	}
+	for _, k := range kids {
 		if k.presence == Exiting || k.drawn != u.seq {
 			continue
 		}
@@ -155,14 +212,47 @@ func (u *UI) gather(s *state, parent *access.Node, ids map[uint64]*state, name *
 		}
 		into, under := parent, name
 		if a, ok := k.node.(Accessible); ok {
-			n := u.accessNode(k, called(a.Access(), *name))
+			info := a.Access()
+			if info.Role == access.RoleNone {
+				if !info.Leaf {
+					u.gather(k, parent, ids, name)
+				}
+				continue
+			}
+			n := u.accessNode(k, called(info, *name))
 			*name = ""
 			ids[n.ID] = k
 			parent.Children = append(parent.Children, n)
+			if info.Leaf {
+				continue
+			}
 			into, under = n, new(string)
 		}
 		u.gather(k, into, ids, under)
 	}
+}
+
+// accessFocus is the node a screen reader hears has the focus: the focused node, or the one it holds the keyboard
+// for (see [AccessFocusHolder]), or where that says nothing, the nearest node round it that does, as a menu button
+// whose menu, a node inside it that says nothing, holds the keyboard.
+func (u *UI) accessFocus() *state {
+	from := u.focus
+	if from == nil {
+		return nil
+	}
+	if h, ok := from.node.(AccessFocusHolder); ok {
+		if n := h.AccessFocus(); n != nil {
+			if s := u.index[n]; s != nil && !s.leaving() {
+				from = s
+			}
+		}
+	}
+	for s := from; s != nil; s = s.parent {
+		if a, ok := s.node.(Accessible); ok && a.Access().Role != access.RoleNone {
+			return s
+		}
+	}
+	return nil
 }
 
 // called is info named name, where it says no name of its own. A name
@@ -187,7 +277,7 @@ func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 		ID:        id,
 		Bounds:    s.screenRect(geom.Rect{Max: s.drawnSize().Point()}),
 		Focusable: focusable && f.Focusable(),
-		Focused:   u.focus == s && info.Active == 0,
+		Focused:   u.aFocus == s && info.Active == 0,
 	}
 	if s.parts != nil {
 		clear(s.parts.at)
@@ -232,7 +322,7 @@ func (u *UI) accessParts(s *state, parts []access.Info, id uint64, focusable boo
 			ID:        id | uint64(num)<<partBits,
 			Bounds:    s.screenRect(p.Bounds),
 			Focusable: focusable,
-			Focused:   u.focus == s && active == *k,
+			Focused:   u.aFocus == s && active == *k,
 		}
 		part.Children = u.accessParts(s, p.Parts, id, focusable, active, k)
 		part.Parts = nil
@@ -255,7 +345,80 @@ func (u *UI) publishAccess(dw driver.Window, root *state, title string) {
 	if !ok || !pub.AccessWanted() {
 		return
 	}
-	pub.PublishAccess(u.accessTree(root, title))
+	before := u.byAID[root]
+	t := u.accessTree(root, title)
+	news := u.busyNews(t, root, before)
+	pub.PublishAccess(t)
+	if news != "" {
+		if a, ok := dw.(driver.Announcer); ok {
+			a.Announce(news)
+		}
+	}
+}
+
+// busyNews returns what a screen reader hears of the nodes of t that turned busy, or ended being so, since root's
+// tree was last published, as "Connecting, busy", and keeps which nodes are busy now. A node new to the tree, as a
+// busy row scrolled into view, says nothing: only a node that changes does. A node that tells of its own changes
+// ([access.Info.TellsBusy]), as a pull to refresh does, says nothing here either, so its change is heard once.
+// before is root's nodes by ID as last gathered.
+func (u *UI) busyNews(t *access.Tree, root *state, before map[uint64]*state) string {
+	was := u.busy[root]
+	now := busyIn(t.Root, u.busyNow[:0])
+	u.busyNow = now
+	if len(was) == 0 && len(now) == 0 {
+		return ""
+	}
+	// was is copied over once read, in place.
+	defer func() {
+		if len(now) == 0 {
+			delete(u.busy, root)
+			return
+		}
+		if u.busy == nil {
+			u.busy = map[*state][]uint64{}
+		}
+		u.busy[root] = append(was[:0], now...)
+	}()
+	if before == nil {
+		return ""
+	}
+	th := u.Theme()
+	var b strings.Builder
+	tell := func(n *access.Node, word string) {
+		if n.TellsBusy {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString(". ")
+		}
+		if n.Name != "" {
+			b.WriteString(n.Name)
+			b.WriteString(", ")
+		}
+		b.WriteString(word)
+	}
+	for _, id := range now {
+		if !slices.Contains(was, id) && before[id&(1<<partBits-1)] != nil {
+			tell(t.Find(id), AccessBusy.Get(th))
+		}
+	}
+	for _, id := range was {
+		if n := t.Find(id); n != nil && !slices.Contains(now, id) {
+			tell(n, AccessDone.Get(th))
+		}
+	}
+	return b.String()
+}
+
+// busyIn adds the IDs of n and the nodes under it that are busy to out.
+func busyIn(n *access.Node, out []uint64) []uint64 {
+	if n.State.Has(access.StateBusy) {
+		out = append(out, n.ID)
+	}
+	for _, k := range n.Children {
+		out = busyIn(k, out)
+	}
+	return out
 }
 
 // Announce has a screen reader say text, as for a change the user did not make: "Syncing 3 files" turning into "You're
@@ -263,8 +426,9 @@ func (u *UI) publishAccess(dw driver.Window, root *state, title string) {
 //
 // On Windows it goes through UI Automation's notification event, from this window. So it needs the window open, and
 // a screen reader to have looked at it; an application in the tray with no window open has nothing to speak from.
-// Elsewhere, and on a nil u, it does nothing and reports false. A node that keeps saying how things stand is better
-// given [access.RoleStatus], which a screen reader follows by itself.
+// On Linux it goes through AT-SPI's announcement event, from this window, for a screen reader that reads it. Elsewhere,
+// and on a nil u, it does nothing and reports false. A node that keeps saying how things stand is better given
+// [access.RoleStatus], which a screen reader follows by itself.
 func (u *UI) Announce(text string) bool {
 	if u == nil || u.w == nil {
 		return false

@@ -372,7 +372,8 @@ func (g *LiveGraph) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	if g.Label != nil {
 		// Over the plot, at the end the samples come in at, and cut to the box.
 		said := g.Label(g.said)
-		run := g.ell.fit(g.text.shape(faceIn(Font, th), said, TextSize.Get(th)*0.85), said, box.W)
+		g.text.shape(faceIn(Font, th), said, TextSize.Get(th)*0.85)
+		run := g.ell.fit(&g.text, box.W)
 		ink := Ink.Get(th)
 		ink.A = 0xc0
 		run.Paint(p, geom.Pt(max(0, box.W-run.Advance), 0), ink)

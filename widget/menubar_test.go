@@ -679,7 +679,8 @@ func TestAMenuTallerThanTheWholeScreenScrollsBesideACompactMenubarsList(t *testi
 	const top, bottom = -120, 440
 	b, run, move := newRoomStage(t, 200, top, bottom)
 	move(middle(b.list.RowRect(2)))
-	run(40)
+	// The list's window takes each frame as a display would, so it takes the size its frames are drawn for.
+	runPopup(run, func() *gunim.Popup { return b.listPopup }, 40)
 	if b.open != 2 || b.panel.up {
 		t.Fatalf("resting on Font left menu %d open, the list opening above the button %v", b.open, b.panel.up)
 	}
@@ -719,7 +720,7 @@ func TestACompactMenubarCutsItsSubtitleShortAtTheBarsEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("the subtitle is not cut short")
 	}
-	if room := 300 - MenuRowPadding.Default(); end > room {
+	if room := 300 - MenubarPadding.Default(); end > room {
 		t.Fatalf("the subtitle runs to %v, past %v", end, room)
 	}
 }

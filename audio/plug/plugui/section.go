@@ -169,28 +169,27 @@ func (s *Section) Children() []gunim.Node {
 // wide as the room after the name lets it.
 func (s *Section) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	s.size = c.Constrain(geom.Sz(s.Width(), SectionH))
-	first := 0
 	if s.Switch != nil {
-		k := kids.At(0)
+		k := kids.Of(s.Switch)
 		k.Layout(gunim.Tight(geom.Sz(PowerSize, PowerSize)))
 		k.Place(geom.Pt(SectionPad-3, (SectionHead-PowerSize)/2+2))
-		first = 1
 	}
 	x := float32(SectionPad)
-	for i := range s.Knobs {
-		kids.At(first + i).Layout(gunim.Tight(geom.Sz(KnobW, KnobH)))
-		kids.At(first + i).Place(geom.Pt(x, SectionHead))
+	for _, n := range s.Knobs {
+		k := kids.Of(n)
+		k.Layout(gunim.Tight(geom.Sz(KnobW, KnobH)))
+		k.Place(geom.Pt(x, SectionHead))
 		x += KnobW
 	}
-	for i, e := range s.extras {
+	for _, e := range s.extras {
 		x += SectionPad
-		k := kids.At(first + len(s.Knobs) + i)
+		k := kids.Of(e.n)
 		sz := k.Layout(gunim.Constraints{Min: geom.Sz(e.w, 0), Max: geom.Sz(e.w, KnobH)})
 		k.Place(geom.Pt(x, SectionHead+(KnobH-sz.H)/2))
 		x += e.w
 	}
 	if s.bar != nil {
-		k := kids.At(kids.Len() - 1)
+		k := kids.Of(s.bar)
 		w := max(min(s.size.W-SectionPad-s.nameEnd(), sectionBarMax), 0)
 		k.Layout(gunim.Tight(geom.Sz(w, sectionBarH)))
 		k.Place(geom.Pt(s.size.W-SectionPad-w, SectionHead/2+2-sectionBarH/2))

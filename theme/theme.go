@@ -18,12 +18,17 @@
 //	var ButtonFill = theme.Color("button.fill", color.NRGBA{...})
 //
 //	fill := ButtonFill.Get(f.Theme)
+//
+// A token that follows another until a theme gives it a value of its own
+// reads through [Token.GetOr] or a token made by [Token.Or], so a switch
+// between a theme that sets it and one that leaves it glides too.
 package theme
 
 import (
 	"fmt"
 	"image/color"
 	"maps"
+	"math"
 	"reflect"
 	"sync"
 	"time"
@@ -46,7 +51,16 @@ type Token[T any] struct {
 	blend func(from, to T, p float32) T
 	// fixed marks a token made by [Fixed]: def in every theme.
 	fixed bool
+	// text marks a token made by [FontSize] or [TextRow]: [TextScale] scales it.
+	text bool
+	// setKey names the token's [setSlot] in a [Live]: key with a 0 byte before it, a key no theme gives a value.
+	setKey string
+	// or, when set, makes the token one made by [Token.Or].
+	or *orPair[T]
 }
+
+// orPair is the two tokens of one made by [Token.Or].
+type orPair[T any] struct{ t, fallback Token[T] }
 
 var (
 	keysMu sync.Mutex
@@ -101,7 +115,7 @@ func declare[T any](key string, def T, c anim.Codec[T], k Kind) Token[T] {
 		panic(fmt.Sprintf("theme: %q is already a %s token", key, prev.typ))
 	}
 	keys[key] = declared{typ: t, def: def, kind: k}
-	return Token[T]{key: key, def: def, codec: c}
+	return Token[T]{key: key, def: def, codec: c, setKey: "\x00" + key}
 }
 
 // Color declares a colour token.
@@ -151,6 +165,7 @@ func FontSize(key string, def float32) Token[float32] {
 	d.text = true
 	keys[key] = d
 	keysMu.Unlock()
+	t.text = true
 	return t
 }
 
@@ -158,26 +173,18 @@ func FontSize(key string, def float32) Token[float32] {
 // [ScaleText] scales with the text.
 func TextRow(key string, def float32) Token[float32] { return FontSize(key, def) }
 
+// TextScale multiplies every token declared by [FontSize] or [TextRow], as the user's text size setting does, to the
+// nearest 1/64 px. A theme sets it with [ScaleText].
+var TextScale = Number("text.scale", 1)
+
 // ScaleText returns a copy of th with every token declared by [FontSize] or [TextRow] multiplied by s, as for the
-// user's text size setting. Scale the theme as made, not one scaled already.
-func ScaleText(th Theme, s float32) Theme {
-	keysMu.Lock()
-	sizes := map[string]float32{}
-	for k, d := range keys {
-		if def, ok := d.def.(float32); ok && d.text && d.lazy == nil {
-			sizes[k] = def
-		}
-	}
-	keysMu.Unlock()
-	out := th.With()
-	for k, def := range sizes {
-		if v, ok := th.values[k].(float32); ok {
-			def = v
-		}
-		out.values[k] = def * s
-	}
-	return out
-}
+// user's text size setting: it sets [TextScale] to s. The tokens th leaves out stay out, so a size that falls back to
+// another where a theme leaves it, through [Token.Or], keeps falling back. Scaling a scaled theme replaces its scale.
+//
+// In a scope whose theme leaves TextScale out, every size, the ones the scope's theme sets included, takes the scale
+// of the theme around it, and follows it as it changes: a scope keeps to the user's text size. A scope's theme that
+// sets TextScale scales its own sizes by that, as ScaleText applied to it does.
+func ScaleText(th Theme, s float32) Theme { return th.With(Set(TextScale, s)) }
 
 // Number declares a plain number token: a strength, a share, a count.
 func Number(key string, def float32) Token[float32] {
@@ -215,6 +222,17 @@ func LazyChoice[T any](key string, def func() T) Token[T] {
 	keys[key] = d
 	keysMu.Unlock()
 	t.blend = halfway[T]
+	return t
+}
+
+// Blended declares a token for a value no codec holds, such as a list of shadows: through a switch, blend draws it
+// from the old value and the new, p running from 0 to 1. blend(from, to, 1) must be to. Its kind is [KindOther].
+func Blended[T any](key string, def T, blend func(from, to T, p float32) T) Token[T] {
+	if blend == nil {
+		panic(fmt.Sprintf("theme: %q is Blended with no blend", key))
+	}
+	t := declare(key, def, anim.Codec[T]{}, KindOther)
+	t.blend = blend
 	return t
 }
 
@@ -263,8 +281,12 @@ func Fixed[T any](v T) Token[T] {
 // Key returns the token's name.
 func (t Token[T]) Key() string { return t.key }
 
-// Default returns the value the token has in a theme that leaves it out.
+// Default returns the value the token has in a theme that leaves it out. For a token made by [Token.Or], that is
+// its fallback's default.
 func (t Token[T]) Default() T {
+	if t.or != nil {
+		return t.or.fallback.Default()
+	}
 	if t.lazy != nil {
 		return t.lazy.get()
 	}
@@ -279,6 +301,9 @@ func (t Token[T]) Default() T {
 //
 // The zero Token, which names nothing, gives T's zero value.
 func (t Token[T]) Get(l *Live) T {
+	if t.or != nil {
+		return t.or.t.GetOr(l, t.or.fallback.Get(l))
+	}
 	if l == nil || t.fixed || t.key == "" {
 		return t.Default()
 	}
@@ -292,7 +317,7 @@ func (t Token[T]) Get(l *Live) T {
 			}
 			return t.Get(l.parent)
 		}
-		s = t.slotAt(t.In(l.active))
+		s = t.slotAt(t.target(l.active, l.parent))
 		l.slots[t.key] = s
 	}
 	typed, ok := s.(valuer[T])
@@ -310,27 +335,67 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 	}
 	if v, ok := th.values[t.key]; ok {
 		if typed, ok := v.(T); ok {
+			if t.text {
+				return scaled(typed, TextScale.target(th, parent))
+			}
 			return typed
 		}
 	}
 	if parent != nil {
 		return t.Get(parent)
 	}
+	if t.text {
+		return scaled(t.Default(), TextScale.In(th))
+	}
 	return t.Default()
 }
+
+// scaled is v times s, for a token [TextScale] scales, on the nearest [sizeUnit]. So a size asked for in whole or
+// half pixels comes out at exactly that: 15 at a scale of 16/15 is 16, where float32's own product is 15.999999.
+func scaled[T any](v T, s float32) T {
+	if f, ok := any(v).(float32); ok && s != 1 {
+		if out, ok := any(float32(math.Round(float64(f)*float64(s)/sizeUnit) * sizeUnit)).(T); ok {
+			return out
+		}
+	}
+	return v
+}
+
+// sizeUnit is the step a size [TextScale] scales lands on: 1/64 px, the unit Chrome lays boxes out in.
+const sizeUnit = 1.0 / 64
 
 // In returns the token's value in th, or its default where th leaves
 // it out, with no animation: where a switch to th is going.
 func (t Token[T]) In(th Theme) T {
+	if t.or != nil {
+		return t.or.t.inOr(th, t.or.fallback.In(th))
+	}
 	if t.fixed || t.key == "" {
 		return t.def
 	}
-	if v, ok := th.values[t.key]; ok {
-		if typed, ok := v.(T); ok {
-			return typed
+	v := t.Default()
+	if raw, ok := th.values[t.key]; ok {
+		if typed, ok := raw.(T); ok {
+			v = typed
 		}
 	}
-	return t.Default()
+	if t.text {
+		return scaled(v, TextScale.In(th))
+	}
+	return v
+}
+
+// inOr is t's value in th where th sets t, and else fallback: where [Token.GetOr] is going in a switch to th.
+func (t Token[T]) inOr(th Theme, fallback T) T {
+	switch {
+	case t.or != nil:
+		return t.or.t.inOr(th, t.or.fallback.inOr(th, fallback))
+	case t.fixed:
+		return t.def
+	case t.key != "" && th.hasKey(t.key):
+		return t.In(th)
+	}
+	return fallback
 }
 
 // A Theme is a named set of token values.
@@ -343,6 +408,10 @@ type Theme struct {
 func (th Theme) Has(key string) bool { return th.hasKey(key) }
 
 func (th Theme) hasKey(key string) bool {
+	if key != "" && key[0] == 0 {
+		// A token's set slot, which a theme sets where it sets the token.
+		key = key[1:]
+	}
 	_, ok := th.values[key]
 	return ok
 }
@@ -413,6 +482,8 @@ type stepper interface {
 	// parent's moves, without starting over.
 	follow(th Theme, parent *Live, m anim.Motion)
 	moving() bool
+	// scaled reports whether [TextScale] scales the value.
+	scaled() bool
 }
 
 type valuer[T any] interface {
@@ -420,11 +491,22 @@ type valuer[T any] interface {
 }
 
 // slotAt returns a live value for t, at rest at v.
-func (t Token[T]) slotAt(v T) stepper {
+func (t Token[T]) slotAt(v T) valueSlot[T] {
 	if t.blend != nil {
 		return &blendSlot[T]{token: t, from: v, to: v, p: anim.NewFloat(1)}
 	}
 	return &slot[T]{a: anim.New(v, t.codec), token: t}
+}
+
+// valueSlot is a live value of type T: a [slot] or a [blendSlot].
+type valueSlot[T any] interface {
+	stepper
+	valuer[T]
+	// moveTo starts moving toward v, and follows v as it moves, without starting over.
+	moveTo(v T, m anim.Motion)
+	followTo(v T, m anim.Motion)
+	// jumpTo puts the value at v, at rest.
+	jumpTo(v T)
 }
 
 // slot animates a token's value itself.
@@ -450,13 +532,26 @@ func (s *slot[T]) step(dt time.Duration) bool {
 }
 
 func (s *slot[T]) retarget(th Theme, parent *Live, m anim.Motion) {
-	s.ok = false
-	s.a.Animate(s.token.target(th, parent), m)
+	s.moveTo(s.token.target(th, parent), m)
 }
 
 func (s *slot[T]) follow(th Theme, parent *Live, m anim.Motion) { s.retarget(th, parent, m) }
 
+func (s *slot[T]) moveTo(v T, m anim.Motion) {
+	s.ok = false
+	s.a.Animate(v, m)
+}
+
+func (s *slot[T]) followTo(v T, m anim.Motion) { s.moveTo(v, m) }
+
+func (s *slot[T]) jumpTo(v T) {
+	s.ok = false
+	s.a.Jump(v)
+}
+
 func (s *slot[T]) moving() bool { return s.a.Active() }
+
+func (s *slot[T]) scaled() bool { return s.token.text }
 
 func (s *slot[T]) value() T {
 	if !s.ok {
@@ -466,35 +561,239 @@ func (s *slot[T]) value() T {
 }
 
 // blendSlot animates a switch's progress, and draws the token's value
-// from it with the token's blend.
+// from it with the token's blend. It keeps the value it last drew, as a
+// slot does, so a blend that makes a list makes one a frame.
 type blendSlot[T any] struct {
 	token    Token[T]
 	from, to T
 	p        *anim.Float
+	// kept is the value last read, good while ok is set.
+	kept T
+	ok   bool
 }
 
-func (s *blendSlot[T]) step(dt time.Duration) bool { return s.p.Step(dt) }
+func (s *blendSlot[T]) step(dt time.Duration) bool {
+	if !s.p.Active() {
+		return false
+	}
+	s.ok = false
+	return s.p.Step(dt)
+}
 
 func (s *blendSlot[T]) retarget(th Theme, parent *Live, m anim.Motion) {
-	to := s.token.target(th, parent)
+	s.moveTo(s.token.target(th, parent), m)
+}
+
+func (s *blendSlot[T]) moveTo(to T, m anim.Motion) {
 	if reflect.DeepEqual(to, s.to) {
 		// Going where it goes already. Starting again would blend the
 		// value into itself, and a blend that fades through, as a
 		// foreground does, would dip the text and bring it back.
 		return
 	}
-	s.from, s.to = s.value(), to
+	s.from, s.to, s.ok = s.value(), to, false
 	s.p.Jump(0)
 	s.p.Animate(1, m)
 }
 
-func (s *blendSlot[T]) follow(th Theme, parent *Live, _ anim.Motion) {
-	s.to = s.token.target(th, parent)
+func (s *blendSlot[T]) follow(th Theme, parent *Live, m anim.Motion) {
+	s.followTo(s.token.target(th, parent), m)
+}
+
+func (s *blendSlot[T]) followTo(to T, _ anim.Motion) { s.to, s.ok = to, false }
+
+func (s *blendSlot[T]) jumpTo(v T) {
+	s.from, s.to, s.ok = v, v, false
+	s.p.Jump(1)
 }
 
 func (s *blendSlot[T]) moving() bool { return s.p.Active() }
 
-func (s *blendSlot[T]) value() T { return s.token.blend(s.from, s.to, min(s.p.Value(), 1)) }
+func (s *blendSlot[T]) scaled() bool { return s.token.text }
+
+func (s *blendSlot[T]) value() T {
+	if !s.ok {
+		s.kept, s.ok = s.token.blend(s.from, s.to, min(s.p.Value(), 1)), true
+	}
+	return s.kept
+}
+
+// setSlot is how far the themes in force set a token, from 0 to 1, and the value the token has where they set it,
+// for [Token.GetOr] and [Token.Share]. A switch between a theme that sets the token and one that leaves it out
+// glides the share, and while it does, held keeps the value from the side that sets the token: the value it had,
+// going to a theme that leaves it out, or the new theme's, coming to one that sets it. So the glide runs between the
+// value each theme resolves to, and never through the token's own default.
+type setSlot[T any] struct {
+	token Token[T]
+	share *anim.Float
+	held  valueSlot[T]
+}
+
+// setSlotAt returns a set slot for t at rest: share of it set, holding v.
+func (t Token[T]) setSlotAt(share float32, v T) *setSlot[T] {
+	return &setSlot[T]{token: t, share: anim.NewFloat(share), held: t.slotAt(v)}
+}
+
+// shown is how far the theme sets the token, from 0 to 1.
+func (s *setSlot[T]) shown() float32 { return min(max(s.share.Value(), 0), 1) }
+
+// hidden is the share under which held is out of sight, so it may jump.
+const hidden = 1.0 / 1024
+
+func (s *setSlot[T]) step(dt time.Duration) bool {
+	a := s.share.Step(dt)
+	return s.held.step(dt) || a
+}
+
+func (s *setSlot[T]) retarget(th Theme, parent *Live, m anim.Motion) {
+	switch {
+	case th.hasKey(s.token.key):
+		s.head(1, s.token.target(th, parent), m)
+	case parent != nil:
+		// A scope that leaves the token out heads for the theme around it.
+		s.toward(s.token.setIn(parent), m, false)
+	default:
+		// The value held stays, while the share fades, as the value the old theme set.
+		s.share.Animate(0, m)
+	}
+}
+
+// head moves the share to share and the value held to v. A value out of sight goes there at once, so a switch to a
+// theme that sets the token starts at the new theme's value.
+func (s *setSlot[T]) head(share float32, v T, m anim.Motion) {
+	if s.shown() < hidden {
+		s.held.jumpTo(v)
+	} else {
+		s.held.moveTo(v, m)
+	}
+	s.share.Animate(share, m)
+}
+
+// toward heads for p, the set slot in the theme around a scope: its share, and the value it holds. Where p's share
+// is out of sight, p holds no value a theme set, only the token's default or one long faded, so the value held stays
+// and only the share fades, as it does in a window's own theme. With follow, a held value in sight keeps heading for
+// p's as p's moves, without starting over.
+func (s *setSlot[T]) toward(p *setSlot[T], m anim.Motion, follow bool) {
+	switch {
+	case p.shown() < hidden:
+	case s.shown() < hidden:
+		s.held.jumpTo(p.held.value())
+	case follow:
+		s.held.followTo(p.held.value(), m)
+	default:
+		s.held.moveTo(p.held.value(), m)
+	}
+	s.share.Animate(p.shown(), m)
+}
+
+func (s *setSlot[T]) follow(th Theme, parent *Live, m anim.Motion) {
+	switch {
+	case parent == nil:
+	case th.hasKey(s.token.key):
+		// A size the scope sets follows the text scale around it, as [Live.Step] says.
+		s.held.followTo(s.token.target(th, parent), m)
+	default:
+		s.toward(s.token.setIn(parent), m, true)
+	}
+}
+
+func (s *setSlot[T]) scaled() bool { return s.token.text }
+
+func (s *setSlot[T]) moving() bool { return s.share.Active() || s.held.moving() }
+
+// setIn returns t's set slot in l, made at rest where l has none. In a scope whose theme leaves t out, it is the one
+// in the theme around it, as [Token.Get] reads such a token through.
+func (t Token[T]) setIn(l *Live) *setSlot[T] {
+	s, ok := l.slots[t.setKey]
+	if !ok {
+		if l.parent != nil && !l.active.hasKey(t.key) {
+			if _, seen := l.reads[t.setKey]; !seen {
+				l.reads[t.setKey] = func() stepper {
+					p := t.setIn(l.parent)
+					return t.setSlotAt(p.shown(), p.held.value())
+				}
+			}
+			return t.setIn(l.parent)
+		}
+		if l.active.hasKey(t.key) {
+			s = t.setSlotAt(1, t.target(l.active, l.parent))
+		} else {
+			s = t.setSlotAt(0, t.Default())
+		}
+		l.slots[t.setKey] = s
+	}
+	typed, ok := s.(*setSlot[T])
+	if !ok {
+		panic(fmt.Sprintf("theme: %q read as the wrong type", t.key))
+	}
+	return typed
+}
+
+// Share returns how far the theme in use, or one around it, sets t: 1 where one does, 0 where none does, and part
+// way through a switch between the two, in step with the switch. A widget that draws a token where a theme sets it,
+// and something of its own where none does, mixes the two by it, so the switch glides. [Token.GetOr] does that for
+// a value of the token's own type. A token made by [Fixed] is set everywhere, and the zero Token nowhere. A token
+// made by [Token.Or] is set where either of its tokens is: its share is 0 just where GetOr gives the fallback passed.
+func (t Token[T]) Share(l *Live) float32 {
+	switch {
+	case t.or != nil:
+		// Set where either is, so a share of 0 is where GetOr gives the fallback it is passed.
+		a, b := t.or.t.Share(l), t.or.fallback.Share(l)
+		return 1 - (1-a)*(1-b)
+	case t.fixed:
+		return 1
+	case l == nil || t.key == "":
+		return 0
+	}
+	return t.setIn(l).shown()
+}
+
+// GetOr returns t's value in l where the theme in use, or one around it, sets t, and else fallback: for a token
+// that follows a value worked out from others until a theme gives it one of its own, such as a chip's ink that is
+// [Ink] until a theme says otherwise.
+//
+// Through a switch between a theme that sets t and one that leaves it out, the value glides from the one theme's to
+// the other's, in step with the switch, blended as the token blends. Pass fallback as it is in l right now, part way
+// through the switch, as [Token.Get] gives it.
+//
+// At rest it costs a map lookup, as Get does.
+func (t Token[T]) GetOr(l *Live, fallback T) T {
+	switch {
+	case t.or != nil:
+		return t.or.t.GetOr(l, t.or.fallback.GetOr(l, fallback))
+	case t.fixed:
+		return t.def
+	case l == nil || t.key == "":
+		return fallback
+	}
+	s := t.setIn(l)
+	switch share := s.shown(); {
+	case share >= 1:
+		return s.held.value()
+	case share <= 0:
+		return fallback
+	default:
+		return t.mix(fallback, s.held.value(), share)
+	}
+}
+
+// mix is p of the way from a to b, as a switch blends the token.
+func (t Token[T]) mix(a, b T, p float32) T {
+	if t.blend != nil {
+		return t.blend(a, b, p)
+	}
+	return anim.Mix(t.codec, a, b, p)
+}
+
+// Or returns a token that reads as t where a theme sets t, and else as fallback, gliding between the two through a
+// switch as [Token.GetOr] does. It is for a field that takes a token, such as a label's colour:
+//
+//	label.Color = ToastBodyInk.Or(Ink)
+//
+// Its key names both tokens, so a cache keyed on a token's key tells it apart from either. No theme sets it: set t.
+func (t Token[T]) Or(fallback Token[T]) Token[T] {
+	return Token[T]{key: t.key + "|" + fallback.key, or: &orPair[T]{t: t, fallback: fallback}}
+}
 
 // NewLive returns the live form of th, at rest.
 func NewLive(th Theme) *Live {
@@ -508,17 +807,6 @@ func (l *Live) Under(parent *Live) { l.parent = parent }
 
 // Active returns the theme the values are heading for.
 func (l *Live) Active() Theme { return l.active }
-
-// Sets reports whether the theme in use, or one around it, sets key,
-// for a token that falls back to another where none does.
-func (l *Live) Sets(key string) bool {
-	for ; l != nil; l = l.parent {
-		if l.active.hasKey(key) {
-			return true
-		}
-	}
-	return false
-}
 
 // motion returns the motion a switch to th runs with: th's own, or the
 // one around it.
@@ -549,13 +837,17 @@ func (l *Live) Use(th Theme) {
 // moving. The engine calls it once a frame.
 //
 // In a scope, a token the scope's theme leaves out follows the value
-// around it until it gets there, then reads straight through again.
+// around it until it gets there, then reads straight through again. A
+// size declared by [FontSize] or [TextRow] that the scope's theme sets
+// follows the [TextScale] around it, where the scope's theme leaves
+// that out, so a scope keeps to the user's text size.
 func (l *Live) Step(dt time.Duration) bool {
 	moving := false
 	m := l.motion(l.active)
+	followScale := l.parent != nil && !l.active.hasKey(TextScale.key)
 	for key, s := range l.slots {
 		inherited := l.parent != nil && !l.active.hasKey(key)
-		if inherited {
+		if inherited || followScale && s.scaled() {
 			s.follow(l.active, l.parent, m)
 		}
 		if s.step(dt) {

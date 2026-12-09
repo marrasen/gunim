@@ -47,8 +47,10 @@ type ActionDial struct {
 	ring *anim.Float
 	tip  widget.PartTip
 	// squash is how far it is pressed in; held says a press is on it, and size is how big it was laid out.
-	squash  *anim.Float
-	held    bool
+	squash *anim.Float
+	held   bool
+	// keys follows Space and Enter on it.
+	keys    widget.ActKey
 	clicker widget.Clicker
 	size    geom.Size
 	// grey is how far it has faded as Disabled turns on.
@@ -126,7 +128,7 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	th := f.Theme
 	ink, accent := widget.Ink.Get(th), widget.Accent.Get(th)
 	hover, glow := d.hover.Value(), d.glow.Value()
-	defer d.grey.faint(p, box)()
+	defer d.grey.faint(p, th, box)()
 	const r, text = float32(17), float32(10.5)
 	c := geom.Pt(box.W/2, 4+r)
 	if lit := max(hover, glow); lit > 0.01 {
@@ -179,6 +181,17 @@ func (d *ActionDial) Focusable() bool { return !d.Disabled }
 func (d *ActionDial) Handle(e input.Event, u *gunim.UI) bool {
 	d.tip.Handle(e, u, d, d.tipText())
 	d.grey.track(e)
+	if d.Disabled {
+		// Greyed with Space down, the press ends and acts on nothing.
+		dropKeys(&d.keys, d.squash, false, u)
+	} else {
+		if act, took := pressKeys(&d.keys, d.squash, d.held, e, u); took {
+			if act {
+				d.click(u)
+			}
+			return true
+		}
+	}
 	if followRing(d.ring, e, u) {
 		return true
 	}
@@ -214,11 +227,6 @@ func (d *ActionDial) Handle(e input.Event, u *gunim.UI) bool {
 		if d.clicker.Release(e, over(e.Pos, d.size)) {
 			d.click(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter {
-			return false
-		}
-		d.click(u)
 	default:
 		return false
 	}
@@ -235,6 +243,7 @@ func (d *ActionDial) tipText() string {
 
 // click clicks it, unless it is disabled.
 func (d *ActionDial) click(u *gunim.UI) {
+	dropKeys(&d.keys, d.squash, d.held, u)
 	if d.Disabled || d.OnClick == nil {
 		return
 	}

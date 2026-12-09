@@ -64,8 +64,10 @@ func TestEverySolidHighlightFillCarriesTheHighlightText(t *testing.T) {
 	}
 	// The navigation list's tokens, where they are in this build.
 	if _, ok := theme.Lookup("nav.selected"); ok {
-		if v, _ := th.Value("nav.selected.ink"); v != blackContrast.HighlightText {
-			t.Errorf("the chosen row of a navigation list is drawn in %v, want the highlight text", v)
+		for _, k := range []string{"nav.selected.ink", "nav.selected.badge.ink"} {
+			if v, _ := th.Value(k); v != blackContrast.HighlightText {
+				t.Errorf("%s, on the chosen row of a navigation list, is %v, want the highlight text", k, v)
+			}
 		}
 	}
 }
@@ -197,6 +199,18 @@ func TestRowsGrowWithTheTextUpToTheLargestSize(t *testing.T) {
 			if bottom := top + line; bottom > m.rowY(i)+m.row+0.5 {
 				t.Errorf("at 225%% row %d's text runs to %v, past the row's bottom %v", i, bottom, m.rowY(i)+m.row)
 			}
+		}
+	}
+}
+
+// A disabled control's label, its ink drawn at FaintOpacity over the window's ground, still reads at 4.2:1 or more,
+// in the dark theme and in the light one: a choice that does not apply now is greyed, not hidden.
+func TestADisabledLabelReadsAtFourPointTwoToOne(t *testing.T) {
+	for name, th := range map[string]theme.Theme{"dark": Dark(), "light": Light()} {
+		ink, ground := Ink.In(th), Background.In(th)
+		ink.A = uint8(math.Round(float64(ink.A) * float64(FaintOpacity.In(th))))
+		if r := paint.ContrastRatio(onGround(ink, ground), ground); r < 4.2 {
+			t.Errorf("%s: a disabled label reads at %.2f:1 on the window's ground, want 4.2:1 or more", name, r)
 		}
 	}
 }

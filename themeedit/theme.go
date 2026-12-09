@@ -66,6 +66,9 @@ var (
 	// ValueWidth is the width of the field for the value beside a
 	// slider.
 	ValueWidth = theme.Length("themeedit.value.width", 52)
+	// UnitWidth is the width of that field where it writes a unit after
+	// the value, as "17.5 px", which grows with the text.
+	UnitWidth = theme.TextRow("themeedit.unit.width", 80)
 	// PreviewWidth is the width of the preview beside the controls, and
 	// Narrow the editor's width below which the preview goes above them.
 	PreviewWidth = theme.Length("themeedit.preview.width", 400)

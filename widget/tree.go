@@ -1,9 +1,9 @@
 package widget
 
 import (
-	"fmt"
 	"image/color"
 	"math"
+	"slices"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -16,19 +16,28 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// Tree tokens.
+// Tree tokens. The cursor's pill takes the row tokens: [RowSelect], [RowSelectIdle], [RowCursor], [RowInset] and
+// [RowRadius].
 var (
 	TreeRowHeight = theme.TextRow("tree.row", 26)
 	// TreeIndent is how far each level sits in from the one above it.
 	TreeIndent = theme.Length("tree.indent", 16)
-	// TreeHover lights the row under the pointer, and TreeSelected the cursor's row.
-	TreeHover    = theme.Color("tree.hover", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0e})
-	TreeSelected = theme.Color("tree.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x30})
+	// TreeHover lights the row under the pointer. Unset, it is [RowHover], as [RowInk] makes it.
+	TreeHover = theme.Color("tree.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0d})
 	// TreeGuide draws the lines that run down beside each open branch's rows.
 	TreeGuide = theme.Color("tree.guide", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x12})
-	// TreeBranch colours a branch's icon, as a folder's.
-	TreeBranch = theme.Color("tree.branch", color.NRGBA{R: 0xe8, G: 0xb3, B: 0x4a, A: 0xff})
-	treeNoGap  = theme.Length("tree.gap", 0)
+	// TreeBranch colours a branch's icon, as a folder's. Unset, it is [Accent].
+	TreeBranch = theme.Color("tree.branch", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// TreePadding is the room at either end of a row, inside its band, TreeChevron the size of a branch's chevron,
+	// and TreeIconGap the room after a row's icon.
+	TreePadding = theme.Length("tree.padding", 8)
+	TreeChevron = theme.Length("tree.chevron", 14)
+	TreeIconGap = theme.Length("tree.icon.gap", 8)
+	// TreeTextSize is the size of a row's text. Unset, it is [TextSize]. TreeDetailSize is the size of its quiet
+	// detail at the right end; unset, it is TextSize at 92%.
+	TreeTextSize   = theme.FontSize("tree.text.size", 14)
+	TreeDetailSize = theme.FontSize("tree.detail.size", 12.9)
+	treeNoGap      = theme.Length("tree.gap", 0)
 )
 
 // TreeItem is what a [Tree] shows for one row.
@@ -54,55 +63,177 @@ type TreeItem struct {
 //
 // The application keeps the hierarchy and gives the tree the rows of the open branches, in order, with SetKeys. Rows
 // that arrive grow into place and rows that go collapse, so a branch opens and shuts with motion, and its chevron
-// turns as it does. A selection pill slides to the cursor's row. The arrow keys move the cursor, Right and Left open
-// and shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// turns as it does. The row under the pointer lights. The cursor's row sits on the selection's pill, which slides
+// to it, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
+// ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
+// shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
 type Tree struct {
 	anim.Group
 	Item func(Key) TreeItem
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
+	// Bar draws an accent bar at the left of the cursor's pill, growing from its middle, as a sidebar marks its page,
+	// [NavMark] tall and [NavMarkWidth] wide.
+	Bar bool
+	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
+	// and out. Nil shows nothing.
+	Empty gunim.Node
 
-	list   *VirtualList
+	blank *emptyNote
+	// focus turns the pill from grey to the selection's fill as the tree has the keyboard, and ring is the cursor's
+	// ring.
+	focus, ring rowFade
+	laid        bool
+
+	list *VirtualList
+	// keys is the tree's own copy of the keys, so the next SetKeys finds what changed.
 	keys   []Key
-	index  map[Key]int
 	cursor Key
 	// at is the cursor's place, kept when its row goes so the keys carry on from there.
 	at      int
 	focused bool
 	cue     ringCue
-	// lag is how far the pill trails the cursor's row, springing to nothing, and shown how present it is.
-	lag, shown *anim.Float
-	tip        PartTip
-	rowH       float32
+	// pill is the band on the cursor's row, which glides to it as it moves.
+	pill *RowGlide
+	tip  PartTip
+	rowH float32
+	// places is where each row stands among its branch's rows, by its place in keys, for a screen reader, counted
+	// when placed is false and one asks. depths holds each row's depth, by its place in keys, -1 for one still to
+	// read.
+	places []treePlace
+	placed bool
+	depths []int32
+	// asked is whether a screen reader asked each branch to be open, since the last SetKeys, which brings the
+	// application's answer: a second ask for the same asks nothing more.
+	asked map[Key]bool
 }
+
+// treePlace is where a row stands among the rows of its branch: its number there, from 1, and the branch's set of
+// rows, an index into the sizes counted with it.
+type treePlace struct{ pos, set int32 }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree {
-	t := &Tree{index: map[Key]int{}, at: -1, lag: anim.NewFloat(0), shown: anim.NewFloat(0)}
+	t := &Tree{at: -1, pill: NewRowGlide(), focus: newRowFade(),
+		ring: newRowFade()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
+	// Each row reads as an item of the tree.
+	t.list.voice = listThrough
 	t.list.Spacing = treeNoGap
-	t.Add(t.lag, t.shown)
+	t.Add(t.pill, t.focus.Float, t.ring.Float)
 	return t
 }
 
 // SetKeys makes keys the tree's rows, in order: the rows of the open branches, each branch's rows after it.
+//
+// It costs time in the length of the part of keys that changed, and only a walk of the rest, so a branch opens and
+// shuts quickly in a tree of a hundred thousand rows. For a screen reader the tree reads a row's Depth from Item
+// again as the row arrives, as its key changes place and while the row is built, as rows in view and a little
+// beyond are: a row indented or outdented there in place reads its new place. A row out of view whose Depth
+// changes while it keeps its place in keys needs a new key.
 func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
-	t.keys = keys
-	clear(t.index)
-	for i, k := range keys {
-		t.index[k] = i
+	lo, tail := keySpan(t.keys, keys)
+	hi, khi := len(t.keys)-tail, len(keys)-tail
+	d := khi - hi
+	// Rows before lo and from hi keep their depths, and move by d.
+	if len(t.depths) == len(t.keys) {
+		t.depths = reroom(t.depths, lo, hi, khi-lo)
+		for i := lo; i < khi; i++ {
+			t.depths[i] = -1
+		}
+	} else {
+		t.depths = slices.Grow(t.depths[:0], len(keys))[:len(keys)]
+		for i := range t.depths {
+			t.depths[i] = -1
+		}
 	}
-	if i, ok := t.index[t.cursor]; ok {
-		t.at = i
+	// The cursor and the rows built follow their keys.
+	var mid map[Key]int
+	follow := func(k Key, i int, on bool) int {
+		switch {
+		case on && i < lo:
+			return i
+		case on && i >= hi:
+			return i + d
+		}
+		if mid == nil {
+			mid = make(map[Key]int, khi-lo)
+			for j := lo; j < khi; j++ {
+				if _, ok := mid[keys[j]]; !ok {
+					mid[keys[j]] = j
+				}
+			}
+		}
+		if j, ok := mid[k]; ok {
+			return j
+		}
+		return -1
 	}
+	if i, on := t.on(); on || t.cursor != "" {
+		if j := follow(t.cursor, i, on); j >= 0 {
+			t.at = j
+		}
+	}
+	for _, r := range t.list.live {
+		if tr, ok := r.child.(*treeRow); ok {
+			tr.at = follow(tr.key, tr.at, tr.at >= 0 && tr.at < len(t.keys) && t.keys[tr.at] == tr.key)
+			// A row in view may have been indented or outdented in place: read its depth again.
+			if tr.at >= 0 && tr.at < len(t.depths) {
+				t.depths[tr.at] = -1
+			}
+		}
+	}
+	t.keys = append(t.keys[:0], keys...)
+	t.placed = false
+	clear(t.asked)
 	t.list.SetKeys(keys, u)
+	if e := note(&t.blank, t.Empty); e != nil {
+		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
+	}
 }
 
 // Cursor returns the cursor's row, and false when it is on none.
 func (t *Tree) Cursor() (Key, bool) {
-	_, ok := t.index[t.cursor]
+	_, ok := t.on()
 	return t.cursor, ok
+}
+
+// on returns the cursor's place in keys, and whether it is on a row there.
+func (t *Tree) on() (int, bool) {
+	return t.at, t.at >= 0 && t.at < len(t.keys) && t.keys[t.at] == t.cursor
+}
+
+// keySpan returns how many keys a and b share at their start, head, and how many more at their end, tail. It
+// compares each key once at most.
+func keySpan(a, b []Key) (head, tail int) {
+	n := min(len(a), len(b))
+	for head < n && a[head] == b[head] {
+		head++
+	}
+	for tail < n-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	return head, tail
+}
+
+// seek returns the index of k in keys, looking out from hint, where it was last, or -1.
+func seek(keys []Key, k Key, hint int) int {
+	n := len(keys)
+	if n == 0 {
+		return -1
+	}
+	hint = min(max(hint, 0), n-1)
+	for d := 0; hint-d >= 0 || hint+d < n; d++ {
+		if i := hint + d; i < n && keys[i] == k {
+			return i
+		}
+		if i := hint - d; d > 0 && i >= 0 && keys[i] == k {
+			return i
+		}
+	}
+	return -1
 }
 
 // SetCursor puts the cursor on key's row and scrolls it into view, as for the file a tree's application shows, and
@@ -111,13 +242,14 @@ func (t *Tree) SetCursor(key Key, u *gunim.UI) {
 	if key == t.cursor {
 		return
 	}
-	i, ok := t.index[key]
+	i := seek(t.keys, key, t.at)
+	ok := i >= 0
 	if u == nil {
 		t.cursor = key
 		if ok {
 			t.at = i
 		}
-		t.lag.Jump(0)
+		t.pill.Snap()
 		return
 	}
 	if ok {
@@ -134,13 +266,13 @@ func (t *Tree) move(i int, u *gunim.UI) {
 		return
 	}
 	i = min(max(i, 0), len(t.keys)-1)
-	from, had := t.pillY()
 	t.cursor, t.at = t.keys[i], i
-	if to, ok := t.rowY(t.cursor); ok && had {
-		t.lag.Jump(from - to)
-		t.lag.Animate(0, Quick.Get(u.Theme()))
+	if y, ok := t.rowY(t.cursor); ok {
+		// The glide starts with the key, on the next frame's step.
+		t.pill.Pick(t.cursor, y, t.rowH, u.Theme())
 	} else {
-		t.lag.Jump(0)
+		// A row not built yet, far down the tree: the pill shows there at once as the view scrolls to it.
+		t.pill.Snap()
 	}
 	// Where the row stands, which differs from its place in the order while rows move.
 	t.list.RevealKey(t.keys[i], u)
@@ -153,15 +285,6 @@ func (t *Tree) rowY(key Key) (float32, bool) {
 		return 0, false
 	}
 	return r.y.Value(), true
-}
-
-// pillY is where the pill is in the list's content, while it shows.
-func (t *Tree) pillY() (float32, bool) {
-	y, ok := t.rowY(t.cursor)
-	if !ok || t.shown.Value() < 0.05 {
-		return 0, false
-	}
-	return y + t.lag.Value(), true
 }
 
 func (t *Tree) activate(key Key, u *gunim.UI) {
@@ -177,8 +300,17 @@ func (t *Tree) item(key Key) TreeItem {
 	return t.Item(key)
 }
 
-// Children implements [gunim.Composite].
-func (t *Tree) Children() []gunim.Node { return []gunim.Node{t.list} }
+// Children implements [gunim.Composite]: the rows, and the Empty node while it shows.
+func (t *Tree) Children() []gunim.Node {
+	e := note(&t.blank, t.Empty)
+	if e != nil && !t.laid {
+		e.show(len(t.keys) == 0, true, nil)
+	}
+	if e.held() {
+		return []gunim.Node{t.list, e}
+	}
+	return []gunim.Node{t.list}
+}
 
 // Focusable implements [gunim.Focusable].
 func (t *Tree) Focusable() bool { return true }
@@ -188,7 +320,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.FocusGained:
 		t.focused = true
-		if _, ok := t.index[t.cursor]; !ok && e.Keyed && len(t.keys) > 0 {
+		if _, ok := t.on(); !ok && e.Keyed && len(t.keys) > 0 {
 			t.move(max(t.at, 0), u)
 		}
 		u.Invalidate()
@@ -205,13 +337,14 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) || e.Mods.Has(input.ModSuper) {
 			return false
 		}
-		return t.key(e.Key, u)
+		return t.key(e, u)
 	}
 	return false
 }
 
-func (t *Tree) key(k input.Key, u *gunim.UI) bool {
-	i, on := t.index[t.cursor]
+func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
+	k := e.Key
+	i, on := t.on()
 	if !on {
 		i = min(t.at, len(t.keys)-1)
 	}
@@ -262,7 +395,10 @@ func (t *Tree) key(k input.Key, u *gunim.UI) bool {
 		if !on {
 			return false
 		}
-		t.activate(t.cursor, u)
+		// Held down, the key opens the row once.
+		if !e.Repeat {
+			t.activate(t.cursor, u)
+		}
 	default:
 		return false
 	}
@@ -283,18 +419,22 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	own := c.Max
 	t.rowH = TreeRowHeight.Get(f.Theme)
 	t.list.Estimate = t.rowH
-	kids.At(0).Layout(gunim.Tight(own))
-	kids.At(0).Place(geom.Point{})
-	_, built := t.rowY(t.cursor)
-	to := float32(0)
-	if built {
-		to = 1
+	list := kids.Of(t.list)
+	list.Layout(gunim.Tight(own))
+	list.Place(geom.Point{})
+	if t.blank != nil {
+		e := kids.Of(t.blank)
+		e.Layout(gunim.Tight(own))
+		e.Place(geom.Point{})
 	}
-	if t.shown.Target() != to {
-		if to == 1 && t.shown.Value() < 0.05 {
-			t.lag.Jump(0)
-		}
-		t.shown.Animate(to, Quick.Get(f.Theme))
+	t.laid = true
+	_, on := t.on()
+	t.focus.aim(t.focused, f.Theme)
+	t.ring.aim(t.focused && t.cue.on && on, f.Theme)
+	if y, built := t.rowY(t.cursor); built {
+		t.pill.Pick(t.cursor, y, t.rowH, f.Theme)
+	} else {
+		t.pill.Drop(f.Theme)
 	}
 	return own
 }
@@ -302,25 +442,22 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 // Paint implements [gunim.Node]: the pill, then the rows over it.
 func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
-	if y, ok := t.rowY(t.cursor); ok {
-		if v := min(max(t.shown.Value(), 0), 1); v > 0.01 {
-			func() {
-				defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
-				top := y + t.lag.Value() - t.list.Offset()
-				pill := geom.Rc(4, top+1, box.W-8, t.rowH-2)
-				fill := TreeSelected.Get(th)
-				if !t.focused {
-					fill.A = uint8(float32(fill.A) * 0.7)
-				}
-				p.RRect(pill, 6, paint.Solid(paint.Faded(fill, v)))
-				// An accent edge that grows from the middle of the pill's left side
-				edge := (t.rowH - 10) * v
-				p.RRect(geom.Rc(4, top+t.rowH/2-edge/2, 3, edge), 1.5, paint.Solid(paint.Faded(Accent.Get(th), v)))
-			}()
-		}
+	if t.pill.Shown() > 0.01 {
+		func() {
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
+			bar := float32(0)
+			if t.Bar {
+				// An accent bar that grows from the middle of the pill's left side, as a sidebar's mark
+				bar = 1
+			}
+			t.pill.Paint(p, box.W, -t.list.Offset(), RowLook{Select: 1, Focus: t.focus.at(), Cursor: t.ring.at(), Bar: bar}, th)
+		}()
 	}
-	kids.At(0).Paint(p)
-	if t.cue.whole {
+	for k := range kids.All {
+		k.Paint(p)
+	}
+	// The group's ring, only while no row has the cursor to show the keyboard is here.
+	if _, on := t.on(); t.cue.whole && !on {
 		GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 	}
 }
@@ -331,21 +468,46 @@ type treeRow struct {
 	t   *Tree
 	key Key
 	// hot follows the pointer over the row, and turn the chevron, 1 open.
-	hot, turn *anim.Float
-	laid      bool
-	click     Clicker
-	box       geom.Size
-	name      shapedText
-	detail    shapedText
+	hot    rowFade
+	turn   *anim.Float
+	laid   bool
+	click  Clicker
+	box    geom.Size
+	name   shapedText
+	detail shapedText
+	// detailCut is the detail cut to fit.
 	detailCut fitText
 	// cut says the text was cut short at the last paint.
 	cut bool
+	// steady is the last SteadyKey, and keyed it boxed, handed out again while it holds so a frame allocates none.
+	steady treeRowKey
+	keyed  any
+	// at is the row's place in the tree's keys, where it was last found.
+	at int
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: anim.NewFloat(0), turn: anim.NewFloat(0)}
-	r.Add(r.hot, r.turn)
+	r := &treeRow{t: t, key: k, hot: newRowFade(), turn: anim.NewFloat(0), at: -1}
+	r.hot.aimed = true
+	r.Add(r.hot.Float, r.turn)
 	return r
+}
+
+// treeRowKey is what a row draws, beside its item, which input, a command or an Invalidate brings: a row at rest is
+// carried while it holds.
+type treeRowKey struct {
+	th        *theme.Live
+	open, hot bool
+}
+
+// SteadyKey implements [gunim.Steady]: a row at rest draws the same until its item, the theme or the pointer over
+// it change. Its springs moving, the hover fading or the chevron turning, draw it anew.
+func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
+	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0}
+	if r.keyed == nil || k != r.steady {
+		r.steady, r.keyed = k, k
+	}
+	return r.keyed, true
 }
 
 // Layout implements [gunim.Node]. The chevron turns toward the branch being open.
@@ -370,18 +532,18 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	// Its springs fade the hover and turn the chevron, which never snaps,
 	// so the row stays on whole pixels.
 	defer p.Still()()
-	if v := min(max(r.hot.Value(), 0), 1); v > 0.01 {
-		p.RRect(geom.Rc(4, 1, box.W-8, box.H-2), 6, paint.Solid(paint.Faded(TreeHover.Get(th), v)))
-	}
-	indent := TreeIndent.Get(th)
-	const pad, chev, side = 10, 14, 16
+	band := RowBand(box.W, 0, box.H, th)
+	PaintRow(p, band, RowLook{Hover: r.hot.at(), HoverFill: TreeHover}, th)
+	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
+	side := IconSize.Get(th)
+	left := band.Min.X + pad
 	mid := box.H / 2
 	guide := TreeGuide.Get(th)
 	for d := range it.Depth {
-		x := pad + float32(d)*indent + chev/2
+		x := left + float32(d)*indent + chev/2
 		p.RRect(geom.Rc(x, 0, 1, box.H), 0, paint.Solid(guide))
 	}
-	x := pad + float32(it.Depth)*indent
+	x := left + float32(it.Depth)*indent
 	ink := Ink.Get(th)
 	if it.Faint {
 		ink = Placeholder.Get(th)
@@ -395,34 +557,34 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 			PaintIcon(p, th, icon.ChevronDown, geom.Rc(centre.X-chev/2, mid-chev/2, chev, chev), c)
 		}()
 	}
-	x += chev + 4
+	x += chev + gap/2
 	ic, icInk := it.Icon, ink
 	if it.IconInk != nil {
 		icInk = it.IconInk.Get(th)
 	}
 	if ic == nil && it.Branch {
-		ic, icInk = icon.Folder, TreeBranch.Get(th)
+		ic, icInk = icon.Folder, colorOr(TreeBranch, Accent, th)
 		if r.turn.Value() > 0.5 {
 			ic = icon.FolderOpen
 		}
 	}
 	if ic != nil {
 		PaintIcon(p, th, ic, geom.Rc(x, mid-side/2, side, side), icInk)
-		x += side + 6
+		x += side + gap
 	}
-	size := TextSize.Get(th) * 0.93
-	right := box.W - 12
+	size := lengthOr(TreeTextSize, TextSize, th)
+	right := band.Max.X - pad
 	if it.Detail != "" {
 		// The detail takes at most half the room the text has, cut short past that.
 		face := faceIn(Font, th)
-		run := r.detail.shape(face, it.Detail, size*0.88)
+		run := r.detail.shape(face, it.Detail, setOr(TreeDetailSize, th, TextSize.Get(th)*0.92))
 		if room := (right - x) / 2; run.Advance > room {
-			run = r.detailCut.fit(run, it.Detail, room)
+			run = r.detailCut.fit(&r.detail, room)
 		}
 		right -= run.Advance
 		quiet := Placeholder.Get(th)
 		run.Paint(p, geom.Pt(right, (box.H-run.Height())/2), quiet)
-		right -= 10
+		right -= gap
 	}
 	run, _, fits := cellText(&r.name, faceIn(it.Face, th), it.Text, size, right-x)
 	r.cut = !fits
@@ -436,11 +598,11 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
 	case input.PointerEnter:
-		r.hot.Animate(1, Quick.Get(u.Theme()))
+		r.hot.aim(true, u.Theme())
 		t.tip.Handle(e, u, r, r.tipText())
 		return false
 	case input.PointerLeave:
-		r.hot.Animate(0, Settle.Get(u.Theme()))
+		r.hot.aim(false, u.Theme())
 		t.tip.Handle(e, u, r, "")
 		return false
 	case input.PointerMove:
@@ -459,7 +621,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	case input.PointerUp:
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
-		i, held := t.index[r.key]
+		i, held := r.place()
 		if r.click.Release(e, over(e.Pos, r.box)) && held {
 			t.move(i, u)
 			t.activate(r.key, u)
@@ -477,15 +639,20 @@ func (r *treeRow) tipText() string {
 	return r.t.item(r.key).Text
 }
 
-// Access implements [gunim.Accessible]: the row's text, its level, and whether it opens, is open and is the cursor's.
+// Access implements [gunim.Accessible]: an item of the tree, read as the row's text, its level, where it stands among
+// its branch's rows, and whether it opens, is open and is the cursor's.
 func (r *treeRow) Access() access.Info {
 	it := r.t.item(r.key)
-	info := access.Info{Role: access.RoleLabel, Name: it.Text, Description: fmt.Sprintf("level %d", it.Depth+1),
-		Actions: []string{access.ActionPress}}
+	info := access.Info{Role: access.RoleTreeItem, Name: it.Text, Level: it.Depth + 1, Actions: treeRowActions}
+	if i, ok := r.place(); ok {
+		info.PosInSet, info.SetSize = r.t.placeOf(i)
+	}
 	if it.Branch {
 		info.State |= access.StateExpandable
+		info.Actions = treeOpenActions
 		if it.Open {
 			info.State |= access.StateExpanded
+			info.Actions = treeCloseActions
 		}
 	}
 	if r.key == r.t.cursor {
@@ -494,17 +661,111 @@ func (r *treeRow) Access() access.Info {
 	return info
 }
 
-// AccessAct implements [gunim.AccessActor]: a press activates the row.
+// treeRowActions are what a screen reader can ask of a tree's row: a press, which activates it as a click does, and
+// a select, which only puts the cursor on it. A shut branch offers an open beside them, and an open one a close.
+var (
+	treeRowActions   = []string{access.ActionPress, access.ActionSelect}
+	treeOpenActions  = []string{access.ActionPress, access.ActionSelect, access.ActionOpen}
+	treeCloseActions = []string{access.ActionPress, access.ActionSelect, access.ActionClose}
+)
+
+// AccessAct implements [gunim.AccessActor]: a press activates the row, and a select puts the cursor on it. An open
+// on a shut branch, or a close on an open one, activates it, as Right and Left do with the cursor on it, and leaves the
+// cursor where it is. Each sets the branch open or shut, so a second open asked before the application has opened it
+// does nothing, as an open on an open branch does.
 func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
-	if req.Action != access.ActionPress {
-		return false
+	switch req.Action {
+	case access.ActionPress, access.ActionSelect:
+		if i, ok := r.place(); ok {
+			r.t.move(i, u)
+		}
+		if req.Action == access.ActionPress {
+			r.t.activate(r.key, u)
+		}
+		return true
+	case access.ActionOpen, access.ActionClose:
+		it := r.t.item(r.key)
+		if !it.Branch {
+			return false
+		}
+		open, want := it.Open, req.Action == access.ActionOpen
+		if asked, ok := r.t.asked[r.key]; ok {
+			open = asked
+		}
+		if open == want {
+			return false
+		}
+		if r.t.asked == nil {
+			r.t.asked = map[Key]bool{}
+		}
+		r.t.asked[r.key] = want
+		r.t.activate(r.key, u)
+		return true
 	}
-	if i, ok := r.t.index[r.key]; ok {
-		r.t.move(i, u)
-	}
-	r.t.activate(r.key, u)
-	return true
+	return false
 }
 
-// Access implements [gunim.Accessible].
-func (t *Tree) Access() access.Info { return access.Info{Role: access.RoleList} }
+// place returns the row's place in the tree's keys, and false when the tree holds it no more. It looks first where
+// the row was last, then where its list has it.
+func (r *treeRow) place() (int, bool) {
+	keys := r.t.keys
+	if r.at >= 0 && r.at < len(keys) && keys[r.at] == r.key {
+		return r.at, true
+	}
+	hint := r.at
+	if lr, ok := r.t.list.live[r.key]; ok {
+		hint = lr.at
+	}
+	r.at = seek(keys, r.key, hint)
+	return r.at, r.at >= 0
+}
+
+// placeOf returns where row i of keys stands among the rows of its branch, from 1, and how many rows the branch
+// has. The first ask after SetKeys counts every row's place, once, reading the Depth of each row whose key arrived
+// or moved; a row deeper than one below the row before it counts as one level below.
+func (t *Tree) placeOf(i int) (pos, size int) {
+	if !t.placed {
+		for j, d := range t.depths {
+			if d < 0 {
+				t.depths[j] = int32(max(t.item(t.keys[j]).Depth, 0))
+			}
+		}
+		t.places, t.placed = treePlaces(t.places, t.depths), true
+	}
+	p := t.places[i]
+	return int(p.pos), int(t.places[len(t.keys)+int(p.set)].pos)
+}
+
+// treePlaces counts where each row stands among its branch's rows, from each row's depth, into out: a place for
+// each row, by its place in the tree, and after those, one for each branch's set of rows, whose pos is the set's
+// size.
+func treePlaces(out []treePlace, depths []int32) []treePlace {
+	n := len(depths)
+	out = slices.Grow(out[:0], n)[:n]
+	// open holds, for each level from the top down to the row before, the set of rows being counted there.
+	var open []int32
+	for i, depth := range depths {
+		d := min(int(depth), len(open))
+		open = open[:min(d+1, len(open))]
+		if d == len(open) {
+			open = append(open, int32(len(out)-n))
+			out = append(out, treePlace{})
+		}
+		set := open[d]
+		out[n+int(set)].pos++
+		out[i] = treePlace{pos: out[n+int(set)].pos, set: set}
+	}
+	return out
+}
+
+// Access implements [gunim.Accessible]: a tree of the rows in view, each an item.
+func (t *Tree) Access() access.Info { return access.Info{Role: access.RoleTree} }
+
+// AccessFocus implements [gunim.AccessFocusHolder]: while the tree has the keyboard, a screen reader hears the
+// cursor's row has it, and follows the row as the keys move the cursor.
+func (t *Tree) AccessFocus() gunim.Node {
+	if n, ok := t.list.Row(t.cursor); ok {
+		return n
+	}
+	return nil
+}

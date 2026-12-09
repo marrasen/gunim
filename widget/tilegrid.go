@@ -8,6 +8,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
@@ -15,14 +16,28 @@ import (
 
 // The tile grid's tokens.
 var (
-	TileGap      = theme.Length("tiles.gap", 8)
-	TilePadding  = theme.Length("tiles.padding", 14)
-	TileRadius   = theme.Length("tiles.radius", 8)
-	TileSelected = theme.Color("tiles.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x48})
-	TileHover    = theme.Color("tiles.hover", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x1a})
-	TileCursor   = theme.Color("tiles.cursor", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xc0})
-	BandFill     = theme.Color("tiles.band", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x2a})
-	BandEdge     = theme.Color("tiles.band.edge", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xd0})
+	TileGap     = theme.Length("tiles.gap", 8)
+	TilePadding = theme.Length("tiles.padding", 14)
+	TileRadius  = theme.Length("tiles.radius", 8)
+	// TileSelected fills a tile selected, under it; unset, it is [RowSelect]. TileHover fills the tile under the
+	// pointer; unset, it is [RowHover]. TileCursor is the ring inside the tile the keyboard is on, [FocusWidth]
+	// wide, while the grid shows it has the keyboard; unset, it is [RowCursor].
+	TileSelected = theme.Color("tiles.selected", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x24})
+	TileHover    = theme.Color("tiles.hover", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0x0f})
+	TileCursor   = theme.Color("tiles.cursor", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// TileRing is the ring drawn over a tile selected, TileRingWidth wide: round its picture, outside it, where
+	// [TileGrid.Picture] names one, and else inside the tile's edge. Unset, it is [Accent].
+	TileRing      = theme.Color("tiles.ring", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	TileRingWidth = theme.Length("tiles.ring.width", 2)
+	// TileCheck fills the round check mark on a tile selected, with [TileGrid.Checks], and TileCheckInk draws
+	// the tick on it. The mark is TileCheckSize across, TileCheckInset in from the top left of the picture, or
+	// of the tile. Unset, TileCheck is [Accent] and TileCheckInk [CheckMark].
+	TileCheck      = theme.Color("tiles.check", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	TileCheckInk   = theme.Foreground("tiles.check.ink", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
+	TileCheckSize  = theme.Length("tiles.check.size", 18)
+	TileCheckInset = theme.Length("tiles.check.inset", 6)
+	BandFill       = theme.Color("tiles.band", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0x2a})
+	BandEdge       = theme.Color("tiles.band.edge", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xd0})
 	// TileMotion carries tiles to new places and sizes.
 	TileMotion = theme.Spring("motion.tiles", anim.Spring{Response: 0.42, Damping: 0.78})
 )
@@ -36,6 +51,12 @@ var (
 // and leave the selection as it is; Ctrl+Space then adds the tile the keyboard is on or takes it away, and Space adds it when it
 // is not selected. A drag from empty space draws a band that selects
 // the tiles it touches. When the tiles change size or the grid its width, the tiles spring to their new places.
+//
+// The tile under the pointer sits on [TileHover]. A tile selected sits on [TileSelected], with a ring of [TileRing]
+// over it, and with Checks a check mark. A tile whose node is a [RowStater] learns whether it is selected, under the
+// pointer and under the keyboard, to light its own caption. The grid shows it has the keyboard with one mark: a
+// ring of [TileCursor] inside the tile the keyboard is on, and a [GroupRing] round the grid only while no tile has
+// it. With SetEmpty, a node stands in the grid while it holds no tiles.
 type TileGrid struct {
 	scrolling
 
@@ -93,6 +114,11 @@ type TileGrid struct {
 	// group's first row. Zero HeaderHeight is 40.
 	Header       func(group int) gunim.Node
 	HeaderHeight float32
+	// Picture, when set, names where tile i's picture lies in the tile, size big, and how round its corners are,
+	// so the ring of a tile selected goes round the picture and its check mark sits on it.
+	Picture func(i int, size geom.Size) (r geom.Rect, radius float32)
+	// Checks shows a check mark on each tile selected, at the top left of its picture.
+	Checks bool
 	// Pace is how fast the tiles arrive and depart, from Arrive and Depart, and fade in and out, from Reorder, as a
 	// multiple of their usual pace: 2 is twice as fast. Zero is 1.
 	Pace float32
@@ -142,6 +168,11 @@ type TileGrid struct {
 	headers  map[int]*headerCell
 	// shapes counts the times the tiles may have changed their aspects, so that justified rows are laid out again.
 	shapes int
+	// empty stands in the grid while it holds no tiles, faded in by emptyIn; gone is the node it took over from,
+	// for the next layout to drop.
+	empty, gone gunim.Node
+	emptyIn     *anim.Float
+	laid        bool
 }
 
 // tileLift is a press on a tile that may become a drag of the tiles selected.
@@ -157,7 +188,8 @@ type tileLift struct {
 // NewTileGrid returns an empty grid of tiles of size.
 func NewTileGrid(size geom.Size) *TileGrid {
 	return &TileGrid{scrolling: newScrolling(), Size: size, live: map[int]*tileCell{}, headers: map[int]*headerCell{}, cursor: -1, anchor: -1,
-		hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1, jumpRow: -1}
+		hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1, jumpRow: -1,
+		emptyIn: anim.NewFloat(0)}
 }
 
 // Len returns how many tiles the grid holds.
@@ -328,7 +360,21 @@ func (g *TileGrid) Step(dt time.Duration) bool {
 	a := g.scrolling.Step(dt)
 	b := g.band.Step(dt)
 	c := g.bandIn.Step(dt)
-	return a || b || c
+	d := g.emptyIn.Step(dt)
+	return a || b || c || d
+}
+
+// SetEmpty has n stand in the grid while it holds no tiles, centred in it, or nil for none. It fades in as the
+// grid empties, and out as tiles come.
+func (g *TileGrid) SetEmpty(n gunim.Node, u *gunim.UI) {
+	if n == g.empty {
+		return
+	}
+	if g.gone == nil {
+		g.gone = g.empty
+	}
+	g.empty = n
+	u.Invalidate()
 }
 
 // target returns where tile i belongs, in the content's space, as last laid out.
@@ -582,10 +628,12 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		return false
 	}
 	if e.Key == input.KeySpace && e.Mods == 0 && g.cursor >= 0 && !hasRun(g.runs, g.cursor) {
-		// Space selects the tile the keyboard was moved to with Ctrl.
+		// Space selects the tile the keyboard was moved to with Ctrl, once however long it is held.
 		g.keyed = true
 		g.typed.tookSpace()
-		g.toggle(g.cursor, u)
+		if !e.Repeat {
+			g.toggle(g.cursor, u)
+		}
 		return true
 	}
 	at, gap := g.keyFrom()
@@ -596,7 +644,10 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		if g.cursor < 0 || g.OnActivate == nil {
 			return false
 		}
-		act(u, g, gunim.CuePress, g.OnActivate, g.cursor)
+		// Held down, the key opens the tile once.
+		if !e.Repeat {
+			act(u, g, gunim.CuePress, g.OnActivate, g.cursor)
+		}
 		return true
 	case e.Key == input.KeyEscape:
 		if !g.TakesEscape(u) {
@@ -691,7 +742,9 @@ func (g *TileGrid) cursorKey(e input.KeyPress, u *gunim.UI) bool {
 			return false
 		}
 		g.keyed = true
-		g.toggle(g.cursor, u)
+		if !e.Repeat {
+			g.toggle(g.cursor, u)
+		}
 		return true
 	}
 	if e.Key == input.KeyPageUp || e.Key == input.KeyPageDown || g.n == 0 {
@@ -831,11 +884,22 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	}
 
 	children := make(map[*tileCell]gunim.Child, kids.Len())
+	var empty *gunim.Child
 	for kid := range kids.All {
-		if tc, ok := kid.Node().(*tileCell); ok {
-			children[tc] = kid
+		switch n := kid.Node(); {
+		case n == g.gone && n != g.empty:
+			kids.Drop(n)
+		case n == g.empty:
+			found := kid
+			empty = &found
+		default:
+			if tc, ok := n.(*tileCell); ok {
+				children[tc] = kid
+			}
 		}
 	}
+	g.gone = nil
+	g.layEmpty(empty, own, kids, th)
 	for i, tc := range g.live {
 		if _, ok := children[tc]; !ok {
 			delete(g.live, i)
@@ -910,10 +974,11 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 		tc.g, tc.i = g, i
 		tc.selected = hasRun(g.runs, i)
-		tc.sel.Animate(map[bool]float32{false: 0, true: 1}[tc.selected], Quick.Get(th))
-		tc.hot.Animate(map[bool]float32{false: 0, true: 1}[i == g.hover && !g.banding], Quick.Get(th))
+		tc.sel.Animate(oneIf(tc.selected), Quick.Get(th))
+		tc.hot.Animate(oneIf(i == g.hover && !g.banding), Quick.Get(th))
 		tc.cursor = (g.cue.on || g.keyed) && i == g.cursor
-		tc.cur.Animate(map[bool]float32{false: 0, true: 1}[tc.cursor], Quick.Get(th))
+		tc.cur.Animate(oneIf(tc.cursor), Quick.Get(th))
+		tc.tell(RowState{Selected: tc.selected, Hot: i == g.hover && !g.banding, Cursor: tc.cursor})
 		r := tc.rect()
 		kid.Layout(gunim.Tight(geom.Sz(max(r.Size().W, 0), max(r.Size().H, 0))))
 		kid.Place(geom.Pt(r.Min.X, r.Min.Y-placed))
@@ -964,6 +1029,18 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			place(i, tc)
 		}
 	}
+	if g.OnType != nil {
+		chip := g.typed.Chip()
+		kid := kids.Of(chip)
+		if kid.Node() == nil {
+			kid = kids.Build(chip)
+		}
+		right := float32(0)
+		if g.scrollable() {
+			right = scrollStrip(th)
+		}
+		placeChip(kid, own, right, th)
+	}
 	if span := [2]int{first, last - first + 1}; span != g.built && !g.departing && g.OnView != nil && g.n > 0 {
 		g.built = span
 		if v := g.OnView(first, last-first+1, f.UI()); v != nil {
@@ -971,6 +1048,37 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 	}
 	return own
+}
+
+// layEmpty lays out the node that stands in an empty grid, building it the first time, centred in own, and fades it
+// in while the grid holds no tiles.
+func (g *TileGrid) layEmpty(kid *gunim.Child, own geom.Size, kids gunim.Children, th *theme.Live) {
+	if g.n == 0 {
+		g.emptyIn.Animate(1, Quick.Get(th))
+	} else {
+		g.emptyIn.Animate(0, Settle.Get(th))
+	}
+	if !g.laid {
+		g.emptyIn.Jump(g.emptyIn.Target())
+	}
+	g.laid = true
+	if g.empty == nil {
+		return
+	}
+	if kid == nil {
+		built := kids.Build(g.empty)
+		kid = &built
+	}
+	size := kid.Layout(gunim.Constraints{Max: own})
+	kid.Place(geom.Pt((own.W-size.W)/2, (own.H-size.H)/2))
+}
+
+// oneIf returns 1 for true and 0 for false, where a spring goes for a state that is on or off.
+func oneIf(on bool) float32 {
+	if on {
+		return 1
+	}
+	return 0
 }
 
 // reorderWait is how long a new tile waits, from Reorder, before it fades in: the tiles gone are fading by then.
@@ -1076,7 +1184,7 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	th := f.Theme
 	// Drawn last, over the rest
 	defer func() {
-		if g.cue.whole {
+		if g.cue.whole && (g.cursor < 0 || g.cursor >= g.n) {
 			GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
 		}
 	}()
@@ -1086,6 +1194,9 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		for kid := range kids.All {
 			if _, ok := kid.Node().(*headerCell); ok {
 				kid.Paint(p)
+			}
+			if kid.Node() == g.empty {
+				g.paintEmpty(p, box, kid)
 			}
 		}
 		for kid := range kids.All {
@@ -1106,6 +1217,22 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		}
 	}()
 	g.paintBar(p, f)
+	if g.OnType != nil {
+		kids.Of(g.typed.Chip()).Paint(p)
+	}
+}
+
+// paintEmpty draws the node that stands in an empty grid, faded as it comes and goes.
+func (g *TileGrid) paintEmpty(p *paint.Painter, box geom.Size, kid gunim.Child) {
+	t := min(max(g.emptyIn.Value(), 0), 1)
+	switch {
+	case t <= 0.001:
+	case t >= 0.999:
+		kid.Paint(p)
+	default:
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: t})()
+		kid.Paint(p)
+	}
 }
 
 // tileCell holds one tile in a grid, springing to its place and size, with its selection drawn behind it.
@@ -1125,6 +1252,20 @@ type tileCell struct {
 	wait time.Duration
 	// paced says the tile is arriving at the grid's Pace.
 	paced bool
+	// state is what the tile was last told, and told says it was.
+	state RowState
+	told  bool
+}
+
+// tell tells the tile its state when it changes, where it shows its state itself.
+func (c *tileCell) tell(s RowState) {
+	if s == c.state && c.told {
+		return
+	}
+	c.state, c.told = s, true
+	if st, ok := c.child.(RowStater); ok {
+		st.RowState(s)
+	}
 }
 
 func newTileCell(child gunim.Node) *tileCell {
@@ -1199,15 +1340,47 @@ func (c *tileCell) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	th := f.Theme
 	r := geom.Rect{Max: box.Point()}
 	radius := TileRadius.Get(th)
-	if hot := c.hot.Value() * (1 - c.sel.Value()); hot > 0.01 {
-		p.RRect(r, radius, paint.Solid(paint.Faded(TileHover.Get(th), hot)))
+	sel := min(c.sel.Value(), 1)
+	if hot := c.hot.Value() * (1 - sel); hot > 0.01 {
+		p.RRect(r, radius, paint.Solid(paint.Faded(setOr(TileHover, th, rowHoverInk(th)), hot)))
 	}
-	if sel := c.sel.Value(); sel > 0.01 {
-		p.RRect(r, radius, paint.Solid(paint.Faded(TileSelected.Get(th), sel)))
-	}
-	if cur := min(c.cur.Value(), 1); cur > 0.01 {
-		p.RRectStroke(r.Inset(geom.Uniform(0.75)), radius, paint.Solid(color.NRGBA{}),
-			paint.Stroke{Width: 1.5, Color: paint.Faded(TileCursor.Get(th), cur)})
+	if sel > 0.01 {
+		p.RRect(r, radius, paint.Solid(paint.Faded(setOr(TileSelected, th, rowSelectInk(th)), sel)))
 	}
 	kids.At(0).Paint(p)
+	if sel > 0.01 {
+		c.paintPicked(p, r, sel, th)
+	}
+	if cur := min(c.cur.Value(), 1); cur > 0.01 {
+		w := FocusWidth.Get(th)
+		p.RRectStroke(r.Inset(geom.Uniform(w/2)), max(radius-w/2, 0), paint.Fill{},
+			paint.Stroke{Width: w, Color: paint.Faded(setOr(TileCursor, th, rowCursorInk(th)), cur)})
+	}
+}
+
+// paintPicked draws what marks a tile selected over it, at strength t: the ring round its picture, or inside its
+// edge, and with Checks the check mark.
+func (c *tileCell) paintPicked(p *paint.Painter, tile geom.Rect, t float32, th *theme.Live) {
+	pic, radius, named := tile, TileRadius.Get(th), false
+	if c.g != nil && c.g.Picture != nil {
+		pic, radius = c.g.Picture(c.i, tile.Size())
+		named = true
+	}
+	if w := TileRingWidth.Get(th); w > 0 {
+		ring := paint.Faded(colorOr(TileRing, Accent, th), t)
+		out := -w / 2
+		if !named {
+			out = w / 2
+		}
+		p.RRectStroke(pic.Inset(geom.Uniform(out)), max(radius-out, 0), paint.Fill{}, paint.Stroke{Width: w, Color: ring})
+	}
+	if c.g == nil || !c.g.Checks {
+		return
+	}
+	s, in := TileCheckSize.Get(th), TileCheckInset.Get(th)
+	mark := geom.Rc(pic.Min.X+in, pic.Min.Y+in, s, s)
+	p.RRect(mark, s/2, paint.Solid(paint.Faded(colorOr(TileCheck, Accent, th), t)))
+	tick := s * 2 / 3
+	drawIcon(p, th, icon.Check, geom.Rc(mark.Min.X+(s-tick)/2, mark.Min.Y+(s-tick)/2, tick, tick),
+		colorOr(TileCheckInk, CheckMark, th), t)
 }

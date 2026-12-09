@@ -11,6 +11,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
 
 // sideItems are a head, a group with a + and two rows that move, and a
@@ -297,7 +298,7 @@ func TestSidePagesKeepFocusAsARowChanges(t *testing.T) {
 }
 
 // rowInk is the colour of the first words painted in the row with key k.
-func rowInk(t *testing.T, w *gunim.Window, s *SidePages, u *gunim.UI, k Key) color.NRGBA {
+func sideRowInk(t *testing.T, w *gunim.Window, s *SidePages, u *gunim.UI, k Key) color.NRGBA {
 	t.Helper()
 	box := rowBox(t, s, u, k)
 	for _, op := range w.Offscreen().Ops() {
@@ -325,7 +326,7 @@ func TestSidePagesFaintFades(t *testing.T) {
 	was := float32(1)
 	for i := range 60 {
 		run(1)
-		v := far(rowInk(t, w, s, u, "c"))
+		v := far(sideRowInk(t, w, s, u, "c"))
 		if v > was+0.01 || (i == 0 && v < 0.5) {
 			t.Fatalf("frame %d: the title %v of the way from faint, was %v", i, v, was)
 		}
@@ -338,7 +339,7 @@ func TestSidePagesFaintFades(t *testing.T) {
 	s.SetItems(items, u)
 	for i := range 60 {
 		run(1)
-		v := far(rowInk(t, w, s, u, "c"))
+		v := far(sideRowInk(t, w, s, u, "c"))
 		if v < was-0.01 || (i == 0 && v > 0.5) {
 			t.Fatalf("frame %d: the title coming back %v of the way from faint, was %v", i, v, was)
 		}
@@ -587,4 +588,180 @@ func TestSidePagesAJoiningRowNeverCoversTheNext(t *testing.T) {
 	check("growing in", 60)
 	s.SetItems(items, u)
 	check("shrinking out", 90)
+}
+
+// A row's new title fades in as the one before fades out, on every
+// frame, and the one before is gone once the fade is over.
+func TestSidePagesTitleFades(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	alphas := func() (out []float32) {
+		box := rowBox(t, s, u, "c")
+		for _, op := range w.Offscreen().Ops() {
+			if op, ok := op.(*paint.TextOp); ok && box.Contains(op.Transform.Apply(geom.Point{})) {
+				out = append(out, float32(op.Color.A)/255)
+			}
+		}
+		return out
+	}
+	if a := alphas(); len(a) != 1 || a[0] < 0.99 {
+		t.Fatalf("at rest the row paints %v, want one title, whole", a)
+	}
+	items := sideItems()
+	items[5].Title = "Logs on picard"
+	s.SetItems(items, u)
+	wasOut, wasIn := float32(1), float32(0)
+	for i := range 60 {
+		run(1)
+		a := alphas()
+		if len(a) == 1 {
+			if i < 2 {
+				t.Fatalf("frame %d: the title changed at once", i)
+			}
+			wasOut, wasIn = 0, a[0]
+			continue
+		}
+		if len(a) != 2 {
+			t.Fatalf("frame %d: the row paints %d texts, want the title before and the new one", i, len(a))
+		}
+		if a[0] > wasOut+0.01 || a[1] < wasIn-0.01 {
+			t.Fatalf("frame %d: the title before at %v (was %v), the new at %v (was %v)", i, a[0], wasOut, a[1], wasIn)
+		}
+		wasOut, wasIn = a[0], a[1]
+	}
+	if wasOut > 0 || wasIn < 0.99 {
+		t.Fatalf("after the fade the title before is at %v, the new at %v", wasOut, wasIn)
+	}
+}
+
+// A row with a line under its title is tall enough for both, and one
+// that gains such a line grows to it on every frame, never jumping or
+// going back, the row under it moving down with it and never back up.
+func TestSidePagesARowWithASubIsTaller(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	gap := rowBox(t, s, u, "b").Min.Y - rowBox(t, s, u, "a").Max.Y
+	items := s.Items()
+	at := slices.IndexFunc(items, func(it SideItem) bool { return it.Key == "a" })
+	items[at].Sub = "since 09:16 · from relay"
+	s.SetItems(items, u)
+	run(1)
+	was, under := rowBox(t, s, u, "a").Size().H, rowBox(t, s, u, "b").Min.Y
+	if was > 33 {
+		t.Fatalf("the row jumped to %v tall on the first frame", was)
+	}
+	for i := range 40 {
+		run(1)
+		a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+		h := a.Size().H
+		if h < was-0.01 || h-was > 6 {
+			t.Fatalf("frame %d: the row went from %v to %v tall", i, was, h)
+		}
+		if b.Min.Y < under-0.5 || b.Min.Y-under > 6 {
+			t.Fatalf("frame %d: the row under it went from %v to %v", i, under, b.Min.Y)
+		}
+		was, under = h, b.Min.Y
+	}
+	a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+	if was != SideSubRowHeight.Get(u.Theme()) || abs32(b.Min.Y-a.Max.Y-gap) > 0.5 {
+		t.Fatalf("at rest the row is %v tall, want %v, and the row under starts %v after it, want %v",
+			was, SideSubRowHeight.Get(u.Theme()), b.Min.Y-a.Max.Y, gap)
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// A row that loses the line under its title shrinks back to a plain
+// row's height on every frame, never jumping or going back, the row under
+// it moving up with it and never back down.
+func TestSidePagesARowLosingItsSubShrinksBack(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	plain := rowBox(t, s, u, "a").Size().H
+	gap := rowBox(t, s, u, "b").Min.Y - rowBox(t, s, u, "a").Max.Y
+	items := s.Items()
+	at := slices.IndexFunc(items, func(it SideItem) bool { return it.Key == "a" })
+	items[at].Sub = "since 09:16 · from relay"
+	s.SetItems(items, u)
+	run(60)
+	if h := rowBox(t, s, u, "a").Size().H; h != SideSubRowHeight.Get(u.Theme()) {
+		t.Fatalf("with its line the row is %v tall, want %v", h, SideSubRowHeight.Get(u.Theme()))
+	}
+	items = s.Items()
+	items[at].Sub = ""
+	s.SetItems(items, u)
+	run(1)
+	was, under := rowBox(t, s, u, "a").Size().H, rowBox(t, s, u, "b").Min.Y
+	if was < SideSubRowHeight.Get(u.Theme())-6 {
+		t.Fatalf("the row jumped to %v tall on the first frame", was)
+	}
+	for i := range 40 {
+		run(1)
+		a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+		h := a.Size().H
+		if h > was+0.01 || was-h > 6 {
+			t.Fatalf("frame %d: the row went from %v to %v tall", i, was, h)
+		}
+		if b.Min.Y > under+0.5 || under-b.Min.Y > 6 {
+			t.Fatalf("frame %d: the row under it went from %v to %v", i, under, b.Min.Y)
+		}
+		was, under = h, b.Min.Y
+	}
+	a, b := rowBox(t, s, u, "a"), rowBox(t, s, u, "b")
+	if was != plain || abs32(b.Min.Y-a.Max.Y-gap) > 0.5 {
+		t.Fatalf("at rest the row is %v tall, want %v, and the row under starts %v after it, want %v", was, plain, b.Min.Y-a.Max.Y, gap)
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// With PageTitles, each page has its title in the same place, so a page
+// picked comes in only once the page before has faded: never both drawn
+// at once, their titles over each other.
+func TestSidePagesWithPageTitlesChangeInTurn(t *testing.T) {
+	s, w, u, run := stageSide(t)
+	s.PageTitles = true
+	pages := map[Key]*spot{}
+	s.OnSelect = func(k Key, u *gunim.UI) gunim.Intent {
+		pages[k] = newSpot(400, 300)
+		s.Show(pages[k], k, u)
+		return nil
+	}
+	box := rowBox(t, s, u, "b")
+	click(w, box.Center().X, box.Center().Y)
+	both := 0
+	for range 60 {
+		run(1)
+		if len(s.pages.gone) > 0 && s.pages.gone[0].ink() > PageHandover.Default() && s.pages.cur.ink() > 0 {
+			both++
+		}
+	}
+	if !s.pages.InTurn || both > 0 {
+		t.Fatalf("in turn %v; both pages showing in %d frames", s.pages.InTurn, both)
+	}
+	if s.Page() != pages["b"] {
+		t.Fatal("the page picked is not shown")
+	}
+}
+
+// With PagePad set to none, a page takes the whole of the page's side,
+// to hold its room itself; unset, SidePagePad is round it. Every frame
+// after the change has it where it goes.
+func TestSidePagesPagePadIsTheRoomRoundAPage(t *testing.T) {
+	s, _, u, run := stageSide(t)
+	page := s.Page()
+	before, ok := u.Bounds(page)
+	if !ok {
+		t.Fatal("the page is not laid out")
+	}
+	pad := SidePagePad.Default()
+	s.PagePad = theme.Fixed(geom.Insets{})
+	for i := range 5 {
+		run(1)
+		after, _ := u.Bounds(page)
+		if after.Min.X != before.Min.X-pad.Left || after.Min.Y != before.Min.Y-pad.Top {
+			t.Fatalf("frame %d: the page is at %v with no room round it, at %v with SidePagePad", i, after.Min, before.Min)
+		}
+	}
 }

@@ -83,7 +83,8 @@ func TestADropdownOpensWithTheChosenItemOfASubmenuHighlighted(t *testing.T) {
 		t.Fatalf("picking the song chosen sent %v", got)
 	}
 	// An item of the list is chosen as before, through OnChange.
-	typeKeys(w, run, 0, input.KeySpace, input.KeyDown, input.KeyEnter)
+	key(w, run, input.KeySpace, 0)
+	typeKeys(w, run, 0, input.KeyDown, input.KeyEnter)
 	if got := sent(w); len(got) != 1 || got[0] != (chose{2}) || !slices.Equal(d.SelectedPath(), []int{2}) {
 		t.Fatalf("picking Greek Themes sent %v and chose %v", got, d.SelectedPath())
 	}

@@ -46,13 +46,14 @@ func fillOr(c gunim.Constraints, want geom.Size) geom.Size {
 //
 //   - Every target is at least 48 logical pixels both ways, and spacing is on a grid of 8.
 //   - Text is set in Inter: 17 for body text, 24 for titles, 40 for one big figure, and 14 for captions. Titles and
-//     figures are semibold.
+//     figures are semibold, and the words a design sets at weight 500, as a PIN's digits, medium.
 //   - Cards are rounded by 16 and buttons by 12.
 //   - Tooltips are off. A finger never hovers, so nothing lights as it passes.
 func Touch() []theme.Entry {
 	return []theme.Entry{
 		theme.Set(Font, text.InterRegular()),
 		theme.Set(BoldFont, text.InterSemiBold()),
+		theme.Set(MediumFont, text.InterMedium()),
 		theme.Set(TextSize, 17),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FigureSize, 40),
@@ -65,8 +66,10 @@ func Touch() []theme.Entry {
 		theme.Set(ButtonPadding, 24),
 		theme.Set(ButtonSquash, 0.05),
 		theme.Set(IconSize, 24),
+		theme.Set(PinIconSize, 24),
 		theme.Set(IconGap, 8),
 		theme.Set(IconPadding, 12),
+		theme.Set(ToolbarButtonSize, 48),
 
 		theme.Set(FieldHeight, 48),
 		// A grey between the dark theme's and the light's, which edges a field at 3:1 or more on either.
@@ -84,6 +87,8 @@ func Touch() []theme.Entry {
 		theme.Set(KnobSize, 28),
 		theme.Set(SliderTrack, 6),
 		theme.Set(StatusSwitchHeight, 48),
+		theme.Set(SliderRowResetSize, 48),
+		theme.Set(SliderRowResetIcon, 24),
 		theme.Set(SegmentedHeight, 48),
 		theme.Set(ChipHeight, 48),
 		theme.Set(TabHeight, 48),
@@ -96,9 +101,14 @@ func Touch() []theme.Entry {
 		theme.Set(NavPadding, 16),
 		theme.Set(TableRowHeight, 48),
 		theme.Set(TreeRowHeight, 48),
+		theme.Set(SectionHeight, 48),
+		theme.Set(SectionPadding, geom.Insets{Left: 16, Right: 16}),
+		theme.Set(SectionRadius, 12),
 		theme.Set(PaletteRowHeight, 48),
 		theme.Set(ListSpacing, 8),
 		theme.Set(KeyboardKey, 48),
+		theme.Set(ToastCloseBox, 48),
+		theme.Set(ToastButtonsSmall, false),
 
 		theme.Set(Gap, 8),
 		theme.Set(Margin, geom.Uniform(16)),

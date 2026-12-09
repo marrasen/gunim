@@ -11,12 +11,12 @@ import (
 )
 
 // Access implements [gunim.Accessible]: a table of the rows in view, each
-// a row of cells, under a row of the columns' titles. The row the
-// keyboard is on is the active one. Rows and cells are keyed by the row
-// and column they show, so a screen reader holding one keeps it as the
-// grid scrolls.
+// a row of cells, under a row of the columns' titles, and how many rows
+// it has. The row the keyboard is on is the active one, and every row
+// selected reads selected. Rows and cells are keyed by the row and column
+// they show, so a screen reader holding one keeps it as the grid scrolls.
 func (g *DataGrid) Access() access.Info {
-	info := access.Info{Role: access.RoleTable}
+	info := access.Info{Role: access.RoleTable, Description: fmt.Sprintf("%d rows", g.rows)}
 	g.partRow, g.partCol = g.partRow[:0], g.partCol[:0]
 	part := func(row, col int) int {
 		g.partRow, g.partCol = append(g.partRow, row), append(g.partCol, col)

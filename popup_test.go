@@ -80,7 +80,51 @@ func TestPopupFollowsItsAnchor(t *testing.T) {
 	w, _, _, pop := openMenu(t, nil)
 	pop.Move(geom.Rc(0, 50, 100, 0))
 	pw := popupWindow(t, w)
-	pw.Tick()
+	pop.Tick()
+	run(w, 1)
+	if got, want := pw.Anchor(), geom.Rc(10, 60, 100, 0); got != want {
+		t.Errorf("popup anchor = %v, want %v", got, want)
+	}
+}
+
+// A popup moved while its window holds a frame stays where it is for every frame until the window reports that frame
+// shown, then goes to its new place with the next frame.
+// Popup.Tick on a closed popup, its window kept as a spare, returns at once: nothing takes the report.
+func TestPopupTickReturnsOnceAClosedPopupsWindowIsKept(t *testing.T) {
+	w, _, _, pop := openMenu(t, nil)
+	pop.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 120 {
+			pop.Tick()
+			run(w, 1)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Popup.Tick hung once the popup closed")
+	}
+	if len(w.ui.popups) != 0 || len(w.ui.spare) != 1 {
+		t.Fatalf("%d popups open and %d windows spare, want 0 and 1", len(w.ui.popups), len(w.ui.spare))
+	}
+	if pop.Offscreen() == nil {
+		t.Fatal("the closed popup has no window, so Tick was never asked to tick a spare")
+	}
+}
+
+func TestAPopupMovedWhileItsFrameIsInFlightMovesOnceItIsShown(t *testing.T) {
+	w, _, _, pop := openMenu(t, nil)
+	pw := popupWindow(t, w)
+	pop.Move(geom.Rc(0, 50, 100, 0))
+	for f := range 3 {
+		run(w, 1)
+		if got, want := pw.Anchor(), geom.Rc(10, 10, 100, 50); got != want {
+			t.Fatalf("frame %d, the last frame not shown: popup anchor = %v, want %v", f, got, want)
+		}
+	}
+	shown(w, pw)
 	run(w, 1)
 	if got, want := pw.Anchor(), geom.Rc(10, 60, 100, 0); got != want {
 		t.Errorf("popup anchor = %v, want %v", got, want)
@@ -884,5 +928,44 @@ func TestAPopupMovedWhereItIsOwesNoFrame(t *testing.T) {
 	pop.Move(geom.Rc(0, 60, 100, 0))
 	if !w.ui.invalid {
 		t.Fatal("a popup moved elsewhere has its window draw nothing")
+	}
+}
+
+// sizer is popup content of the size a test sets, filled to its edges.
+type sizer struct{ size geom.Size }
+
+func (s *sizer) Layout(c Constraints, _ Frame, _ Children) geom.Size { return c.Constrain(s.size) }
+
+func (s *sizer) Paint(p *paint.Painter, _ Frame, box geom.Size, _ Children) {
+	p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(color.NRGBA{A: 0xff}))
+}
+
+// A popup whose contents shrink while a frame is on its way keeps its window's size until that frame is shown, and
+// takes the new size with the frame drawn for it: on every frame, the window is the size of what it shows.
+func TestAPopupsWindowTakesANewSizeWithTheFrameDrawnForIt(t *testing.T) {
+	w, _, opener := newStage(t, paint.Identity)
+	s := &sizer{size: geom.Sz(120, 80)}
+	w.ui.OpenPopup(opener, s, PopupOptions{Anchor: geom.Rect{Max: geom.Pt(100, 50)}})
+	run(w, 1)
+	pw := popupWindow(t, w)
+	s.size = geom.Sz(120, 40)
+	for f := range 12 {
+		w.ui.Invalidate()
+		run(w, 1)
+		var drawn geom.Rect
+		for _, op := range pw.Ops() {
+			if r, ok := op.(*paint.RRectOp); ok {
+				drawn = r.Rect
+			}
+		}
+		if drawn.Size() != pw.Size() {
+			t.Fatalf("frame %d: the window is %v and shows a frame drawn %v", f, pw.Size(), drawn.Size())
+		}
+		if f >= 1 {
+			shown(w, pw)
+		}
+	}
+	if got := pw.Size(); got != geom.Sz(120, 40) {
+		t.Fatalf("the window stays %v, want 120x40", got)
 	}
 }
