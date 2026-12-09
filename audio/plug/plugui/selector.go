@@ -209,9 +209,10 @@ func (s *Selector) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	// The title, as a knob's name, and under it the name: the chosen
 	// option's, or the one under the pointer, the words before sliding
 	// away as the new come, as a knob's value.
-	const text = 10.5
-	title := audioui.Shaped(s.Title, text, false, false)
-	title.Paint(p, geom.Pt((box.W-title.Advance)/2, lampMid+17+4), paint.Faded(ink, 0.6))
+	const text = selectorText
+	fit := fitName(s.Title, text, box.W)
+	title := fit.run(s.Title)
+	title.Paint(p, geom.Pt((box.W-title.Advance)/2, fit.top(title, lampMid+17+4)), paint.Faded(ink, 0.6))
 	at := s.shown.Value()
 	for i := range s.names {
 		d := at - float32(i)
@@ -223,9 +224,12 @@ func (s *Selector) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			alpha *= 0.7
 		}
 		t := audioui.Shaped(s.names[i], text, false, true)
-		t.Paint(p, geom.Pt((box.W-t.Advance)/2-d*20, lampMid+17+4+title.Height()), paint.Faded(ink, alpha))
+		t.Paint(p, geom.Pt((box.W-t.Advance)/2-d*20, lampMid+17+4+fit.height), paint.Faded(ink, alpha))
 	}
 }
+
+// selectorText is the size of a selector's title and names, as a knob's.
+const selectorText = 10.5
 
 func abs32(v float32) float32 {
 	if v < 0 {
@@ -346,6 +350,10 @@ func (s *Selector) tipAt(i int) string {
 	}
 	if i >= 0 && i < len(s.tips) {
 		return s.names[i] + ": " + s.tips[i]
+	}
+	if s.size.W > 0 && fitName(s.Title, selectorText, s.size.W).cut != nil {
+		// The title drawn is cut short: the tooltip says it whole.
+		return s.Title
 	}
 	return ""
 }

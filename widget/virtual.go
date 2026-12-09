@@ -76,6 +76,9 @@ type VirtualList struct {
 	order []Key
 	gone  map[Key]bool
 	left  []bool
+	// later holds the rows SetKeys took out of the tree, false, or put back, true, with no UI to hand, which the next
+	// layout takes out or puts back.
+	later map[*row]bool
 	// member holds every key in order, so SetKeys finds a key it was given before without a walk of the order.
 	member map[Key]struct{}
 	// heights holds each row's height from the last time it was laid
@@ -450,6 +453,9 @@ func (l *VirtualList) Row(key Key) (gunim.Node, bool) {
 // It costs time in the length of the part of the keys that changed, and
 // only a walk of the rest, so opening a branch of a long tree costs what
 // the branch does.
+//
+// u may be nil, on a list in a window too: a row in view that goes then
+// collapses from the list's next layout.
 func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
 	lo, hi, khi := l.changed(keys)
 	l.takeKeys(keys, lo, hi, khi, u)
@@ -476,7 +482,7 @@ func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
 		if staying[k] {
 			if r, ok := l.live[k]; ok && l.gone[k] {
 				// Back while collapsing: it opens again.
-				u.Insert(l, r)
+				l.mount(r, true, u)
 				delete(l.gone, k)
 			}
 			continue
@@ -487,7 +493,7 @@ func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
 			// A removed item collapses, even in a row that appeared at
 			// once.
 			r.instant = false
-			u.Remove(r)
+			l.mount(r, false, u)
 			continue
 		}
 		delete(l.heights, k)
@@ -531,6 +537,24 @@ func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
 		}
 	}
 	u.Invalidate()
+}
+
+// mount puts r back under the list, where in is set, or takes it out, through u. With a nil UI, as a view's update
+// that sets the keys with none to hand, the list's next layout does it, so a row taken out collapses from then.
+func (l *VirtualList) mount(r *row, in bool, u *gunim.UI) {
+	if u == nil {
+		if l.later == nil {
+			l.later = map[*row]bool{}
+		}
+		l.later[r] = in
+		return
+	}
+	delete(l.later, r)
+	if in {
+		u.Insert(l, r)
+	} else {
+		u.Remove(r)
+	}
 }
 
 // takeSpan returns was, the keys of the part of an order that changes, as known, and the keys that take its place
@@ -797,7 +821,11 @@ func (l *VirtualList) RowRect(key Key) (top, height float32, ok bool) { return l
 
 // drawn returns where key's row is drawn, its top in the view and its height. A row not built is where the list
 // would put it, and false says the list cannot tell yet, as before the layout after a change of keys.
-func (l *VirtualList) drawn(key Key) (top, h float32, ok bool) {
+func (l *VirtualList) drawn(key Key) (top, h float32, ok bool) { return l.drawnNear(key, 0) }
+
+// drawnNear is drawn, with the place of a key whose row is not built looked for out from hint, where the caller
+// last knew it: a search as long as the distance from hint.
+func (l *VirtualList) drawnNear(key Key, hint int) (top, h float32, ok bool) {
 	off := l.offset.Value()
 	if r, ok := l.live[key]; ok {
 		return r.y.Value() - off, r.height.Value(), true
@@ -805,7 +833,7 @@ func (l *VirtualList) drawn(key Key) (top, h float32, ok bool) {
 	if l.dirty {
 		return 0, 0, false
 	}
-	i := l.indexOf(key)
+	i := l.find(key, hint)
 	if i < 0 || i >= len(l.entry) {
 		return 0, 0, false
 	}
@@ -888,6 +916,18 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			children[r] = kid
 		}
 	}
+	// Rows SetKeys took out or put back with no UI to hand go out or come back now, while the engine still holds them.
+	for r, in := range l.later {
+		if _, held := children[r]; !held {
+			continue
+		}
+		if u := f.UI(); in && u != nil {
+			u.Insert(l, r)
+		} else if !in {
+			kids.Drop(r)
+		}
+	}
+	clear(l.later)
 	for k, r := range l.live {
 		if _, ok := children[r]; !ok {
 			delete(l.live, k)

@@ -465,7 +465,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	}
 	if a.edited {
 		a.caretAt.Jump(at)
-	} else {
+	} else if a.caretAt.Target() != at {
 		a.caretAt.Animate(at, motion)
 	}
 

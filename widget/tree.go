@@ -467,8 +467,9 @@ type treeRow struct {
 	anim.Group
 	t   *Tree
 	key Key
-	// hot follows the pointer over the row, and turn the chevron, 1 open.
+	// hot follows the pointer over the row, press a press held on it, and turn the chevron, 1 open.
 	hot    rowFade
+	press  rowPress
 	turn   *anim.Float
 	laid   bool
 	click  Clicker
@@ -485,23 +486,23 @@ type treeRow struct {
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: newRowFade(), turn: anim.NewFloat(0), at: -1}
+	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), turn: anim.NewFloat(0), at: -1}
 	r.hot.aimed = true
-	r.Add(r.hot.Float, r.turn)
+	r.Add(r.hot.Float, r.press.Float, r.turn)
 	return r
 }
 
 // treeRowKey is what a row draws, beside its item, which input, a command or an Invalidate brings: a row at rest is
 // carried while it holds.
 type treeRowKey struct {
-	th        *theme.Live
-	open, hot bool
+	th                 *theme.Live
+	open, hot, pressed bool
 }
 
 // SteadyKey implements [gunim.Steady]: a row at rest draws the same until its item, the theme or the pointer over
 // it change. Its springs moving, the hover fading or the chevron turning, draw it anew.
 func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
-	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0}
+	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0, pressed: r.press.Target() > 0}
 	if r.keyed == nil || k != r.steady {
 		r.steady, r.keyed = k, k
 	}
@@ -531,7 +532,7 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	// so the row stays on whole pixels.
 	defer p.Still()()
 	band := RowBand(box.W, 0, box.H, th)
-	PaintRow(p, band, RowLook{Hover: r.hot.at(), HoverFill: TreeHover}, th)
+	PaintRow(p, band, RowLook{Hover: r.hot.at(), Press: r.press.at(), HoverFill: TreeHover}, th)
 	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
 	side := IconSize.Get(th)
 	left := band.Min.X + pad
@@ -615,8 +616,10 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		r.click.Press(e, 0)
+		r.press.follow(e, u, r)
 		return true
 	case input.PointerUp:
+		r.press.follow(e, u, r)
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
 		i, held := r.place()
