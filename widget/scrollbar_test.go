@@ -59,14 +59,14 @@ func newPressList(t *testing.T) (w *gunim.Window, list *VirtualList, run func(in
 
 func TestTheBarShowsWhileThePointerIsOverTheList(t *testing.T) {
 	w, l, run, _ := newPressList(t)
-	if l.bar.Value() != 0 {
-		t.Fatalf("the bar shows at %v before anything happened", l.bar.Value())
+	if l.bars.shown.Value() != 0 {
+		t.Fatalf("the bar shows at %v before anything happened", l.bars.shown.Value())
 	}
 	w.Input(input.PointerMove{Pos: geom.Pt(100, 100), Time: time.Now()})
 	prev := float32(0)
 	for range 30 {
 		run(1)
-		now := l.bar.Value()
+		now := l.bars.shown.Value()
 		if prev < 1 && now < prev-0.001 {
 			t.Fatalf("the bar faded from %v to %v while coming in", prev, now)
 		}
@@ -78,7 +78,7 @@ func TestTheBarShowsWhileThePointerIsOverTheList(t *testing.T) {
 	// Two seconds on, well past the linger, it is still there, and the
 	// list asks for no frames to keep it.
 	run(120)
-	if v := l.bar.Value(); v < 0.99 {
+	if v := l.bars.shown.Value(); v < 0.99 {
 		t.Fatalf("the bar faded to %v while the pointer rested over the list", v)
 	}
 	if l.Step(0) {
@@ -92,7 +92,7 @@ func TestTheBarShowsWhileThePointerIsOverTheList(t *testing.T) {
 		t.Fatalf("lingering, the list keeps drawing %v, and asks to wake in %v", l.Step(0), l.WakeIn())
 	}
 	run(120)
-	if v := l.bar.Value(); v > 0.01 {
+	if v := l.bars.shown.Value(); v > 0.01 {
 		t.Fatalf("the bar is at %v two seconds after the pointer left, want gone", v)
 	}
 }
@@ -104,8 +104,8 @@ func TestDraggingTheThumbScrollsOverRowsThatTakePresses(t *testing.T) {
 	// the top, and each pixel it moves scrolls (9194-400)/(400-24).
 	w.Input(input.PointerMove{Pos: geom.Pt(296, 10), Time: time.Now()})
 	run(10)
-	if !l.onBar || l.wide.Target() != 1 {
-		t.Fatalf("the pointer on the bar left it narrow: onBar %v, wide %v", l.onBar, l.wide.Target())
+	if !l.ybar.on || l.ybar.wide.Target() != 1 {
+		t.Fatalf("the pointer on the bar left it narrow: onBar %v, wide %v", l.ybar.on, l.ybar.wide.Target())
 	}
 	w.Input(input.PointerDown{Pos: geom.Pt(296, 10), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 	if *presses != 0 {
@@ -168,13 +168,13 @@ func TestTheBarNarrowsWhenThePointerMovesOntoARow(t *testing.T) {
 	w, l, run, _ := newPressList(t)
 	w.Input(input.PointerMove{Pos: geom.Pt(296, 100), Time: time.Now()})
 	run(30)
-	if l.wide.Value() < 0.99 {
-		t.Fatalf("the bar is %v wide with the pointer on it, want 1", l.wide.Value())
+	if l.ybar.wide.Value() < 0.99 {
+		t.Fatalf("the bar is %v wide with the pointer on it, want 1", l.ybar.wide.Value())
 	}
 	// The row takes the move, and the list still hears the pointer went.
 	w.Input(input.PointerMove{Pos: geom.Pt(270, 100), Time: time.Now()})
 	run(30)
-	if l.onBar || l.wide.Value() > 0.01 {
-		t.Fatalf("with the pointer on a row the bar stays wide: onBar %v, wide %v", l.onBar, l.wide.Value())
+	if l.ybar.on || l.ybar.wide.Value() > 0.01 {
+		t.Fatalf("with the pointer on a row the bar stays wide: onBar %v, wide %v", l.ybar.on, l.ybar.wide.Value())
 	}
 }

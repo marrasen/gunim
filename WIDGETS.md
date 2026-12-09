@@ -396,6 +396,8 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   Implement `gunim.Revealer` to scroll the focused part into view. `Scroll.Reveal` takes a box measured from the
   top of what shows; a row's box measured from the top of the content goes to `Scroll.RevealContent`. Mixing them
   up scrolls past the row by however far the view was already scrolled.
+- **A view that scrolls itself** on both axes, as a grid, a timeline or a map, implements `BarView` and sits in a
+  `ScrollBars`, which lays a `Scroll`'s bars over it, from the same code and tokens.
 
 **Work only on what shows.** A widget that holds a collection does work for the items in view, per frame, per key
 and on open. 100 000 items must cost the same per frame as 100.

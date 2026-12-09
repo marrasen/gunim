@@ -134,7 +134,7 @@ func TestTheBarGrowsAndLightsUnderThePointerOnEveryFrame(t *testing.T) {
 				var b barOps
 				for i := 0; ; i++ {
 					b = frame()
-					if s.bar.Target() == 0 && s.bar.Value() < 0.6 {
+					if s.bars.shown.Target() == 0 && s.bars.shown.Value() < 0.6 {
 						break
 					}
 					if i > 300 {
@@ -200,9 +200,9 @@ func TestTheBarGrowsAndLightsUnderThePointerOnEveryFrame(t *testing.T) {
 				}
 				// Onto the bar, mid-fade.
 				phase("onto the bar", geom.Pt(width-3, 300), 4, 1)
-				if s.wide.Value() >= 0.99 || s.wide.Value() <= 0.01 {
+				if s.ybar.wide.Value() >= 0.99 || s.ybar.wide.Value() <= 0.01 {
 					t.Fatalf("the thumb is %v of its way wider after 4 frames, so the leave below misses the growth",
-						s.wide.Value())
+						s.ybar.wide.Value())
 				}
 				// Off the bar onto the content, half way through the growth: it narrows and dims, to the shown look.
 				phase("off the bar", geom.Pt(width/2, 300), 90, -1)

@@ -85,6 +85,7 @@ func Register(w *gunim.Window) {
 				newCard, nil)
 		})
 	gunim.RegisterPatch(w, "gallery", func(g *gallery, _ ShowToasts, u *gunim.UI) { g.showToasts(u) })
+	registerExport(w)
 	gunim.RegisterView(w, "confirm",
 		func(s Confirm) *widget.Dialog {
 			d := widget.NewDialog(s.Title)
@@ -178,7 +179,7 @@ func buildGallery(Gallery) *gallery {
 	notes.Placeholder = "Notes: several lines, wrapped to the width"
 
 	list := widget.NewList()
-	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), ownRowsCard(), choices(), fitCard(), tintCard(), callout, notes}, list: widget.NewScroll(list)}
+	body := &galleryPage{parts: []gunim.Node{header, icons(), moreIcons(), places(), ownRowsCard(), choices(), moreWidgets(), fitCard(), tintCard(), callout, notes}, list: widget.NewScroll(list)}
 	return &gallery{page: widget.NewScroll(widget.NewPad(body)), body: body, list: list, toasts: widget.NewToasts()}
 }
 
@@ -349,6 +350,19 @@ func Serve(ctx context.Context, c gunim.Client, shot string, after time.Duration
 		return Gallery{Items: out}
 	}
 	light := false
+	// stop ends the export under way, and done is closed once it has ended; both are nil till one starts.
+	var stop, done chan struct{}
+	running := func() bool {
+		if done == nil {
+			return false
+		}
+		select {
+		case <-done:
+			return false
+		default:
+			return true
+		}
+	}
 	var shoot <-chan time.Time
 	if shot != "" {
 		shoot = time.After(after)
@@ -379,6 +393,18 @@ func Serve(ctx context.Context, c gunim.Client, shot string, after time.Duration
 			case DeleteAsked:
 				_ = c.Mount(gunim.Root, "danger", "danger", Danger{Title: "Delete all notes?"})
 				_ = c.Focus("danger")
+			case ExportAsked:
+				if running() {
+					break
+				}
+				stop, done = make(chan struct{}), make(chan struct{})
+				_ = c.Mount(gunim.Root, "export", "export", Export{})
+				_ = c.Focus("export")
+				go export(c, stop, done)
+			case ExportStopped:
+				if running() {
+					close(stop)
+				}
 			case ToastsAsked:
 				_ = c.Patch("gallery", ShowToasts{})
 			case ShareAsked:
