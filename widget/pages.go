@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
@@ -36,6 +37,10 @@ var PageHandover = theme.Number("pages.handover", 0.15)
 // and the next slides and fades in as it has all but gone, at
 // [PageHandover]. The words of the two are never read over each other.
 //
+// With GlideHeight set, the pages' height glides from the page going out
+// to the page coming in while they cross-fade, so what stands under the
+// pages moves with them in place of jumping.
+//
 // Show changes the page. A page asked for again while it is shown stays
 // as it is, with what was typed in it. A page asked for again while it
 // is going out turns and comes back from where it is.
@@ -47,8 +52,24 @@ type Pages struct {
 	// on each, which a cross-fade would show as one garbled page. A
 	// change takes about as long as the cross-fade.
 	InTurn bool
+	// GlideHeight has the height glide from the page going out to the page
+	// coming in, on the motion the pages cross-fade with, for pages of
+	// different heights over content that should move with them: the steps
+	// of a wizard, settings that change with a choice, an empty state
+	// filling. While it glides the pages are clipped to it, the page going
+	// out lying under the page coming in. Between changes the height
+	// follows the page shown at once, as it grows or shrinks.
+	GlideHeight bool
 
 	cur *pageFrame
+	// height is the height laid out with GlideHeight, gliding while
+	// gliding is set, made at the first layout that asks for it; grew is
+	// how far the last step moved it, and laid says the pages have been
+	// laid out, so a first layout jumps.
+	height  *anim.Float
+	gliding bool
+	grew    float32
+	laid    bool
 	// gone are the pages shown before, fading out, which the engine
 	// holds until they have.
 	gone []*pageFrame
@@ -76,12 +97,14 @@ func (p *Pages) Page() gunim.Node {
 // points to: (0, 1) from below, as for a row picked further down a
 // sidebar; (0, -1) from above; (1, 0) from the right. A zero from fades
 // it in where it stands. Before the pages are mounted, u may be nil.
+// Pages out of the tree, not yet mounted or gone, take page at once, and
+// show it as they are mounted.
 func (p *Pages) Show(page gunim.Node, from geom.Point, u *gunim.UI) {
 	if p.cur != nil && p.cur.child == page {
 		return
 	}
 	old := p.cur
-	if u == nil {
+	if !u.Holds(p) {
 		p.cur = newPageFrame(p, page, from)
 		p.cur.shown.Jump(1)
 		return
@@ -106,6 +129,7 @@ func (p *Pages) Show(page gunim.Node, from geom.Point, u *gunim.UI) {
 	if p.cur == nil {
 		p.cur = newPageFrame(p, page, from)
 	}
+	p.gliding = p.laid
 	u.Insert(p, p.cur)
 	u.Invalidate()
 }
@@ -150,9 +174,30 @@ func (p *Pages) Children() []gunim.Node {
 	return []gunim.Node{p.cur}
 }
 
+// Step implements [gunim.Animator].
+func (p *Pages) Step(dt time.Duration) bool {
+	if p.height == nil {
+		return p.Group.Step(dt)
+	}
+	was := p.height.Value()
+	moving := p.Group.Step(dt)
+	p.grew = p.height.Value() - was
+	return moving
+}
+
+// SizeMoved implements [gunim.SizeMover]: how far the last step glid the
+// height, with GlideHeight.
+func (p *Pages) SizeMoved() geom.Size {
+	if !p.GlideHeight {
+		return geom.Size{}
+	}
+	return geom.Sz(0, p.grew)
+}
+
 // Layout implements [gunim.Node]: every page laid out the same, the
-// one shown taking the room, those going drawn where they stood.
-func (p *Pages) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+// one shown taking the room, those going drawn where they stood. With
+// GlideHeight, the height glides to the page shown after a change.
+func (p *Pages) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	var size geom.Size
 	live := map[*pageFrame]bool{}
 	for k := range kids.All {
@@ -176,12 +221,40 @@ func (p *Pages) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) 
 	}
 	clear(p.gone[len(kept):])
 	p.gone = kept
+	if p.GlideHeight {
+		size.H = p.glide(size.H, f.Theme)
+	}
+	p.laid = true
 	return c.Constrain(size)
 }
 
+// glide moves the height laid out with GlideHeight toward h, the page
+// shown's, and returns it: on the pages' motion after a change, and at
+// once at the first layout and between changes.
+func (p *Pages) glide(h float32, th *theme.Live) float32 {
+	if p.height == nil {
+		p.height = anim.NewFloat(h)
+		p.Add(p.height)
+	}
+	switch {
+	case !p.laid || !p.gliding || p.cur == nil:
+		p.gliding = false
+		p.height.Jump(h)
+	default:
+		p.height.Animate(h, p.cur.motion(th))
+		if !p.height.Active() {
+			p.gliding = false
+		}
+	}
+	return max(p.height.Value(), 0)
+}
+
 // Paint implements [gunim.Node]: those going first, under the one
-// coming.
-func (p *Pages) Paint(pt *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+// coming, clipped to the height while it glides.
+func (p *Pages) Paint(pt *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.Children) {
+	if p.GlideHeight && p.gliding {
+		defer pt.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Clip: true, Opacity: 1})()
+	}
 	var cur gunim.Child
 	found := false
 	for k := range kids.All {

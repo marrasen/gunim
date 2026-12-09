@@ -493,7 +493,7 @@ func (g *TileGrid) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		}
 		i := g.at(e.Pos)
-		if g.onBar {
+		if g.ybar.on {
 			i = -1
 		}
 		if i != g.hover {

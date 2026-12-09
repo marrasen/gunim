@@ -238,7 +238,7 @@ func TestTheTrackDrawsItsEdgeWithIt(t *testing.T) {
 			width := s.width
 			check := func(what string) bool {
 				t.Helper()
-				return checkTrackEdge(t, what, w.Offscreen().Ops(), s.wide.Value(), width-scrollStrip(s.th), s.viewport)
+				return checkTrackEdge(t, what, w.Offscreen().Ops(), s.ybar.wide.Value(), width-scrollStrip(s.th), s.viewport)
 			}
 			w.Input(input.PointerMove{Pos: geom.Pt(width-3, 300), Time: time.Now()})
 			seen := false
@@ -246,8 +246,8 @@ func TestTheTrackDrawsItsEdgeWithIt(t *testing.T) {
 				run(1)
 				seen = check(fmt.Sprint("onto the bar, frame ", i)) || seen
 			}
-			if !seen || s.wide.Value() >= 0.99 {
-				t.Fatalf("4 frames onto the bar the track is %v of the way in", s.wide.Value())
+			if !seen || s.ybar.wide.Value() >= 0.99 {
+				t.Fatalf("4 frames onto the bar the track is %v of the way in", s.ybar.wide.Value())
 			}
 			w.Input(input.PointerMove{Pos: geom.Pt(width/2, 300), Time: time.Now()})
 			for i := range 60 {
@@ -256,8 +256,8 @@ func TestTheTrackDrawsItsEdgeWithIt(t *testing.T) {
 			}
 			w.Input(input.PointerMove{Pos: geom.Pt(width-1, 200), Time: time.Now()})
 			run(60)
-			if s.wide.Value() != 1 || !check("on the bar") {
-				t.Fatalf("on the bar the track is %v of the way in", s.wide.Value())
+			if s.ybar.wide.Value() != 1 || !check("on the bar") {
+				t.Fatalf("on the bar the track is %v of the way in", s.ybar.wide.Value())
 			}
 		})
 	}

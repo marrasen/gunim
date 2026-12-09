@@ -113,6 +113,14 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Stack.Pop":               func() { s := NewStack(newSpot(1, 1)); s.Push(newSpot(2, 2), u); s.Pop(u) },
 		"PinPad.SetWaiting":       func() { NewPinPad(4, "OK").SetWaiting(time.Second, u) },
 		"PinPad.Clear":            func() { NewPinPad(4, "OK").Clear(u) },
+		"SwatchRow.SetSelected": func() {
+			NewSwatchRow(Swatch{Name: "a"}, Swatch{Name: "b"}).SetSelected(1, u)
+		},
+		"SwatchRow.SetItems":        func() { NewSwatchRow().SetItems([]Swatch{{Name: "a"}}, u) },
+		"ProgressDialog.SetStatus":  func() { NewProgressDialog("p").SetStatus("s", u) },
+		"ProgressDialog.SetCount":   func() { NewProgressDialog("p").SetCount("1 of 2", u) },
+		"ProgressDialog.SetValue":   func() { p := NewProgressDialog("p"); p.SetValue(0.5, u); p.SetValue(0.7, u); p.SetValue(-1, u) },
+		"ProgressDialog.SetProblem": func() { p := NewProgressDialog("p"); p.SetProblem("x", "y", u); p.SetProblem("", "", u) },
 	}
 	for name, set := range sets {
 		t.Run(name, func(t *testing.T) {
