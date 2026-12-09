@@ -13,6 +13,11 @@ func rowHoverInk(th *theme.Live) color.NRGBA {
 	return fieldColor(RowHover, th, func(th *theme.Live) color.NRGBA { return alpha(Ink.Get(th), 0x0d) })
 }
 
+// rowPressInk is [RowPress], or [Ink] at 12%.
+func rowPressInk(th *theme.Live) color.NRGBA {
+	return fieldColor(RowPress, th, func(th *theme.Live) color.NRGBA { return alpha(Ink.Get(th), 0x1f) })
+}
+
 // rowSelectInk is [RowSelect], or [Accent] at 14%.
 func rowSelectInk(th *theme.Live) color.NRGBA {
 	return fieldColor(RowSelect, th, func(th *theme.Live) color.NRGBA { return alpha(Accent.Get(th), 0x24) })

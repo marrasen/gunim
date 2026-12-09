@@ -90,19 +90,31 @@ func (s *textSwap) set(text, inkKey string, size geom.Size, th *theme.Live, jump
 			s.in.Jump(0)
 		}
 	}
-	s.in.Animate(1, quick)
-	s.out.Animate(0, quick)
 	if inkKey != s.inkKey {
 		s.inkFrom, s.inkKey = s.drawn, inkKey
 		s.inked.Jump(0)
 	}
-	s.inked.Animate(1, quick)
-	if s.fading() || s.size.Active() {
+	// A spring is called on only when its target changes: handing a
+	// spring to Animate allocates, and set runs on every layout.
+	toward(s.in, 1, quick)
+	toward(s.out, 0, quick)
+	toward(s.inked, 1, quick)
+	switch {
+	case s.size.Target() == size:
+	case s.fading() || s.size.Active():
 		s.size.Animate(size, quick)
-	} else {
+	default:
 		s.size.Jump(size)
 	}
 	return s.size.Value()
+}
+
+// toward animates f to v on m where f heads elsewhere, and does nothing,
+// with no allocation, where it already heads to v.
+func toward(f *anim.Float, v float32, m anim.Spring) {
+	if f.Target() != v {
+		f.Animate(v, m)
+	}
 }
 
 // fading reports whether a fade from one text to the next is on its way.

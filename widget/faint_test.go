@@ -137,3 +137,36 @@ func TestAPinPadsDeleteIconTakesItsOwnSize(t *testing.T) {
 		})
 	}
 }
+
+// FaintRect fades one part of a view drawn by hand, as Faint fades a whole node: a layer round the part's rect, 8
+// pixels out, at the theme's FaintOpacity, and no layer at all while the part is drawn as it is. It follows t on every
+// frame of a fade, and a theme that sets FaintOpacity.
+func TestFaintRectFadesOnePartAtTheThemesFaint(t *testing.T) {
+	r := geom.Rc(40, 12, 60, 24)
+	for _, th := range []*theme.Live{nil, theme.NewLive(Dark().With(theme.Set(FaintOpacity, 0.4)))} {
+		want := FaintOpacity.Default()
+		if th != nil {
+			want = 0.4
+		}
+		var p paint.Painter
+		FaintRect(&p, th, r, 0)()
+		if n := len(p.Ops()); n != 0 {
+			t.Fatalf("FaintRect at 0 draws %d ops, want none", n)
+		}
+		for i := 1; i <= 10; i++ {
+			v := float32(i) / 10
+			p.Reset()
+			FaintRect(&p, th, r, v)()
+			l, ok := p.Ops()[0].(*paint.LayerOp)
+			if !ok {
+				t.Fatalf("FaintRect at %v draws %T first, want a layer", v, p.Ops()[0])
+			}
+			if l.Opts.Bounds != r.Inset(geom.Uniform(-8)) {
+				t.Fatalf("FaintRect at %v layers %v, want %v grown by 8", v, l.Opts.Bounds, r)
+			}
+			if o := 1 - (1-want)*v; math.Abs(float64(l.Opts.Opacity-o)) > 1e-5 {
+				t.Fatalf("FaintRect at %v draws at %v, want %v", v, l.Opts.Opacity, o)
+			}
+		}
+	}
+}

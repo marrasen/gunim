@@ -161,7 +161,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed,
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
-		hovers: []theme.Token[color.NRGBA]{RowHover, TreeHover},
+		hovers: []theme.Token[color.NRGBA]{RowHover, RowPress, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
 			GridRule, BandEdge, TileCursor, RowCursor, GridMark, ColorPickerKnobHalo, ButtonActiveEdge},
 		entries: entries,

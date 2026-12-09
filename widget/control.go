@@ -437,8 +437,16 @@ func faintShows(th *theme.Live, t float32) float32 {
 // node fades as the widgets do as it is disabled and enabled again. box is the node's size; what is drawn up to 8
 // pixels round it, such as a focus ring, fades with it. th may be nil, for the default.
 func Faint(p *paint.Painter, th *theme.Live, box geom.Size, t float32) func() {
+	return FaintRect(p, th, geom.Rect{Max: box.Point()}, t)
+}
+
+// FaintRect draws what follows faint inside r, as [Faint] does for a whole node, and returns what ends it. It is for
+// one part of a view that paints its parts by hand, such as one button of several drawn in one node, so that part
+// fades to the theme's [FaintOpacity] as a stock control does. What is drawn up to 8 pixels round r fades with it.
+// At t 0 it draws no layer. th may be nil, for the default.
+func FaintRect(p *paint.Painter, th *theme.Live, r geom.Rect, t float32) func() {
 	if t <= 0 {
 		return func() {}
 	}
-	return p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-8)), Opacity: faintShows(th, t)})
+	return p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-8)), Opacity: faintShows(th, t)})
 }

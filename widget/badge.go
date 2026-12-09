@@ -132,6 +132,8 @@ func (b *Badge) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 	case !b.laid:
 		// There at once, the first time, as what is beside it is.
 		b.shown.Jump(to)
+	case b.shown.Target() == to:
+		// On its way, or there: Animate would allocate for nothing.
 	case on:
 		b.shown.Animate(1, Quick.Get(th))
 	default:
