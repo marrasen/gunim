@@ -678,8 +678,13 @@ func (b *Menubar) armedKey(k input.KeyPress, u *gunim.UI) bool {
 	case input.KeyRight:
 		b.lit = (b.lit + 1) % n
 		b.aim(b.lit, u)
-	case input.KeyDown, input.KeyUp, input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+	case input.KeyDown, input.KeyUp:
 		b.openKeyed(b.lit, u)
+	case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+		// Held down, the key opens the menu once.
+		if !k.Repeat {
+			b.openKeyed(b.lit, u)
+		}
 	case input.KeyEscape, input.KeyF10:
 		b.Close(u)
 	case input.KeyTab:

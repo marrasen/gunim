@@ -629,7 +629,10 @@ func (n *NavList) Handle(e input.Event, u *gunim.UI) bool {
 		case input.KeyEnd:
 			n.moveCursor(n.next(len(n.items), -1), u)
 		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
-			n.choose(n.cursor, u)
+			// Held down, the key chooses once.
+			if !e.Repeat {
+				n.choose(n.cursor, u)
+			}
 		default:
 			return false
 		}

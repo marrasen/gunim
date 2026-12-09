@@ -305,7 +305,7 @@ func TestADialogsButtonsAreThereAtOnceWithAnimationOff(t *testing.T) {
 }
 
 // Held with the keyboard on OK, where a click leaves it, Enter and Space
-// press it once.
+// press it once: Enter as it goes down, and Space as it comes up.
 func TestAKeyHeldOnADialogsOKPressesItOnce(t *testing.T) {
 	d := NewDialog("Share")
 	d.StayOpen = true
@@ -324,6 +324,8 @@ func TestAKeyHeldOnADialogsOKPressesItOnce(t *testing.T) {
 			w.Input(input.KeyPress{Key: k, Repeat: true})
 			run(1)
 		}
+		w.Input(input.KeyRelease{Key: k})
+		run(1)
 		if got := sentNow(w); len(got) != 1 {
 			t.Fatalf("key %v, held, accepted %d times", k, len(got))
 		}

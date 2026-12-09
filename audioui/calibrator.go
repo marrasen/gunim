@@ -267,12 +267,12 @@ func (k *Calibrator) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	// the calibration on first.
 	k.target.update(f.Present, f.Theme)
 	y := float32(16) + f.Safe.Top
-	steps := kids.At(1)
+	steps := kids.Of(k.steps)
 	steps.Layout(gunim.Tight(geom.Sz(w, calSteps)))
 	steps.Place(geom.Pt(x, y))
 	y += calSteps + calGap
-	for i := 2; i <= 3; i++ {
-		kid := kids.At(i)
+	for _, n := range k.wrapped {
+		kid := kids.Of(n)
 		h := kid.Layout(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, size.H)}).H
 		kid.Place(geom.Pt(x, y))
 		y += h + 4
@@ -282,7 +282,7 @@ func (k *Calibrator) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	// The buttons, at the bottom: Start over while a pass runs, Try
 	// again and Use once done, none before it starts.
 	bottom := size.H - 16 - f.Safe.Bottom
-	again, accept := kids.At(5), kids.At(6)
+	again, accept := kids.Of(k.again), kids.Of(k.accept)
 	var bh float32
 	switch stage {
 	case calibrate.Ready:
@@ -310,11 +310,11 @@ func (k *Calibrator) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	// The result panel slides up from the buttons as it comes in, and
 	// the target shrinks to leave it room.
 	panel := calResult * done
-	res := kids.At(4)
+	res := kids.Of(k.result)
 	res.Layout(gunim.Tight(geom.Sz(w, calResult)))
 	res.Place(geom.Pt(x, bottom-panel))
 	bottom -= panel
-	t := kids.At(0)
+	t := kids.Of(k.target)
 	t.Layout(gunim.Tight(geom.Sz(w, max(0, bottom-y))))
 	t.Place(geom.Pt(x, y))
 	return size
@@ -322,12 +322,10 @@ func (k *Calibrator) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 
 // Paint implements [gunim.Node].
 func (k *Calibrator) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
-	i := 0
 	for kid := range kids.All {
-		if i != 4 || k.done.Value() > 0.001 {
+		if kid.Node() != gunim.Node(k.result) || k.done.Value() > 0.001 {
 			kid.Paint(p)
 		}
-		i++
 	}
 }
 

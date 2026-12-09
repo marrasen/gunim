@@ -662,7 +662,8 @@ func (d *Dialog) step(u *gunim.UI, forward bool) bool {
 }
 
 // cycle moves focus to the next of the dialog's buttons, or the
-// previous, wrapping around.
+// previous, wrapping around. One that takes no focus, as a field in a
+// fold that is shutting, is passed by for the one after it.
 func (d *Dialog) cycle(u *gunim.UI, forward bool) {
 	d.lent = false
 	kids := d.focusables()
@@ -675,19 +676,30 @@ func (d *Dialog) cycle(u *gunim.UI, forward bool) {
 			at = i
 		}
 	}
-	next := 0
-	switch {
-	case at < 0 && !forward:
-		next = len(kids) - 1
-	case at >= 0 && forward:
-		next = (at + 1) % len(kids)
-	case at >= 0:
-		next = (at - 1 + len(kids)) % len(kids)
+	step := 1
+	if !forward {
+		step = -1
 	}
-	u.Focus(kids[next])
-	// A field out of sight in a body that scrolls, such as a long form,
-	// is brought into view, as Tab does outside a dialog.
-	u.Reveal(kids[next])
+	next := at + step
+	if at < 0 {
+		next = 0
+		if !forward {
+			next = len(kids) - 1
+		}
+	}
+	for range kids {
+		next = (next + len(kids)) % len(kids)
+		if next == at {
+			return
+		}
+		if u.Focus(kids[next]) {
+			// A field out of sight in a body that scrolls, such as a long
+			// form, is brought into view, as Tab does outside a dialog.
+			u.Reveal(kids[next])
+			return
+		}
+		next += step
+	}
 }
 
 // Layout implements [gunim.Node]. The dialog fills the space it is
@@ -703,16 +715,16 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	}
 	d.head.keep(d.closes(), d, f, kids)
 	// As wide as the theme says, or as the buttons need in a row,
-	// whichever is wider, and no wider than the window.
-	first := 0
+	// whichever is wider, and no wider than the window. Each child is
+	// found by its node, so the rest keep their places once one leaves.
+	var held gunim.Node
 	if d.Body != nil {
-		first = 2
+		held = d.held()
 	}
 	gap := DialogGap.Get(th)
 	row := -gap
-	for i := first; i < kids.Len(); i++ {
-		kid := kids.At(i)
-		if d.head.is(kid) {
+	for kid := range kids.All {
+		if d.head.is(kid) || held != nil && kid.Node() == held || kid.Node() == gunim.Node(d.problem) {
 			continue
 		}
 		row += kid.Layout(gunim.Loose(size)).W + gap*gapOf(kid)
@@ -732,7 +744,7 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	var bs, ps geom.Size
 	around := top + ButtonHeight.Get(th) + pad
 	if hasBody {
-		body, problem = kids.At(0), kids.At(1)
+		body, problem = kids.Of(held), kids.Of(d.problem)
 		d.settleProblem(th)
 		bs = body.Layout(gunim.Constraints{Max: geom.Sz(inner, 0)})
 		mark := d.problemMark(th)
@@ -783,28 +795,29 @@ func (d *Dialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	x := panel.Max.X - pad
 	y := panel.Max.Y - pad
 	for _, b := range []*Button{d.ok, d.cancel} {
-		x = d.placeButton(kids, first, b, x, y, panel, gap)
+		x = d.placeButton(kids, b, x, y, panel, gap)
 	}
 	for _, b := range slices.Backward(d.extra) {
-		x = d.placeButton(kids, first, b, x, y, panel, gap)
+		x = d.placeButton(kids, b, x, y, panel, gap)
 	}
 	return size
 }
 
-// placeButton places b, where kids from first on hold it, to end at x and y
-// in panel, and returns where the next one ends. One on its way out or in
-// takes the part of its room that shows, and of the gap.
-func (d *Dialog) placeButton(kids gunim.Children, first int, b *Button, x, y float32, panel geom.Rect, gap float32) float32 {
-	for i := first; i < kids.Len(); i++ {
-		kid := kids.At(i)
-		if kid.Node() != gunim.Node(d.slots[b]) {
-			continue
-		}
-		s := kid.Layout(gunim.Loose(panel.Size()))
-		kid.Place(geom.Pt(x-s.W, y-s.H))
-		return x - s.W - gap*gapOf(kid)
+// placeButton places b, where kids hold it, to end at x and y in panel, and
+// returns where the next one ends. One on its way out or in takes the part
+// of its room that shows, and of the gap.
+func (d *Dialog) placeButton(kids gunim.Children, b *Button, x, y float32, panel geom.Rect, gap float32) float32 {
+	slot, ok := d.slots[b]
+	if !ok {
+		return x
 	}
-	return x
+	kid := kids.Of(slot)
+	if kid.Node() == nil {
+		return x
+	}
+	s := kid.Layout(gunim.Loose(panel.Size()))
+	kid.Place(geom.Pt(x-s.W, y-s.H))
+	return x - s.W - gap*gapOf(kid)
 }
 
 // gapOf is how much of the gap beside it a dialog's button takes, 0 to 1.
@@ -918,15 +931,12 @@ func (d *Dialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 		p.RRectStroke(inner, max(radius-gap, 0), paint.Fill{}, paint.Stroke{Width: 1, Color: DialogBorder.Get(th)})
 	}
 
-	i := 0
 	for kid := range kids.All {
-		// The second child, under a body, is the problem.
-		if d.Body != nil && i == 1 {
+		if kid.Node() == gunim.Node(d.problem) {
 			d.paintProblem(p, th, panel, kid)
 		} else if !d.head.is(kid) || d.head.in {
 			kid.Paint(p)
 		}
-		i++
 	}
 }
 

@@ -3467,11 +3467,12 @@ func (u *UI) HasFocus(n Node) bool {
 // Focus moves keyboard focus to n, sending [input.FocusLost] and
 // [input.FocusGained] to the nodes concerned. Pass nil to drop focus.
 //
-// A node that is leaving takes no input, so focusing one does nothing.
-// Focus reports whether n took focus: false for a node leaving, or out
-// of the tree, which leaves focus where it was, and in an offscreen
-// window counts as a [Stray]. It is false too for a node a [Modal] keeps
-// out, which takes the focus once the modal leaves, unless the user asked.
+// A node that is leaving takes no input, so focusing one does nothing, and
+// neither does focusing one in a [Closer] closing. Focus reports whether n
+// took focus: false for a node leaving or closing, or out of the tree,
+// which leaves focus where it was, and in an offscreen window counts as a
+// [Stray]. It is false too for a node a [Modal] keeps out, which takes the
+// focus once the modal leaves, unless the user asked.
 func (u *UI) Focus(n Node) bool {
 	var next *state
 	if n != nil {
@@ -3480,7 +3481,7 @@ func (u *UI) Focus(n Node) bool {
 			u.stray("Focus", n)
 			return false
 		}
-		if next.leaving() {
+		if next.leaving() || next.closing() != nil {
 			return false
 		}
 		// A modal keeps the keyboard. One in a scope takes it for what is
@@ -3804,6 +3805,8 @@ func (u *UI) frame(now, present time.Time, delta time.Duration) {
 		// Offer a resting drag again, as what lies under it may have changed
 		u.dragHover(u.dragOverAt, u.dragOverData)
 	}
+	// The keyboard leaves what has started to close since the last frame, before this one paints it.
+	u.leaveClosing()
 	u.seq++
 	f := Frame{Now: now, Present: present, Delta: delta, Scale: u.w.dw.Scale(), Theme: u.theme, seq: u.seq, u: u}
 	if sa, ok := u.w.dw.(driver.SafeAreaer); ok {

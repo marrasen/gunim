@@ -3,6 +3,7 @@ package widget
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,8 +150,9 @@ type Table struct {
 	laid   bool
 	list   *VirtualList
 	header *tableHeader
+	// keys is the table's own copy of the keys, a duplicate left out, so the next SetKeys finds what changed. cursor
+	// is the cursor's place in it.
 	keys   []Key
-	index  map[Key]int
 	cursor int
 	marked map[Key]bool
 	// sorted is the column sorted by, or -1, and descending its
@@ -198,7 +200,7 @@ func (t *Table) RowAt(p geom.Point) (Key, bool) {
 		return "", false
 	}
 	k, _, _, ok := t.list.drawnAt(p.Y - t.headH)
-	if _, in := t.index[k]; !ok || !in {
+	if !ok || !t.list.holds(k) {
 		return "", false
 	}
 	return k, true
@@ -207,8 +209,8 @@ func (t *Table) RowAt(p geom.Point) (Key, bool) {
 // RowRect returns where row key is drawn, in the table's space, which
 // may be outside the part in view.
 func (t *Table) RowRect(key Key) (geom.Rect, bool) {
-	i, ok := t.index[key]
-	if !ok || t.rowH <= 0 {
+	i := t.place(key)
+	if i < 0 || t.rowH <= 0 {
 		return geom.Rect{}, false
 	}
 	if top, h, ok := t.list.drawn(key); ok {
@@ -229,7 +231,7 @@ func (t *Table) HeightFor(rows int, th *theme.Live) float32 {
 
 // NewTable returns an empty table of columns.
 func NewTable(columns ...TableColumn) *Table {
-	t := &Table{Columns: columns, index: map[Key]int{}, marked: map[Key]bool{}, sorted: -1}
+	t := &Table{Columns: columns, marked: map[Key]bool{}, sorted: -1}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTableRow(t, k) })
 	// The table reads its rows itself, as parts.
 	t.list.voice = listSilent
@@ -239,37 +241,75 @@ func NewTable(columns ...TableColumn) *Table {
 }
 
 // SetKeys makes keys the table's rows, in order. The cursor stays on
-// its row while the row stays, and marks on theirs.
+// its row while the row stays, and marks on theirs. A repeated key
+// follows the first row with it.
+//
+// It costs time in the length of the part of keys that changed, and
+// only a walk of the rest, so a row renamed in a table of a hundred
+// thousand rows costs what the row does. A sort changes all of them.
 //
 // Finding a row by typing reads each row's first cell through Row once
 // for the keys set last, as the first letter is typed. Where the first
 // cells change under the same keys, as a file renamed in place, call
 // SetKeys again, with the same keys, for typing to find the new names.
 func (t *Table) SetKeys(keys []Key, u *gunim.UI) {
-	var at Key
-	if t.cursor >= 0 && t.cursor < len(t.keys) {
-		at = t.keys[t.cursor]
+	lo, tail := keySpan(t.keys, keys)
+	hi, khi := len(t.keys)-tail, len(keys)-tail
+	known, staying, next, ok := takeSpan(t.keys[lo:hi], keys[lo:khi], t.list.holds)
+	if !ok {
+		// A key from the part that stays comes again in the part that changes: all of it changes.
+		lo, hi = 0, len(t.keys)
+		known, staying, next, _ = takeSpan(t.keys, keys, t.list.holds)
 	}
-	t.keys, t.named = keys, false
-	clear(t.index)
-	for i, k := range keys {
-		t.index[k] = i
-	}
-	for k := range t.marked {
-		if _, ok := t.index[k]; !ok {
-			delete(t.marked, k)
+	// The marks of rows gone go with them.
+	if len(t.marked) > 0 {
+		for k := range known {
+			if !staying[k] {
+				delete(t.marked, k)
+			}
 		}
 	}
-	if i, ok := t.index[at]; ok {
-		t.cursor = i
+	// The cursor follows its row: rows before lo keep their places, and rows from hi move with the change.
+	switch c := t.cursor; {
+	case c < 0 || c >= len(t.keys) || c < lo:
+	case c >= hi:
+		t.cursor += len(next) - (hi - lo)
+	default:
+		if j := slices.Index(next, t.keys[c]); j >= 0 {
+			t.cursor = lo + j
+		}
+	}
+	t.keys = reroom(t.keys, lo, hi, len(next))
+	copy(t.keys[lo:], next)
+	t.named = false
+	t.cursor = max(min(t.cursor, len(t.keys)-1), 0)
+	if len(t.list.gone) == 0 {
+		// With no row leaving, the list's order is the keys as they were, so it changes where they do.
+		t.list.takeKeys(t.keys, lo, hi, lo+len(next), u)
 	} else {
-		t.cursor = min(t.cursor, len(keys)-1)
+		t.list.SetKeys(t.keys, u)
 	}
-	t.cursor = max(t.cursor, 0)
-	t.list.SetKeys(keys, u)
 	if e := note(&t.blank, t.Empty); e != nil {
-		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
+		e.show(len(t.keys) == 0, u == nil || !t.laid, u.Theme())
 	}
+}
+
+// place returns key's index in the keys, or -1, looking out from where its row stands in the list while it is built,
+// and from the cursor otherwise: at once for a key the table does not hold.
+func (t *Table) place(key Key) int {
+	if !t.list.holds(key) {
+		return -1
+	}
+	hint := t.cursor
+	if r, ok := t.list.live[key]; ok {
+		hint = r.at
+	}
+	return seek(t.keys, key, hint)
+}
+
+// on says key is the cursor's row.
+func (t *Table) on(key Key) bool {
+	return t.cursor >= 0 && t.cursor < len(t.keys) && t.keys[t.cursor] == key
 }
 
 // SetSorted shows the header's arrow on column, pointing the way the
@@ -286,9 +326,11 @@ func (t *Table) Cursor() (Key, bool) {
 	return t.keys[t.cursor], true
 }
 
-// SetCursor puts the cursor on key's row, scrolling it into view.
+// SetCursor puts the cursor on key's row, scrolling it into view. It
+// walks the rows between the cursor and key's row when that row is not
+// built.
 func (t *Table) SetCursor(key Key, u *gunim.UI) {
-	if i, ok := t.index[key]; ok {
+	if i := t.place(key); i >= 0 {
 		t.move(i, u)
 	}
 }
@@ -299,11 +341,7 @@ func (t *Table) SetCursor(key Key, u *gunim.UI) {
 // opened: its rows appear in place instead of gliding in from wherever
 // the rows before were scrolled to.
 func (t *Table) JumpTo(key Key, u *gunim.UI) {
-	i, ok := t.index[key]
-	if !ok {
-		i = 0
-	}
-	t.cursor = i
+	t.cursor = max(t.place(key), 0)
 	if len(t.keys) == 0 {
 		t.cursor = 0
 	}
@@ -359,7 +397,7 @@ func (t *Table) ClearMarks() { clear(t.marked) }
 func (t *Table) SetMarked(keys []Key) {
 	clear(t.marked)
 	for _, k := range keys {
-		if _, ok := t.index[k]; ok {
+		if t.list.holds(k) {
 			t.marked[k] = true
 		}
 	}
@@ -386,12 +424,12 @@ func (t *Table) Children() []gunim.Node {
 	return []gunim.Node{t.header, t.list}
 }
 
-// selects reports whether row i is selected: marked, or the cursor's row while none is.
-func (t *Table) selects(k Key, i int) bool {
+// selects reports whether row k is selected: marked, or the cursor's row while none is.
+func (t *Table) selects(k Key) bool {
 	if len(t.marked) > 0 {
 		return t.marked[k]
 	}
-	return i == t.cursor
+	return t.on(k)
 }
 
 // ringShown reports whether the cursor's ring shows: while the table has the keyboard by Tab, or has it
@@ -466,7 +504,8 @@ func (t *Table) Handle(e input.Event, u *gunim.UI) bool {
 			}
 			return t.scrollBy(dx, u)
 		case input.KeyEnter, input.KeyKPEnter:
-			if k, ok := t.Cursor(); ok && t.OnActivate != nil {
+			// Held down, the key opens the row once.
+			if k, ok := t.Cursor(); ok && t.OnActivate != nil && !e.Repeat {
 				act(u, t, gunim.CuePress, t.OnActivate, k)
 			}
 		case input.KeyBackspace:
@@ -642,13 +681,15 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	t.rowH, t.headH, t.width, t.wide, t.viewH = TableRowHeight.Get(f.Theme), hh, own.W, x+pad, max(0, own.H-hh)
 	t.left = max(0, min(t.left, t.wide-own.W))
 	body := geom.Sz(own.W, max(0, own.H-hh))
-	kids.At(0).Layout(gunim.Tight(geom.Sz(own.W, hh)))
-	kids.At(0).Place(geom.Point{})
-	kids.At(1).Layout(gunim.Tight(body))
-	kids.At(1).Place(geom.Pt(0, hh))
-	if kids.Len() > 2 {
-		kids.At(2).Layout(gunim.Tight(body))
-		kids.At(2).Place(geom.Pt(0, hh))
+	head, list := kids.Of(t.header), kids.Of(t.list)
+	head.Layout(gunim.Tight(geom.Sz(own.W, hh)))
+	head.Place(geom.Point{})
+	list.Layout(gunim.Tight(body))
+	list.Place(geom.Pt(0, hh))
+	if t.blank != nil {
+		e := kids.Of(t.blank)
+		e.Layout(gunim.Tight(body))
+		e.Place(geom.Pt(0, hh))
 	}
 	t.laid = true
 	return own
@@ -833,10 +874,9 @@ type tableRowKey struct {
 // sideways scroll change. Its springs moving draw it anew.
 func (r *tableRow) SteadyKey(f gunim.Frame) (any, bool) {
 	t := r.t
-	i, ok := t.index[r.key]
 	k := tableRowKey{
 		th: f.Theme, left: t.left, width: t.width,
-		sel: ok && t.selects(r.key, i), focus: t.focused, ring: ok && i == t.cursor && t.ringShown(),
+		sel: t.selects(r.key), focus: t.focused, ring: t.on(r.key) && t.ringShown(),
 		hot: r.hot.Target() > 0, dim: r.dimmed(), columns: len(t.xs),
 	}
 	if r.keyed == nil || k != r.steady {
@@ -854,10 +894,9 @@ func (r *tableRow) dimmed() bool {
 // Layout implements [gunim.Node]. The selection's fill, its colour and the cursor's ring fade to the row's state.
 func (r *tableRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	t := r.t
-	i, ok := t.index[r.key]
-	r.sel.aim(ok && t.selects(r.key, i), f.Theme)
+	r.sel.aim(t.selects(r.key), f.Theme)
 	r.focus.aim(t.focused, f.Theme)
-	r.ring.aim(ok && i == t.cursor && t.ringShown(), f.Theme)
+	r.ring.aim(t.on(r.key) && t.ringShown(), f.Theme)
 	return c.Constrain(geom.Sz(c.Max.W, TableRowHeight.Get(f.Theme)))
 }
 
@@ -962,7 +1001,7 @@ func (r *tableRow) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Button != input.ButtonPrimary {
 			return false
 		}
-		if i, ok := t.index[r.key]; ok {
+		if i := t.place(r.key); i >= 0 {
 			t.cursor = i
 			u.Invalidate()
 		}

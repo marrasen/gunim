@@ -188,6 +188,7 @@ func TestAnActionLeavesTheDialogOpen(t *testing.T) {
 	// Tab from the field to the box, and Space ticks it.
 	w.Input(input.KeyPress{Key: input.KeyTab})
 	w.Input(input.KeyPress{Key: input.KeySpace})
+	w.Input(input.KeyRelease{Key: input.KeySpace})
 	// Tab on to the action, and Enter presses it.
 	w.Input(input.KeyPress{Key: input.KeyTab})
 	w.Input(input.KeyPress{Key: input.KeyEnter})

@@ -127,11 +127,12 @@ func (t *TitleBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	h := t.controls.height(f.Theme)
 	w := cs.Max.W
-	ctl := kids.At(1).Layout(gunim.Constraints{Max: geom.Sz(w, h)})
-	kids.At(1).Place(geom.Pt(w-ctl.W, 0))
+	controls, title := kids.Of(t.controls), kids.Of(t.title)
+	ctl := controls.Layout(gunim.Constraints{Max: geom.Sz(w, h)})
+	controls.Place(geom.Pt(w-ctl.W, 0))
 	t.title.bar = w
-	kids.At(0).Layout(gunim.Tight(geom.Sz(max(0, w-ctl.W), h)))
-	kids.At(0).Place(geom.Point{})
+	title.Layout(gunim.Tight(geom.Sz(max(0, w-ctl.W), h)))
+	title.Place(geom.Point{})
 	return cs.Constrain(geom.Sz(w, h))
 }
 

@@ -57,6 +57,7 @@ var structs = []any{
 	(*dock.Window)(nil),
 	(*widget.AddressBar)(nil),
 	(*widget.AddressLead)(nil),
+	(*widget.ActKey)(nil),
 	(*widget.AddressPlace)(nil),
 	(*widget.Align)(nil),
 	(*widget.Badge)(nil),

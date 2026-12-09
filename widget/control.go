@@ -53,8 +53,9 @@ type Control struct {
 	over, held, laid bool
 	// touch is a finger's press on the control.
 	touch touchPress
-	// keyUp stops the timer that lets go of a press by a key.
+	// keyUp stops the timer that lets go of a press by a key, and keys follows Space and Enter on the control.
 	keyUp func()
+	keys  ActKey
 	// th is the theme of the last layout, for the faint in Paint.
 	th *theme.Live
 }
@@ -106,6 +107,7 @@ func (c *Control) follow(th *theme.Live) {
 	}
 	c.dim.Animate(off, Quick.Get(th))
 	c.held = false
+	c.keys.Drop()
 	c.squash.Animate(0, Settle.Get(th))
 	c.endWait()
 	c.touch.down = false
@@ -239,16 +241,44 @@ func (c *Control) squashIn(th *theme.Live) {
 // [flash] it springs back under back, unless the pointer holds it down by then. A press while one shows starts the
 // wait again.
 func (c *Control) keyPress(u *gunim.UI, back theme.Token[anim.Spring]) {
+	if u == nil {
+		return
+	}
 	c.squash.Animate(1, Quick.Get(u.Theme()))
 	if c.keyUp != nil {
 		c.keyUp()
 	}
 	c.keyUp = u.After(flash, func(u *gunim.UI) {
 		c.keyUp = nil
-		if !c.held {
+		if !c.held && !c.keys.Held() {
 			c.squash.Animate(0, back.Get(u.Theme()))
 		}
 	})
+}
+
+// keyAct follows Space on the control, and Enter too where enter is set, by [ActKey]'s rule: Enter acts as it goes
+// down, and flashes the squash as [Control.keyPress] does; Space squashes the control as it goes down, and acts as
+// it comes back up. The squash springs back under back. keyAct reports whether the control acts now, and whether e
+// was such a key, which the control takes.
+func (c *Control) keyAct(e input.Event, u *gunim.UI, enter bool, back theme.Token[anim.Spring]) (act, took bool) {
+	was := c.keys.Held()
+	act, took = c.keys.Follow(e, enter)
+	switch held := c.keys.Held(); {
+	case held && !was:
+		if c.keyUp != nil {
+			c.keyUp()
+			c.keyUp = nil
+		}
+		c.squash.Animate(1, Quick.Get(u.Theme()))
+	case was && !held && !c.held && act && c.squash.Value() < 0.5:
+		// Let go before the squash showed, Space flashes it as a quick tap of the pointer does.
+		c.keyPress(u, back)
+	case was && !held && !c.held:
+		c.squash.Animate(0, back.Get(u.Theme()))
+	case act:
+		c.keyPress(u, back)
+	}
+	return act, took
 }
 
 // paintGlow draws the glow of a finger's press over r, a shape with corners radius round: brightest where the
