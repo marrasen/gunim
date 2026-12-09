@@ -386,8 +386,8 @@ and on open. 100 000 items must cost the same per frame as 100.
 - Build and paint only rows in view; keep row tops in a structure with prefix sums (`VirtualList` uses a Fenwick
   tree).
 - Hit-test by search, never by walking every item.
-- Take new keys in time in the part that changed: `VirtualList.SetKeys` and `Tree.SetKeys` walk the rest once, with
-  no map, so a branch opened in a tree of 100 000 rows costs what the branch does.
+- Take new keys in time in the part that changed: `VirtualList.SetKeys`, `Tree.SetKeys` and `Table.SetKeys` walk the
+  rest once, with no map, so a branch opened in a tree of 100 000 rows costs what the branch does.
 - Measure widths once when the items change, never per frame.
 - Key caches on an edit version, never on a string rebuilt and compared every frame.
 - Add a benchmark at 100 000 items for any widget that holds a collection.
