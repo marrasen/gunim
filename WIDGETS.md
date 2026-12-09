@@ -435,7 +435,7 @@ empty.
 A view whose children join the tree in another order than they stand on screen, as `VirtualList` builds its rows as
 they come into view, implements `gunim.AccessOrderer`, so a screen reader walks them in screen order.
 
-A view that stands labels beside its children, as `Form` does, implements `gunim.AccessNamer`, and each label is the name
+A view that stands labels beside its children, as each part of a `Form` does, implements `gunim.AccessNamer`, and each label is the name
 of the child beside it where that has none. A name that is only a hint, as a field's placeholder, sets
 `access.Info.Hint`, and gives way to the label too.
 

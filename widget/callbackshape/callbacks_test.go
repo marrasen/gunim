@@ -106,6 +106,7 @@ var structs = []any{
 	(*widget.Track)(nil),
 	(*widget.Fold)(nil),
 	(*widget.Form)(nil),
+	(*widget.FormPart)(nil),
 	(*widget.GridColumn)(nil),
 	(*widget.GridRow)(nil),
 	(*widget.GridSpan)(nil),
