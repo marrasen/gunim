@@ -266,3 +266,31 @@ func BenchmarkTintBarPaintAtRest(b *testing.B) {
 		})
 	}
 }
+
+func TestTintsOfAShareThatIsNotFiniteCountAsNothing(t *testing.T) {
+	nan, inf := float32(math.NaN()), float32(math.Inf(1))
+	for _, bad := range []float32{nan, inf, float32(math.Inf(-1))} {
+		tints := []Tint{{Color: teal, Share: 1}, {Color: coral, Share: bad}, {Color: amber, Share: 1}}
+		parts := tintParts(geom.Rc(0, 0, 100, 4), 2, Horizontal, tints)
+		// The colour of no share opens no gap beside it, so the other two take half each.
+		if len(parts) != 2 || parts[0].c != teal || parts[1].c != amber || !tintNear(parts[0].r.Size().W, 50) {
+			t.Fatalf("with a share of %v EachTint gave %v, want teal and amber, each 50 wide", bad, parts)
+		}
+		g := NewTintGlide(EvenTints(teal)...)
+		g.Set(tints, Settle.Default())
+		frames := 0
+		for g.Step(time.Second / 60) {
+			frames++
+			if frames > 600 {
+				t.Fatalf("a glide set to a share of %v still moves after %d frames", bad, frames)
+			}
+		}
+		if now := g.Now(); now[1].Share != 0 {
+			t.Fatalf("a glide set to a share of %v landed at %v", bad, now)
+		}
+		g.Jump(tints)
+		if now := g.Now(); now[1].Share != 0 || g.Step(time.Second/60) {
+			t.Fatalf("a glide jumped to a share of %v stands at %v, or moves", bad, now)
+		}
+	}
+}

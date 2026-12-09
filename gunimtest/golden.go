@@ -18,18 +18,18 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 )
 
-// update is the -update flag of every test binary that imports gunimtest: with it, [GoldenOps] writes its files
-// instead of comparing with them. A test package that imports gunimtest reads this flag and declares none of its own
-// by that name.
-var update = flag.Bool("update", false, "write golden files instead of comparing with them")
+// update is the -gunim.update flag of every test binary that imports gunimtest: with it, [GoldenOps] writes its
+// files instead of comparing with them. Its name keeps clear of a test package's own -update.
+var update = flag.Bool("gunim.update", false, "write gunimtest golden files instead of comparing with them")
 
 // GoldenOps compares what a frame draws, ops written as [DumpOps] writes them, with the golden file at path, and fails
-// t where they differ, showing the lines that do. Run the test with -update to write the file instead, and read the
+// t where they differ, showing the lines that do. Run the test with -gunim.update to write the file instead, and read the
 // change in the diff before committing it. A path that ends in .gz is kept gzipped, for a frame of many ops.
 //
 // It tests what a view draws with no display and no GPU, as on most CI machines. The text is the same on every
@@ -50,13 +50,13 @@ func GoldenOps(t testing.TB, path string, ops []paint.Op) {
 	}
 	want, err := readGolden(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("%s is missing; run the test with -update to write it", path)
+		t.Fatalf("%s is missing; run the test with -gunim.update to write it", path)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
-		t.Fatalf("the frame draws other ops than %s; run the test with -update to write them there:\n%s", path,
+		t.Fatalf("the frame draws other ops than %s; run the test with -gunim.update to write them there:\n%s", path,
 			DiffLines(want, got))
 	}
 }
@@ -138,8 +138,12 @@ func DiffLines(want, got string) string {
 	return b.String()
 }
 
-// DumpOps writes ops as text, one op to a line: its type and every field that is not zero, in the order the type
-// declares them. It writes what [GoldenOps] compares.
+// DumpOps writes ops as text, one op to a line: its type and every exported field that is not zero, in the order the
+// type declares them. It writes what [GoldenOps] compares.
+//
+// What tells one thing from another by where it is in memory, as a [paint.CellsOp]'s Grid, is written as a number
+// for each one, from 1, in the order the dump first meets it. A picture is written as its size and a hash of its
+// pixels. Unexported fields, such as an icon's outline parsed on first use, are left out.
 //
 // The text is the same on every machine. A length or a colour's share is rounded to a thousandth, so the last bits of
 // a sum, which differ where a processor fuses a multiply and an add, never show. A slice of more than 64 numbers, as
@@ -162,12 +166,34 @@ func DumpOps(ops []paint.Op) (string, error) {
 	return b.String(), d.err
 }
 
-// opDumper writes values for DumpOps; err is the first glyph it met that it cannot name the same on every machine.
+// opDumper writes values for DumpOps; err is the first glyph it met that it cannot name the same on every machine,
+// and ids numbers the addresses it met, from 1, in the order it met them.
 type opDumper struct {
 	err error
+	ids map[uintptr]int
 }
 
-var glyphType = reflect.TypeFor[paint.Glyph]()
+var (
+	glyphType = reflect.TypeFor[paint.Glyph]()
+	imageType = reflect.TypeFor[paint.Image]()
+)
+
+// id writes the number of address a, in the order the dump met it.
+func (d *opDumper) id(b *strings.Builder, a uintptr) {
+	if a == 0 {
+		b.WriteString("0")
+		return
+	}
+	if d.ids == nil {
+		d.ids = map[uintptr]int{}
+	}
+	n, ok := d.ids[a]
+	if !ok {
+		n = len(d.ids) + 1
+		d.ids[a] = n
+	}
+	fmt.Fprintf(b, "#%d", n)
+}
 
 // round is v rounded to a thousandth, with no minus on a zero.
 func round(v float64) float64 {
@@ -189,7 +215,9 @@ func (d *opDumper) value(b *strings.Builder, v reflect.Value, depth int) {
 		b.WriteString(strconv.FormatFloat(round(v.Float()), 'f', -1, 64))
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		b.WriteString(strconv.FormatInt(v.Int(), 10))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+	case reflect.Uintptr:
+		d.id(b, uintptr(v.Uint()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		b.WriteString(strconv.FormatUint(v.Uint(), 10))
 	case reflect.Bool:
 		b.WriteString(strconv.FormatBool(v.Bool()))
@@ -210,8 +238,12 @@ func (d *opDumper) value(b *strings.Builder, v reflect.Value, depth int) {
 		b.WriteString(v.Elem().Type().String())
 		d.value(b, v.Elem(), depth+1)
 	case reflect.Struct:
-		if v.Type() == glyphType {
+		switch v.Type() {
+		case glyphType:
 			d.glyph(b, v)
+			return
+		case imageType:
+			d.image(b, v)
 			return
 		}
 		d.fields(b, v, depth)
@@ -247,7 +279,7 @@ func (d *opDumper) fields(b *strings.Builder, v reflect.Value, depth int) {
 	first := true
 	for i := range v.NumField() {
 		f := v.Field(i)
-		if f.IsZero() {
+		if !v.Type().Field(i).IsExported() || f.IsZero() {
 			continue
 		}
 		if !first {
@@ -256,6 +288,29 @@ func (d *opDumper) fields(b *strings.Builder, v reflect.Value, depth int) {
 		first = false
 		b.WriteString(v.Type().Field(i).Name + ":")
 		d.value(b, f, depth+1)
+	}
+	b.WriteByte('}')
+}
+
+// image writes picture v as its size, a hash of its pixels, and the stream it belongs to, numbered.
+func (d *opDumper) image(b *strings.Builder, v reflect.Value) {
+	if !v.CanAddr() {
+		c := reflect.New(imageType)
+		c.Elem().Set(v)
+		v = c.Elem()
+	}
+	m, ok := v.Addr().Interface().(*paint.Image)
+	if !ok {
+		b.WriteString("?")
+		return
+	}
+	w, h := m.Size()
+	sum := fnv.New64a()
+	_, _ = sum.Write(m.Pix())
+	fmt.Fprintf(b, "{%dx%d #%x", w, h, sum.Sum64())
+	if s := m.Stream(); s != nil {
+		b.WriteString(" Stream:")
+		d.id(b, uintptr(unsafe.Pointer(s)))
 	}
 	b.WriteByte('}')
 }

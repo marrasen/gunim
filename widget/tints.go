@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -30,10 +31,20 @@ var (
 type Tint struct {
 	// Color is the colour. It is the app's data, such as a tag's colour the user chose, so it is a value.
 	Color color.NRGBA
-	// Share is how much of the mark the colour takes, from 0.
+	// Share is how much of the mark the colour takes, from 0. A share below 0, or one that is not a finite number,
+	// counts as 0.
 	Share float32
 	// Label names the colour, as its tag's name, for a screen reader: colour is never the only sign.
 	Label string
+}
+
+// share is t's share as it is drawn: 0 where it is below 0 or not a finite number, so a NaN or an infinity from
+// the app neither blanks a bar nor keeps a glide moving for ever.
+func (t Tint) share() float32 {
+	if !(t.Share > 0) || math.IsInf(float64(t.Share), 1) {
+		return 0
+	}
+	return t.Share
 }
 
 // EvenTints are colours cs, each with an even share.
@@ -59,7 +70,7 @@ const (
 func EachTint(r geom.Rect, gap float32, axis Axis, tints []Tint, each func(part geom.Rect, c color.NRGBA)) {
 	sum := float32(0)
 	for _, t := range tints {
-		sum += max(t.Share, 0)
+		sum += t.share()
 	}
 	if sum <= 0 {
 		return
@@ -81,7 +92,7 @@ func EachTint(r geom.Rect, gap float32, axis Axis, tints []Tint, each func(part 
 		if i > 0 {
 			at += gapBetween(gap, tints[i-1], t, sum)
 		}
-		share := max(t.Share, 0) / sum
+		share := t.share() / sum
 		part := room * share
 		if share >= tintLeast {
 			if axis == Vertical {
@@ -96,7 +107,7 @@ func EachTint(r geom.Rect, gap float32, axis Axis, tints []Tint, each func(part 
 
 // gapBetween is the gap between tints a and b, of shares that come to sum.
 func gapBetween(gap float32, a, b Tint, sum float32) float32 {
-	return gap * min(max(min(a.Share, b.Share), 0)/sum/tintGapFull, 1)
+	return gap * min(min(a.share(), b.share())/sum/tintGapFull, 1)
 }
 
 // PaintTintBar draws a bar at bar with corners of radius, split among tints along it or down it as axis says, with
@@ -165,7 +176,7 @@ func (g *TintGlide) Jump(tints []Tint) {
 	g.target = slices.Clone(tints)
 	g.parts = g.parts[:0]
 	for _, t := range tints {
-		g.parts = append(g.parts, tintPart{c: anim.NewColor(t.Color), share: anim.NewFloat(t.Share), label: t.Label})
+		g.parts = append(g.parts, tintPart{c: anim.NewColor(t.Color), share: anim.NewFloat(t.share()), label: t.Label})
 	}
 	g.moved, g.set = false, false
 	g.takeStock()
@@ -179,7 +190,7 @@ func (g *TintGlide) Set(tints []Tint, m anim.Motion) {
 			g.parts = append(g.parts, tintPart{c: anim.NewColor(t.Color), share: anim.NewFloat(0)})
 		}
 		g.parts[i].c.Retarget(t.Color, m)
-		g.parts[i].share.Retarget(t.Share, m)
+		g.parts[i].share.Retarget(t.share(), m)
 		g.parts[i].label = t.Label
 	}
 	for _, s := range g.parts[len(tints):] {

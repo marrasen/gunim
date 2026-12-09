@@ -457,9 +457,9 @@ busy: the work goes on once it knows its size.
   send pointer input. `spills` finds paint outside a box. For popups, send input with `popup.Input(...)` and set the
   screen's room with `w.Offscreen().SetWorkArea(rect)`.
 - **Golden ops.** `gunimtest.GoldenOps(t, path, w.Offscreen().Ops())` compares what a frame draws with a text file
-  of its ops, and shows the lines that differ. Run the test with `-update` to write the file, and read the change in
-  the diff. It needs no display, and the file is the same on every machine while the text is set in gunim's own
-  fonts. `widget.FocusRings` counts the focus rings drawn in full.
+  of its ops, and shows the lines that differ. Run the test with `-gunim.update` to write the file, and read the
+  change in the diff. It needs no display, and the file is the same on every machine while the text is set in
+  gunim's own fonts. `widget.FocusRings` counts the focus rings drawn in full.
 - **Pixels.** `w.Pixels()`, or `gunimtest.Pixels(t, w)`, draws an offscreen window's last frame with the real
   renderer, in a hidden window, and returns the picture; `gunimtest.WritePNG` saves it to look at. Where no display or
   OpenGL is at hand, and on macOS and Android, the test skips. Assert on state first: a GPU rounds edges and blurs its
