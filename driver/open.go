@@ -257,6 +257,15 @@ type Releaser interface {
 	Released() <-chan struct{}
 }
 
+// An Unseen [Window] shows nothing on any screen, as a window of an app run on a server with no display. The engine
+// steps and lays out its frames as for any window, and paints one only when something reads what it drew, as gunim's
+// Client.Access does. It calls Built once for each frame it builds, painted or not, and the window reports that
+// frame on Presented. Present only hands over a frame to read, and nothing reports it. Commands applied to the
+// window see where the last painted frame drew things.
+type Unseen interface {
+	Built()
+}
+
 // A ClockHolder is a [Window] that draws by the engine's held clock where told to (gunim's HeldClock). What the
 // window draws differently as time passes, as a mask drawn stretched while its size changes and sharp once it
 // settles, then goes by the frames' held time, and the window draws no frame of its own on the wall clock, so the

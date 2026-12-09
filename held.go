@@ -515,8 +515,7 @@ func (w *Window) drawAt(now time.Time, delta time.Duration) {
 	if uiFramesDebug {
 		w.uiTimes.add(w, 0, w.sent.Sub(start), 0)
 	}
-	w.unshown++
-	w.unreleased++
+	w.handed()
 }
 
 // heldAsked takes a step Advance asks of the loop: a question about the next timer is answered at once, and a

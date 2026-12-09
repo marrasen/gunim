@@ -907,6 +907,8 @@ func newWindow(dw driver.Window, root Node) *Window {
 	w.ui.noteBackNode(rootState)
 	w.ui.noteCameraNode(rootState)
 	w.ui.noteEdgeSwipeNode(rootState)
+	// A window nobody sees paints only when something reads what it drew
+	_, w.ui.lazy = dw.(driver.Unseen)
 	// A composite root arrives whole, as an inserted one does
 	if c, ok := root.(Composite); ok {
 		for _, k := range c.Children() {
@@ -1735,8 +1737,10 @@ func (w *Window) Input(ev any) {
 // screen off, would act on the state from before the window went out of
 // sight. So such a window applies the queue first.
 func (w *Window) platform(ev any) {
-	// Input lands where the last frame drew things.
-	w.ui.paintOwed()
+	// Input lands where the last frame drew things; the keyboard coming or going lands nowhere
+	if _, focus := ev.(driver.WindowFocus); !focus {
+		w.ui.paintOwed()
+	}
 	if _, asked := ev.(driver.CloseAsked); asked {
 		// The close button, as the loop takes it.
 		w.ui.AskToClose()
@@ -2035,6 +2039,7 @@ func (w *Window) wait() bool {
 	case ev := <-w.injected:
 		w.tookInjected(ev)
 	case got := <-w.accesses:
+		w.ui.paintOwed()
 		got <- w.ui.clientAccess()
 	case <-w.released():
 		w.unreleased = max(w.unreleased-1, 0)
@@ -2171,8 +2176,17 @@ func (w *Window) draw() {
 	if uiFramesDebug {
 		w.uiTimes.add(w, applied, w.sent.Sub(start), present.Sub(start))
 	}
+	w.handed()
+}
+
+// handed counts a frame handed to the driver, which reports it on Presented. An Unseen window is told the frame was
+// built, painted or not.
+func (w *Window) handed() {
 	w.unshown++
 	w.unreleased++
+	if uw, ok := w.dw.(driver.Unseen); ok {
+		uw.Built()
+	}
 }
 
 // presentAt returns when a frame due at due is expected to light the
@@ -2311,8 +2325,10 @@ func (w *Window) applyPending() {
 
 	if len(batch) > 0 {
 		w.ui.stirred = true
-		// The commands may ask where the last frame drew things.
-		w.ui.paintOwed()
+		// The commands may ask where the last frame drew things, which nobody asks of a window nobody sees
+		if _, unseen := w.dw.(driver.Unseen); !unseen {
+			w.ui.paintOwed()
+		}
 	}
 	for _, cmd := range batch {
 		w.ui.apply(cmd)
@@ -4059,8 +4075,7 @@ func (u *UI) paintOwed() {
 			return
 		}
 		u.paintFrame(u.owedFrame)
-		u.w.unshown++
-		u.w.unreleased++
+		u.w.handed()
 		return
 	}
 	u.paintFrame(u.owedFrame)
