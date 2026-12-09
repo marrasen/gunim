@@ -309,6 +309,10 @@ of the child beside it where that has none. A name that is only a hint, as a fie
   frames. `painted(node, size)` returns what a node paints. `click`, `doubleClick`, `rightClick` and `fingerScroll`
   send pointer input. `spills` finds paint outside a box. For popups, send input with `popup.Input(...)` and set the
   screen's room with `w.Offscreen().SetWorkArea(rect)`.
+- **Golden ops.** `gunimtest.GoldenOps(t, path, w.Offscreen().Ops())` compares what a frame draws with a text file
+  of its ops, and shows the lines that differ. Run the test with `-update` to write the file, and read the change in
+  the diff. It needs no display, and the file is the same on every machine while the text is set in gunim's own
+  fonts. `widget.FocusRings` counts the focus rings drawn in full.
 - **Pixels.** `w.Pixels()`, or `gunimtest.Pixels(t, w)`, draws an offscreen window's last frame with the real
   renderer, in a hidden window, and returns the picture; `gunimtest.WritePNG` saves it to look at. Where no display or
   OpenGL is at hand, and on macOS and Android, the test skips. Assert on state first: a GPU rounds edges and blurs its
@@ -326,7 +330,7 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
   `HeadingSize` (24) for titles, `TextSize` (17) for body text and `CaptionSize` (14) for captions. Titles and
   figures are semibold (`BoldFont`), everything else regular.
 - **Contrast.** Text reads at 4.5:1 or more on what it sits on, a caption too (`CaptionInk`), and an edge that shows
-  where a control is, a field's border or a key's, at 3:1 or more. `TestTheTouchKitMeetsItsContrast` checks the
+  where a control is, a field's border or a key's, at 3:1 or more, as `paint.ContrastRatio` measures it. `TestTheTouchKitMeetsItsContrast` checks the
   kit's own, in both themes.
 - **Colour.** Dark by default: a screen on a shelf is often in a dim room, and a dark one glares less. One accent
   colour. Three status colours: green for fine, amber for needs a look, and red for act now (`ToastSuccessInk`,
