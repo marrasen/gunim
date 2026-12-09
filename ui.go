@@ -907,6 +907,8 @@ func newWindow(dw driver.Window, root Node) *Window {
 	w.ui.noteBackNode(rootState)
 	w.ui.noteCameraNode(rootState)
 	w.ui.noteEdgeSwipeNode(rootState)
+	// A window nobody sees paints only when something reads what it drew
+	_, w.ui.lazy = dw.(driver.Unseen)
 	// A composite root arrives whole, as an inserted one does
 	if c, ok := root.(Composite); ok {
 		for _, k := range c.Children() {
@@ -2035,6 +2037,7 @@ func (w *Window) wait() bool {
 	case ev := <-w.injected:
 		w.tookInjected(ev)
 	case got := <-w.accesses:
+		w.ui.paintOwed()
 		got <- w.ui.clientAccess()
 	case <-w.released():
 		w.unreleased = max(w.unreleased-1, 0)
@@ -2164,6 +2167,9 @@ func (w *Window) draw() {
 		fb.BeginFrame(t0)
 	}
 	w.ui.frame(due, present, delta)
+	if uw, ok := w.dw.(driver.Unseen); ok {
+		uw.Built()
+	}
 	w.sent = time.Now()
 	if took := w.sent.Sub(start); took > slowFrame {
 		pointerf("a frame took %.0f ms to build", float64(took.Microseconds())/1000)
@@ -2311,8 +2317,10 @@ func (w *Window) applyPending() {
 
 	if len(batch) > 0 {
 		w.ui.stirred = true
-		// The commands may ask where the last frame drew things.
-		w.ui.paintOwed()
+		// The commands may ask where the last frame drew things, which nobody asks of a window nobody sees
+		if _, unseen := w.dw.(driver.Unseen); !unseen {
+			w.ui.paintOwed()
+		}
 	}
 	for _, cmd := range batch {
 		w.ui.apply(cmd)
