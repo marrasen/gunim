@@ -55,7 +55,7 @@ type Segmented struct {
 	glow   []*anim.Float
 	click  Clicker
 	shaped []shapedText
-	ell    shapedText
+	cuts   []fitText
 	// width is each option's width, and size the control's, from the last layout. With Fit, lefts holds each
 	// option's left edge, and one more for the right edge of the last.
 	width float32
@@ -233,6 +233,7 @@ func (s *Segmented) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 	n := s.Len()
 	if len(s.shaped) != n {
 		s.shaped = make([]shapedText, n)
+		s.cuts = make([]fitText, n)
 	}
 	for len(s.glow) < n {
 		g := anim.NewFloat(0)
@@ -352,7 +353,7 @@ func (s *Segmented) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 			room -= size + IconGap.Get(th)
 		}
 		if l := s.label(i); l != "" {
-			run := fitRun(s.shaped[i].run, &s.ell, room)
+			run := s.cuts[i].fit(s.shaped[i].run, s.shaped[i].s, room)
 			run.Paint(p, geom.Pt(x, (h-run.Height())/2), ink)
 		}
 	}

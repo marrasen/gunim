@@ -115,8 +115,9 @@ type navBadge struct {
 
 // navText is a row's shaped words.
 type navText struct {
-	label, count, ell shapedText
-	cut               bool
+	label, count shapedText
+	ell          fitText
+	cut          bool
 }
 
 // NewNavList returns a list of items, the first chosen.
@@ -607,7 +608,7 @@ func (n *NavList) paintRow(p *paint.Painter, th *theme.Live, i int, r geom.Rect)
 	run := t.label.shape(face, it.Label, TextSize.Get(th))
 	t.cut = run.Advance > right-x
 	if right > x {
-		run = fitRun(run, &t.ell, right-x)
+		run = t.ell.fit(run, it.Label, right-x)
 		run.Paint(p, geom.Pt(x, mid-run.Height()/2), ink)
 	}
 }

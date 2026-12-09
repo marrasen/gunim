@@ -85,7 +85,7 @@ type BottomSheet struct {
 	outside Clicker
 	ring    *anim.Float
 	titled  shapedText
-	ell     shapedText
+	ell     fitText
 	line    shapedText
 	// live is the window's live theme, kept from Layout for Access, which has no frame.
 	live *theme.Live
@@ -468,7 +468,7 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 		run := s.titled.shape(faceIn(BoldFont, th), s.Title, SheetTitleSize.Get(th))
 		room := panel.Size().W - 2*pad
 		if room > 0 {
-			run = fitRun(run, &s.ell, room)
+			run = s.ell.fit(run, s.Title, room)
 			run.Paint(p, geom.Pt(panel.Min.X+pad, handle.Max.Y+pad), Ink.Get(th))
 		}
 	}

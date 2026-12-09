@@ -59,7 +59,7 @@ type HoldButton struct {
 	stop, start, keep func()
 	size              geom.Size
 	text              shapedText
-	ell               shapedText
+	ell               fitText
 }
 
 // NewHoldButton returns a button showing label that acts once held for a second.
@@ -302,7 +302,7 @@ func (b *HoldButton) paintContent(p *paint.Painter, th *theme.Live, box geom.Siz
 	}
 	x += s + IconGap.Get(th)
 	if end := box.W - pad; x < end {
-		run := fitRun(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), &b.ell, end-x)
+		run := b.ell.fit(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), b.Label, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
 	}
 }

@@ -257,7 +257,8 @@ Everything moves; nothing jumps once the user can see it.
 **Draw inside the box.** Paint everything inside the size `Layout` returned, allowing a focus ring's 3 pixels round
 it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
 
-- **Text fits its room.** Cut a line with `cutRun` against the width `Paint` receives, so it ends in "…". Lay out
+- **Text fits its room.** Cut a line with `text.Face.Fit` against the width `Paint` receives, so it ends in "…"
+  and cuts between whole characters. Inside `widget`, a `fitText` keeps the cut from frame to frame. Lay out
   longer text with `MaxLines` and an ellipsis. Give a tooltip the whole text when it is cut.
 - **Least width.** A node that wraps or shortens implements `widget.Shrinker` (`MinWidth`). `Row` and `Column` shrink
   their children in proportion to their size, and none below its `MinWidth`.

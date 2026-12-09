@@ -36,8 +36,9 @@ type cacheKey struct {
 	face *Face
 	s    string
 	// shaped says the answer is a [Face.Shape] run rather than a
-	// [Face.Layout] paragraph.
-	shaped                                              bool
+	// [Face.Layout] paragraph, and fit that it is a [Face.Fit] run, cut to
+	// width.
+	shaped, fit                                         bool
 	size, lineHeight, lineScale, tracking, scale, width uint32
 	features                                            string
 	align                                               Align

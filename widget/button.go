@@ -80,7 +80,7 @@ type Button struct {
 	text    shapedText
 	// self is the node the button sends from, when it is part of a larger one.
 	self gunim.Node
-	ell  shapedText
+	ell  fitText
 	// lines is the label set on more lines by Wrap, and wrapped says the last layout needed them. maxLines is the
 	// most lines the last layout had height for, 0 for no limit.
 	lines    laidText
@@ -349,7 +349,7 @@ func (b *Button) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		return
 	}
 	if b.Label != "" && x < end {
-		run := fitRun(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), &b.ell, end-x)
+		run := b.ell.fit(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), b.Label, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), inked)
 	}
 }

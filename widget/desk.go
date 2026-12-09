@@ -387,7 +387,7 @@ type Panel struct {
 	rect, shown               geom.Rect
 	in                        *anim.Float
 	shapedTitle, shapedDetail shapedText
-	ell                       shapedText
+	titleCut, detailCut       fitText
 	// th is the theme the panel was last laid out in.
 	th *theme.Live
 }
@@ -580,11 +580,11 @@ func (p *Panel) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	}
 	room := p.shutRect(box, th).Min.X - 8 - x
 	size := TextSize.Get(th)
-	title := fitRun(p.shapedTitle.shape(faceIn(BoldFont, th), p.Title, size), &p.ell, room)
+	title := p.titleCut.fit(p.shapedTitle.shape(faceIn(BoldFont, th), p.Title, size), p.Title, room)
 	title.Paint(pt, geom.Pt(x, (h-size)/2-1), Ink.Get(th))
 	if p.Detail != "" && room-title.Advance > 40 {
 		ds := size * 0.8
-		detail := fitRun(p.shapedDetail.shape(faceIn(Font, th), p.Detail, ds), &p.ell, room-title.Advance-10)
+		detail := p.detailCut.fit(p.shapedDetail.shape(faceIn(Font, th), p.Detail, ds), p.Detail, room-title.Advance-10)
 		detail.Paint(pt, geom.Pt(x+title.Advance+10, (h-ds)/2), fadedBy(Ink.Get(th), 0.5))
 	}
 	pt.RRect(geom.Rc(0, h-0.5, box.W, 1), 0, paint.Solid(fadedBy(PanelBorder.Get(th), 0.6)))
