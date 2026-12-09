@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,44 @@ func BenchmarkTree100000ToggleRead(b *testing.B) {
 			b.Fatal(err)
 		}
 		w.Frame(time.Second / 120)
+	}
+}
+
+// BenchmarkTable100000SetKeys times SetKeys alone on a table of 100 000 rows, as one row is renamed and back: the
+// frames between are left out. The keys are the strings the table holds. "busy" renames a row in view on each frame,
+// so rows are always leaving; "rest" renames one with the table at rest, after the frames that settle it.
+func BenchmarkTable100000SetKeys(b *testing.B) {
+	for _, c := range []struct {
+		name       string
+		row, rests int
+	}{{"busy", 3, 1}, {"rest", 3, 120}} {
+		b.Run(c.name, func(b *testing.B) {
+			t, w := benchTable(b, 100_000)
+			// The same strings the table holds, as an application that keeps its keys hands them back.
+			before := slices.Clone(t.keys)
+			after := slices.Clone(before)
+			after[c.row] = "renamed"
+			gunim.RegisterPatch(w, "stage", func(_ gunim.Node, p doPatch, u *gunim.UI) { p.fn(u) })
+			w.Frame(time.Second / 120)
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.StopTimer()
+			for i := range b.N {
+				next := before
+				if i%2 == 0 {
+					next = after
+				}
+				if err := w.Client().Patch("stage", doPatch{func(u *gunim.UI) {
+					b.StartTimer()
+					t.SetKeys(next, u)
+					b.StopTimer()
+				}}); err != nil {
+					b.Fatal(err)
+				}
+				for range c.rests {
+					w.Frame(time.Second / 120)
+				}
+			}
+		})
 	}
 }

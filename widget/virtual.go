@@ -451,13 +451,20 @@ func (l *VirtualList) Row(key Key) (gunim.Node, bool) {
 // only a walk of the rest, so opening a branch of a long tree costs what
 // the branch does.
 func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
-	first := len(l.order) == 0
 	lo, hi, khi := l.changed(keys)
-	known, staying, next, ok := l.taken(keys, lo, hi, khi)
+	l.takeKeys(keys, lo, hi, khi, u)
+}
+
+// takeKeys is SetKeys told the part of the order that keys change, order[lo:hi], and the keys that take its place,
+// keys[lo:khi], for a view that found them as it took the keys. Before lo and after hi, the order must hold keys as
+// they are, with no row leaving.
+func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
+	first := len(l.order) == 0
+	known, staying, next, ok := takeSpan(l.order[lo:hi], keys[lo:khi], l.has)
 	if !ok {
 		// A key from the part that stays comes again in the part that changes: all of it changes.
-		lo, hi, khi = 0, len(l.order), len(keys)
-		known, staying, next, _ = l.taken(keys, lo, hi, khi)
+		lo, hi = 0, len(l.order)
+		known, staying, next, _ = takeSpan(l.order, keys, l.has)
 	}
 	leaving := map[Key]bool{}
 	for _, k := range l.order[lo:hi] {
@@ -526,21 +533,21 @@ func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// taken returns the keys of order[lo:hi], the part of the order that changes, as known, and the keys that take its
-// place, keys[lo:khi], as next and as staying, a duplicate key left out: the first one wins. False says a key of
-// keys[lo:khi] is in the order outside lo:hi.
-func (l *VirtualList) taken(keys []Key, lo, hi, khi int) (known, staying map[Key]bool, next []Key, ok bool) {
-	known = make(map[Key]bool, hi-lo)
-	for _, k := range l.order[lo:hi] {
+// takeSpan returns was, the keys of the part of an order that changes, as known, and the keys that take its place
+// as next and as staying, a duplicate key left out: the first one wins. False says has holds a key of keys outside
+// was.
+func takeSpan(was, keys []Key, has func(Key) bool) (known, staying map[Key]bool, next []Key, ok bool) {
+	known = make(map[Key]bool, len(was))
+	for _, k := range was {
 		known[k] = true
 	}
-	staying = make(map[Key]bool, khi-lo)
-	next = make([]Key, 0, khi-lo)
-	for _, k := range keys[lo:khi] {
+	staying = make(map[Key]bool, len(keys))
+	next = make([]Key, 0, len(keys))
+	for _, k := range keys {
 		if staying[k] {
 			continue
 		}
-		if _, in := l.member[k]; in && !known[k] {
+		if !known[k] && has(k) {
 			return nil, nil, nil, false
 		}
 		staying[k] = true
@@ -548,6 +555,15 @@ func (l *VirtualList) taken(keys []Key, lo, hi, khi int) (known, staying map[Key
 	}
 	return known, staying, next, true
 }
+
+// has says k is in the order, leaving or not.
+func (l *VirtualList) has(k Key) bool {
+	_, in := l.member[k]
+	return in
+}
+
+// holds says k is one of the keys set last: in the order and staying.
+func (l *VirtualList) holds(k Key) bool { return l.has(k) && !l.gone[k] }
 
 // changed returns the part of the order that keys change, order[lo:hi], and the keys that take its place,
 // keys[lo:khi]. Before lo and after hi, the order holds keys as they are, with no row leaving. Each key is compared
