@@ -419,10 +419,10 @@ func TestAChevronReadsOnAThemeOfItsOwn(t *testing.T) {
 			continue
 		}
 		found = true
-		if r := ratio(m.Color, fill); r < 3 {
+		if r := paint.ContrastRatio(m.Color, fill); r < 3 {
 			t.Fatalf("the chevron %v reads at %.2f:1 on the fill %v, want 3:1 or more", m.Color, r, fill)
 		}
-		if r := ratio(m.Color, fill); r >= ratio(ink, fill) {
+		if r := paint.ContrastRatio(m.Color, fill); r >= paint.ContrastRatio(ink, fill) {
 			t.Fatalf("the chevron reads at %.2f:1, as loud as the label", r)
 		}
 	}

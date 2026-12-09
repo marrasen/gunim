@@ -281,12 +281,12 @@ func TestCodePlaceholderIsCutToTheView(t *testing.T) {
 	if len(op.Glyphs) >= len(full.Glyphs) {
 		t.Fatalf("the placeholder drew %d glyphs of %d, want it cut", len(op.Glyphs), len(full.Glyphs))
 	}
-	ell := c.hintEll.shape(c.laidFace, "…", c.laidSize)
+	ell := c.laidFace.Shape("…", c.laidSize)
 	if lastID := op.Glyphs[len(op.Glyphs)-1].ID; lastID != ell.Glyphs[0].ID {
 		t.Fatalf("the cut placeholder ends in glyph %d, want the ellipsis %d", lastID, ell.Glyphs[0].ID)
 	}
 	start := op.Transform.Apply(op.Glyphs[0].At).X
-	if end := start + fitRun(full, &c.hintEll, c.view.W).Advance; end > start+c.view.W+0.01 {
+	if end := start + c.hintEll.fit(&c.hintRun, c.view.W).Advance; end > start+c.view.W+0.01 {
 		t.Fatalf("the cut placeholder runs to %v, past the view's end at %v", end, start+c.view.W)
 	}
 	if c.maxScrollX() != 0 || c.maxScrollY() != 0 {

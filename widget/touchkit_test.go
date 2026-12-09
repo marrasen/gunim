@@ -1247,7 +1247,7 @@ func TestTheTouchKitMeetsItsContrast(t *testing.T) {
 			{"a field's border", FieldBorder, FieldFill, 3},
 			{"a key's edge on the keyboard", KeyboardKeyEdge, KeyboardFill, 3},
 		} {
-			if got := ratio(c.fg.Get(th), c.bg.Get(th)); got < c.least {
+			if got := paint.ContrastRatio(c.fg.Get(th), c.bg.Get(th)); got < c.least {
 				t.Errorf("%s: %s reads at %.2f:1, want %.1f:1 or more", name, c.what, got, c.least)
 			}
 		}

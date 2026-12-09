@@ -263,13 +263,13 @@ func TestAChipsCrossAndIconsReadInAContrastTheme(t *testing.T) {
 				if m == nil {
 					t.Fatalf("%s, %s: the chip drew no %v", name, when, ic)
 				}
-				if r := ratio(onGround(m.Color, fill), fill); r < 3 {
+				if r := paint.ContrastRatio(onGround(m.Color, fill), fill); r < 3 {
 					t.Errorf("%s, %s: an icon in %v on the chip's %v is %.2f:1, want 3:1", name, when, m.Color, fill, r)
 				}
 			}
 			for _, op := range ops {
 				if tx, ok := op.(*paint.TextOp); ok {
-					if r := ratio(onGround(tx.Color, fill), fill); r < 4.5 {
+					if r := paint.ContrastRatio(onGround(tx.Color, fill), fill); r < 4.5 {
 						t.Errorf("%s, %s: the words in %v on the chip's %v are %.2f:1, want 4.5:1", name, when, tx.Color, fill, r)
 					}
 				}
@@ -286,7 +286,7 @@ func TestAChipsCrossAndIconsReadInAContrastTheme(t *testing.T) {
 		menu := MenuFill.Get(live)
 		if ic := iconMask(t, mw.Offscreen().Ops(), icon.Pencil); ic == nil {
 			t.Fatalf("%s: the menu drew no icon", name)
-		} else if r := ratio(onGround(ic.Color, menu), menu); r < 3 {
+		} else if r := paint.ContrastRatio(onGround(ic.Color, menu), menu); r < 3 {
 			t.Errorf("%s: a menu icon in %v on %v is %.2f:1, want 3:1", name, ic.Color, menu, r)
 		}
 	}

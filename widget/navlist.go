@@ -192,8 +192,9 @@ type navBadge struct {
 
 // navText is a row's shaped words.
 type navText struct {
-	label, count, ell shapedText
-	cut               bool
+	label, count shapedText
+	ell          fitText
+	cut          bool
 	// upper is the label in capitals, for a caption, made from upperOf.
 	upper, upperOf string
 }
@@ -914,7 +915,7 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 	run := t.label.shape(face, it.Label, TextSize.Get(th))
 	t.cut = run.Advance > right-x
 	if right > x {
-		run = fitRun(run, &t.ell, right-x)
+		run = t.ell.fit(&t.label, right-x)
 		run.Paint(p, geom.Pt(x, mid-run.Height()/2), ink)
 	}
 }
@@ -970,7 +971,7 @@ func (n *NavList) paintCaption(p *paint.Painter, f gunim.Frame, inks *navInks, i
 	run := t.label.shapeStyle(faceIn(BoldFont, th), words, st)
 	t.cut = run.Advance > right-x
 	if right > x {
-		run = fitRun(run, &t.ell, right-x)
+		run = t.ell.fit(&t.label, right-x)
 		run.Paint(p, geom.Pt(x, mid-run.Height()/2), inks.caption)
 	}
 }

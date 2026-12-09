@@ -61,11 +61,11 @@ func TestADangerIconButtonReadsAtRestAndUnderThePointer(t *testing.T) {
 				for _, g := range activeGrounds {
 					ground := g.Get(live)
 					ground.A = 0xff
-					if r := ratio(onGround(rest, ground), ground); r < 3 {
+					if r := paint.ContrastRatio(onGround(rest, ground), ground); r < 3 {
 						t.Errorf("at rest the icon %v reads at %.2f:1 on %s %v, want 3:1", rest, r, g.Key(), ground)
 					}
 					under := onGround(fill, ground)
-					if r := ratio(onGround(hot, under), under); r < 3 {
+					if r := paint.ContrastRatio(onGround(hot, under), under); r < 3 {
 						t.Errorf("under the pointer the icon %v reads at %.2f:1 on %v over %s, want 3:1", hot, r, fill,
 							g.Key())
 					}

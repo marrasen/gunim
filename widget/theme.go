@@ -235,7 +235,7 @@ func colorOr(t, or theme.Token[color.NRGBA], th *theme.Live) color.NRGBA {
 // fades the same way.
 func quietInk(ink, ground color.NRGBA, fade, least float64) color.NRGBA {
 	solid, g := opaque(ink), opaque(ground)
-	at := func(a float64) float64 { return contrastOf(overGround(solid, g, a), g) }
+	at := func(a float64) float64 { return paint.ContrastRatio(overGround(solid, g, a), g) }
 	a := 1 - fade
 	if at(a) < least {
 		if at(1) <= least {
@@ -268,22 +268,6 @@ func opaque(c color.NRGBA) color.NRGBA {
 func overGround(c, ground color.NRGBA, a float64) color.NRGBA {
 	mix := func(f, g uint8) uint8 { return uint8(math.Round(float64(f)*a + float64(g)*(1-a))) }
 	return color.NRGBA{R: mix(c.R, ground.R), G: mix(c.G, ground.G), B: mix(c.B, ground.B), A: 0xff}
-}
-
-// contrastOf is the contrast ratio of two opaque colours, from 1 to 21, as WCAG measures it.
-func contrastOf(a, b color.NRGBA) float64 {
-	lum := func(c color.NRGBA) float64 {
-		ch := func(v uint8) float64 {
-			s := float64(v) / 255
-			if s <= 0.03928 {
-				return s / 12.92
-			}
-			return math.Pow((s+0.055)/1.055, 2.4)
-		}
-		return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
-	}
-	la, lb := lum(a), lum(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
 // covered returns how much of a span at top, h tall, a span at at, h2 tall, covers, from 0 to 1.

@@ -95,7 +95,7 @@ type LiveGraph struct {
 	// which fill it while there are few, to Span.
 	across *anim.Float
 	text   shapedText
-	ell    shapedText
+	ell    fitText
 	// tall says the graph has been laid out at full height.
 	tall bool
 	// line and fill hold the curve's points as they are drawn, kept from
@@ -371,7 +371,9 @@ func (g *LiveGraph) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	p.RRect(geom.Rc(headAt.X-dot+1, headAt.Y-dot+1, 2*dot-2, 2*dot-2), dot-1, paint.Solid(accent))
 	if g.Label != nil {
 		// Over the plot, at the end the samples come in at, and cut to the box.
-		run := fitRun(g.text.shape(faceIn(Font, th), g.Label(g.said), TextSize.Get(th)*0.85), &g.ell, box.W)
+		said := g.Label(g.said)
+		g.text.shape(faceIn(Font, th), said, TextSize.Get(th)*0.85)
+		run := g.ell.fit(&g.text, box.W)
 		ink := Ink.Get(th)
 		ink.A = 0xc0
 		run.Paint(p, geom.Pt(max(0, box.W-run.Advance), 0), ink)

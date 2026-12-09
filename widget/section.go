@@ -181,10 +181,11 @@ type sectionHead struct {
 	built gunim.Node
 	// title and ell are the title shaped, and its ellipsis; full is how wide the row is with the title whole, and
 	// trailW how wide the trailing node is, with the gap before it.
-	title, ell shapedText
-	full       float32
-	trailW     float32
-	size       geom.Size
+	title  shapedText
+	ell    fitText
+	full   float32
+	trailW float32
+	size   geom.Size
 }
 
 // Children implements [gunim.Composite]: the trailing node.
@@ -360,7 +361,8 @@ func (h *sectionHead) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 
 	x := h.lead(th)
 	if room := box.W - x - h.trailW - pad.Right; room > 0 && s.Title != "" {
-		run := fitRun(h.title.shapeStyle(h.face(th), s.Title, h.style(f)), &h.ell, room)
+		h.title.shapeStyle(h.face(th), s.Title, h.style(f))
+		run := h.ell.fit(&h.title, room)
 		run.Paint(p, geom.Pt(x, mid-run.Height()/2), Ink.Get(th))
 	}
 	if s.Trail != nil {

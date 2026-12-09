@@ -87,8 +87,8 @@ type Menu struct {
 	shown map[int]*menuRow
 	// cutTip shows a row's text and hint whole while the pointer rests on a row that shows either cut short.
 	cutTip PartTip
-	// ell, smallEll and hintEll are an ellipsis for an item's text, a caption's and a hint's, for text cut short.
-	ell, smallEll, hintEll shapedText
+	// ell and hintEll are an ellipsis for an item's text and a hint's, to measure text cut short.
+	ell, hintEll shapedText
 	// widest is the widest item's text with its hint, measured once for what widthOf names, and widestHead the
 	// widest caption's.
 	widest, widestHead float32
@@ -148,6 +148,8 @@ type Menu struct {
 // tooltip gives them whole.
 type menuRow struct {
 	label, hint shapedText
+	// labelCut and hintCut are the label and the hint cut to fit.
+	labelCut, hintCut fitText
 	// marked is the label with the letters typed marked, for an item the list marks.
 	marked markedText
 	cut    bool
@@ -1177,7 +1179,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 			caption := r.label.shapeStyle(look.face, words, look.style)
 			r.cut = false
 			if fits := room + m.gut + m.iconSpace; caption.Advance > fits {
-				caption, r.cut = cutRunWith(caption, m.smallEll.shapeStyle(look.face, "…", look.style), fits), true
+				caption, r.cut = r.labelCut.fit(&r.label, fits), true
 			}
 			caption.Paint(p, geom.Pt(card.Min.X+pad, m.rowY(i)+(m.row-caption.Height())/2), hint)
 			continue
@@ -1220,7 +1222,7 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 			h := r.hint.shape(face, it.Hint, size*0.9)
 			if most := hintRoom(room, full.Advance, h.Advance); h.Advance > most {
 				ell := m.hintEll.shape(face, "…", size*0.9)
-				h, r.cut = cutRunWith(h, ell, most), true
+				h, r.cut = r.hintCut.fit(&r.hint, most), true
 				if len(h.Glyphs)-len(ell.Glyphs) < hintLeast {
 					// So little of the hint would show that the text has the row.
 					h.Advance = 0
@@ -1247,7 +1249,8 @@ func (m *Menu) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 		}
 		run := full
 		if run.Advance > fits {
-			run, r.cut = cutRunWith(full, m.ell.shape(face, "…", size), fits), true
+			m.ell.shape(face, "…", size)
+			run, r.cut = r.labelCut.fit(&r.label, fits), true
 		}
 		y := m.rowY(i) + (m.row-run.Height())/2
 		run.Paint(p, geom.Pt(x+m.iconSpace, y), col)
@@ -1356,9 +1359,10 @@ type Dropdown struct {
 	menu  *Menu
 	size  geom.Size
 	shown shapedText
-	ell   shapedText
-	// hint and hintEll are the chosen item's hint, and an ellipsis for it cut short.
+	ell   fitText
+	// hint and hintEll are the chosen item's hint, and an ellipsis to measure it cut short; hintCut is it cut.
 	hint, hintEll shapedText
+	hintCut       fitText
 	// list is the choices, which the drop-down's menu shares.
 	list *menuList
 	// widest is the widest item's width, measured once for what widthOf names, and icons the room for the icons.
@@ -1684,7 +1688,7 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			h := d.hint.shape(face, it.Hint, size)
 			if most := room - run.Advance - pad; h.Advance > most {
 				ell := d.hintEll.shape(face, "…", size)
-				if h = cutRunWith(h, ell, most); len(h.Glyphs)-len(ell.Glyphs) < hintLeast {
+				if h = d.hintCut.fit(&d.hint, most); len(h.Glyphs)-len(ell.Glyphs) < hintLeast {
 					// So little of the hint would show that the text has the room.
 					h.Advance = 0
 				}
@@ -1695,7 +1699,7 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			}
 		}
 		if run.Advance > room {
-			run = cutRunWith(run, d.ell.shape(face, "…", size), room)
+			run = d.ell.fit(&d.shown, room)
 		}
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), Ink.Get(th))
 	}

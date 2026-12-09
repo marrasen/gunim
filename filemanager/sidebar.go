@@ -737,7 +737,8 @@ func (r *placeRow) cut(width float32) {
 	}
 	r.cutW = width
 	room := max(0, width-textLeft-textRight)
-	r.cutName, r.cutNote = widget.CutRun(r.name, room), widget.CutRun(r.note, room)
+	face := text.Default()
+	r.cutName, r.cutNote = face.Fit(r.item.Name, r.name.Size, room), face.Fit(r.noteText(), r.note.Size, room)
 }
 
 // tall reports whether the row has a second line.
@@ -860,10 +861,11 @@ func (r *placeRow) tipText() string {
 		return ""
 	}
 	var parts []string
-	if len(r.cutName.Glyphs) != len(r.name.Glyphs) {
+	// A cut run is narrower than the whole. Its glyphs may count the same, the "…" taking the place of a letter.
+	if r.cutName.Advance < r.name.Advance {
 		parts = append(parts, r.item.Name)
 	}
-	if len(r.cutNote.Glyphs) != len(r.note.Glyphs) {
+	if r.cutNote.Advance < r.note.Advance {
 		parts = append(parts, r.noteText())
 	}
 	return strings.Join(parts, " · ")

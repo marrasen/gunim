@@ -345,7 +345,7 @@ func TestAnActiveButtonsWordsRead(t *testing.T) {
 			for _, g := range activeGrounds {
 				ground := g.In(th)
 				ground.A = 0xff
-				if r := ratio(onGround(ink, ground), onGround(tint, ground)); r < 4.5 {
+				if r := paint.ContrastRatio(onGround(ink, ground), onGround(tint, ground)); r < 4.5 {
 					t.Errorf("%s, %s on %s: the words %v read at %.2f:1, want 4.5:1", th.Name, what, g.Key(), ink, r)
 				}
 			}

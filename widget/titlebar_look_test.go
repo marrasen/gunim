@@ -43,11 +43,11 @@ func TestTheBarsInksMeetTheirContrastInAnAppsTheme(t *testing.T) {
 	for name, th := range appPalettes() {
 		live := theme.NewLive(th)
 		bar := opaque(MenubarFill.Get(live))
-		inkOn := contrastOf(opaque(Ink.Get(live)), bar)
+		inkOn := paint.ContrastRatio(opaque(Ink.Get(live)), bar)
 		want := func(least float64) float64 { return min(least, inkOn) }
 		check := func(what string, ink, ground color.NRGBA, least float64) {
 			t.Helper()
-			if r := contrastOf(overGround(opaque(ink), ground, float64(ink.A)/255), ground); r < want(least)-0.01 {
+			if r := paint.ContrastRatio(overGround(opaque(ink), ground, float64(ink.A)/255), ground); r < want(least)-0.01 {
 				t.Errorf("%s: %s, %v on %v, has a contrast of %.2f, want %.1f or more", name, what, ink, ground, r, want(least))
 			}
 		}

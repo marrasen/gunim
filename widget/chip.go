@@ -82,7 +82,7 @@ type Chip struct {
 	OnRemove func(u *gunim.UI) gunim.Intent
 
 	fieldText, labelText shapedText
-	fieldEll, labelEll   shapedText
+	fieldEll, labelEll   fitText
 	// leadW is the room the lead and the gap after it take, from the last layout.
 	leadW float32
 	// size is the chip's box and crossX the middle of its cross, from
@@ -242,12 +242,12 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		}
 	}
 	if c.Field != "" && x < end {
-		run := fitRun(c.fieldText.run, &c.fieldEll, end-x)
+		run := c.fieldEll.fit(&c.fieldText, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ChipField.Get(th))
 		x += run.Advance + gap
 	}
 	if x < end {
-		run := fitRun(c.labelText.run, &c.labelEll, end-x)
+		run := c.labelEll.fit(&c.labelText, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
 	}
 	// The ring goes round the cross, which is what the keys act on.

@@ -92,7 +92,7 @@ type fieldProblem struct {
 	// room is how tall the words' row is, taken under the field, and grew how far the last step moved on.
 	room, grew float32
 	shaped     shapedText
-	ell        shapedText
+	ell        fitText
 }
 
 func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0)} }
@@ -143,7 +143,8 @@ func (f *fieldProblem) paint(p *paint.Painter, th *theme.Live, top, w float32, b
 	if f.words == "" || on <= 0.01 || box.H-top < 1 {
 		return
 	}
-	run := fitRun(f.run(th), &f.ell, w)
+	f.run(th)
+	run := f.ell.fit(&f.shaped, w)
 	ink := FieldErrorInk.Get(th)
 	ink.A = uint8(float32(ink.A)*on + 0.5)
 	at := geom.Pt(0, top+FieldErrorGap.Get(th)*on)

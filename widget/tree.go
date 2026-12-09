@@ -476,6 +476,8 @@ type treeRow struct {
 	box    geom.Size
 	name   shapedText
 	detail shapedText
+	// detailCut is the detail cut to fit.
+	detailCut fitText
 	// cut says the text was cut short at the last paint.
 	cut bool
 	// steady is the last SteadyKey, and keyed it boxed, handed out again while it holds so a frame allocates none.
@@ -578,7 +580,7 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 		face := faceIn(Font, th)
 		run := r.detail.shape(face, it.Detail, setOr(TreeDetailSize, th, TextSize.Get(th)*0.92))
 		if room := (right - x) / 2; run.Advance > room {
-			run = cutRunWith(run, face.Shape("…", run.Size), room)
+			run = r.detailCut.fit(&r.detail, room)
 		}
 		right -= run.Advance
 		quiet := Placeholder.Get(th)

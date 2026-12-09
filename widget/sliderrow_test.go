@@ -289,10 +289,10 @@ func TestARowAndAStatusSwitchFollowAnAppsLightTheme(t *testing.T) {
 			what string
 			c    color.NRGBA
 		}{{"label", d.label.Color}, {"readout", d.value.Color}} {
-			if r := ratio(onGround(part.c, c.ground), c.ground); r < 4.5 {
+			if r := paint.ContrastRatio(onGround(part.c, c.ground), c.ground); r < 4.5 {
 				t.Errorf("%v on %v: the %s's ink %v reads at %.2f:1, want 4.5:1 or more", c.ink, c.ground, part.what, part.c, r)
 			}
-			if ratio(onGround(soft, c.ground), c.ground) >= 4.5 && part.c != soft {
+			if paint.ContrastRatio(onGround(soft, c.ground), c.ground) >= 4.5 && part.c != soft {
 				t.Errorf("%v on %v: the %s's ink is %v, want the secondary ink %v, which reads", c.ink, c.ground, part.what, part.c, soft)
 			}
 		}

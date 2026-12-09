@@ -43,6 +43,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"BottomBar.SetItems":      func() { NewBottomBar(nil).SetItems([]BarItem{{Label: "a", Count: 3}}, u) },
 		"BottomBar.SetCursor":     func() { NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}).SetCursor(1, u) },
 		"BottomSheet.SetExpanded": func() { NewBottomSheet("s", newSpot(1, 1)).SetExpanded(true, u) },
+		"TintBar.SetTints":        func() { NewTintBar().SetTints(EvenTints(color.NRGBA{R: 1, A: 255}), u) },
 		"Section.SetOpen": func() {
 			s := NewSection("s", newSpot(1, 1), false)
 			s.SetOpen(true, u)

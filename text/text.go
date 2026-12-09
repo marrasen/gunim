@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,7 +75,19 @@ type Face struct {
 	colored map[uint32]bool
 	// browser is set for a face that draws with the browser's own fonts.
 	browser *browserFont
+	// name is the font's family, weight and style, as Name gives it.
+	name string
+	// system says the face came from the fonts installed on the system.
+	system bool
 }
+
+// Name is the font's family, weight and style, as its own name table gives them: "Inter 400", "Go Mono 700
+// Italic". A test that writes what a frame draws names each glyph's face by it.
+func (f *Face) Name() string { return f.name }
+
+// FromSystem reports whether f is one of the fonts installed on the system, which gunim reaches for a character its
+// own fonts lack. Such a face, and its glyphs' IDs, differ from one machine to the next.
+func (f *Face) FromSystem() bool { return f.system }
 
 // FromBrowser reports whether the browser draws f's glyphs, with fonts of its own. That takes much longer than drawing
 // an outline, so a driver spreads a screenful of new ones over several frames.
@@ -199,10 +212,20 @@ func faceOf(ff *font.Face) *Face {
 	} else {
 		f.ascent, f.descent = 0.8*f.upem, 0.2*f.upem
 	}
+	f.name = faceName(ff.Describe())
 	f.id = uint32(len(faces))
 	faces = append(faces, f)
 	byFont[ff] = f
 	return f
+}
+
+// faceName is a font's name, as [Face.Name] gives it, from its own description.
+func faceName(d font.Description) string {
+	name := d.Family + " " + strconv.Itoa(int(d.Aspect.Weight))
+	if d.Aspect.Style == font.StyleItalic {
+		name += " Italic"
+	}
+	return name
 }
 
 // Default returns Inter Regular, the face gunim uses when a widget names none.
@@ -491,15 +514,17 @@ func (f *Face) Shape(s string, size float32) Run { return f.ShapeStyle(s, Style{
 
 // ShapeStyle is [Face.Shape] with st's Size, Tracking and Features. It
 // measures a word as [Face.Layout] sets it in st. The rest of st is not used.
-func (f *Face) ShapeStyle(s string, st Style) Run {
+func (f *Face) ShapeStyle(s string, st Style) Run { return f.shapeKept(s, st).clone() }
+
+// shapeKept is [Face.ShapeStyle]'s run as the cache keeps it, which the caller only reads.
+func (f *Face) shapeKept(s string, st Style) Run {
 	k := shapeKey(f, s, st)
 	if e := cache.get(k); e != nil {
-		return e.run.clone()
+		return e.run
 	}
 	run, gen := f.shapeUncached(s, st)
 	k.gen = gen
-	kept := run.clone()
-	cache.put(&cacheEntry{key: k, run: kept, cost: entryOverhead + len(s) + runCost(&kept)})
+	cache.put(&cacheEntry{key: k, run: run, cost: entryOverhead + len(s) + runCost(&run)})
 	return run
 }
 

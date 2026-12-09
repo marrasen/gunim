@@ -97,9 +97,9 @@ func (r *SliderRow) readout(th *theme.Live) color.NRGBA {
 // ground reads at [readable] or more against it, or 0xff where none does.
 func softAlpha(ink, ground color.NRGBA) uint8 {
 	ground.A = 0xff
-	g := relLuminance(ground)
+	g := paint.Luminance(ground)
 	reads := func(a int) bool {
-		l := relLuminance(laidOver(ink, ground, uint8(a)))
+		l := paint.Luminance(laidOver(ink, ground, uint8(a)))
 		return (max(l, g)+0.05)/(min(l, g)+0.05) >= readable
 	}
 	if reads(sliderRowSoft) {
@@ -124,18 +124,6 @@ func laidOver(c, ground color.NRGBA, a uint8) color.NRGBA {
 	t := float64(a) / 0xff
 	mix := func(f, g uint8) uint8 { return uint8(math.Round(float64(f)*t + float64(g)*(1-t))) }
 	return color.NRGBA{R: mix(c.R, ground.R), G: mix(c.G, ground.G), B: mix(c.B, ground.B), A: 0xff}
-}
-
-// relLuminance is c's relative luminance, as WCAG measures it.
-func relLuminance(c color.NRGBA) float64 {
-	ch := func(v uint8) float64 {
-		s := float64(v) / 0xff
-		if s <= 0.03928 {
-			return s / 12.92
-		}
-		return math.Pow((s+0.055)/1.055, 2.4)
-	}
-	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }
 
 // SliderRow is a labelled slider among others in a panel, as a photo
