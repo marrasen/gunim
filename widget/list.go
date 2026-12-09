@@ -156,7 +156,8 @@ type RowState struct {
 // icon lit while their row is picked. A [List] calls RowState from its
 // layout, before the row's own, as the row's state changes, and once
 // with the state it has as the row first shows. A [TileGrid] does the
-// same for its tiles. A row that glides from one look to the next
+// same for its tiles, and a [VirtualList] for its rows, from the pointer
+// over each and its Picked and Cursor. A row that glides from one look to the next
 // starts the glide in its own Layout, from what it was told. A row that
 // is [gunim.Steady] puts the state in its SteadyKey, or the engine
 // carries the look it had before.
@@ -1078,6 +1079,8 @@ type row struct {
 	told    bool
 	// bare says the row is no list item for a screen reader: the view round its list reads the rows.
 	bare bool
+	// at is the row's index in a [VirtualList]'s order, from its last layout or change of the order.
+	at int
 }
 
 func newRow(key Key, child gunim.Node) *row {

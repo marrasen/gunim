@@ -2352,6 +2352,9 @@ type windowStats struct {
 // that call.
 // Use it and let it go.
 type UI struct {
+	// accessKids holds, while the access tree is gathered, the children of each [AccessOrderer] on the way down, in
+	// its order.
+	accessKids []*state
 	// injectHeld is the popup an injected press landed in, which takes
 	// the pointer's injected events until the button comes up; see
 	// Window.inject.
