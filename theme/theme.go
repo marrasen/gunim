@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"image/color"
 	"maps"
+	"math"
 	"reflect"
 	"sync"
 	"time"
@@ -172,8 +173,8 @@ func FontSize(key string, def float32) Token[float32] {
 // [ScaleText] scales with the text.
 func TextRow(key string, def float32) Token[float32] { return FontSize(key, def) }
 
-// TextScale multiplies every token declared by [FontSize] or [TextRow], as the user's text size setting does. A
-// theme sets it with [ScaleText].
+// TextScale multiplies every token declared by [FontSize] or [TextRow], as the user's text size setting does, to the
+// nearest 1/64 px. A theme sets it with [ScaleText].
 var TextScale = Number("text.scale", 1)
 
 // ScaleText returns a copy of th with every token declared by [FontSize] or [TextRow] multiplied by s, as for the
@@ -349,15 +350,19 @@ func (t Token[T]) target(th Theme, parent *Live) T {
 	return t.Default()
 }
 
-// scaled is v times s, for a token [TextScale] scales.
+// scaled is v times s, for a token [TextScale] scales, on the nearest [sizeUnit]. So a size asked for in whole or
+// half pixels comes out at exactly that: 15 at a scale of 16/15 is 16, where float32's own product is 15.999999.
 func scaled[T any](v T, s float32) T {
 	if f, ok := any(v).(float32); ok && s != 1 {
-		if out, ok := any(f * s).(T); ok {
+		if out, ok := any(float32(math.Round(float64(f)*float64(s)/sizeUnit) * sizeUnit)).(T); ok {
 			return out
 		}
 	}
 	return v
 }
+
+// sizeUnit is the step a size [TextScale] scales lands on: 1/64 px, the unit Chrome lays boxes out in.
+const sizeUnit = 1.0 / 64
 
 // In returns the token's value in th, or its default where th leaves
 // it out, with no animation: where a switch to th is going.
