@@ -384,19 +384,21 @@ func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) 
 	l.mid = (l.lane[0] + l.lane[1]) / 2
 	l.top, l.bottom = l.lane[0]-30, l.lane[1]+30
 
-	place := func(i int, sz geom.Size, at geom.Point) {
-		kids.At(i).Layout(gunim.Tight(sz))
-		kids.At(i).Place(at)
+	place := func(n gunim.Node, sz geom.Size, at geom.Point) {
+		k := kids.Of(n)
+		k.Layout(gunim.Tight(sz))
+		k.Place(at)
 	}
 	for ch := range 2 {
-		place(ch, geom.Sz(plugui.PowerSize, plugui.PowerSize),
+		place(p.invert[ch], geom.Sz(plugui.PowerSize, plugui.PowerSize),
 			geom.Pt(l.invert-plugui.PowerSize/2, l.lane[ch]-plugui.PowerSize/2))
 		// The knob's cap, 4 + 14 down its box, on the lane.
-		place(2+ch, geom.Sz(plugui.CompactW, plugui.CompactH), geom.Pt(l.pan-plugui.CompactW/2, l.lane[ch]-18))
+		place(p.pan[ch], geom.Sz(plugui.CompactW, plugui.CompactH), geom.Pt(l.pan-plugui.CompactW/2, l.lane[ch]-18))
 	}
-	ms := kids.At(4).Layout(gunim.Constraints{Max: geom.Sz(80, plugui.SelectorH)})
-	kids.At(4).Place(geom.Pt(l.mono-ms.W/2, top))
-	place(5, geom.Sz(plugui.KnobW, plugui.KnobH), geom.Pt(l.gain-plugui.KnobW/2, top))
+	mono := kids.Of(p.mono)
+	ms := mono.Layout(gunim.Constraints{Max: geom.Sz(80, plugui.SelectorH)})
+	mono.Place(geom.Pt(l.mono-ms.W/2, top))
+	place(p.gain, geom.Sz(plugui.KnobW, plugui.KnobH), geom.Pt(l.gain-plugui.KnobW/2, top))
 	return c.Max
 }
 

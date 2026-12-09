@@ -77,31 +77,30 @@ func TestInputHandedToTheWindowReachesTheFocus(t *testing.T) {
 	w := newTestWindow()
 	RegisterView(w, "taker", func(struct{}) Node { return keyTaker{} }, nil)
 	c := w.Client()
-	go w.loop()
-	defer w.Close()
+	// The view and the focus are queued before the loop starts, so its
+	// first frame takes both. An offscreen window shows no frame until
+	// its test ticks it, so a command queued after the first frame
+	// would wait for ever.
 	if err := c.Mount(Root, "taker", "taker", struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Focus("taker"); err != nil {
 		t.Fatal(err)
 	}
-	// The focus moves at the next frame, and the key is handed over at
-	// once, so it is handed over until the focus has moved.
-	deadline := time.After(time.Second)
-	for {
-		if err := c.Input(t.Context(), input.KeyPress{Key: input.KeyA}); err != nil {
-			t.Fatal(err)
+	go w.loop()
+	defer w.Close()
+	// The loop draws its first frame before it takes input, so the key
+	// comes once the focus has moved.
+	if err := c.Input(t.Context(), input.KeyPress{Key: input.KeyA}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case env := <-c.Intents():
+		if env.Intent != input.KeyA {
+			t.Fatalf("the focus heard %#v", env.Intent)
 		}
-		select {
-		case env := <-c.Intents():
-			if env.Intent != input.KeyA {
-				t.Fatalf("the focus heard %#v", env.Intent)
-			}
-			return
-		case <-time.After(20 * time.Millisecond):
-		case <-deadline:
-			t.Fatal("the key never reached the focus")
-		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the key never reached the focus")
 	}
 }
 

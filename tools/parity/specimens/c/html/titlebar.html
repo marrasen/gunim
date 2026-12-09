@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Title bar</title>
+<link rel="stylesheet" href="c.css">
+<style>
+body { width: 1040px; height: 300px; }
+.tb { width: 488px; height: 32px; display: flex; align-items: center; background: var(--side); border-bottom: 1px solid var(--line); position: relative; }
+.tb .name { position: absolute; left: 0; right: 138px; text-align: center; font-size: 12.5px; color: var(--ink-2); }
+.tb .name span { padding-left: 138px; }
+.tb .name.start { text-align: left; padding-left: 12px; right: 108px; }
+.tb .name.start span { padding: 0; }
+.tb .ctl { margin-left: auto; display: flex; height: 100%; }
+.tb .c { width: 46px; height: 100%; display: grid; place-items: center; color: var(--ink-2); }
+.tb .c svg { width: 10px; height: 10px; }
+.tb .c.hot { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.tb .c.close.hot { background: #c42b1c; color: #fff; }
+.tb .c.close.down { background: #a82a1d; color: rgba(255, 255, 255, 0.85); }
+.tb.compact { height: 28px; }
+.tb.compact .c { width: 36px; }
+.g { stroke: currentColor; stroke-width: 1; fill: none; shape-rendering: crispEdges; }
+</style>
+</head>
+<body>
+<!-- Glyphs as Windows 11 draws them: 10 px, 1 px strokes. -->
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="min" viewBox="0 0 10 10"><path class="g" d="M0 5.5h10"/></symbol>
+<symbol id="max" viewBox="0 0 10 10"><rect class="g" x="0.5" y="0.5" width="9" height="9" rx="1"/></symbol>
+<symbol id="cls" viewBox="0 0 10 10"><path class="g" style="shape-rendering:auto" d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></symbol>
+</defs></svg>
+<div class="cell" style="left:0;top:0;width:520px;height:100px"><div class="cap">Title bar</div><div class="w">
+  <div class="tb"><div class="name"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg><use href="#min"/></svg></span><span class="c"><svg><use href="#max"/></svg></span><span class="c close"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<div class="cell" style="left:520px;top:0;width:520px;height:100px"><div class="cap">Hover on maximize</div><div class="w">
+  <div class="tb"><div class="name"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg><use href="#min"/></svg></span><span class="c hot"><svg><use href="#max"/></svg></span><span class="c close"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<div class="cell" style="left:0;top:100px;width:520px;height:100px"><div class="cap">Hover on close</div><div class="w">
+  <div class="tb"><div class="name"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg><use href="#min"/></svg></span><span class="c"><svg><use href="#max"/></svg></span><span class="c close hot"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<div class="cell" style="left:520px;top:100px;width:520px;height:100px"><div class="cap">Pressed close</div><div class="w">
+  <div class="tb"><div class="name"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg><use href="#min"/></svg></span><span class="c"><svg><use href="#max"/></svg></span><span class="c close down"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<div class="cell" style="left:0;top:200px;width:520px;height:100px"><div class="cap">Compact, title at start</div><div class="w">
+  <div class="tb compact"><div class="name start"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg><use href="#min"/></svg></span><span class="c"><svg><use href="#max"/></svg></span><span class="c close"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<div class="cell" style="left:520px;top:200px;width:520px;height:100px"><div class="cap">Pin, no maximize</div><div class="w">
+  <div class="tb"><div class="name"><span>kakel — Sharing</span></div><div class="ctl"><span class="c"><svg class="i s14" data-i="pin" style="width:14px;height:14px;transform:rotate(45deg)"></svg></span><span class="c"><svg><use href="#min"/></svg></span><span class="c close"><svg><use href="#cls"/></svg></span></div></div>
+</div></div>
+<script src="icons.js"></script><script src="c.js"></script>
+</body>
+</html>

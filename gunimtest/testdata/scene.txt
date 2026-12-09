@@ -1,0 +1,5 @@
+RRectOp {Rect:{Min:{X:10 Y:10} Max:{X:90 Y:34}} Radius:6 Fill:{Solid:{R:47 G:111 B:224 A:255}} Transform:{A:1 E:1} Blend:1}
+RRectOp {Rect:{Min:{X:7 Y:7} Max:{X:93 Y:37}} Radius:9 Stroke:{Width:2 Color:{R:47 A:142}} Transform:{A:1 E:1} Blend:1}
+LayerOp {Opts:{Bounds:{Max:{X:100 Y:40}} Opacity:0.5 Blend:1} Transform:{A:1 E:1}}
+TextOp {Glyphs:[{281 0,0 "Inter 400"} {614 7.344,0 "Inter 400"} {507 15.047,0 "Inter 400"} {597 22.344,0 "Inter 400"} {1777 30.297,0 "Inter 400"} {980 33.953,0 "Inter 400"} {790 41.016,0 "Inter 400"} {586 48.813,0 "Inter 400"} {1503 56.234,0 "Inter 400"}] Size:13 Color:{R:255 G:255 B:255 A:255} Transform:{A:1 C:14 E:1 F:24.594} Blend:1}
+LayerEndOp {}

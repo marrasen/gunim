@@ -18,6 +18,8 @@ func dialogMasks(t *testing.T, set func(*Dialog)) (*Dialog, []*paint.MaskOp) {
 	var d *Dialog
 	gunim.RegisterView(w, "confirm", func(title string) *Dialog {
 		d = NewDialog(title)
+		// The strip's icon; dialoghead_test.go has the header's.
+		d.Strip = true
 		set(d)
 		return d
 	}, nil)
@@ -43,7 +45,7 @@ func TestADialogShowsItsIconBeforeItsTitle(t *testing.T) {
 		t.Fatalf("the icon runs from %v to %v, want in the title bar, %v to %v down", at.Y, end.Y, panel.Min.Y, panel.Min.Y+bar)
 	}
 	// The icon and the title are centred together, the title after the icon.
-	title := d.title(nil, panel.Size().W)
+	title := d.title(gunim.Frame{}, panel.Size().W)
 	want := panel.Min.X + (panel.Size().W-IconSize.Default()-IconGap.Default()-title.Size.W)/2
 	if dx := at.X - want; dx < -1 || dx > 1 {
 		t.Fatalf("the icon is at %v, want at %v, with the title after it centred in the bar", at.X, want)

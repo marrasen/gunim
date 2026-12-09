@@ -62,11 +62,12 @@ func touchUp(w *gunim.Window, p geom.Point) {
 // The touch theme sets text in Inter, makes the targets at least 48 tall and turns tooltips off.
 func TestTheTouchThemeFollowsTheDesignLanguage(t *testing.T) {
 	th := theme.NewLive(Dark().With(Touch()...))
-	if Font.Get(th) != text.Inter(text.Regular, false) || BoldFont.Get(th) != text.Inter(text.SemiBold, false) {
+	if Font.Get(th) != text.Inter(text.Regular, false) || BoldFont.Get(th) != text.Inter(text.SemiBold, false) ||
+		MediumFont.Get(th) != text.Inter(text.Medium, false) {
 		t.Fatal("the touch theme sets text in another face than Inter")
 	}
 	for _, tok := range []theme.Token[float32]{ButtonHeight, FieldHeight, ControlHeight, MenuRowHeight, TabHeight,
-		SegmentedHeight, ChipHeight, NavRowHeight, PinKeyLeast, KeyboardKey} {
+		SegmentedHeight, ChipHeight, NavRowHeight, PinKeyLeast, KeyboardKey, ToolbarButtonSize} {
 		if v := tok.Get(th); v < 48 {
 			t.Errorf("%s is %v under the touch theme, want 48 or more", tok.Key(), v)
 		}
@@ -1246,7 +1247,7 @@ func TestTheTouchKitMeetsItsContrast(t *testing.T) {
 			{"a field's border", FieldBorder, FieldFill, 3},
 			{"a key's edge on the keyboard", KeyboardKeyEdge, KeyboardFill, 3},
 		} {
-			if got := ratio(c.fg.Get(th), c.bg.Get(th)); got < c.least {
+			if got := paint.ContrastRatio(c.fg.Get(th), c.bg.Get(th)); got < c.least {
 				t.Errorf("%s: %s reads at %.2f:1, want %.1f:1 or more", name, c.what, got, c.least)
 			}
 		}

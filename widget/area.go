@@ -18,8 +18,11 @@ import (
 // Down move between them toward the column the caret came from, Page Up
 // and Page Down move by what shows, Home and End go to the ends of the
 // line on screen and with Ctrl to the ends of the text. The caret glides
-// between lines, and the text scrolls to keep it in view. Disabled, it
-// fades faint and takes no clicks, keys or focus.
+// between lines, and the text scrolls to keep it in view. Its edge lights
+// as the pointer comes over it, turns the accent colour with a soft halo
+// while it has the keyboard, and turns red over the words of Problem.
+// Disabled, it takes [FieldDisabledFill] and [FieldDisabledEdge], its
+// text fades faint, and it takes no clicks, keys or focus.
 type TextArea struct {
 	Control
 	Placeholder string
@@ -46,6 +49,12 @@ type TextArea struct {
 	// Rows is how many lines tall the area is. MaxRows, when above Rows, lets the area grow with its text up to
 	// that many lines, and scroll past them, as a chat's message box does.
 	Rows, MaxRows int
+	// LineHeight is the distance from one line's top to the next's in logical pixels, as CSS's line-height in px.
+	// Zero takes [FieldLine], and where that is zero too, the face's own spacing.
+	LineHeight float32
+	// Problem, when set, says what is wrong with the text, as [TextField.Problem] does: a red edge, and the words
+	// under the area.
+	Problem string
 
 	editor
 
@@ -63,16 +72,28 @@ type TextArea struct {
 	// at, pad the room round it, and view how tall its window is, for navigating.
 	para  areaText
 	paraW float32
-	pad   float32
-	view  float32
+	// laidStyle is the style the last layout set the text in.
+	laidStyle text.Style
+	pad       float32
+	view      float32
 	// followed is the caret the view last scrolled to keep in sight.
 	followed int
 	// completing is the list of suggestions open at the caret, and dismissedAt where the trigger was of the word
 	// Escape closed it for, or -1.
 	completing  *completing
 	dismissedAt int
+	// marks are the word the list completes, first, kept while its ink fades out after the list closes, and the word
+	// before it, while its ink fades out as a new word's fades in.
+	marks [2]wordMark
 	// shownFrom is when the placeholders started taking turns.
 	shownFrom time.Time
+	// trouble is the Problem shown, and below the room its words take under the area at the last layout.
+	trouble fieldProblem
+	below   float32
+	// caretW is the caret's width at the last layout.
+	caretW float32
+	// phLaid are the placeholders laid out, each kept until its text, face, style or width changes.
+	phLaid []laidText
 }
 
 // PlaceholderHold is how long, in seconds, a text area shows each of its placeholders.
@@ -92,6 +113,9 @@ func NewTextArea() *TextArea {
 		caretAt:     anim.NewPoint(geom.Point{}),
 		scroll:      anim.NewFloat(0),
 		lines:       anim.NewFloat(0),
+		trouble:     newFieldProblem(),
+		caretW:      FieldCaretWidth.Default(),
+		marks:       [2]wordMark{{on: anim.NewFloat(0)}, {on: anim.NewFloat(0)}},
 	}
 	a.multiline = true
 	a.pasteImage = func(u *gunim.UI) bool {
@@ -120,7 +144,7 @@ func (a *TextArea) TakesText() bool { return true }
 // TextCaret implements [gunim.CaretReporter].
 func (a *TextArea) TextCaret() geom.Rect {
 	at := a.caretAt.Value().Add(a.origin())
-	return geom.Rc(at.X, at.Y, 1.5, a.para.lineHeight())
+	return geom.Rc(at.X, at.Y, a.caretW, a.para.lineHeight())
 }
 
 // caretRect returns where a caret before rune i would stand, in the
@@ -128,7 +152,7 @@ func (a *TextArea) TextCaret() geom.Rect {
 func (a *TextArea) caretRect(i int) geom.Rect {
 	_, at := a.para.Caret(i)
 	at = at.Add(a.origin())
-	return geom.Rc(at.X, at.Y, 1.5, a.para.lineHeight())
+	return geom.Rc(at.X, at.Y, a.caretW, a.para.lineHeight())
 }
 
 // hostIndex returns the rune a press at p in the area's space is before.
@@ -156,16 +180,20 @@ func (a *TextArea) Step(dt time.Duration) bool {
 	f, c, s, b, l := a.focus.Step(dt), a.caretAt.Step(dt), a.scroll.Step(dt), a.blink.step(dt), a.lines.Step(dt)
 	a.grew = a.lines.Value() - was
 	k := a.Control.Step(dt)
-	return f || c || s || b || l || k
+	pr := a.trouble.step(dt)
+	m0, m1 := a.marks[0].on.Step(dt), a.marks[1].on.Step(dt)
+	m := m0 || m1
+	return f || c || s || b || l || k || pr || m
 }
 
 // SizeMoved implements [gunim.SizeMover]: the area grows and shrinks with
-// its text, up to MaxRows.
+// its text, up to MaxRows, and as the words of a problem come and go.
 func (a *TextArea) SizeMoved() geom.Size {
-	if a.MaxRows <= a.Rows {
-		return geom.Size{}
+	moved := a.trouble.grew
+	if a.MaxRows > a.Rows {
+		moved += a.grew * a.para.LineHeight
 	}
-	return geom.Sz(0, a.grew*a.para.LineHeight)
+	return geom.Sz(0, moved)
 }
 
 // Handle implements [gunim.Handler].
@@ -178,6 +206,12 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 		return false
 	}
 	switch e := e.(type) {
+	case input.PointerEnter:
+		a.hover.Animate(1, Quick.Get(u.Theme()))
+		return false
+	case input.PointerLeave:
+		a.hover.Animate(0, Settle.Get(u.Theme()))
+		return false
 	case input.FocusGained:
 		a.focus.Animate(1, Quick.Get(u.Theme()))
 		a.blink.restart(u)
@@ -368,17 +402,31 @@ func (n areaNav) page() int {
 }
 
 // reflow brings the paragraph up to the text, breaking lines at width.
+// It sets the text in the style the last layout found.
 func (a *TextArea) reflow(th *theme.Live, width float32) {
 	shown, _ := a.shown()
 	head, tail, was, changed := a.shownChange()
-	a.para.update(faceIn(a.Face, th), text.Style{Size: TextSize.Get(th)}, width, shown, head, tail, was, changed)
+	a.para.update(faceIn(a.Face, th), a.laidStyle, width, shown, head, tail, was, changed)
+}
+
+// style is how the area sets its text in f: at the theme's text size, its lines LineHeight apart.
+func (a *TextArea) style(f gunim.Frame) text.Style {
+	lh := a.LineHeight
+	if lh <= 0 {
+		lh = FieldLine.Get(f.Theme)
+	}
+	st := f.TextStyle(TextSize.Get(f.Theme))
+	st.LineHeight = max(lh, 0)
+	return st
 }
 
 // Layout implements [gunim.Node]. The area fills the width it is given,
 // or the theme's [AreaWidth], and is Rows lines tall.
 func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
+	a.trouble.follow(a.Problem, a.laid, th)
 	a.follow(th)
+	a.caretW = FieldCaretWidth.Get(th)
 	pad := FieldPadding.Get(th)
 	a.pad = pad
 	w := c.Max.W
@@ -386,6 +434,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		w = AreaWidth.Get(th)
 	}
 	a.paraW = w - 2*pad
+	a.laidStyle = a.style(f)
 	a.reflow(th, a.paraW)
 	rows := float32(max(a.Rows, 1))
 	if a.MaxRows > a.Rows {
@@ -398,7 +447,11 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		rows = a.lines.Value()
 	}
 	a.laid0 = true
-	own := c.Constrain(geom.Sz(w, rows*a.para.LineHeight+2*pad))
+	h := rows*a.para.LineHeight + 2*pad
+	whole := c.Constrain(geom.Sz(w, h+a.trouble.below()))
+	// The words of a problem take the room under the area that the constraints leave.
+	a.below = min(a.trouble.below(), max(whole.H-h, 0))
+	own := geom.Sz(whole.W, whole.H-a.below)
 	a.view = own.H - 2*pad
 
 	// Aim the caret, then scroll so its line shows.
@@ -412,7 +465,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	}
 	if a.edited {
 		a.caretAt.Jump(at)
-	} else {
+	} else if a.caretAt.Target() != at {
 		a.caretAt.Animate(at, motion)
 	}
 
@@ -431,44 +484,53 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	a.followed = caret
 	a.aim(a.scroll, max(0, min(scroll, a.para.Size.H-a.view)), motion)
 	a.edited = false
-	a.followTrigger()
+	a.followTrigger(th)
+	a.markWord(th)
 	a.placeHandles(a)
-	return own
+	return whole
 }
 
 // paintPlaceholder draws the placeholder at o, and with several, turns to the next after each hold, the old one
 // rising away as the new one rises into its place.
 func (a *TextArea) paintPlaceholder(p *paint.Painter, f gunim.Frame, o geom.Point, width float32) {
 	th := f.Theme
-	all := a.Placeholders
+	first := 0
 	if a.Placeholder != "" {
-		all = append([]string{a.Placeholder}, all...)
+		first = 1
 	}
-	show := func(s string, at geom.Point, alpha float32) {
+	n := first + len(a.Placeholders)
+	if len(a.phLaid) != n {
+		a.phLaid = make([]laidText, n)
+	}
+	show := func(i int, at geom.Point, alpha float32) {
+		s := a.Placeholder
+		if i >= first {
+			s = a.Placeholders[i-first]
+		}
 		c := Placeholder.Get(th)
 		c.A = uint8(float32(c.A)*alpha + 0.5)
-		faceIn(a.Face, th).Layout(s, text.Style{Size: TextSize.Get(th)}, width).Paint(p, at, c)
+		a.phLaid[i].layout(faceIn(a.Face, th), s, a.style(f), width).Paint(p, at, c)
 	}
 	hold := time.Duration(PlaceholderHold.Get(th) * float32(time.Second))
 	switch {
-	case len(all) == 0:
+	case n == 0:
 		return
-	case len(all) == 1 || hold <= placeholderTurn:
-		show(all[0], o, 1)
+	case n == 1 || hold <= placeholderTurn:
+		show(0, o, 1)
 		return
 	}
 	if a.shownFrom.IsZero() {
 		a.shownFrom = f.Now
 	}
-	was, now, t, next := placeholderTurnAt(len(all), hold, f.Now.Sub(a.shownFrom))
+	was, now, t, next := placeholderTurnAt(n, hold, f.Now.Sub(a.shownFrom))
 	f.RedrawAt(a.shownFrom.Add(next))
 	if t >= 1 {
-		show(all[now], o, 1)
+		show(now, o, 1)
 		return
 	}
 	const rise = 8
-	show(all[was], o.Add(geom.Pt(0, -rise*t)), 1-t)
-	show(all[now], o.Add(geom.Pt(0, rise*(1-t))), t)
+	show(was, o.Add(geom.Pt(0, -rise*t)), 1-t)
+	show(now, o.Add(geom.Pt(0, rise*(1-t))), t)
 }
 
 // placeholderTurnAt returns which of n placeholders held for hold each show since after they start: the one giving
@@ -486,12 +548,14 @@ func placeholderTurnAt(n int, hold, since time.Duration) (was, now int, t float3
 
 // Paint implements [gunim.Node].
 func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
-	defer a.faint(p, box)()
 	th := f.Theme
 	focus := a.focus.Value()
-	radius := FieldRadius.Get(th)
-	border := anim.Mix(anim.ColorCodec, FieldBorder.Get(th), Accent.Get(th), min(focus, 1))
-	p.RRectStroke(geom.Rect{Max: box.Point()}, radius, paint.Solid(FieldFill.Get(th)), paint.Stroke{Width: 1 + focus, Color: border})
+	field := geom.Sz(box.W, max(box.H-a.below, 0))
+	paintFieldBox(p, th, geom.Rect{Max: field.Point()}, fieldLook{hover: a.hover.Value(), focus: focus,
+		problem: a.trouble.shown(), dim: a.dim.Value()})
+	defer a.faint(p, box)()
+	a.trouble.paint(p, th, field.H, box.W, box)
+	box = field
 
 	pad := a.pad
 	inner := geom.Rect{Min: geom.Pt(pad/2, pad/2), Max: geom.Pt(box.W-pad/2, box.H-pad/2)}
@@ -499,7 +563,10 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 
 	o := a.origin()
 	if len(a.text) == 0 && len(a.preedit) == 0 {
-		a.paintPlaceholder(p, f, o, box.W-2*pad)
+		// The placeholder slides clear of the caret as the area takes the keyboard. It is laid out at the width it has
+		// once aside, so its lines keep their breaks and its layout stays cached through the slide.
+		full := placeholderAside(th, text.AlignStart, 1)
+		a.paintPlaceholder(p, f, o.Add(geom.Pt(full*min(max(focus, 0), 1), 0)), box.W-2*pad-full)
 	}
 
 	// Only the lines in view take a selection or an underline.
@@ -508,13 +575,25 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	if start, end := min(caret, anchor), max(caret, anchor); start != end && focus > 0 {
 		sel := Selection.Get(th)
 		sel.A = uint8(float32(sel.A) * min(focus, 1))
-		a.para.spans(start, end, from, to, func(r geom.Rect) { p.RRect(r.Add(o), 3, paint.Solid(sel)) })
+		shape := NewSelectionShape(p, th, sel)
+		a.para.spans(start, end, from, to, func(r geom.Rect) { shape.Line(r.Add(o)) })
+		shape.Done()
 	}
-	a.para.Paint(p, o, Ink.Get(th))
+	ink := Ink.Get(th)
+	// The word being completed shows in the trigger's ink while its list is open.
+	var inks [2]runeInk
+	marked := 0
+	for i := range a.marks {
+		if start, end, on := a.markedWord(i); on > 0 {
+			mark := anim.Mix(anim.ColorCodec, ink, CompleteTriggerInk.GetOr(th, Accent.Get(th)), on)
+			inks[marked] = runeInk{start: start, end: end, ink: mark}
+			marked++
+		}
+	}
+	a.para.PaintMarked(p, o, ink, inks[:marked])
 	if len(a.preedit) > 0 {
 		// Underline the composition, as input methods expect.
 		_, at := a.shown()
-		ink := Ink.Get(th)
 		a.para.spans(at, at+len(a.preedit), from, to, func(r geom.Rect) {
 			p.RRect(geom.Rc(r.Min.X+o.X, r.Max.Y+o.Y-2, r.Size().W, 1), 0, paint.Solid(ink))
 		})
@@ -524,17 +603,18 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		c := Accent.Get(th)
 		c.A = uint8(float32(c.A) * min(focus, 1) * a.blink.value())
 		at := a.caretAt.Value().Add(o)
-		p.RRect(geom.Rc(at.X-0.75, at.Y, 1.5, a.para.lineHeight()), 0.75, paint.Solid(c))
+		w := FieldCaretWidth.Get(th)
+		p.RRect(geom.Rc(at.X-w/2, at.Y, w, a.para.lineHeight()), w/2, paint.Solid(c))
 	}
 }
 
 // paraSpans calls fn with the rectangle, in the paragraph's space, that
 // runes start to end cover on each line they touch. A span that carries
-// on past a line's end covers a little more, standing for the line
-// break.
+// on past a newline covers a little more, standing for the line break;
+// past a line that wraps it ends with the line's letters.
 func paraSpans(p text.Paragraph, start, end int, fn func(geom.Rect)) {
 	const lineBreak = 6
-	for _, l := range p.Lines {
+	for k, l := range p.Lines {
 		s0, s1 := max(start, l.Run.Start), min(end, l.Run.End)
 		if s0 > s1 || (s0 == s1 && end <= l.Run.End) {
 			continue
@@ -543,7 +623,8 @@ func paraSpans(p text.Paragraph, start, end int, fn func(geom.Rect)) {
 		if x0 > x1 {
 			x0, x1 = x1, x0
 		}
-		if end > l.Run.End {
+		wraps := k+1 < len(p.Lines) && p.Lines[k+1].Run.Start == l.Run.End
+		if end > l.Run.End && !wraps {
 			x1 += lineBreak
 		}
 		fn(geom.Rc(l.At.X+x0, l.At.Y, x1-x0, l.Run.Height()))

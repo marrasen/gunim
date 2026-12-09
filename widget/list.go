@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 )
 
 // A Key identifies an item across updates.
@@ -28,15 +30,29 @@ type Key string
 // slice with [Sync] and it works out the difference against what is on
 // screen, rather than rebuilding and letting the result pop.
 //
-// With OnActivate set, the list takes focus and keeps a cursor on a row:
+// With OnActivate or Multi set, the list takes focus and keeps a cursor on a row:
 // Up, Down, Home and End move it, and Enter or Space clicks its row.
 // With OnReorder set too, Alt+Up and Alt+Down move the cursor's row a
 // place, as a drag would.
 //
+// A list that takes clicks lights the row under the pointer with
+// [RowHover]. The row picked, from SetSelected, sits on a fill of
+// [ListSelected], or [RowSelect] where a theme leaves it unset, with
+// the row mark, [RowMark], at its left, and both glide from row to row. With Multi the list picks rows itself, and
+// shows each run of rows picked next to each other as one band, with a
+// mark at the left of each row in it. A row
+// whose node is a [RowStater] learns whether it is picked, under the
+// pointer and under the keys' cursor, to light its own text and icon.
+//
+// The list shows it has the keyboard with one mark: a ring of
+// [RowCursor] inside the cursor's row, and a [GroupRing] round the list
+// only while it has no cursor row. With SetEmpty, a node stands in the
+// list while it has no rows, such as words that say what goes there.
+//
 // Its look and motion come from the theme: [ListSpacing] between rows,
-// [Quick] to carry rows in and to their new places, and [Settle] to
-// carry them out, gentler because something on its way out should get
-// out of the way.
+// [RowRadius] round their fills, [Quick] to carry rows in and to their
+// new places, and [Settle] to carry them out, gentler because something
+// on its way out should get out of the way.
 type List struct {
 	anim.Group
 
@@ -64,6 +80,21 @@ type List struct {
 	// The pointer still clicks and drags the rows. [Button.KeepFocus] is
 	// the milder option: Tab still reaches what has it.
 	SkipFocus bool
+	// Multi has the list pick rows itself, any number of them: a click
+	// picks its row alone, Ctrl with a click adds a row or takes it away,
+	// and Shift with a click picks the rows from the one picked last.
+	// From the keys, Shift with Up, Down, Home or End picks the rows the
+	// cursor passes, Ctrl+Space adds the cursor's row or takes it away,
+	// Ctrl+A picks every row and Escape lets them go. A click with Ctrl
+	// or Shift runs no OnActivate.
+	Multi bool
+	// OnSelect, with Multi, runs as the user changes the rows picked, with
+	// them in the order shown.
+	OnSelect func(keys []Key, u *gunim.UI) gunim.Intent
+	// NoHover leaves the hover to rows that light themselves: the list
+	// draws no fill under the row under the pointer. A [RowStater] row is
+	// still told it is Hot.
+	NoHover bool
 
 	rows   map[Key]*row
 	order  []Key
@@ -84,6 +115,11 @@ type List struct {
 	cursor Key
 	ring   *anim.Float
 	whole  bool
+	// keyed rises while the list has the keyboard.
+	keyed *anim.Float
+	// shownWas is how far the cursor showed at the last layout: a mark that showed nothing then jumps to its row,
+	// as the springs step before the layout that follows the keyboard's arrival.
+	shownWas float32
 	// walk shows the cursor while the arrow keys move it, with no focus ring showing, until a click.
 	walk *anim.Float
 	mark *anim.Rect
@@ -96,13 +132,46 @@ type List struct {
 	laidOut  bool
 	sel      *anim.Rect
 	selShown *anim.Float
+	// picked holds the rows picked with Multi, and anchor the row Shift
+	// picks from.
+	picked map[Key]bool
+	anchor Key
+	// land carries the outline of the place a lifted row lands in, and
+	// lone shows the group's ring while the list has no cursor row.
+	land *anim.Rect
+	lone *anim.Float
+	// landNew says a row was just picked up, so the outline starts at its place.
+	landNew bool
+	// empty stands in the list while it has no rows, faded in by emptyIn.
+	empty   gunim.Node
+	emptyIn *anim.Float
+}
+
+// RowState is what a [List] shows of one of its rows: picked, under the
+// pointer, and under the keys' cursor while the list shows it.
+type RowState struct {
+	Selected, Hot, Cursor bool
+}
+
+// A RowStater is a row that shows its state itself, as a title and an
+// icon lit while their row is picked. A [List] calls RowState from its
+// layout, before the row's own, as the row's state changes, and once
+// with the state it has as the row first shows. A [TileGrid] does the
+// same for its tiles, and a [VirtualList] for its rows, from the pointer
+// over each and its Picked and Cursor. A row that glides from one look to the next
+// starts the glide in its own Layout, from what it was told. A row that
+// is [gunim.Steady] puts the state in its SteadyKey, or the engine
+// carries the look it had before.
+type RowStater interface {
+	RowState(s RowState)
 }
 
 // NewList returns an empty list.
 func NewList() *List {
 	l := &List{rows: map[Key]*row{}, slots: map[Key][2]float32{}, lift: anim.NewFloat(0), ring: anim.NewFloat(0),
-		walk: anim.NewFloat(0), mark: anim.NewRect(geom.Rect{}), sel: anim.NewRect(geom.Rect{}), selShown: anim.NewFloat(0)}
-	l.Add(l.lift, l.ring, l.walk, l.mark, l.sel, l.selShown)
+		walk: anim.NewFloat(0), mark: anim.NewRect(geom.Rect{}), sel: anim.NewRect(geom.Rect{}), selShown: anim.NewFloat(0),
+		picked: map[Key]bool{}, land: anim.NewRect(geom.Rect{}), lone: anim.NewFloat(0), emptyIn: anim.NewFloat(0), keyed: anim.NewFloat(0)}
+	l.Add(l.lift, l.ring, l.walk, l.mark, l.sel, l.selShown, l.land, l.lone, l.emptyIn, l.keyed)
 	return l
 }
 
@@ -226,6 +295,10 @@ func Sync[T any, N gunim.Node](l *List, u *gunim.UI, items []T,
 		l.order = next
 		return
 	}
+	if leaving[l.drag.key] && l.drag.pressed {
+		// The row held by the pointer went: the hold ends, with no drop.
+		l.letGo(u)
+	}
 	l.order = mergeOrder(l.order, next, leaving)
 	l.arrange(u)
 }
@@ -236,13 +309,33 @@ func Sync[T any, N gunim.Node](l *List, u *gunim.UI, items []T,
 // row on its way out is left out, so a list mounted again does not bring
 // it back.
 func (l *List) Children() []gunim.Node {
-	out := make([]gunim.Node, 0, len(l.order))
+	out := make([]gunim.Node, 0, len(l.order)+1)
 	for _, k := range l.order {
 		if r, ok := l.rows[k]; ok && r.presence != gunim.Exiting {
 			out = append(out, r)
 		}
 	}
+	if l.empty != nil {
+		out = append(out, l.empty)
+	}
 	return out
+}
+
+// SetEmpty has n stand in the list while it has no rows, centred in the
+// room the list has, or nil for none. It fades in as the last row goes,
+// and out as the first comes. u may be nil.
+func (l *List) SetEmpty(n gunim.Node, u *gunim.UI) {
+	if n == l.empty {
+		return
+	}
+	if l.empty != nil && u != nil {
+		u.Remove(l.empty)
+	}
+	l.empty = n
+	if n != nil && u != nil {
+		u.Insert(l, n)
+	}
+	u.Invalidate()
 }
 
 // arrange puts the rows that are not leaving in the tree in the order
@@ -299,9 +392,13 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	// The engine owns what exists, so reap anything it has already
 	// taken out of the tree.
 	live := make(map[Key]gunim.Child, kids.Len())
+	var empty *gunim.Child
 	for kid := range kids.All {
 		if r, ok := kid.Node().(*row); ok {
 			live[r.key] = kid
+		} else if kid.Node() == l.empty {
+			found := kid
+			empty = &found
 		}
 	}
 	l.order = slices.DeleteFunc(l.order, func(k Key) bool {
@@ -309,8 +406,12 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 			return false
 		}
 		delete(l.rows, k)
+		delete(l.picked, k)
 		return true
 	})
+	lights := l.OnActivate != nil || l.OnReorder != nil || l.Multi
+	showsCursor := (l.ring.Target() > 0 || l.walk.Target() > 0) && !l.drag.active
+	rows := 0
 
 	width := c.Max.W
 	y := float32(0)
@@ -337,6 +438,14 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		// Presence comes from the engine, so a row learns it is leaving
 		// without having to track it.
 		r.presence = kid.Presence()
+		if r.presence != gunim.Exiting {
+			rows++
+		}
+		l.light(r, RowState{
+			Selected: l.isPicked(k),
+			Hot:      lights && r.over && !l.drag.active && r.presence != gunim.Exiting,
+			Cursor:   showsCursor && k == l.cursor,
+		}, f)
 
 		size := kid.Layout(gunim.Constraints{
 			Min: geom.Sz(width, 0),
@@ -376,8 +485,8 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	if y > 0 {
 		y -= spacing
 	}
+	y = l.layEmpty(empty, rows == 0, c, width, y, f)
 	l.height = y
-	l.laidOut = true
 	if s, ok := l.slots[l.selected]; ok && l.selected != "" {
 		// The first time, and coming back after none, it is there at
 		// once and fades in; after that it glides.
@@ -394,30 +503,125 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	} else {
 		l.selShown.Animate(0, Settle.Get(f.Theme))
 	}
+	if s, ok := l.slots[l.drag.key]; ok && (l.drag.active || l.lift.Value() > 0.001) {
+		to := geom.Rc(0, s[0], width, s[1])
+		if l.landNew {
+			l.land.Jump(to)
+			l.landNew = false
+		} else {
+			l.land.Animate(to, move)
+		}
+	}
+	if _, ok := l.slots[l.cursor]; ok && !l.drag.active {
+		l.lone.Animate(0, move)
+	} else {
+		l.lone.Animate(1, move)
+	}
+	if !l.laidOut || l.shownWas < 0.01 {
+		// While no ring shows, the mark to come is chosen at once, so the keyboard arriving shows one mark.
+		l.lone.Jump(l.lone.Target())
+	}
+	l.laidOut = true
 	if s, ok := l.slots[l.cursor]; ok {
 		to := geom.Rc(0, s[0], width, s[1])
-		if l.cursorShown() < 0.01 {
+		if l.shownWas < 0.01 {
 			l.mark.Jump(to)
 		} else {
 			anim.Shift(l.mark, geom.Rect{Min: geom.Pt(0, markShift), Max: geom.Pt(0, markShift)})
 			l.mark.Animate(to, move)
 		}
 	}
+	l.shownWas = l.cursorShown()
 	return c.Constrain(geom.Sz(width, y))
 }
 
-// Paint implements [gunim.Node]. A row that is lifted, being dragged or
-// settling from a drop, is drawn last, over the rest, with a shadow.
+// light tells r's item its state when it changes, and carries the fills the list draws for it: its hover, and with
+// Multi its selection.
+func (l *List) light(r *row, s RowState, f gunim.Frame) {
+	th := f.Theme
+	if s != r.state || !r.told {
+		r.state, r.told = s, true
+		if st, ok := r.child.(RowStater); ok {
+			st.RowState(s)
+		}
+	}
+	if r.hot == nil {
+		// Built for a row of a List only, so a VirtualList's rows, built as it scrolls, go without.
+		r.hot, r.on = anim.NewFloat(0), anim.NewFloat(0)
+		r.Add(r.hot, r.on)
+	}
+	if s.Hot && !l.NoHover {
+		r.hot.Animate(1, Quick.Get(th))
+	} else {
+		r.hot.Animate(0, Settle.Get(th))
+	}
+	r.on.Animate(oneIf(l.Multi && s.Selected), Quick.Get(th))
+	if !r.placed {
+		r.hot.Jump(r.hot.Target())
+		r.on.Jump(r.on.Target())
+	}
+}
+
+// layEmpty lays out the node that stands in an empty list, centred in the room the list has, fades it in while the
+// list has no rows, and returns the list's height for it, from the rows' height y.
+func (l *List) layEmpty(kid *gunim.Child, none bool, c gunim.Constraints, width, y float32, f gunim.Frame) float32 {
+	switch {
+	case none:
+		l.emptyIn.Animate(1, Quick.Get(f.Theme))
+	default:
+		l.emptyIn.Animate(0, Settle.Get(f.Theme))
+	}
+	if !l.laidOut {
+		l.emptyIn.Jump(l.emptyIn.Target())
+	}
+	if kid == nil {
+		return y
+	}
+	size := kid.Layout(gunim.Constraints{Min: geom.Sz(width, 0), Max: geom.Sz(width, c.Max.H)})
+	room := max(c.Min.H, size.H)
+	kid.Place(geom.Pt(0, (room-size.H)/2))
+	return max(y, size.H*min(max(l.emptyIn.Value(), 0), 1))
+}
+
+// selectInk is the fill of the rows picked: [ListSelected] where the theme sets it, and else [RowSelect]. With
+// Multi the list owns its selection, as a table does, and it glides to [RowSelectIdle] while the list is without
+// the keyboard.
+func (l *List) selectInk(th *theme.Live) color.NRGBA {
+	if !l.Multi {
+		return ListSelected.GetOr(th, rowSelectInk(th))
+	}
+	return ListSelected.GetOr(th, anim.Mix(anim.ColorCodec, rowIdleInk(th), rowSelectInk(th), min(max(l.keyed.Value(), 0), 1)))
+}
+
+// isPicked reports whether row k shows as picked.
+func (l *List) isPicked(k Key) bool {
+	if l.Multi {
+		return l.picked[k]
+	}
+	return k != "" && k == l.selected
+}
+
+// Paint implements [gunim.Node]. The fills go under the rows: the outline of where a lifted row lands, the hover and
+// the selection. A row that is lifted, being dragged or settling from a drop, is drawn last, over the rest, on a body
+// of its own. The cursor's ring goes over its row.
 func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
-	if t := l.selShown.Value(); t > 0.001 {
-		c := ListSelected.Get(f.Theme)
-		c.A = uint8(float32(c.A) * min(t, 1))
+	th := f.Theme
+	if l.lift.Value() > 0.001 {
+		l.paintSlot(p, th)
+	}
+	l.paintHover(p, box, th)
+	if l.Multi {
+		l.paintRuns(p, box, th)
+	} else if t := l.selShown.Value(); t > 0.001 {
+		c := paint.Faded(l.selectInk(th), t)
 		still := func() {}
 		if !l.sel.Active() {
 			// Fading in or out where it stands, the fill stays on whole pixels.
 			still = p.Still()
 		}
-		p.RRect(l.sel.Value(), RowRadius.Get(f.Theme), paint.Solid(c))
+		p.RRect(l.sel.Value(), RowRadius.Get(th), paint.Solid(c))
+		paintSelectEdge(p, l.sel.Value(), RowRadius.Get(th), t, th)
+		paintRowMark(p, l.sel.Value(), t, th)
 		still()
 	}
 	var lifted gunim.Child
@@ -427,22 +631,150 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			lifted, up = kid, true
 			continue
 		}
+		if kid.Node() == l.empty {
+			l.paintEmpty(p, box, kid)
+			continue
+		}
 		kid.Paint(p)
 	}
 	if up {
 		l.paintLifted(p, f, box, lifted)
 	}
 	if _, ok := l.slots[l.cursor]; ok && !l.drag.active {
-		r := l.mark.Value()
+		still := func() {}
 		if !l.mark.Active() {
-			defer p.Still()()
+			still = p.Still()
 		}
-		FocusRing(p, geom.Rect{Min: geom.Pt(r.Min.X+3, r.Min.Y), Max: geom.Pt(r.Max.X-3, r.Max.Y)},
-			RowRadius.Get(f.Theme), l.cursorShown(), f.Theme)
+		paintRowCursor(p, l.mark.Value(), RowRadius.Get(th), l.cursorShown(), th)
+		still()
 	}
 	if l.whole {
-		GroupRing(p, geom.Rect{Max: box.Point()}, RowRadius.Get(f.Theme), l.ring.Value(), f.Theme)
+		GroupRing(p, geom.Rect{Max: box.Point()}, RowRadius.Get(th), l.ring.Value()*l.lone.Value(), th)
 	}
+}
+
+// paintEmpty draws the node that stands in an empty list, faded as it comes and goes, inside the list.
+func (l *List) paintEmpty(p *paint.Painter, box geom.Size, kid gunim.Child) {
+	t := min(max(l.emptyIn.Value(), 0), 1)
+	switch {
+	case t <= 0.001:
+	case t >= 0.999:
+		kid.Paint(p)
+	default:
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: t, Clip: true})()
+		kid.Paint(p)
+	}
+}
+
+// listRowRect returns where row r is drawn now, and whether it is still: neither moving nor changing height.
+func listRowRect(r *row, width float32) (geom.Rect, bool) {
+	return geom.Rc(0, r.y.Value(), width, r.height.Value()), !r.y.Active() && !r.height.Active()
+}
+
+// paintHover lights the rows under the pointer, and those it has just left as they fade, less where they are
+// picked.
+func (l *List) paintHover(p *paint.Painter, box geom.Size, th *theme.Live) {
+	var ink color.NRGBA
+	for _, k := range l.order {
+		r, ok := l.rows[k]
+		if !ok || r.hotValue() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
+			continue
+		}
+		if _, laid := l.slots[k]; !laid {
+			continue
+		}
+		t := r.hotValue()
+		switch {
+		case l.Multi:
+			t *= 1 - r.onValue()
+		case k == l.selected:
+			t *= 1 - l.selShown.Value()
+		}
+		if ink.A == 0 {
+			ink = rowHoverInk(th)
+		}
+		c := paint.Faded(ink, t)
+		if c.A == 0 {
+			continue
+		}
+		rect, still := listRowRect(r, box.W)
+		end := func() {}
+		if still {
+			end = p.Still()
+		}
+		p.RRect(rect, RowRadius.Get(th), paint.Solid(c))
+		end()
+	}
+}
+
+// paintRuns draws the rows picked with Multi: each run of rows picked next to each other as one band over them and
+// the gaps between them. A row fading in or out is drawn on its own, at its own strength, reaching up over the gap to
+// the row above where that is picked too.
+func (l *List) paintRuns(p *paint.Painter, box geom.Size, th *theme.Live) {
+	var ink color.NRGBA
+	radius := RowRadius.Get(th)
+	above, bottom := false, float32(0)
+	for i := 0; i < len(l.order); {
+		r, ok := l.picks(l.order[i])
+		if !ok {
+			above = false
+			i++
+			continue
+		}
+		if ink.A == 0 {
+			ink = l.selectInk(th)
+		}
+		t := min(r.onValue(), 1)
+		rect, still := listRowRect(r, box.W)
+		if above && bottom < rect.Min.Y {
+			rect.Min.Y = bottom
+		}
+		i++
+		for t >= 0.999 && i < len(l.order) {
+			next, ok := l.picks(l.order[i])
+			if !ok || next.onValue() < 0.999 {
+				break
+			}
+			b, s := listRowRect(next, box.W)
+			rect.Max.Y = max(rect.Max.Y, b.Max.Y)
+			still = still && s
+			i++
+		}
+		end := func() {}
+		if still {
+			end = p.Still()
+		}
+		p.RRect(rect, radius, paint.Solid(paint.Faded(ink, t)))
+		end()
+		above, bottom = true, rect.Max.Y
+	}
+	// Each row picked carries the row mark, so a run shows how many rows it holds.
+	for _, k := range l.order {
+		r, ok := l.picks(k)
+		if !ok {
+			continue
+		}
+		rect, still := listRowRect(r, box.W)
+		end := func() {}
+		if still {
+			end = p.Still()
+		}
+		paintSelectEdge(p, rect, radius, r.onValue(), th)
+		paintRowMark(p, rect, r.onValue(), th)
+		end()
+	}
+}
+
+// picks returns row k when it shows as picked with Multi, at any strength, laid out and in its place.
+func (l *List) picks(k Key) (*row, bool) {
+	r, ok := l.rows[k]
+	if !ok || r.onValue() <= 0.001 || (k == l.drag.key && l.lift.Value() > 0.001) {
+		return nil, false
+	}
+	if _, laid := l.slots[k]; !laid {
+		return nil, false
+	}
+	return r, true
 }
 
 // Selected returns the row shown as picked, or the empty key for none.
@@ -477,8 +809,139 @@ func (l *List) SetCursor(k Key, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// Focusable implements [gunim.Focusable]: a list with OnActivate set takes focus.
-func (l *List) Focusable() bool { return l.OnActivate != nil && !l.SkipFocus }
+// SelectedKeys returns the rows picked, in the order shown: with Multi
+// the rows the user or SetSelectedKeys picked, and else the row from
+// SetSelected.
+func (l *List) SelectedKeys() []Key {
+	var out []Key
+	for _, k := range l.live() {
+		if l.isPicked(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// SetSelectedKeys picks the rows with keys, for a list with Multi, and
+// sends no intent. Keys not in the list are left out. Once laid out, the
+// rows' fills fade in and out; before, they are there at once. u may be
+// nil.
+func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
+	clear(l.picked)
+	for _, k := range keys {
+		if _, ok := l.rows[k]; ok {
+			l.picked[k] = true
+		}
+	}
+	u.Invalidate()
+}
+
+// TakesEscape implements [gunim.EscapeTaker]: with Multi, while Escape
+// lets go of rows picked.
+func (l *List) TakesEscape(*gunim.UI) bool { return l.Multi && len(l.SelectedKeys()) > 0 }
+
+// pick changes the rows picked with Multi for a click on row k with
+// mods, or for keys that moved the cursor to k with Shift, and tells
+// OnSelect.
+func (l *List) pick(k Key, mods input.Mods, u *gunim.UI) {
+	was := l.SelectedKeys()
+	switch {
+	case mods.Has(input.ModShift):
+		keys := l.live()
+		a, b := slices.Index(keys, l.anchor), slices.Index(keys, k)
+		if a < 0 {
+			a, l.anchor = b, k
+		}
+		if !mods.Has(input.ModControl) {
+			clear(l.picked)
+		}
+		for _, o := range keys[min(a, b) : max(a, b)+1] {
+			l.picked[o] = true
+		}
+	case mods.Has(input.ModControl):
+		l.anchor = k
+		if l.picked[k] {
+			delete(l.picked, k)
+		} else {
+			l.picked[k] = true
+		}
+	default:
+		l.anchor = k
+		clear(l.picked)
+		l.picked[k] = true
+	}
+	l.tellPicked(was, u)
+}
+
+// tellPicked tells OnSelect of the rows picked, when they differ from was.
+func (l *List) tellPicked(was []Key, u *gunim.UI) {
+	now := l.SelectedKeys()
+	if slices.Equal(was, now) {
+		return
+	}
+	u.Invalidate()
+	if l.OnSelect != nil {
+		act(u, l, gunim.CueSelect, l.OnSelect, now)
+	}
+}
+
+// multiKey works the keys that pick rows with Multi.
+func (l *List) multiKey(e input.KeyPress, u *gunim.UI) bool {
+	keys := l.live()
+	ctrl, shift := e.Mods.Has(input.ModControl), e.Mods.Has(input.ModShift)
+	switch {
+	case ctrl && !shift && e.Key == input.KeyA:
+		was := l.SelectedKeys()
+		for _, k := range keys {
+			l.picked[k] = true
+		}
+		l.tellPicked(was, u)
+	case ctrl && !shift && e.Key == input.KeySpace:
+		if !slices.Contains(keys, l.cursor) {
+			return false
+		}
+		// Held down, the key flips the row once.
+		if !e.Repeat {
+			l.pick(l.cursor, input.ModControl, u)
+		}
+	case e.Mods == 0 && e.Key == input.KeyEscape:
+		was := l.SelectedKeys()
+		if len(was) == 0 {
+			return false
+		}
+		clear(l.picked)
+		l.tellPicked(was, u)
+	case shift && !ctrl && (e.Key == input.KeyUp || e.Key == input.KeyDown || e.Key == input.KeyHome || e.Key == input.KeyEnd):
+		if len(keys) == 0 {
+			return false
+		}
+		at := slices.Index(keys, l.cursor)
+		if !l.picked[l.cursor] || at < 0 {
+			l.anchor = l.cursor
+		}
+		switch e.Key {
+		case input.KeyUp:
+			at = max(at-1, 0)
+		case input.KeyDown:
+			at = min(at+1, len(keys)-1)
+		case input.KeyHome:
+			at = 0
+		default:
+			at = len(keys) - 1
+		}
+		l.moveCursor(keys, at, u)
+		l.pick(l.cursor, input.ModShift, u)
+	default:
+		return false
+	}
+	return true
+}
+
+// Focusable implements [gunim.Focusable]: a list with OnActivate or Multi set takes focus.
+func (l *List) Focusable() bool { return l.takesKeys() }
+
+// takesKeys reports whether the list takes the keyboard: with OnActivate or Multi set, and SkipFocus unset.
+func (l *List) takesKeys() bool { return (l.OnActivate != nil || l.Multi) && !l.SkipFocus }
 
 // Cursor returns the row the keys work on, if it is still in the list.
 func (l *List) Cursor() (Key, bool) {
@@ -521,7 +984,13 @@ func (l *List) key(e input.KeyPress, u *gunim.UI) bool {
 	if e.Mods == input.ModAlt && (e.Key == input.KeyUp || e.Key == input.KeyDown) && l.OnReorder != nil {
 		return l.moveRow(e.Key == input.KeyDown, u)
 	}
-	if l.OnActivate == nil || l.SkipFocus || e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) {
+	if !l.takesKeys() {
+		return false
+	}
+	if l.Multi && l.multiKey(e, u) {
+		return true
+	}
+	if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) || e.Mods.Has(input.ModShift) {
 		return false
 	}
 	keys := l.live()
@@ -546,10 +1015,13 @@ func (l *List) key(e input.KeyPress, u *gunim.UI) bool {
 	case input.KeyEnd:
 		l.moveCursor(keys, len(keys)-1, u)
 	case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
-		if at < 0 {
+		if at < 0 || l.OnActivate == nil {
 			return false
 		}
-		act(u, l, gunim.CuePress, l.OnActivate, l.cursor)
+		// Held down, the key opens the row once.
+		if !e.Repeat {
+			act(u, l, gunim.CuePress, l.OnActivate, l.cursor)
+		}
 	default:
 		return false
 	}
@@ -615,6 +1087,18 @@ type row struct {
 	adv float32
 	// run is what the item drew in the row's last paint.
 	run paint.Run
+	// over says the pointer is over the row; hot carries the hover a
+	// [List] draws under it, and on the fill of a row picked with Multi,
+	// both built at the row's first layout in a List.
+	// state is what the item was last told, and told says it was.
+	over    bool
+	hot, on *anim.Float
+	state   RowState
+	told    bool
+	// bare says the row is no list item for a screen reader: the view round its list reads the rows.
+	bare bool
+	// at is the row's index in a [VirtualList]'s order, from its last layout or change of the order.
+	at int
 }
 
 func newRow(key Key, child gunim.Node) *row {
@@ -628,6 +1112,36 @@ func newRow(key Key, child gunim.Node) *row {
 	}
 	r.Add(r.y, r.height, r.fade, r.slide)
 	return r
+}
+
+// hotValue is how far the hover under the row has faded in, and onValue how far its fill as a row picked with
+// Multi: 0 for a row of a [VirtualList], which has neither.
+func (r *row) hotValue() float32 {
+	if r.hot == nil {
+		return 0
+	}
+	return r.hot.Value()
+}
+
+func (r *row) onValue() float32 {
+	if r.on == nil {
+		return 0
+	}
+	return r.on.Value()
+}
+
+// Handle implements [gunim.Handler]: it follows the pointer coming over the row and leaving it, for the list to
+// light it, and passes everything on.
+func (r *row) Handle(e input.Event, u *gunim.UI) bool {
+	switch e.(type) {
+	case input.PointerEnter:
+		r.over = true
+		u.Invalidate()
+	case input.PointerLeave:
+		r.over = false
+		u.Invalidate()
+	}
+	return false
 }
 
 // Step implements [gunim.Animator].

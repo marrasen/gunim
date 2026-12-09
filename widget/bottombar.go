@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"slices"
 	"strconv"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -32,8 +34,23 @@ var (
 	// BarRailWidth is the rail's width, and BarRailFrom the least width at which a bar stands as a rail.
 	BarRailWidth = theme.Length("bar.rail.width", 80)
 	BarRailFrom  = theme.Length("bar.rail.from", 600)
+	// BarRailGap is the room between the rail's places, each as tall as its pill and label with BarPadding above
+	// and below them.
+	BarRailGap = theme.Length("bar.rail.gap", 0)
 	// BarDot is the size of the dot a place shows for news with no number.
 	BarDot = theme.Length("bar.dot", 8)
+	// BarBadgeFill fills the count and the dot on a place's icon, with [ButtonStrongInk] on it. Unset, it is
+	// [ButtonDangerFill].
+	BarBadgeFill = theme.Color("bar.badge.fill", color.NRGBA{R: 0xc2, G: 0x3f, B: 0x38, A: 0xff})
+	// BarBadgeRing is how wide a ring in the bar's fill stands round the count and the dot, so they stand apart from
+	// the icon under them.
+	BarBadgeRing = theme.Length("bar.badge.ring", 2)
+	// BarBadgeFont is the face of the count. Unset, it is [BadgeFont]'s. BarBadgeHeight and BarBadgeSize are the
+	// count's height and its text's size. Unset, they follow [BadgeHeight] and [BadgeSize], and the user's text size
+	// with them.
+	BarBadgeFont   = theme.Choice[*text.Face]("bar.badge.font", nil)
+	BarBadgeHeight = theme.TextRow("bar.badge.height", 0)
+	BarBadgeSize   = theme.FontSize("bar.badge.size", 0)
 )
 
 // BarItem is one place of a [BottomBar].
@@ -220,6 +237,8 @@ func (b *BottomBar) Rail() bool { return b.rail.Target() > 0.5 }
 
 // choose goes to place i for the user.
 func (b *BottomBar) choose(i int, u *gunim.UI) {
+	// A place chosen ends a press by Space, so the gesture chooses once.
+	b.strip.keys.Drop()
 	if i < 0 || i >= len(b.items) {
 		return
 	}
@@ -382,8 +401,9 @@ type barStrip struct {
 
 // barText is a place's shaped words.
 type barText struct {
-	label, ell, count shapedText
-	cut               bool
+	label, count shapedText
+	ell          fitText
+	cut          bool
 }
 
 func newBarStrip(b *BottomBar) *barStrip {
@@ -422,7 +442,14 @@ func (s *barStrip) placesChanged(from []int, u *gunim.UI) {
 			s.Remove(v)
 		}
 	}
-	s.shaped = make([]barText, len(s.b.items))
+	// Each place keeps its shaped words, so a count that goes shrinks away showing the number it had.
+	shaped := make([]barText, len(s.b.items))
+	for i, was := range from {
+		if was >= 0 && was < len(s.shaped) {
+			shaped[i] = s.shaped[was]
+		}
+	}
+	s.shaped = shaped
 	if !s.laid || u == nil {
 		s.jump()
 		return
@@ -462,29 +489,36 @@ func (s *barStrip) moveCursor(i int, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// barHeight is the bar's height along the bottom, less the room it keeps under it, and also a place's height in
-// the rail.
+// barHeight is the bar's height along the bottom, less the room it keeps under it.
 func (s *barStrip) barHeight(th *theme.Live) float32 {
+	return max(BarHeight.Get(th), s.placeHeight(th))
+}
+
+// placeHeight is a place's height in the rail: its pill and its label, with BarPadding above and below them.
+func (s *barStrip) placeHeight(th *theme.Live) float32 {
 	line := s.line.shape(faceIn(Font, th), "Ag", BarLabelSize.Get(th)).Height()
-	pad := BarPadding.Get(th)
-	return max(BarHeight.Get(th), 2*pad+BarPillHeight.Get(th)+BarLabelGap.Get(th)+line)
+	return 2*BarPadding.Get(th) + BarPillHeight.Get(th) + BarLabelGap.Get(th) + line
 }
 
 // slot returns place i's box, in the strip's space.
 func (s *barStrip) slot(i float32, th *theme.Live) geom.Rect {
 	n := max(len(s.b.items), 1)
 	if s.rail {
-		h := s.barHeight(th)
-		return geom.Rc(0, BarPadding.Get(th)+i*h, s.size.W, h)
+		h := s.placeHeight(th)
+		return geom.Rc(0, BarPadding.Get(th)+i*(h+BarRailGap.Get(th)), s.size.W, h)
 	}
 	w := s.size.W / float32(n)
 	return geom.Rc(i*w, 0, w, s.barHeight(th))
 }
 
-// at returns the place at p, or -1.
+// at returns the place at p, or -1. In the rail, the gap between two places goes half to each.
 func (s *barStrip) at(p geom.Point, th *theme.Live) int {
+	half := float32(0)
+	if s.rail {
+		half = BarRailGap.Get(th) / 2
+	}
 	for i := range s.b.items {
-		if s.slot(float32(i), th).Contains(p) {
+		if s.slot(float32(i), th).Inset(geom.Insets{Top: -half, Bottom: -half}).Contains(p) {
 			return i
 		}
 	}
@@ -567,13 +601,25 @@ func (s *barStrip) Handle(e input.Event, u *gunim.UI) bool {
 		case input.KeyEnd:
 			s.moveCursor(n-1, u)
 		case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
-			s.b.choose(s.cursor, u)
+			// Enter chooses as it goes down, and Space as it comes up; held down, either chooses once.
+			if act, _ := s.keys.Follow(e, true); act {
+				s.b.choose(s.cursor, u)
+			}
 		default:
+			return false
+		}
+	case input.KeyRelease:
+		act, took := s.keys.Follow(e, true)
+		if act {
+			s.b.choose(s.cursor, u)
+		}
+		if !took {
 			return false
 		}
 	case input.FocusGained:
 		s.ring.Jump(float32(s.cursor))
 	default:
+		s.keys.Follow(e, true)
 		if !s.ringFollows(e, th) {
 			return false
 		}
@@ -660,10 +706,7 @@ func (s *barStrip) paintPlace(p *paint.Painter, th *theme.Live, i int) {
 		p.RRect(pill, pill.Size().H/2, paint.Solid(paint.Faded(NavHover.Get(th), min(lit, 1)*(1-on))))
 	}
 	ink := anim.Mix(anim.ColorCodec, CaptionInk.Get(th), Ink.Get(th), on)
-	mark := Accent.Get(th)
-	if th.Sets(NavSelectedInk.Key()) {
-		mark = NavSelectedInk.Get(th)
-	}
+	mark := colorOr(NavSelectedInk, Accent, th)
 	iconInk := anim.Mix(anim.ColorCodec, CaptionInk.Get(th), mark, on)
 	size := min(BarIconSize.Get(th), pill.Size().H)
 	ic := geom.Rc(pill.Min.X+(pill.Size().W-size)/2, pill.Min.Y+(pill.Size().H-size)/2, size, size)
@@ -682,7 +725,7 @@ func (s *barStrip) paintPlace(p *paint.Painter, th *theme.Live, i int) {
 	if room <= 0 {
 		return
 	}
-	run = fitRun(run, &t.ell, room)
+	run = t.ell.fit(&t.label, room)
 	y := pill.Max.Y + BarLabelGap.Get(th)
 	run.Paint(p, geom.Pt(slot.Min.X+(slot.Size().W-run.Advance)/2, y), ink)
 }
@@ -698,24 +741,40 @@ func (s *barStrip) paintBadge(p *paint.Painter, th *theme.Live, i int, ic geom.R
 	if t < 0.01 {
 		return
 	}
-	fill, ink := ButtonDangerFill.Get(th), ButtonStrongInk.Get(th)
+	fill, ink := colorOr(BarBadgeFill, ButtonDangerFill, th), ButtonStrongInk.Get(th)
+	ring := paint.Shadow{Spread: BarBadgeRing.Get(th), Color: MenubarFill.Get(th), Outside: true}
 	corner := geom.Pt(ic.Max.X, ic.Min.Y)
-	if it.Count <= 0 {
+	count := &s.shaped[i].count
+	if it.Count <= 0 && (it.Dot || count.s == "") {
 		d := BarDot.Get(th) * t
-		p.RRect(geom.Rc(corner.X-d/2, corner.Y, d, d), d/2, paint.Solid(fill))
+		ring.Spread *= t
+		p.DrawRRect(paint.RRectOp{Rect: geom.Rc(corner.X-d/2, corner.Y, d, d), Radius: d / 2, Fill: paint.Solid(fill),
+			Shadow: ring})
 		return
 	}
-	words := strconv.Itoa(it.Count)
-	if it.Count > 99 {
+	// A count that has gone shows the number it had as it shrinks away.
+	words := count.s
+	switch {
+	case it.Count > 99:
 		words = "99+"
+	case it.Count > 0:
+		words = strconv.Itoa(it.Count)
 	}
-	run := s.shaped[i].count.shape(faceIn(Font, th), words, BadgeSize.Get(th))
-	h := BadgeHeight.Get(th)
+	run := count.shape(barBadgeFace(th), words, lengthOr(BarBadgeSize, BadgeSize, th))
+	h := lengthOr(BarBadgeHeight, BadgeHeight, th)
 	w := max(run.Advance+h/2, h)
 	r := geom.Rc(corner.X-h/2, corner.Y-h/3, w, h)
-	defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: t})()
-	p.RRect(r, h/2, paint.Solid(fill))
+	defer p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-ring.Spread)), Opacity: t})()
+	p.DrawRRect(paint.RRectOp{Rect: r, Radius: h / 2, Fill: paint.Solid(fill), Shadow: ring})
 	run.Paint(p, geom.Pt(r.Min.X+(w-run.Advance)/2, r.Min.Y+(h-run.Height())/2), ink)
+}
+
+// barBadgeFace is the face of a place's count: [BarBadgeFont] where the theme sets it, and else [BadgeFont]'s.
+func barBadgeFace(th *theme.Live) *text.Face {
+	if f := BarBadgeFont.Get(th); f != nil {
+		return f
+	}
+	return widgetFace(theme.Token[*text.Face]{}, BadgeFont, th)
 }
 
 // Access implements [gunim.Accessible]: a tab list with a tab for each place, the current one selected.

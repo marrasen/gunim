@@ -218,15 +218,63 @@ func (t *areaText) Index(pt geom.Point) int {
 
 // Paint draws the lines p shows, with the text's top-left at topLeft.
 func (t *areaText) Paint(p *paint.Painter, topLeft geom.Point, c color.NRGBA) {
+	t.PaintMarked(p, topLeft, c, nil)
+}
+
+// runeInk is an ink for runes start to end.
+type runeInk struct {
+	start, end int
+	ink        color.NRGBA
+}
+
+// PaintMarked draws the lines p shows as Paint does, with the runes of each of marks in its ink, the first mark that
+// holds a rune winning.
+func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, marks []runeInk) {
 	seen, cull := p.Visible()
 	from, to := t.shown(p, topLeft)
 	for n := from; n < to; n++ {
-		run, _, at := t.line(n)
+		run, base, at := t.line(n)
 		at = topLeft.Add(at)
 		if h := run.Height(); cull && (at.Y+2*h < seen.Min.Y || at.Y-h > seen.Max.Y) {
 			continue
 		}
-		run.Paint(p, at, c)
+		touched := false
+		for _, m := range marks {
+			if max(m.start, run.Start+base) < min(m.end, run.End+base) {
+				touched = true
+			}
+		}
+		if !touched {
+			run.Paint(p, at, c)
+			continue
+		}
+		paintMarked(p, run, at, c, marks, base)
+	}
+}
+
+// paintMarked draws run, whose runes count from base, with the top-left of its box at at: the glyphs that draw the
+// runes of a mark in its ink, and the rest in c. Text of two directions can put a mark's glyphs in more than one
+// stretch on screen, and each stretch of one ink is one op.
+func paintMarked(p *paint.Painter, run text.Run, at geom.Point, c color.NRGBA, marks []runeInk, base int) {
+	inkOf := func(g int) color.NRGBA {
+		for _, m := range marks {
+			if run.Draws(g, m.start-base, m.end-base) {
+				return m.ink
+			}
+		}
+		return c
+	}
+	gs := run.Glyphs
+	for from := 0; from < len(gs); {
+		ink := inkOf(from)
+		to := from + 1
+		for to < len(gs) && inkOf(to) == ink {
+			to++
+		}
+		part := run
+		part.Glyphs = gs[from:to]
+		part.Paint(p, at, ink)
+		from = to
 	}
 }
 
@@ -262,7 +310,14 @@ func (t *areaText) spans(start, end, from, to int, fn func(geom.Rect)) {
 		if x0 > x1 {
 			x0, x1 = x1, x0
 		}
-		if end > re {
+		// Past a newline the selection covers a little more, standing for the line break; past a line that wraps it
+		// ends with the line's letters.
+		wraps := false
+		if n+1 < t.count() {
+			next, nb, _ := t.line(n + 1)
+			wraps = next.Start+nb == re
+		}
+		if end > re && !wraps {
 			x1 += lineBreak
 		}
 		fn(geom.Rc(at.X+x0, at.Y, x1-x0, run.Height()))

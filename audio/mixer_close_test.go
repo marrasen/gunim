@@ -106,7 +106,7 @@ func TestCloseEndsTheTellerAndLetsGoOfTheVoices(t *testing.T) {
 		t.Fatal("a second Close:", err)
 	}
 	for i, v := range vs {
-		if !soon(v.Done()) {
+		if !soon(v, v.Done()) {
 			t.Errorf("voice %d is not done after Close", i)
 		}
 	}
@@ -125,7 +125,7 @@ func TestCloseEndsTheTellerAndLetsGoOfTheVoices(t *testing.T) {
 	}
 	// A closed mixer gives silence, and a sound played into it is done at once.
 	v := m.Play(constant(1000, 0.5, 0.5).Source(), Options{})
-	if !soon(v.Done()) {
+	if !soon(v, v.Done()) {
 		t.Error("a voice played after Close is not done")
 	}
 	for i, s := range mix(m, 300) {
@@ -164,7 +164,7 @@ func TestCloseDuringAMixIsSafe(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, v := range vs {
-			if !soon(v.Done()) {
+			if !soon(v, v.Done()) {
 				t.Fatalf("voice %d is not done after a Close during a mix", i)
 			}
 		}
@@ -310,7 +310,7 @@ func TestAHundredDroppedMixersFreeTheirMemory(t *testing.T) {
 // allDone reports which of vs is not done, a moment after it should be, or -1.
 func allDone(vs []*Voice) int {
 	for i, v := range vs {
-		if !soon(v.Done()) {
+		if !soon(v, v.Done()) {
 			return i
 		}
 	}
@@ -418,5 +418,25 @@ func TestAClosedMixerIsNotSounding(t *testing.T) {
 	v.Resume(0)
 	if m.Sounding() {
 		t.Error("a closed mixer is sounding after a play and a resume")
+	}
+}
+
+// endedInADroppedMixer plays a short sound, mixes past its end and drops the mixer and the voice, keeping only the
+// voice's Done.
+func endedInADroppedMixer() <-chan struct{} {
+	m := NewMixer()
+	v := m.Play(constant(100, 0.5, 0.5).Source(), Options{})
+	mix(m, 300)
+	return v.Done()
+}
+
+func TestDoneClosesWhenTheMixerIsDroppedAfterTheEndIsMixed(t *testing.T) {
+	for round := range 20 {
+		done := endedInADroppedMixer()
+		runtime.GC()
+		// nil: the test holds no voice, as the dropped mixer's is the one it checks.
+		if !soon(nil, done) {
+			t.Fatalf("round %d: a sound's end was mixed, then the mixer was dropped, and Done stays open", round)
+		}
 	}
 }

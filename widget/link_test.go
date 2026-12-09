@@ -46,8 +46,8 @@ func TestALinkSqueezedEndsInAnEllipsis(t *testing.T) {
 	l := NewLink("Show in system file manager")
 	var p paint.Painter
 	f := gunim.Frame{Scale: 1}
-	full := l.run(f.Theme)
-	box := geom.Sz(full.Advance/2, full.Box().H)
+	full := l.line(f).Lines[0].Run
+	box := geom.Sz(full.Advance/2, l.line(f).Size.H)
 	l.Paint(&p, f, box, gunim.Children{})
 	var glyphs []paint.Glyph
 	for _, op := range p.Ops() {
@@ -81,6 +81,7 @@ func TestTabReachesALinkAndEnterFollowsIt(t *testing.T) {
 	}
 	for _, k := range []input.Key{input.KeyEnter, input.KeySpace} {
 		w.Input(input.KeyPress{Key: k})
+		w.Input(input.KeyRelease{Key: k})
 		run(1)
 		if got := sent(w); len(got) != 1 || got[0] != (followed{}) {
 			t.Fatalf("%v on the link sent %v, want the link's intent", k, got)

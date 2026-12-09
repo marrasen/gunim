@@ -105,6 +105,8 @@ func newSidebar() *sidebar {
 	// themselves.
 	s.sections.OnActivate = func(k widget.Key, u *gunim.UI) gunim.Intent { return s.toggle(string(k)) }
 	s.sections.ClickOnce, s.sections.SkipFocus = true, true
+	// A heading lights itself, and a section is no row to light whole.
+	s.sections.NoHover = true
 	s.sections.OnReorder = func(keys []widget.Key, u *gunim.UI) gunim.Intent {
 		order := make([]string, len(keys))
 		for i, k := range keys {
@@ -298,6 +300,8 @@ func (s *sidebar) newSection(it sectionItem) *section {
 	// A double click on a place goes there once, and with Ctrl opens
 	// one window, as Explorer's do.
 	c.list.ClickOnce = true
+	// A place lights itself under the pointer, with SidebarHot.
+	c.list.NoHover = true
 	c.head = newSectionHead(c, it.title)
 	if group, ok := strings.CutPrefix(it.id, GroupSection("")); ok {
 		// Its movable places move among themselves.
@@ -553,7 +557,10 @@ func (h *sectionHead) Handle(e input.Event, u *gunim.UI) bool {
 		case e.Mods != 0:
 			return false
 		case e.Key == input.KeyEnter, e.Key == input.KeyKPEnter, e.Key == input.KeySpace:
-			u.Send(h, h.sec.s.toggle(h.sec.id))
+			// Held down, the key opens or shuts the section once.
+			if !e.Repeat {
+				u.Send(h, h.sec.s.toggle(h.sec.id))
+			}
 		default:
 			return false
 		}
@@ -730,7 +737,8 @@ func (r *placeRow) cut(width float32) {
 	}
 	r.cutW = width
 	room := max(0, width-textLeft-textRight)
-	r.cutName, r.cutNote = widget.CutRun(r.name, room), widget.CutRun(r.note, room)
+	face := text.Default()
+	r.cutName, r.cutNote = face.Fit(r.item.Name, r.name.Size, room), face.Fit(r.noteText(), r.note.Size, room)
 }
 
 // tall reports whether the row has a second line.
@@ -853,10 +861,11 @@ func (r *placeRow) tipText() string {
 		return ""
 	}
 	var parts []string
-	if len(r.cutName.Glyphs) != len(r.name.Glyphs) {
+	// A cut run is narrower than the whole. Its glyphs may count the same, the "…" taking the place of a letter.
+	if r.cutName.Advance < r.name.Advance {
 		parts = append(parts, r.item.Name)
 	}
-	if len(r.cutNote.Glyphs) != len(r.note.Glyphs) {
+	if r.cutNote.Advance < r.note.Advance {
 		parts = append(parts, r.noteText())
 	}
 	return strings.Join(parts, " · ")

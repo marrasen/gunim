@@ -59,7 +59,7 @@ type HoldButton struct {
 	stop, start, keep func()
 	size              geom.Size
 	text              shapedText
-	ell               shapedText
+	ell               fitText
 }
 
 // NewHoldButton returns a button showing label that acts once held for a second.
@@ -238,7 +238,7 @@ func (b *HoldButton) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children
 	h := ButtonHeight.Get(th)
 	w := 2*ButtonPadding.Get(th) + IconSize.Get(th)
 	if b.Label != "" {
-		w += IconGap.Get(th) + b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)).Advance
+		w += lengthOr(ButtonGap, IconGap, th) + b.text.shape(widgetFace(noFace, ButtonFont, th), b.Label, TextSize.Get(th)).Advance
 	}
 	b.size = c.Constrain(geom.Sz(w, h))
 	return b.size
@@ -255,15 +255,16 @@ func (b *HoldButton) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 		defer p.Push(paint.Scale(s, r.Center()))()
 	}
 	b.paintRing(p, r, radius, th)
-	plainRest, plainHover, plainInk := kindColours(ButtonPlain, th)
-	rest, hover, ink := kindColours(b.Kind, th)
+	plainRest, plainHover, plainInk, plainEdge := kindColours(ButtonPlain)
+	rest, hover, ink, edge := kindColours(b.Kind)
 	lit := min(max(b.hover.Value(), 0), 1)
-	p.RRect(r, radius, paint.Solid(anim.Mix(anim.ColorCodec, plainRest.Get(th), plainHover.Get(th), lit)))
+	edgeW := ButtonEdgeWidth.Get(th)
+	edged(p, r, radius, anim.Mix(anim.ColorCodec, plainRest.Get(th), plainHover.Get(th), lit), plainEdge.Get(th), edgeW)
 	split := box.W * b.Progress()
 	if split > 0.5 {
 		func() {
 			defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, 0, split, box.H), Clip: true, Opacity: 1})()
-			p.RRect(r, radius, paint.Solid(anim.Mix(anim.ColorCodec, rest.Get(th), hover.Get(th), lit)))
+			edged(p, r, radius, anim.Mix(anim.ColorCodec, rest.Get(th), hover.Get(th), lit), edge.Get(th), edgeW)
 		}()
 	}
 	// A glow of no colour, which suits the plain fill and the kind's alike.
@@ -300,9 +301,10 @@ func (b *HoldButton) paintContent(p *paint.Painter, th *theme.Live, box geom.Siz
 	if b.Label == "" {
 		return
 	}
-	x += s + IconGap.Get(th)
+	x += s + lengthOr(ButtonGap, IconGap, th)
 	if end := box.W - pad; x < end {
-		run := fitRun(b.text.shape(faceIn(Font, th), b.Label, TextSize.Get(th)), &b.ell, end-x)
+		b.text.shape(widgetFace(noFace, ButtonFont, th), b.Label, TextSize.Get(th))
+		run := b.ell.fit(&b.text, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
 	}
 }

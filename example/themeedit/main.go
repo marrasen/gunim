@@ -178,7 +178,7 @@ var sections = []themeedit.Section{
 		{Key: widget.Accent.Key(), Label: "Accent", Detail: "The colour of focus, selection and the chosen tab."},
 		{Key: widget.Background.Key(), Label: "Ground", Detail: "Behind the window's own parts."},
 		{Key: widget.Gap.Key(), Label: "Gap", Detail: "The room between things side by side.", Min: 0, Max: 32},
-		{Key: widget.TextSize.Key(), Label: "Text size", Detail: "The window's own words.", Min: 10, Max: 22},
+		themeedit.TextSizeField,
 	}},
 }
 

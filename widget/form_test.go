@@ -107,17 +107,18 @@ func TestTabGoesRoundTheFieldsAndButtons(t *testing.T) {
 
 func TestAFormLinesItsLabelsUpAgainstItsFields(t *testing.T) {
 	_, form, _, _ := newSignInStage(t)
-	// Every label ends at one line, a gap short of where every field
-	// starts.
-	first := form.rows[0]
-	for i, r := range form.rows {
-		if r.labelRight != first.labelRight || r.fieldLeft != first.fieldLeft {
-			t.Fatalf("row %d: label ends at %v and field starts at %v, want %v and %v",
-				i, r.labelRight, r.fieldLeft, first.labelRight, first.fieldLeft)
+	// Every label starts at the column's left edge, and every field a
+	// label gap past the widest label.
+	first, widest := form.allRows()[0], float32(0)
+	for i, r := range form.allRows() {
+		if r.labelLeft != 0 || r.fieldLeft != first.fieldLeft {
+			t.Fatalf("row %d: label starts at %v and field at %v, want 0 and %v", i, r.labelLeft, r.fieldLeft,
+				first.fieldLeft)
 		}
+		widest = max(widest, r.labelRight)
 	}
-	if gap := first.fieldLeft - first.labelRight; gap != FormGap.Default() {
-		t.Fatalf("the gap between labels and fields is %v, want %v", gap, FormGap.Default())
+	if gap := first.fieldLeft - widest; abs32(gap-FormLabelGap.Default()) > 0.5 {
+		t.Fatalf("the gap between labels and fields is %v, want %v", gap, FormLabelGap.Default())
 	}
 }
 
@@ -248,14 +249,14 @@ func TestAFormLabelStandsLevelWithItsFieldsFirstLine(t *testing.T) {
 		}
 		return r.Center().Y
 	}
-	if d := mid(form.rows[0].label) - mid(short); d < -1 || d > 1 {
+	if d := mid(form.allRows()[0].label) - mid(short); d < -1 || d > 1 {
 		t.Errorf("the label stands %v off its field's middle", d)
 	}
 	first, ok := u.Bounds(tall.Children()[0])
 	if !ok {
 		t.Fatal("the column does not show")
 	}
-	if d := mid(form.rows[1].label) - first.Center().Y; d < -2 || d > 2 {
+	if d := mid(form.allRows()[1].label) - first.Center().Y; d < -2 || d > 2 {
 		t.Errorf("the label beside a tall field stands %v off its first line", d)
 	}
 }
@@ -339,4 +340,15 @@ func TestADialogsProblemGlidesIn(t *testing.T) {
 	if d.problem.Text != say || d.problemIn.Value() != 1 {
 		t.Fatalf("the dialog says %q, faded in to %v", d.problem.Text, d.problemIn.Value())
 	}
+}
+
+// allRows returns every part's rows, in order.
+func (f *Form) allRows() []*formRow {
+	var out []*formRow
+	for _, p := range f.parts {
+		for i := range p.rows {
+			out = append(out, &p.rows[i])
+		}
+	}
+	return out
 }

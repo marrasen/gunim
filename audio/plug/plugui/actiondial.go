@@ -47,8 +47,10 @@ type ActionDial struct {
 	ring *anim.Float
 	tip  widget.PartTip
 	// squash is how far it is pressed in; held says a press is on it, and size is how big it was laid out.
-	squash  *anim.Float
-	held    bool
+	squash *anim.Float
+	held   bool
+	// keys follows Space and Enter on it.
+	keys    widget.ActKey
 	clicker widget.Clicker
 	size    geom.Size
 	// grey is how far it has faded as Disabled turns on.
@@ -126,8 +128,8 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	th := f.Theme
 	ink, accent := widget.Ink.Get(th), widget.Accent.Get(th)
 	hover, glow := d.hover.Value(), d.glow.Value()
-	defer d.grey.faint(p, box)()
-	const r, text = float32(17), float32(10.5)
+	defer d.grey.faint(p, th, box)()
+	const r, text = float32(17), dialText
 	c := geom.Pt(box.W/2, 4+r)
 	if lit := max(hover, glow); lit > 0.01 {
 		p.ShadowRRect(geom.Rc(c.X-r+2, c.Y-r+2, 2*r-4, 2*r-4), r-2, paint.Solid(paint.Faded(accent, 0)),
@@ -154,8 +156,9 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	}
 	popCap()
 	capRing(p, c, r, d.grey.ring(d.ring.Value()), th)
-	name := audioui.Shaped(d.Title, text, false, false)
-	name.Paint(p, geom.Pt((box.W-name.Advance)/2, c.Y+r+4), paint.Faded(ink, 0.6+0.3*hover))
+	fit := fitName(d.Title, text, box.W)
+	name := fit.run(d.Title)
+	name.Paint(p, geom.Pt((box.W-name.Advance)/2, fit.top(name, c.Y+r+4)), paint.Faded(ink, 0.6+0.3*hover))
 	val := audioui.Shaped(d.Value, text, false, true)
 	col := paint.Faded(ink, 0.9)
 	switch {
@@ -167,7 +170,7 @@ func (d *ActionDial) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	// Cut short where the value is wider than the dial.
 	vx := max((box.W-val.Advance)/2, 0)
 	clip := p.Layer(paint.LayerOpts{Bounds: geom.Rc(-8, c.Y+r, box.W+16, box.H-c.Y-r), Opacity: 1, Clip: true})
-	val.Paint(p, geom.Pt(vx, c.Y+r+4+name.Height()), col)
+	val.Paint(p, geom.Pt(vx, c.Y+r+4+fit.height), col)
 	clip()
 }
 
@@ -179,6 +182,17 @@ func (d *ActionDial) Focusable() bool { return !d.Disabled }
 func (d *ActionDial) Handle(e input.Event, u *gunim.UI) bool {
 	d.tip.Handle(e, u, d, d.tipText())
 	d.grey.track(e)
+	if d.Disabled {
+		// Greyed with Space down, the press ends and acts on nothing.
+		dropKeys(&d.keys, d.squash, false, u)
+	} else {
+		if act, took := pressKeys(&d.keys, d.squash, d.held, e, u); took {
+			if act {
+				d.click(u)
+			}
+			return true
+		}
+	}
 	if followRing(d.ring, e, u) {
 		return true
 	}
@@ -214,11 +228,6 @@ func (d *ActionDial) Handle(e input.Event, u *gunim.UI) bool {
 		if d.clicker.Release(e, over(e.Pos, d.size)) {
 			d.click(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter {
-			return false
-		}
-		d.click(u)
 	default:
 		return false
 	}
@@ -230,11 +239,22 @@ func (d *ActionDial) tipText() string {
 	if d.Disabled && d.Why != "" {
 		return d.Why
 	}
+	if d.size.W > 0 && fitName(d.Title, dialText, d.size.W).cut != nil {
+		// The title drawn is cut short: the tooltip says it whole.
+		if d.Tooltip == "" {
+			return d.Title
+		}
+		return d.Title + ": " + d.Tooltip
+	}
 	return d.Tooltip
 }
 
+// dialText is the size of a dial's title and value, as a knob's name and value.
+const dialText = float32(10.5)
+
 // click clicks it, unless it is disabled.
 func (d *ActionDial) click(u *gunim.UI) {
+	dropKeys(&d.keys, d.squash, d.held, u)
 	if d.Disabled || d.OnClick == nil {
 		return
 	}

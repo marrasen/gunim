@@ -7,6 +7,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 )
 
 // Every setter that takes the UI also takes nil, as a view does when it builds a widget before mounting it: the
@@ -30,21 +31,38 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			g.SetSelectedRows([][2]int{{1, 3}}, 1, u)
 		},
 		"Drawer.SetOpen": func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
+		"Button.SetOpen": func() { NewButton("b").SetOpen(true, u) },
+		"IconButton.SetOpen": func() {
+			b := NewIconButton(icon.Ellipsis, "More")
+			b.SetOpen(true, u)
+			b.SetOpen(false, u)
+		},
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},
 		"BottomBar.SetItems":      func() { NewBottomBar(nil).SetItems([]BarItem{{Label: "a", Count: 3}}, u) },
 		"BottomBar.SetCursor":     func() { NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}).SetCursor(1, u) },
 		"BottomSheet.SetExpanded": func() { NewBottomSheet("s", newSpot(1, 1)).SetExpanded(true, u) },
+		"TintBar.SetTints":        func() { NewTintBar().SetTints(EvenTints(color.NRGBA{R: 1, A: 255}), u) },
+		"Section.SetOpen": func() {
+			s := NewSection("s", newSpot(1, 1), false)
+			s.SetOpen(true, u)
+			s.SetOpen(false, u)
+		},
 		"PullRefresh.SetRefreshing": func() {
 			r := NewPullRefresh(NewScroll(newSpot(1, 1)))
 			r.SetRefreshing(true, u)
 			r.SetRefreshing(false, u)
 		},
-		"TextField.SetText":      func() { NewTextField().SetText("t", u) },
-		"TextField.SetShown":     func() { f := NewTextField(); f.Secret = true; f.SetShown(true, u) },
-		"Histogram.SetCounts":    func() { NewHistogram().SetCounts([3][256]uint32{}, u) },
-		"Fold.SetOpen":           func() { NewFold(newSpot(1, 1), false).SetOpen(true, u) },
+		"TextField.SetText":   func() { NewTextField().SetText("t", u) },
+		"TextField.SetShown":  func() { f := NewTextField(); f.Secret = true; f.SetShown(true, u) },
+		"Histogram.SetCounts": func() { NewHistogram().SetCounts([3][256]uint32{}, u) },
+		"Fold.SetOpen":        func() { NewFold(newSpot(1, 1), false).SetOpen(true, u) },
+		"FormPart.SetOpen": func() {
+			p := NewForm().Part("p").Add("a", newSpot(1, 1))
+			p.SetOpen(false, u)
+			p.SetOpen(true, u)
+		},
 		"Image.SetSource":        func() { NewImage(nil).SetSource(nil, u) },
 		"NumberField.SetValue":   func() { NewNumberField(0, 10).SetValue(5, u) },
 		"ProgressBar.SetValue":   func() { NewProgressBar().SetValue(0.5, u) },
@@ -57,6 +75,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Table.SetKeys":          func() { NewTable(TableColumn{Title: "a"}).SetKeys([]Key{"a"}, u) },
 		"Table.SetCursor":        func() { tb := NewTable(TableColumn{Title: "a"}); tb.SetKeys([]Key{"a"}, u); tb.SetCursor("a", u) },
 		"Segmented.SetSelected":  func() { NewSegmented("a", "b").SetSelected(1, u) },
+		"Segmented.SetItems":     func() { NewSegmented("a", "b").SetItems(SegmentedLabels("c"), u) },
 		"NavList.SetSelected":    func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetSelected(1, u) },
 		"NavList.SetItems":       func() { NewNavList().SetItems([]NavItem{{Label: "a", Count: 2}}, u) },
 		"NavList.SetCursor":      func() { NewNavList(NavItem{Label: "a"}, NavItem{Label: "b"}).SetCursor(1, u) },
@@ -100,6 +119,14 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Stack.Pop":               func() { s := NewStack(newSpot(1, 1)); s.Push(newSpot(2, 2), u); s.Pop(u) },
 		"PinPad.SetWaiting":       func() { NewPinPad(4, "OK").SetWaiting(time.Second, u) },
 		"PinPad.Clear":            func() { NewPinPad(4, "OK").Clear(u) },
+		"SwatchRow.SetSelected": func() {
+			NewSwatchRow(Swatch{Name: "a"}, Swatch{Name: "b"}).SetSelected(1, u)
+		},
+		"SwatchRow.SetItems":        func() { NewSwatchRow().SetItems([]Swatch{{Name: "a"}}, u) },
+		"ProgressDialog.SetStatus":  func() { NewProgressDialog("p").SetStatus("s", u) },
+		"ProgressDialog.SetCount":   func() { NewProgressDialog("p").SetCount("1 of 2", u) },
+		"ProgressDialog.SetValue":   func() { p := NewProgressDialog("p"); p.SetValue(0.5, u); p.SetValue(0.7, u); p.SetValue(-1, u) },
+		"ProgressDialog.SetProblem": func() { p := NewProgressDialog("p"); p.SetProblem("x", "y", u); p.SetProblem("", "", u) },
 	}
 	for name, set := range sets {
 		t.Run(name, func(t *testing.T) {

@@ -137,7 +137,10 @@ func (r *reading) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.KeyPress:
 		if e.Key == input.KeyEscape || e.Key == input.KeySpace && e.Mods == 0 {
-			r.close(u)
+			// Held down, the key closes it once.
+			if !e.Repeat {
+				r.close(u)
+			}
 			return true
 		}
 		return false

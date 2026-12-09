@@ -168,12 +168,12 @@ func (a *AddressBar) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids 
 	if t < 0.999 {
 		func() {
 			defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1 - t})()
-			kids.At(0).Paint(p)
+			kids.Of(a.themed).Paint(p)
 		}()
 	}
 	if t > 0.001 {
 		defer p.Layer(paint.LayerOpts{Bounds: r.Inset(geom.Uniform(-4)), Opacity: t})()
-		kids.At(1).Paint(p)
+		kids.Of(a.field).Paint(p)
 	}
 }
 
@@ -301,7 +301,7 @@ func (c *crumbBar) Layout(cs gunim.Constraints, _ gunim.Frame, kids gunim.Childr
 	c.size = size
 	// The lead takes up to a third of the bar, and the places start past it.
 	c.from = 0
-	if lead := kids.At(0); c.lead.Label == "" {
+	if lead := kids.Of(c.lead); c.lead.Label == "" {
 		lead.Layout(gunim.Tight(geom.Size{}))
 		lead.Place(geom.Point{})
 	} else {
@@ -351,7 +351,7 @@ func (c *crumbBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	radius := FieldRadius.Get(th)
 	p.RRect(r, radius, paint.Solid(FieldFill.Get(th)))
 	if c.lead.Label != "" {
-		kids.At(0).Paint(p)
+		kids.Of(c.lead).Paint(p)
 		x := c.from - leadGap/2
 		p.RRect(geom.Rc(x, box.H/4, 1, box.H/2), 0, paint.Solid(FieldBorder.Get(th)))
 	}

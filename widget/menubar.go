@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"time"
 
@@ -22,7 +23,28 @@ var (
 	// MenubarHot lights the title under the pointer, and the title of
 	// the menu that is open.
 	MenubarHot = theme.Color("menubar.hot", color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x16})
+	// MenubarInk draws the menus' titles at rest, and MenubarHotInk the title lit or open, each title brightening as
+	// the light comes over it. Unset, MenubarInk is [Ink] faded towards MenubarFill by 30%, or less where that would
+	// leave it under 4.5:1 against the bar, and MenubarHotInk is Ink.
+	MenubarInk    = theme.Foreground("menubar.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xb3})
+	MenubarHotInk = theme.Foreground("menubar.hot.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// MenubarPadding is the room each side of a title, inside its light; MenubarInset is the room before the first
+	// title; MenubarHotRadius rounds the light.
+	MenubarPadding   = theme.Length("menubar.padding", 10)
+	MenubarInset     = theme.Length("menubar.inset", 4)
+	MenubarHotRadius = theme.Length("menubar.hot.radius", 6)
+	// MenubarRule is the line under the bar, [DividerWidth] wide, inside its bottom edge. Unset, it is [DividerInk];
+	// clear draws none.
+	MenubarRule = theme.Color("menubar.rule", color.NRGBA{R: 0x3a, G: 0x40, B: 0x50, A: 0xff})
 )
+
+// menubarLightInset is how far the light behind a title stays in from the bar's top and bottom.
+const menubarLightInset = 3
+
+// menubarInk is the titles' ink at rest, made from the theme's own where it leaves MenubarInk unset.
+func menubarInk(th *theme.Live) color.NRGBA {
+	return quietInk(Ink.Get(th), MenubarFill.Get(th), 0.3, 4.5)
+}
 
 // BarMenu is one menu of a [Menubar]: its title, and its items. The
 // title and the items' labels may mark their access keys with a & before
@@ -77,6 +99,9 @@ type Menubar struct {
 	Subtitle string
 	// Compact keeps the menus behind one button.
 	Compact bool
+	// NoRule leaves out the rule under the bar ([MenubarRule]), for a bar inside another's row, such as a menu
+	// button in a toolbar, or a title in a title bar of the application's own, which draws its own rule.
+	NoRule bool
 	// OnPick runs on the UI goroutine with the menu and the item picked,
 	// once the menu has closed. It may act in the window through u; a
 	// non-nil result is sent to the application as the bar's intent.
@@ -125,7 +150,7 @@ type Menubar struct {
 	titles   []shapedText
 	titleRun shapedText
 	subRun   shapedText
-	subEll   shapedText
+	subEll   fitText
 	// spans holds each title's left and right edges, and height the
 	// bar's height, from the last layout.
 	spans    [][2]float32
@@ -653,8 +678,13 @@ func (b *Menubar) armedKey(k input.KeyPress, u *gunim.UI) bool {
 	case input.KeyRight:
 		b.lit = (b.lit + 1) % n
 		b.aim(b.lit, u)
-	case input.KeyDown, input.KeyUp, input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+	case input.KeyDown, input.KeyUp:
 		b.openKeyed(b.lit, u)
+	case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+		// Held down, the key opens the menu once.
+		if !k.Repeat {
+			b.openKeyed(b.lit, u)
+		}
 	case input.KeyEscape, input.KeyF10:
 		b.Close(u)
 	case input.KeyTab:
@@ -816,8 +846,8 @@ func (b *Menubar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 		b.titles = make([]shapedText, len(b.Menus))
 	}
 	b.spans = b.spans[:0]
-	pad := MenuRowPadding.Get(th)
-	x := float32(4)
+	pad := MenubarPadding.Get(th)
+	x := MenubarInset.Get(th)
 	if b.Compact {
 		// One square button, the whole bar high.
 		h := MenubarHeight.Get(th)
@@ -828,7 +858,8 @@ func (b *Menubar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 	}
 	for i, m := range b.Menus {
 		shown, _, _ := accessKey(m.Title)
-		w := b.titles[i].shape(faceIn(Font, th), shown, TextSize.Get(th)).Advance + 2*pad
+		// Whole pixels wide, so every gap between titles is the same.
+		w := float32(math.Ceil(float64(b.titles[i].shape(faceIn(Font, th), shown, TextSize.Get(th)).Advance + 2*pad)))
 		b.spans = append(b.spans, [2]float32{x, x + w})
 		x += w
 	}
@@ -841,21 +872,31 @@ func (b *Menubar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 func (b *Menubar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(MenubarFill.Get(th)))
-	if t := min(max(b.lightOn.Value(), 0), 1); t > 0.01 {
+	on := min(max(b.lightOn.Value(), 0), 1)
+	if on > 0.01 {
 		c := MenubarHot.Get(th)
-		c.A = uint8(float32(c.A) * t)
-		p.RRect(geom.Rc(b.lightX.Value(), 3, b.lightW.Value(), box.H-6), 5, paint.Solid(c))
+		c.A = uint8(float32(c.A) * on)
+		p.RRect(geom.Rc(b.lightX.Value(), menubarLightInset, b.lightW.Value(), box.H-2*menubarLightInset),
+			MenubarHotRadius.Get(th), paint.Solid(c))
 	}
-	pad := MenuRowPadding.Get(th)
-	ink := Ink.Get(th)
+	if !b.NoRule {
+		defer paintRule(p, th, box, colorOr(MenubarRule, DividerInk, th))
+	}
+	pad := MenubarPadding.Get(th)
+	rest, hot := fieldColor(MenubarInk, th, menubarInk), inkOr(MenubarHotInk, th)
 	if b.Compact {
-		b.paintCompact(p, f, box)
+		b.paintCompact(p, f, box, anim.Mix(anim.ColorCodec, rest, hot, on))
 		return
 	}
 	cues := b.byKeys || b.altDown
 	for i, s := range b.spans {
 		run := b.titles[i].run
 		at := geom.Pt(s[0]+pad, (box.H-run.Height())/2)
+		// A title brightens as much as the light covers it, so its ink glides with the light.
+		ink := rest
+		if on > 0.01 {
+			ink = anim.Mix(anim.ColorCodec, rest, hot, on*covered(s[0], s[1]-s[0], b.lightX.Value(), b.lightW.Value()))
+		}
 		run.Paint(p, at, ink)
 		if cues {
 			_, _, k := accessKey(b.Menus[i].Title)
@@ -869,24 +910,21 @@ func (b *Menubar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 		if n := len(b.spans); n > 0 {
 			end = b.spans[n-1][1] + 2*pad
 		}
-		run := b.titleRun.shape(faceIn(Font, th), b.Title, TextSize.Get(th))
+		run := b.titleRun.shape(titleFace(th), b.Title, titleSize(th))
 		x := (box.W - run.Advance) / 2
 		if x < end {
 			x = end + (box.W-end-run.Advance)/2
 		}
 		if x >= end {
-			faintInk := ink
-			faintInk.A = uint8(float32(faintInk.A) * 0.6)
-			run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), faintInk)
+			run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), fieldColor(TitleBarTitleInk, th, titleInk))
 		}
 	}
 }
 
-// paintCompact draws a compact bar: its button, then the title and the
-// subtitle, fainter, where there is room.
-func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size) {
+// paintCompact draws a compact bar: its button in ink, then the title and the subtitle, fainter, where there is
+// room.
+func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size, ink color.NRGBA) {
 	th := f.Theme
-	ink := Ink.Get(th)
 	s := b.span(0)
 	const side = 16
 	c := geom.Pt((s[0]+s[1])/2, box.H/2)
@@ -894,14 +932,14 @@ func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	if !f.Chromeless() {
 		return
 	}
-	pad := MenuRowPadding.Get(th)
+	pad := MenubarPadding.Get(th)
 	x := s[1] + pad
 	room := box.W - x - pad
-	size := TextSize.Get(th)
+	size, face := titleSize(th), titleFace(th)
 	if b.Title != "" && room > 0 {
-		run := b.titleRun.shape(faceIn(Font, th), b.Title, size)
+		run := b.titleRun.shape(face, b.Title, size)
 		if run.Advance <= room {
-			run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
+			run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), fieldColor(TitleBarTitleInk, th, titleInk))
 			x += run.Advance + pad
 			room -= run.Advance + pad
 		} else {
@@ -909,11 +947,11 @@ func (b *Menubar) paintCompact(p *paint.Painter, f gunim.Frame, box geom.Size) {
 		}
 	}
 	if b.Subtitle != "" && room > 0 {
-		faint := ink
-		faint.A = uint8(float32(faint.A) * 0.6)
-		run := b.subRun.shape(faceIn(Font, th), b.Subtitle, size)
+		// Fainter than the title, and still readable.
+		faint := quietInk(Ink.Get(th), MenubarFill.Get(th), 0.5, 4.5)
+		run := b.subRun.shape(face, b.Subtitle, size)
 		if run.Advance > room {
-			run = cutRunWith(run, b.subEll.shape(faceIn(Font, th), "…", size), room)
+			run = b.subEll.fit(&b.subRun, room)
 		}
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), faint)
 	}

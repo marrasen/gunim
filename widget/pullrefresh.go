@@ -23,10 +23,12 @@ var (
 	PullReach = theme.Length("pull.reach", 88)
 	PullRest  = theme.Length("pull.rest", 64)
 	// PullRefresh names a screen reader's action that refreshes, PullRefreshing is what it hears as a refresh
-	// starts, PullDone as it ends, and PullTimedOut as one ends unanswered.
+	// starts, PullDone as it ends, PullFailed as it fails with no reason given, and PullTimedOut as one ends
+	// unanswered.
 	PullRefreshWords = theme.Choice("pull.refresh", "Refresh")
 	PullRefreshing   = theme.Choice("pull.refreshing", "Refreshing")
 	PullDone         = theme.Choice("pull.done", "Refreshed")
+	PullFailed       = theme.Choice("pull.failed", "Refresh failed")
 	PullTimedOut     = theme.Choice("pull.timedout", "The refresh took too long")
 )
 
@@ -119,7 +121,7 @@ func (r *PullRefresh) SetRefreshing(on bool, u *gunim.UI) {
 func (r *PullRefresh) Done(n int, u *gunim.UI) { r.end(n, false, "", u) }
 
 // Fail ends refresh n as failed: the disc shows a warning for a moment and then slides away, and a screen reader
-// hears why. An answer to a refresh that has ended does nothing.
+// hears why, or [PullFailed] where why is empty. An answer to a refresh that has ended does nothing.
 func (r *PullRefresh) Fail(n int, why string, u *gunim.UI) { r.end(n, true, why, u) }
 
 // begin starts a refresh, the program's own or the user's, which runs OnRefresh.
@@ -173,9 +175,10 @@ func (r *PullRefresh) end(n int, failed bool, why string, u *gunim.UI) {
 		return
 	}
 	r.failed = true
-	if why != "" {
-		u.Announce(why)
+	if why == "" {
+		why = PullFailed.Get(th)
 	}
+	u.Announce(why)
 	r.stopFailShow = u.After(pullFailShows, func(u *gunim.UI) {
 		r.stopFailShow = nil
 		r.failed = false
@@ -444,10 +447,14 @@ func (r *PullRefresh) paintDisc(p *paint.Painter, th *theme.Live, box geom.Size,
 	p.Ribbon(r.pts)
 }
 
-// Access implements [gunim.Accessible]: a group named by Label, which says when it is refreshing, with a Refresh
-// action.
+// Access implements [gunim.Accessible]: a group named by Label, busy while it refreshes and saying so, with a Refresh
+// action. A screen reader hears a refresh start and end once, in the words it announces then, and never the engine's
+// "busy" or "done".
 func (r *PullRefresh) Access() access.Info {
-	info := access.Info{Role: access.RoleGroup, Name: r.Label}
+	info := access.Info{Role: access.RoleGroup, Name: r.Label, TellsBusy: true}
+	if r.current > 0 {
+		info.State |= access.StateBusy
+	}
 	if r.th == nil {
 		return info
 	}

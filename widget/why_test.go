@@ -29,7 +29,7 @@ func shownTip(c *Control) string {
 	if c.tip.card == nil {
 		return ""
 	}
-	return c.tip.card.text
+	return c.tip.card.words
 }
 
 // A disabled control with a reason shows the reason alone as its tooltip; with none it shows its tooltip; an
@@ -183,12 +183,18 @@ func TestATooltipFollowsAReasonAsItChanges(t *testing.T) {
 	}
 }
 
-// listen sets every On… callback of n to one that counts its calls and sends an intent, so a test sees any act.
-func listen(n gunim.Node, calls *int) {
-	v := reflect.ValueOf(n).Elem()
+// listen sets every On… callback of n to one that counts its calls and sends an intent, so a test sees any act. It
+// reaches the callbacks of the structs n embeds too, as a Checkbox's OnChange.
+func listen(n gunim.Node, calls *int) { listenIn(reflect.ValueOf(n).Elem(), calls) }
+
+func listenIn(v reflect.Value, calls *int) {
 	intent := reflect.TypeFor[gunim.Intent]()
 	for i := range v.NumField() {
 		f, sf := v.Field(i), v.Type().Field(i)
+		if sf.Anonymous && f.Kind() == reflect.Struct {
+			listenIn(f, calls)
+			continue
+		}
 		if f.Kind() != reflect.Func || !sf.IsExported() || len(sf.Name) < 3 || sf.Name[:2] != "On" {
 			continue
 		}

@@ -2352,6 +2352,9 @@ type windowStats struct {
 // that call.
 // Use it and let it go.
 type UI struct {
+	// accessKids holds, while the access tree is gathered, the children of each [AccessOrderer] on the way down, in
+	// its order.
+	accessKids []*state
 	// injectHeld is the popup an injected press landed in, which takes
 	// the pointer's injected events until the button comes up; see
 	// Window.inject.
@@ -2513,6 +2516,9 @@ type UI struct {
 	// revealing are the nodes Reveal named, to bring into view once a
 	// frame has laid them out and drawn them.
 	revealing []*state
+	// following are nodes revealed in the last few frames, kept in view
+	// while they grow; see followGrowing.
+	following []follow
 	painter   paint.Painter
 	animating bool
 	invalid   bool
@@ -2549,6 +2555,9 @@ type UI struct {
 	// unsnapped counts the nodes drawn where layout put them, off the
 	// pixels, as they moved; see UI.snapPlace.
 	unsnapped int
+	// overhang is the most any [Overhanger] painted in the window has reached past its box, on any side: how far
+	// past a node's box hit testing looks for one.
+	overhang float32
 	// measuring counts the [Child.Measure] calls under way.
 	measuring int
 	// themeMoved is the frame in which the window's theme last moved.
@@ -2638,6 +2647,12 @@ type UI struct {
 	// last time it was published.
 	aids  uint64
 	byAID map[*state]map[uint64]*state
+	// aFocus is the node the tree being gathered says has the focus; see accessFocus.
+	aFocus *state
+	// busy holds the IDs of the busy nodes of each tree as last published, keyed by the tree's root, and busyNow is
+	// room to gather the next; see busyNews.
+	busy    map[*state][]uint64
+	busyNow []uint64
 	// focusMoved is set when focus moves, until the tree has told
 	// assistive technology.
 	focusMoved bool
@@ -3452,11 +3467,12 @@ func (u *UI) HasFocus(n Node) bool {
 // Focus moves keyboard focus to n, sending [input.FocusLost] and
 // [input.FocusGained] to the nodes concerned. Pass nil to drop focus.
 //
-// A node that is leaving takes no input, so focusing one does nothing.
-// Focus reports whether n took focus: false for a node leaving, or out
-// of the tree, which leaves focus where it was, and in an offscreen
-// window counts as a [Stray]. It is false too for a node a [Modal] keeps
-// out, which takes the focus once the modal leaves, unless the user asked.
+// A node that is leaving takes no input, so focusing one does nothing, and
+// neither does focusing one in a [Closer] closing. Focus reports whether n
+// took focus: false for a node leaving or closing, or out of the tree,
+// which leaves focus where it was, and in an offscreen window counts as a
+// [Stray]. It is false too for a node a [Modal] keeps out, which takes the
+// focus once the modal leaves, unless the user asked.
 func (u *UI) Focus(n Node) bool {
 	var next *state
 	if n != nil {
@@ -3465,7 +3481,7 @@ func (u *UI) Focus(n Node) bool {
 			u.stray("Focus", n)
 			return false
 		}
-		if next.leaving() {
+		if next.leaving() || next.closing() != nil {
 			return false
 		}
 		// A modal keeps the keyboard. One in a scope takes it for what is
@@ -3561,6 +3577,14 @@ func (u *UI) ring() {
 // click: for a widget that moves the keyboard somewhere the user has to
 // see, such as a dialog that opens on Cancel.
 func (u *UI) ShowFocusRing() { u.showRings(true) }
+
+// HideFocusRing hides the focus rings, as a click does, until the next
+// Tab: for a widget that showed them with [UI.ShowFocusRing] and is done
+// with them.
+func (u *UI) HideFocusRing() { u.showRings(false) }
+
+// FocusRingShown reports whether the focus rings show, as from Tab.
+func (u *UI) FocusRingShown() bool { return u.keyboardCue }
 
 // showRings says whether the focus rings show: on from Tab, and off from a click.
 func (u *UI) showRings(keyboard bool) {
@@ -3781,6 +3805,8 @@ func (u *UI) frame(now, present time.Time, delta time.Duration) {
 		// Offer a resting drag again, as what lies under it may have changed
 		u.dragHover(u.dragOverAt, u.dragOverData)
 	}
+	// The keyboard leaves what has started to close since the last frame, before this one paints it.
+	u.leaveClosing()
 	u.seq++
 	f := Frame{Now: now, Present: present, Delta: delta, Scale: u.w.dw.Scale(), Theme: u.theme, seq: u.seq, u: u}
 	if sa, ok := u.w.dw.(driver.SafeAreaer); ok {
@@ -4249,6 +4275,7 @@ func (u *UI) reap(s *state) {
 	for _, k := range s.kids {
 		if k.presence == Exiting && k.settled {
 			u.forget(k)
+			s.lost = u.seq
 			continue
 		}
 		u.reap(k)

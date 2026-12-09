@@ -12,6 +12,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -49,8 +50,10 @@ type View struct {
 
 	// laidFor is what paras and marks were laid out for.
 	laidFor struct {
-		width, size float32
-		parsed      struct {
+		// scale is the device's pixels to a logical pixel, and pad inline code's padding.
+		width, size, scale float32
+		pad                geom.Insets
+		parsed             struct {
 			src    string
 			breaks bool
 		}
@@ -168,15 +171,17 @@ func (v *View) parse() {
 }
 
 // lay lays the document out w wide, unless it already is.
-func (v *View) lay(th *theme.Live, w float32) {
+func (v *View) lay(f gunim.Frame, w float32) {
 	v.parse()
-	size := widget.TextSize.Get(th)
-	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.size == size && v.laidFor.parsed == v.parsed && v.paras != nil {
+	th := f.Theme
+	size, pad := widget.TextSize.Get(th), widget.InlineCodePadding.Get(th)
+	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.size == size && v.laidFor.scale == f.Scale &&
+		v.laidFor.pad == pad && v.laidFor.parsed == v.parsed && v.paras != nil {
 		return
 	}
-	v.laidFor.width, v.laidFor.size, v.laidFor.parsed = w, size, v.parsed
+	v.laidFor.width, v.laidFor.size, v.laidFor.scale, v.laidFor.pad, v.laidFor.parsed = w, size, f.Scale, pad, v.parsed
 	v.paras, v.marks, v.plain, v.codes = v.paras[:0], v.marks[:0], v.plain[:0], 0
-	l := layout{v: v, th: th, size: size}
+	l := layout{v: v, th: th, size: size, style: f.TextStyle(size)}
 	h := l.blocks(v.blocks, 0, 0, w)
 	v.size = geom.Sz(w, h)
 	v.scrolls = v.scrolls[:min(len(v.scrolls), v.codes)]
@@ -236,6 +241,8 @@ type layout struct {
 	v    *View
 	th   *theme.Live
 	size float32
+	// style is the style the paragraphs are set in, at the frame's scale.
+	style text.Style
 }
 
 // gap is the room between blocks.
@@ -264,7 +271,7 @@ func (l layout) block(b block, x, y, w float32) float32 {
 		return l.para(b.spans, x, y, w, l.size*scale, bold, '\n')
 	case code:
 		pad := l.size * 0.6
-		end := l.para([]span{{text: b.text, style: mono}}, x+pad, y+pad, 0, l.size, 0, '\n')
+		end := l.para([]span{{text: b.text, style: mono | fenced}}, x+pad, y+pad, 0, l.size, 0, '\n')
 		box := geom.Rc(x, y, w, end-y+pad)
 		lp := &l.v.paras[len(l.v.paras)-1]
 		lp.code, lp.scroll, lp.clip = true, l.v.codes, box.Inset(geom.Insets{Left: pad / 2, Right: pad / 2})
@@ -333,7 +340,7 @@ func (l layout) table(b block, x, y, w float32) float32 {
 	for r, row := range b.rows {
 		for c, cell := range row {
 			_, ts := l.spans(cell, l.size, header(r))
-			widths[c] = max(widths[c], text.LayoutSpans(ts, text.Style{}, 0).Size.W+2*pad)
+			widths[c] = max(widths[c], text.LayoutSpans(ts, l.style, 0).Size.W+2*pad)
 		}
 	}
 	widths = fitColumns(widths, w, 4*pad)
@@ -431,11 +438,14 @@ func (l layout) spans(spans []span, size float32, extra style) ([]span, []text.S
 	for i, s := range spans {
 		s.style |= extra
 		laid[i] = s
-		sz := size
+		ts[i] = text.Span{Text: s.text, Face: faceFor(s.style).Get(l.th), Size: size}
 		if s.style&mono != 0 {
-			sz = size * 0.92
+			ts[i].Size = size * widget.InlineCodeScale.Get(l.th)
 		}
-		ts[i] = text.Span{Text: s.text, Face: faceFor(s.style).Get(l.th), Size: sz}
+		if s.style&(mono|fenced) == mono {
+			// Inline code sits on a chip, kept on one line.
+			ts[i].Pad, ts[i].NoWrap = widget.InlineCodePadding.Get(l.th), true
+		}
 	}
 	return laid, ts
 }
@@ -444,7 +454,7 @@ func (l layout) spans(spans []span, size float32, extra style) ([]span, []text.S
 // top of each span's own. In the view's text, sep comes before it: a line break, or a tab between table cells.
 func (l layout) para(spans []span, x, y, w, size float32, extra style, sep rune) float32 {
 	laid, ts := l.spans(spans, size, extra)
-	p := text.LayoutSpans(ts, text.Style{}, w)
+	p := text.LayoutSpans(ts, l.style, w)
 	v := l.v
 	base := len(v.plain)
 	if len(v.paras) > 0 {
@@ -478,14 +488,14 @@ func faceFor(st style) theme.Token[*text.Face] {
 
 // Layout implements [gunim.Node].
 func (v *View) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	v.lay(f.Theme, c.Max.W)
+	v.lay(f, c.Max.W)
 	return c.Constrain(v.size)
 }
 
 // Paint implements [gunim.Node].
 func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
-	v.lay(th, box.W)
+	v.lay(f, box.W)
 	if v.Group != nil {
 		v.Group.drawn(v, f.Number(), p.Transform().Apply(geom.Point{}))
 	}
@@ -513,7 +523,7 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 		}
 	}
 	start, end := v.Selection()
-	sel := paint.Solid(widget.Selection.Get(th))
+	sel := widget.Selection.Get(th)
 	from, to := v.parasIn(shown.Min.Y, shown.Max.Y)
 	for i := from; i < to; i++ {
 		lp := v.paras[i]
@@ -526,7 +536,9 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 				lp.at.X -= v.shift(lp)
 			}
 			if start != end && end >= lp.base && start <= lp.base+lp.n {
-				lp.p.Select(start-lp.base, end-lp.base, func(r geom.Rect) { p.RRect(r.Add(lp.at), 3, sel) })
+				shape := widget.NewSelectionShape(p, th, sel)
+				lp.p.Select(start-lp.base, end-lp.base, func(r geom.Rect) { shape.Line(r.Add(lp.at)) })
+				shape.Done()
 			}
 			for _, l := range linesIn(lp, shown.Min.Y, shown.Max.Y) {
 				if !lp.code {
@@ -565,8 +577,8 @@ func (v *View) paintCodeFills(p *paint.Painter, th *theme.Live, lp laidPara, pie
 		}
 		if lp.spans[pc.Span].style&mono != 0 {
 			last := pieces[j-1]
-			x0, x1 := pc.At.X+lp.at.X, last.At.X+last.Run.Advance+lp.at.X
-			p.RRect(geom.Rc(x0-2, pc.At.Y+lp.at.Y, x1-x0+4, pc.Run.Height()), 3, paint.Solid(widget.CodeFill.Get(th)))
+			x0, x1 := pc.At.X-pc.Lead+lp.at.X, last.At.X+last.Run.Advance+last.Trail+lp.at.X
+			widget.CodeChip(p, th, geom.Rc(x0, pc.At.Y+lp.at.Y, x1-x0, pc.Run.Height()))
 		}
 		i = j
 	}
@@ -578,15 +590,16 @@ func (v *View) paintPiece(p *paint.Painter, th *theme.Live, lp laidPara, i int, 
 	at := pc.At.Add(lp.at)
 	box := geom.Rc(at.X, at.Y, pc.Run.Advance, pc.Run.Height())
 	c := ink
+	hot := s.url != "" && v.hover == [2]int{i, pc.Span}
 	if s.url != "" {
-		c = widget.LinkInk.Get(th)
+		c = widget.LinkColor(th, false, anim.OnOff(hot), 0)
 	}
 	pc.Run.Paint(p, at, c)
 	if s.style&strike != 0 {
 		p.RRect(geom.Rc(box.Min.X, at.Y+pc.Run.Ascent*0.62, box.Size().W, 1), 0, paint.Solid(c))
 	}
-	if s.url != "" && v.hover == [2]int{i, pc.Span} {
-		p.RRect(geom.Rc(box.Min.X, at.Y+pc.Run.Ascent+1.5, box.Size().W, 1), 0, paint.Solid(c))
+	if hot {
+		widget.LinkUnderline(p, th, box.Min.X, at.Y+pc.Run.Ascent, box.Size().W, c, widget.LinkUnderlineAlpha.Get(th))
 	}
 }
 

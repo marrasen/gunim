@@ -339,10 +339,6 @@ func (v *full) Children() []gunim.Node {
 	return append(kids, v.tuner.Button, v.tuner.Card)
 }
 
-// firstKnob is where the knobs start among the view's children; the
-// tuner's button and card follow them.
-const firstKnob = 8
-
 // barH is how tall the things on the bar along the top are, barInset
 // how far in from the view's edges the bar stands, and barPadX and
 // barPadY the room on it round them; gap is the room between parts, and
@@ -372,19 +368,19 @@ func (v *full) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	v.g.under = v.barAt
 	o := v.barAt.Min.Add(geom.Pt(barPadX, barPadY))
 	right := v.barAt.Max.X - barPadX
-	sw := kids.At(4).Layout(gunim.Constraints{Max: geom.Sz(220, 32)})
-	kids.At(4).Place(o.Add(geom.Pt(0, (barH-sw.H)/2)))
+	sw := kids.Of(v.views).Layout(gunim.Constraints{Max: geom.Sz(220, 32)})
+	kids.Of(v.views).Place(o.Add(geom.Pt(0, (barH-sw.H)/2)))
 	// The knee's knob, the first, only for a target with a knee: else it
 	// takes no room, out of the view.
 	from := 0
 	if !v.to().Kneed {
 		from = 1
-		kids.At(firstKnob).Layout(gunim.Tight(geom.Size{}))
-		kids.At(firstKnob).Place(geom.Pt(-1e4, -1e4))
+		kids.Of(v.knobs[0]).Layout(gunim.Tight(geom.Size{}))
+		kids.Of(v.knobs[0]).Place(geom.Pt(-1e4, -1e4))
 	}
 	knobsW := float32(len(v.knobs)-from) * plugui.CompactW
 	for i := from; i < len(v.knobs); i++ {
-		k := kids.At(firstKnob + i)
+		k := kids.Of(v.knobs[i])
 		k.Layout(gunim.Tight(geom.Sz(plugui.CompactW, plugui.CompactH)))
 		k.Place(geom.Pt(right-knobsW+float32(i-from)*plugui.CompactW, o.Y))
 	}
@@ -392,11 +388,11 @@ func (v *full) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	stopIn := min(max(v.stopIn.Value(), 0), 1)
 	stopW := (32 + 6) * stopIn
 	if stopIn < 0.01 && v.stopIn.Target() == 0 {
-		kids.At(6).Layout(gunim.Tight(geom.Size{}))
+		kids.Of(v.stop).Layout(gunim.Tight(geom.Size{}))
 	} else {
-		kids.At(6).Layout(gunim.Tight(geom.Sz(32, 32)))
+		kids.Of(v.stop).Layout(gunim.Tight(geom.Sz(32, 32)))
 	}
-	kids.At(6).Place(geom.Pt(x-32, o.Y+(barH-32)/2))
+	kids.Of(v.stop).Place(geom.Pt(x-32, o.Y+(barH-32)/2))
 	// The match button, and the menu of targets after it, in the room
 	// between the switch, with the tuner's button after it, and the
 	// knobs: its words shorter where the room is short, and none of it
@@ -404,24 +400,24 @@ func (v *full) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	room := x - stopW - targetW - 4 - (o.X + sw.W + gap + 32 + gap)
 	if v.rest() {
 		v.match.Label = matchWords(v.to())
-		full := kids.At(5).Layout(gunim.Constraints{Max: geom.Sz(400, 32)})
+		full := kids.Of(v.match).Layout(gunim.Constraints{Max: geom.Sz(400, 32)})
 		v.narrow = full.W > room
 		if v.narrow {
 			v.match.Label = matchShort(v.to())
 		}
 	}
-	mw := kids.At(5).Layout(gunim.Constraints{Max: geom.Sz(400, 32)})
+	mw := kids.Of(v.match).Layout(gunim.Constraints{Max: geom.Sz(400, 32)})
 	tAt := geom.Pt(x-stopW-targetW, o.Y+(barH-32)/2)
 	v.matchAt = geom.Rc(tAt.X-4-mw.W, o.Y+(barH-mw.H)/2, mw.W, mw.H)
-	kids.At(5).Place(v.matchAt.Min)
-	kids.At(7).Layout(gunim.Tight(geom.Sz(targetW, 32)))
-	kids.At(7).Place(tAt)
+	kids.Of(v.match).Place(v.matchAt.Min)
+	kids.Of(v.target).Layout(gunim.Tight(geom.Sz(targetW, 32)))
+	kids.Of(v.target).Place(tAt)
 	if mw.W > room {
 		// No room: out of the view, where it is not drawn and the pointer
 		// does not reach it.
 		v.matchAt = geom.Rect{}
-		kids.At(5).Place(geom.Pt(-1e4, -1e4))
-		kids.At(7).Place(geom.Pt(-1e4, -1e4))
+		kids.Of(v.match).Place(geom.Pt(-1e4, -1e4))
+		kids.Of(v.target).Place(geom.Pt(-1e4, -1e4))
 	}
 	// The graph fills the view, under the bar too, the band picked's row
 	// over it, on glass, centred near its foot; the list comes over it,
@@ -430,37 +426,36 @@ func (v *full) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 	listed := min(max(v.listed.Value(), 0), 1)
 	rowH := float32(plugui.KnobH)
 	v.g.behind = listed
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
+	kids.Of(v.panel).Layout(gunim.Tight(size))
+	kids.Of(v.panel).Place(geom.Point{})
 	rowW := min(size.W-2*rowInset, v.row.shownWidth())
 	if listed > 0.99 && v.listed.Target() == 1 {
-		kids.At(1).Layout(gunim.Tight(geom.Size{}))
+		kids.Of(v.row).Layout(gunim.Tight(geom.Size{}))
 	} else {
-		kids.At(1).Layout(gunim.Tight(geom.Sz(rowW, rowH)))
+		kids.Of(v.row).Layout(gunim.Tight(geom.Sz(rowW, rowH)))
 	}
 	v.rowAt = geom.Rc((size.W-rowW)/2, max(size.H-rowH-rowFoot, 0), rowW, rowH)
-	kids.At(1).Place(v.rowAt.Min)
+	kids.Of(v.row).Place(v.rowAt.Min)
 	top := v.barAt.Max.Y + gap
 	if listed < 0.01 && v.listed.Target() == 0 {
-		kids.At(2).Layout(gunim.Tight(geom.Size{}))
+		kids.Of(v.scroll).Layout(gunim.Tight(geom.Size{}))
 	} else {
-		kids.At(2).Layout(gunim.Tight(geom.Sz(size.W, max(size.H-top, 0))))
+		kids.Of(v.scroll).Layout(gunim.Tight(geom.Sz(size.W, max(size.H-top, 0))))
 	}
-	kids.At(2).Place(geom.Pt(0, top))
+	kids.Of(v.scroll).Place(geom.Pt(0, top))
 	// The tuner's button, after the switch, as the list shows; its card
 	// under the bar, as it opens.
 	tuneShown := !(listed < 0.01 && v.listed.Target() == 0)
-	tb, tc := v.tunerAt()
 	if tuneShown {
-		kids.At(tb).Layout(gunim.Tight(geom.Sz(32, 32)))
+		kids.Of(v.tuner.Button).Layout(gunim.Tight(geom.Sz(32, 32)))
 	} else {
-		kids.At(tb).Layout(gunim.Tight(geom.Size{}))
+		kids.Of(v.tuner.Button).Layout(gunim.Tight(geom.Size{}))
 	}
-	kids.At(tb).Place(o.Add(geom.Pt(sw.W+gap, (barH-32)/2)))
-	kids.At(tc).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
-	kids.At(tc).Place(geom.Pt(o.X+sw.W+gap, v.barAt.Max.Y+4))
-	kids.At(3).Layout(gunim.Tight(v.barAt.Size()))
-	kids.At(3).Place(v.barAt.Min)
+	kids.Of(v.tuner.Button).Place(o.Add(geom.Pt(sw.W+gap, (barH-32)/2)))
+	kids.Of(v.tuner.Card).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
+	kids.Of(v.tuner.Card).Place(geom.Pt(o.X+sw.W+gap, v.barAt.Max.Y+4))
+	kids.Of(v.bar).Layout(gunim.Tight(v.barAt.Size()))
+	kids.Of(v.bar).Place(v.barAt.Min)
 	return c.Max
 }
 
@@ -473,7 +468,7 @@ func (v *full) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 	box := v.size
 	th := f.Theme
 	listed := min(max(v.listed.Value(), 0), 1)
-	fade := func(i int, alpha float32, dy float32) {
+	fade := func(n gunim.Node, alpha float32, dy float32) {
 		if alpha < 0.01 {
 			return
 		}
@@ -481,43 +476,36 @@ func (v *full) Paint(p *paint.Painter, f gunim.Frame, _ geom.Size, kids gunim.Ch
 		if alpha > 0.999 {
 			// Whole, it draws in place: the glass of the list's rows
 			// blurs the graph drawn before them.
-			kids.At(i).Paint(p)
+			kids.Of(n).Paint(p)
 			return
 		}
 		end := p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-16)), Opacity: alpha})
-		kids.At(i).Paint(p)
+		kids.Of(n).Paint(p)
 		end()
 	}
 	// The graph stays, darkened as the list comes over it.
-	kids.At(0).Paint(p)
-	fade(1, 1-listed, -listed*12)
-	fade(2, listed, (1-listed)*12)
+	kids.Of(v.panel).Paint(p)
+	fade(v.row, 1-listed, -listed*12)
+	fade(v.scroll, listed, (1-listed)*12)
 	if b, _ := v.g.band(v.g.sel); b == nil && listed < 0.99 {
 		v.paintHint(p, th, box, (1-listed)*(1-min(max(v.row.in.Value(), 0), 1)))
 	}
 	// The bar's glass, then what stands on it.
-	kids.At(3).Paint(p)
-	kids.At(4).Paint(p)
+	kids.Of(v.bar).Paint(p)
+	kids.Of(v.views).Paint(p)
 	if v.matchAt.Size().W > 0 {
-		kids.At(5).Paint(p)
-		kids.At(7).Paint(p)
+		kids.Of(v.match).Paint(p)
+		kids.Of(v.target).Paint(p)
 	}
-	fade(6, min(max(v.stopIn.Value(), 0), 1), 0)
+	fade(v.stop, min(max(v.stopIn.Value(), 0), 1), 0)
 	for i := range v.knobs {
 		if i > 0 || v.to().Kneed {
-			kids.At(firstKnob + i).Paint(p)
+			kids.Of(v.knobs[i]).Paint(p)
 		}
 	}
-	tb, tc := v.tunerAt()
-	fade(tb, listed, 0)
+	fade(v.tuner.Button, listed, 0)
 	// The tuner's card, over the rest.
-	kids.At(tc).Paint(p)
-}
-
-// tunerAt returns where the tuner's button and card are among the
-// view's children.
-func (v *full) tunerAt() (button, card int) {
-	return firstKnob + len(v.knobs), firstKnob + len(v.knobs) + 1
+	kids.Of(v.tuner.Card).Paint(p)
 }
 
 // glassPane is a pane of glass over a display, as the bar along the top

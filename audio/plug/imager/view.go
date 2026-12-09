@@ -647,24 +647,24 @@ const (
 // right, over them.
 func (p *panel) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	size := p.Lay(c.Max, Descriptor.ViewMinSize)
-	kids.At(0).Layout(gunim.Tight(size))
-	kids.At(0).Place(geom.Point{})
+	kids.Of(p.disp).Layout(gunim.Tight(size))
+	kids.Of(p.disp).Place(geom.Point{})
 	top := plugui.PlaceSections(size, panelInset, p.sections, func(i int, r geom.Rect) {
-		kids.At(2 + i).Layout(gunim.Tight(r.Size()))
-		kids.At(2 + i).Place(r.Min)
+		k := kids.Of(p.sections[i])
+		k.Layout(gunim.Tight(r.Size()))
+		k.Place(r.Min)
 	})
 	room := top - plugui.SectionGap - panelInset
 	p.disp.line = panelInset + room/2
 	sh := min(scopeW-2*scopePad, room-2*scopePad-corrH) + 2*scopePad + corrH
-	kids.At(1).Layout(gunim.Tight(geom.Sz(scopeW, max(sh, 0))))
-	kids.At(1).Place(geom.Pt(size.W-panelInset-scopeW, top-plugui.SectionGap-sh))
+	kids.Of(p.scope).Layout(gunim.Tight(geom.Sz(scopeW, max(sh, 0))))
+	kids.Of(p.scope).Place(geom.Pt(size.W-panelInset-scopeW, top-plugui.SectionGap-sh))
 	p.disp.scope = geom.Rc(size.W-panelInset-scopeW, top-plugui.SectionGap-sh, scopeW, max(sh, 0))
 	p.disp.placeWords()
-	n := 2 + len(p.sections)
-	kids.At(n).Layout(gunim.Tight(geom.Sz(32, 32)))
-	kids.At(n).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
-	cs := kids.At(n + 1).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
-	kids.At(n + 1).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
+	kids.Of(p.tuner.Button).Layout(gunim.Tight(geom.Sz(32, 32)))
+	kids.Of(p.tuner.Button).Place(geom.Pt(size.W-32-panelInset/2, panelInset/2))
+	cs := kids.Of(p.tuner.Card).Layout(gunim.Constraints{Max: geom.Sz(plugui.TunerW, plugui.TunerH)})
+	kids.Of(p.tuner.Card).Place(geom.Pt(size.W-panelInset/2-max(cs.W, plugui.TunerW), panelInset/2+36))
 	return c.Max
 }
 

@@ -86,15 +86,37 @@ func TestABigMaskDrawnStretchedSharpensWithNoNewFrame(t *testing.T) {
 		}
 		return frame{}
 	}
-	for i, width := range []float32{400, 420} {
+	// draw draws the mask width wide, and returns the frame and when its Present was called.
+	draw := func(width float32) (frame, time.Time) {
+		t.Helper()
+		at := time.Now()
 		if err := w.Present(ops(width), []geom.Rect{paint.Everything}); err != nil {
 			t.Fatal(err)
 		}
 		f := next()
 		<-w.Presented()
-		if s := sharp(f); s != (i == 0) {
-			t.Fatalf("frame %d, the mask %v wide, drew sharp: %v, want %v", i, width, s, i == 0)
+		return f, at
+	}
+	f, made := draw(400)
+	if !sharp(f) {
+		t.Fatal("the mask's first frame drew stretched")
+	}
+	// A frame that resizes the mask draws its nearest size stretched, unless that was made bigMaskStale or more
+	// before, in the render package: then the frame makes it at its own size, sharp. A busy machine can take that
+	// long between two frames, so a frame drawn sharp that late tries again, at a new width.
+	const stale = 250 * time.Millisecond
+	for width := float32(420); ; width += 20 {
+		f, at := draw(width)
+		if !sharp(f) {
+			break
 		}
+		if since := time.Since(made); since < stale {
+			t.Fatalf("a frame %v after the mask was made, %v wide, drew it sharp, not stretched", since, width)
+		}
+		if width >= 800 {
+			t.Fatal("every frame came too late to draw the mask stretched")
+		}
+		made = at
 	}
 	if !sharp(next()) {
 		t.Error("the window drew the resized mask again, still stretched")

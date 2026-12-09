@@ -285,6 +285,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 		}
 	case input.PointerDown:
 		u.altAlone = false
+		u.following = nil
 		u.showRings(false)
 		// A side button presses nothing: it closes what a press closes, and goes back or forward as it is let go
 		if sideButton(e.Button) {
@@ -364,13 +365,17 @@ func (u *UI) handleRaw(root *state, ev any) {
 		if c := u.capture; c != nil {
 			u.capture = nil
 			u.deliver(c, mk(u.localHeld(c, e.Pos)))
-			u.updateHover(root, e.Pos, e.Time)
+			if !e.Touch {
+				// A finger has no hover, and a lifted one is nowhere: no node hears it enter.
+				u.updateHover(root, e.Pos, e.Time)
+			}
 			u.shapePointer(root, e.Pos)
 			return
 		}
 		u.dispatchTouch(root, e.Pos, mk, e.Touch)
 	case input.Scroll:
 		u.altAlone = false
+		u.following = nil
 		if !u.wheelZoomerAt(root, e.Pos) && u.zoomKey(e) {
 			return
 		}
@@ -514,6 +519,8 @@ func (u *UI) keyEvent(ev any) bool {
 		return true
 	}
 	if ev, ok := ev.(input.Event); ok {
+		// The keyboard leaves what has started to close before the key reaches it.
+		u.leaveClosing()
 		target := u.focus
 		if target == nil {
 			target = u.appRoot()
@@ -701,14 +708,33 @@ func (u *UI) tab(ev input.Event) {
 // when forward is false. It wraps around at either end, and scrolls the
 // node into view through every [Revealer] around it. It counts from the
 // node with the focus, though that node takes the focus no longer, as a
-// control disabled while it had it.
+// control disabled while it had it, or one in a [Closer] closing. It passes a Closer closing by.
 func (u *UI) FocusNext(forward bool) {
+	if next := u.nextFocus(forward, true); next != nil {
+		u.Focus(next.node)
+		u.revealState(next)
+	}
+}
+
+// nextFocus returns where [UI.FocusNext] moves the keyboard, or nil where it stays. Past either end it wraps round to
+// the other where wrap is set, and gives nil where it is not.
+func (u *UI) nextFocus(forward, wrap bool) *state {
 	var order []*state
 	// stale is the node with the focus, in order to count from, where it takes the focus no longer.
 	var stale *state
 	var walk func(s *state)
 	walk = func(s *state) {
-		if s.presence == Exiting || (s != u.root && s.drawn != u.seq) {
+		if s.presence == Exiting {
+			return
+		}
+		if c, ok := s.node.(Closer); ok && c.Closing() {
+			// What closes is passed by; the keyboard still in it counts from there.
+			if u.focus != nil && u.focus.within(s) {
+				order, stale = append(order, u.focus), u.focus
+			}
+			return
+		}
+		if s != u.root && s.drawn != u.seq {
 			return
 		}
 		// A scope with a modal of its own offers the modal in place of what is under it.
@@ -749,13 +775,16 @@ func (u *UI) FocusNext(forward bool) {
 		walk(u.root)
 	}
 	if len(order) == 0 {
-		return
+		return nil
 	}
 	at := -1
 	for i, s := range order {
 		if s == u.focus {
 			at = i
 		}
+	}
+	if !wrap && at >= 0 && (forward && at == len(order)-1 || !forward && at == 0) {
+		return nil
 	}
 	var next int
 	switch {
@@ -769,10 +798,24 @@ func (u *UI) FocusNext(forward bool) {
 		next = (at - 1 + len(order)) % len(order)
 	}
 	if order[next] == stale {
+		return nil
+	}
+	return order[next]
+}
+
+// leaveClosing moves the keyboard out of a [Closer] closing round it: to the place before it in Tab order, or
+// nowhere where there is none. It never wraps round to the window's last control.
+func (u *UI) leaveClosing() {
+	if u.focus == nil || u.focus.closing() == nil {
 		return
 	}
-	u.Focus(order[next].node)
-	u.revealState(order[next])
+	// Tab order goes by what the last frame drew.
+	u.paintOwed()
+	if next := u.nextFocus(false, false); next != nil {
+		u.Focus(next.node)
+		return
+	}
+	u.Focus(nil)
 }
 
 // tabStop is where Tab stops in group g: the node in it with the focus, or the one that last had it, or the first.
@@ -797,6 +840,9 @@ func (u *UI) focusables(s *state) []*state {
 	var walk func(s *state)
 	walk = func(s *state) {
 		if s.presence == Exiting || s.drawn != u.seq {
+			return
+		}
+		if c, ok := s.node.(Closer); ok && c.Closing() {
 			return
 		}
 		if f, ok := s.node.(Focusable); ok && f.Focusable() {
@@ -1035,7 +1081,9 @@ func (u *UI) focusLaidOut() {
 // It goes by where the next frame lays n out and draws it. A node
 // inserted just now, or one that content growing around it moves, is
 // brought into view where it lands, and a scroll counts the content
-// it gained. A container that lays a node out and skips drawing it,
+// it gained. A node that goes on growing once revealed, as words
+// growing in, is kept in view as it grows, until it keeps its size a
+// few frames or the user scrolls or clicks. A container that lays a node out and skips drawing it,
 // as widget.VirtualList does outside its view, reveals it by its own
 // call, such as VirtualList.ScrollToKey.
 func (u *UI) Reveal(n Node) {
@@ -1054,6 +1102,7 @@ func (u *UI) Reveal(n Node) {
 // out waits for a frame that does; one it laid out and left undrawn,
 // and one that left the tree, are dropped.
 func (u *UI) revealDrawn() {
+	u.followGrowing()
 	if len(u.revealing) == 0 {
 		return
 	}
@@ -1074,8 +1123,61 @@ func (u *UI) revealDrawn() {
 			// A scroll it starts is stepped later in the same frame,
 			// which keeps the window drawing.
 			u.revealState(s)
+			u.follow(s)
 		}
 	}
+}
+
+// follow is a node revealed, its size as it was last brought into view,
+// and how many frames have drawn it at that size since.
+type follow struct {
+	s     *state
+	size  geom.Size
+	still int
+}
+
+// followFrames is how many frames a node revealed keeps its size before
+// it is no longer kept in view as it grows: a few, so a growth that
+// starts a frame or two after the reveal is still followed.
+const followFrames = 6
+
+// follow keeps s in view as it grows, from the size it has now.
+func (u *UI) follow(s *state) {
+	f := follow{s: s, size: s.drawnSize()}
+	for i := range u.following {
+		if u.following[i].s == s {
+			u.following[i] = f
+			return
+		}
+	}
+	u.following = append(u.following, f)
+}
+
+// followGrowing brings into view again each node revealed in the last
+// few frames whose size has changed since, as words growing in it, so
+// the view keeps to its end as it grows rather than stopping where it
+// ended as it was revealed. One that keeps its size for followFrames
+// frames, leaves the tree or is not drawn is let go.
+func (u *UI) followGrowing() {
+	keep := u.following[:0]
+	for _, f := range u.following {
+		s := f.s
+		if s.leaving() || u.index[s.node] != s || s.drawn != u.seq {
+			continue
+		}
+		if size := s.drawnSize(); size != f.size {
+			f.size, f.still = size, 0
+			u.revealState(s)
+		} else {
+			f.still++
+			if f.still > followFrames {
+				continue
+			}
+		}
+		keep = append(keep, f)
+	}
+	clear(u.following[len(keep):])
+	u.following = keep
 }
 
 // revealState asks each [Revealer] above s to bring s into view.
@@ -1318,6 +1420,25 @@ func (u *UI) deliver(s *state, e input.Event) {
 // children. Exiting nodes are skipped, so a click aimed at what lies
 // behind a fading dialog reaches it.
 func (u *UI) hit(s *state, p geom.Point) *state {
+	at := u.hitBox(s, p)
+	if u.overhang <= 0 {
+		return at
+	}
+	from := at
+	if from == nil {
+		from = s
+	}
+	if c, ok := from.node.(PointerClaimer); ok && from != s && c.ClaimsPointer(u.local(from, p)) {
+		return at
+	}
+	if o := u.overhangAt(from, p); o != nil {
+		return o
+	}
+	return at
+}
+
+// hitBox is hit by the nodes' boxes alone.
+func (u *UI) hitBox(s *state, p geom.Point) *state {
 	for _, k := range slices.Backward(s.kids) {
 		if k.presence == Exiting || k.drawn != u.seq {
 			continue
@@ -1336,7 +1457,7 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 		if c, ok := k.node.(PointerClaimer); ok && c.ClaimsPointer(local) {
 			return k
 		}
-		if deep := u.hit(k, p); deep != nil {
+		if deep := u.hitBox(k, p); deep != nil {
 			return deep
 		}
 		return k
@@ -1345,6 +1466,37 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 		return nil
 	}
 	return s
+}
+
+// overhangAt finds the topmost [Overhanger] below s whose overhang holds p, a point in window space, looking only
+// inside the nodes whose box, grown by the most any overhang reaches, holds p. s is the node the boxes alone put
+// under p, so a node it finds lies under no other node's box there.
+func (u *UI) overhangAt(s *state, p geom.Point) *state {
+	for _, k := range slices.Backward(s.kids) {
+		if k.presence == Exiting || k.drawn != u.seq || !k.clip.Contains(p) {
+			continue
+		}
+		local := u.local(k, p)
+		box := geom.Rect{Max: k.drawnSize().Point()}
+		if !box.Inset(geom.Uniform(-u.overhang)).Contains(local) {
+			continue
+		}
+		if deep := u.overhangAt(k, p); deep != nil {
+			return deep
+		}
+		if o, ok := k.node.(Overhanger); ok {
+			in := o.Overhang()
+			if box.Inset(geom.Insets{Top: -in.Top, Right: -in.Right, Bottom: -in.Bottom, Left: -in.Left}).Contains(local) {
+				return k
+			}
+		}
+	}
+	return nil
+}
+
+// noteOverhang widens how far past a box hit testing looks for an [Overhanger] to hold in.
+func (u *UI) noteOverhang(in geom.Insets) {
+	u.overhang = max(u.overhang, in.Top, in.Right, in.Bottom, in.Left)
 }
 
 // local converts a point in window space into s's own space, through

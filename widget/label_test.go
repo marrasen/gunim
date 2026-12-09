@@ -165,10 +165,17 @@ func TestANoWrapLabelKeepsItsLinesAndScrollsAcross(t *testing.T) {
 	if whole.over <= 0 {
 		t.Fatal("the long line left nothing to scroll to")
 	}
+	// Cut at its end, it fades out there, and not at its start.
+	if fd := noWrapFade(w.Offscreen().Ops()); fd.Left != 0 || fd.Right != TextFade.Default() {
+		t.Fatalf("cut at its end, the label fades %+v", fd)
+	}
 	w.Input(input.Scroll{Pos: geom.Pt(20, 5), Delta: geom.Pt(0, -40), Mods: input.ModShift})
 	run(1)
 	if whole.across <= 0 {
 		t.Fatal("Shift and the wheel did not scroll the label sideways")
+	}
+	if fd := noWrapFade(w.Offscreen().Ops()); fd.Left != min(whole.across, TextFade.Default()) {
+		t.Fatalf("scrolled %v across, the label fades %+v", whole.across, fd)
 	}
 	// From the keyboard too, with the label focused.
 	whole.Selectable = true
@@ -260,4 +267,14 @@ func TestLabelFades(t *testing.T) {
 	if !w.Still() {
 		t.Fatal("still asking for frames at rest")
 	}
+}
+
+// noWrapFade is the fade of the first layer in ops that clips.
+func noWrapFade(ops []paint.Op) geom.Insets {
+	for _, op := range ops {
+		if l, ok := op.(*paint.LayerOp); ok && l.Opts.Clip {
+			return l.Opts.Fade
+		}
+	}
+	return geom.Insets{}
 }

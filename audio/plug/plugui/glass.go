@@ -178,12 +178,13 @@ func (c *TunerCard) Layout(_ gunim.Constraints, _ gunim.Frame, kids gunim.Childr
 		return geom.Size{}
 	}
 	in := geom.Pt(12, 10)
-	for k := range c.Knobs {
-		kids.At(1 + k).Layout(gunim.Tight(geom.Sz(CompactW, CompactH)))
-		kids.At(1 + k).Place(in.Add(geom.Pt(float32(k)*(CompactW+8), 0)))
+	for i, n := range c.Knobs {
+		k := kids.Of(n)
+		k.Layout(gunim.Tight(geom.Sz(CompactW, CompactH)))
+		k.Place(in.Add(geom.Pt(float32(i)*(CompactW+8), 0)))
 	}
-	kids.At(0).Layout(gunim.Constraints{Max: geom.Sz(100, 28)})
-	kids.At(0).Place(in.Add(geom.Pt(0, CompactH+4)))
+	kids.Of(c.Reset).Layout(gunim.Constraints{Max: geom.Sz(100, 28)})
+	kids.Of(c.Reset).Place(in.Add(geom.Pt(0, CompactH+4)))
 	return geom.Sz(TunerW, TunerH)
 }
 

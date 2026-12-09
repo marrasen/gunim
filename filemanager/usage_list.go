@@ -313,7 +313,8 @@ func (l *usageList) Handle(e input.Event, u *gunim.UI) bool {
 				pg.pick(pg.state.Items[it.Parent].Key, u)
 			}
 		case input.KeyEnter, input.KeyKPEnter:
-			if it.Dir && it.Rest == 0 {
+			// Held down, Enter opens the folder once.
+			if it.Dir && it.Rest == 0 && !e.Repeat {
 				pg.focusOn(it.Key, u)
 			}
 		case input.KeyMenu, input.KeyF10:
@@ -469,12 +470,12 @@ func (r *usageRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 		if pg.hot == r.key {
 			v = 1
 		}
-		p.RRect(band, 6, paint.Solid(scaleA(widget.TreeHover.Get(th), v)))
+		p.RRect(band, 6, paint.Solid(scaleA(widget.RowInk(widget.RowHover, th), v)))
 	}
 	if v := min(max(r.pick.Value(), 0), 1); v > 0.01 {
-		fill := widget.TreeSelected.Get(th)
+		fill := widget.RowInk(widget.RowSelect, th)
 		if !r.l.focused {
-			fill.A = uint8(float32(fill.A) * 0.7)
+			fill = widget.RowInk(widget.RowSelectIdle, th)
 		}
 		p.RRect(band, 6, paint.Solid(scaleA(fill, v)))
 		edge := (box.H - 10) * v

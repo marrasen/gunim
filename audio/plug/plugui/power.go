@@ -49,6 +49,8 @@ type Power struct {
 	// squash is how far it is pressed in; held says a press is on it, and size is how big it was laid out.
 	squash *anim.Float
 	held   bool
+	// keys follows Space and Enter on it.
+	keys widget.ActKey
 	// grey is how far it has faded as Disabled turns on.
 	grey  greying
 	click widget.Clicker
@@ -113,7 +115,7 @@ func (p *Power) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 func (p *Power) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	mid := geom.Pt(box.W/2, box.H/2)
-	defer p.grey.faint(pt, box)()
+	defer p.grey.faint(pt, th, box)()
 	// The ring hugs the lamp, so it stays clear of a section's title beside it.
 	widget.FocusRing(pt, geom.Rc(mid.X-6, mid.Y-6, 12, 12), 6, p.grey.ring(p.ring.Value()), th)
 	defer pt.Push(paint.Scale(1-0.12*p.squash.Value(), mid))()
@@ -153,6 +155,17 @@ func (p *Power) Focusable() bool { return !p.Disabled }
 func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 	p.tip.Handle(e, u, p, p.tooltip())
 	p.grey.track(e)
+	if p.Disabled {
+		// Greyed with Space down, the press ends and acts on nothing.
+		dropKeys(&p.keys, p.squash, false, u)
+	} else {
+		if act, took := pressKeys(&p.keys, p.squash, p.held, e, u); took {
+			if act {
+				p.toggle(u)
+			}
+			return true
+		}
+	}
 	if followRing(p.ring, e, u) {
 		return true
 	}
@@ -188,11 +201,6 @@ func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 		if p.click.Release(e, over(e.Pos, p.size)) {
 			p.toggle(u)
 		}
-	case input.KeyPress:
-		if e.Key != input.KeySpace && e.Key != input.KeyEnter {
-			return false
-		}
-		p.toggle(u)
 	default:
 		return false
 	}
@@ -201,6 +209,7 @@ func (p *Power) Handle(e input.Event, u *gunim.UI) bool {
 
 // toggle switches it, as the user did.
 func (p *Power) toggle(u *gunim.UI) {
+	dropKeys(&p.keys, p.squash, p.held, u)
 	p.SetChecked(!p.checked, u)
 	u.Cue(gunim.CueTick, p)
 	if p.OnChange != nil {

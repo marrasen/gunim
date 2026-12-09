@@ -277,13 +277,13 @@ func TestABarScrolledBeforeItsFirstLayoutLingersOnTheFramesClock(t *testing.T) {
 	for range 24 {
 		w.Frame(time.Second / 60)
 	}
-	if l.bar.Target() != 1 {
+	if l.bars.shown.Target() != 1 {
 		t.Fatalf("the bar fades after %v of the frames' time, before its linger of %v", 24*time.Second/60, barLinger)
 	}
 	for range 30 {
 		w.Frame(time.Second / 60)
 	}
-	if l.bar.Target() != 0 {
+	if l.bars.shown.Target() != 0 {
 		t.Fatalf("the bar stays up after %v of the frames' time, past its linger of %v", 54*time.Second/60, barLinger)
 	}
 }

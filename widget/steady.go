@@ -68,3 +68,20 @@ func (s *Steady) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 	}
 	kids.At(0).Paint(p)
 }
+
+// keysAtRest is the part of a set of keys that stands still, as the keys of a [Keyboard] or a [PinPad] that are not
+// lit: drawn by a paint function and carried while its key holds, which holds everything input can change in it. It
+// takes no pointer: the pointer passes to the widget under it, which takes the presses on its keys and paints the
+// keys that move over it.
+type keysAtRest struct{ Steady }
+
+// newKeysAtRest returns keys at rest drawn by draw, carried while key holds.
+func newKeysAtRest(draw func(p *paint.Painter, f gunim.Frame, box geom.Size), key func(f gunim.Frame) (any, bool)) *keysAtRest {
+	return &keysAtRest{Steady{draw: draw, key: key}}
+}
+
+// Covers implements [gunim.Shaped]: the keys take no pointer.
+func (*keysAtRest) Covers(geom.Point) bool { return false }
+
+// SteadyApart implements [gunim.SteadyApart]: the key holds what a press on the widget round the keys changes.
+func (*keysAtRest) SteadyApart() bool { return true }
