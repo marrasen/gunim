@@ -199,7 +199,7 @@ func (t *Table) RowAt(p geom.Point) (Key, bool) {
 	if t.rowH <= 0 || p.Y < t.headH {
 		return "", false
 	}
-	k, _, _, ok := t.list.drawnAt(p.Y - t.headH)
+	k, ok := t.list.drawnAt(p.Y - t.headH)
 	if !ok || !t.list.holds(k) {
 		return "", false
 	}
