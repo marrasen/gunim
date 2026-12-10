@@ -129,3 +129,20 @@ func TestTheWindowWithTheKeyboardLastIsFound(t *testing.T) {
 		t.Fatalf("with that window gone, it is at %+v, %v", r, ok)
 	}
 }
+
+// A window has the keyboard here only once the system has said so: not
+// before anything is said, unlike KeyboardAway, and not once it has gone.
+func TestTheKeyboardIsHereOnlyOnceTheSystemSaysSo(t *testing.T) {
+	_, a, _, _ := stacked(t, nil)
+	if a.ui.KeyboardHere() || a.ui.KeyboardAway() {
+		t.Fatalf("told nothing, the keyboard is here %v, away %v", a.ui.KeyboardHere(), a.ui.KeyboardAway())
+	}
+	a.ui.handlePlatform(driver.WindowFocus{Focused: true})
+	if !a.ui.KeyboardHere() {
+		t.Fatal("told the window has the keyboard, it is not here")
+	}
+	a.ui.handlePlatform(driver.WindowFocus{Focused: false})
+	if a.ui.KeyboardHere() {
+		t.Fatal("told the keyboard has gone, it is still here")
+	}
+}
