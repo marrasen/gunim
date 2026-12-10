@@ -118,12 +118,14 @@ func TestALogViewSelectionHeldBelowScrollsOn(t *testing.T) {
 	if v.list.AtEnd() {
 		t.Fatal("scrolled up, the log is still at its end")
 	}
-	key, _, _, ok := v.list.drawnAt(5)
+	key, ok := v.list.drawnAt(5)
 	if !ok {
 		t.Fatal("no line at the top of the view")
 	}
 	var first int64
-	fmt.Sscan(string(key), &first)
+	if _, err := fmt.Sscan(string(key), &first); err != nil {
+		t.Fatalf("the top line's key %q is not a number: %v", key, err)
+	}
 	w.Input(input.PointerDown{Pos: logPlace(t, v, first, 0), Button: input.ButtonPrimary, Clicks: 1})
 	w.Input(input.PointerMove{Pos: geom.Pt(100, 320)})
 	last, off := v.caret.line, v.list.offset.Value()

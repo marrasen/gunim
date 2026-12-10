@@ -243,7 +243,7 @@ func (v *LogView) pointAt(p geom.Point) (logPoint, bool) {
 		return logPoint{}, false
 	}
 	p = p.Sub(v.listAt)
-	key, _, _, ok := v.list.drawnAt(max(0, min(p.Y, v.inner.H-0.5)))
+	key, ok := v.list.drawnAt(max(0, min(p.Y, v.inner.H-0.5)))
 	if !ok {
 		last := v.end - 1
 		return logPoint{last, utf8.RuneCountInString(v.lines[logKey(last)].Text)}, true

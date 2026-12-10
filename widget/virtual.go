@@ -798,19 +798,20 @@ func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
 	l.ScrollTo(y, Quick.Get(u.Theme()))
 }
 
-// drawnAt returns the row drawn at y in the view, leaving rows aside, with its top in the view and its height. A
-// row springing to a new place is found where it is drawn now, and where two cross, the lower one.
-func (l *VirtualList) drawnAt(y float32) (key Key, top, h float32, ok bool) {
+// drawnAt returns the row drawn at y in the view, leaving rows aside. A row springing to a new place is found where
+// it is drawn now, and where two cross, the lower one.
+func (l *VirtualList) drawnAt(y float32) (key Key, ok bool) {
 	off := l.offset.Value()
+	var top float32
 	for k, r := range l.live {
 		if l.gone[k] {
 			continue
 		}
-		if at, rh := r.y.Value()-off, r.height.Value(); y >= at && y < at+rh && (!ok || at > top) {
-			key, top, h, ok = k, at, rh, true
+		if at := r.y.Value() - off; y >= at && y < at+r.height.Value() && (!ok || at > top) {
+			key, top, ok = k, at, true
 		}
 	}
-	return key, top, h, ok
+	return key, ok
 }
 
 // RowRect returns where key's row is drawn in the list's space, moving as
