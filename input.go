@@ -222,7 +222,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 		u.altAlone = false
-		u.keyboardAway = !e.Focused
+		u.keyboardAway, u.keyboardHeard = !e.Focused, true
 		if e.Focused {
 			// A press from behind has nothing left to bring to the front.
 			u.behind = false
@@ -478,9 +478,9 @@ func (u *UI) heldMods(ev any) {
 		u.mods = e.Mods &^ modKeys[e.Key]
 	case input.WindowFocusLost:
 		u.mods = 0
-		u.keyboardAway = true
+		u.keyboardAway, u.keyboardHeard = true, true
 	case input.WindowFocusGained:
-		u.keyboardAway = false
+		u.keyboardAway, u.keyboardHeard = false, true
 	}
 }
 

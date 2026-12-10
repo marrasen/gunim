@@ -1032,6 +1032,11 @@ func (c Client) Close() { c.w.Close() }
 // [input.WindowFocusGained] when it comes back, as the focused node does.
 func (u *UI) KeyboardAway() bool { return u.keyboardAway }
 
+// KeyboardHere reports whether the system has said the window has the keyboard, and not since that it has gone. Unlike
+// !KeyboardAway, it is false until the system has said anything: a window opened behind others has not been told it
+// has the keyboard, and has it not. The system's word counts from the window's start, before any view is shown in it.
+func (u *UI) KeyboardHere() bool { return u.keyboardHeard && !u.keyboardAway }
+
 // ToFront brings the window to the front with the keyboard, shown again
 // first if it was minimized, where the platform can. It may be called
 // from any goroutine.
@@ -2453,9 +2458,11 @@ type UI struct {
 	focus *state
 	// altAlone says Alt is down with nothing pressed since, for [input.AltTapped].
 	altAlone bool
-	// keyboardAway says the window has given the keyboard to another; see KeyboardAway.
-	keyboardAway bool
-	hover        *state
+	// keyboardAway says the window has given the keyboard to another; see KeyboardAway. keyboardHeard says the
+	// system has said either way; see KeyboardHere.
+	keyboardAway  bool
+	keyboardHeard bool
+	hover         *state
 	// fingerOn is the node a finger's move last reached with nothing holding it,
 	// until it hears the finger has gone. See fingerGone.
 	fingerOn *state
