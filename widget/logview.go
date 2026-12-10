@@ -3,11 +3,16 @@ package widget
 import (
 	"image/color"
 	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -44,6 +49,12 @@ type LogLine struct {
 // thin bar shows while it moves. Only the lines in view are built, so a
 // long log costs what a short one does.
 //
+// The mouse selects its text across lines: a drag selects a range, a
+// double click a word and a triple click a line, and Shift with a click
+// stretches the selection. A drag held past its top or bottom scrolls
+// it. Ctrl+C copies the selection, each line whole as it was written
+// however much of it shows, and Ctrl+A selects every line.
+//
 // The app gives it the lines with SetLines from its view's update.
 type LogView struct {
 	// Plain leaves the field's box out, and the room inside it: the
@@ -62,6 +73,24 @@ type LogView struct {
 	// was last told; listAt is where the lines start.
 	end, seen int64
 	listAt    geom.Point
+	// inner is the room the lines take.
+	inner geom.Size
+	// anchor and caret are the ends of the selection, and held is set
+	// while a press drags it.
+	anchor, caret logPoint
+	held          bool
+}
+
+// logPoint is a place in a log's text: a line's number, and a rune of
+// its Text.
+type logPoint struct {
+	line int64
+	at   int
+}
+
+// before reports whether p comes before q.
+func (p logPoint) before(q logPoint) bool {
+	return p.line < q.line || p.line == q.line && p.at < q.at
 }
 
 // NewLogView returns an empty log view.
@@ -89,7 +118,7 @@ func (v *LogView) SetLines(lines []LogLine, end int64, u *gunim.UI) {
 	keys := make([]Key, len(lines))
 	next := make(map[Key]LogLine, len(lines))
 	for i, l := range lines {
-		k := Key(strconv.FormatInt(first+int64(i), 10))
+		k := logKey(first + int64(i))
 		keys[i], next[k] = k, l
 	}
 	v.lines, v.end = next, end
@@ -109,6 +138,7 @@ func (v *LogView) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 		pad = 0
 	}
 	inner := geom.Sz(max(size.W-2*pad, 0), max(size.H-2*pad, 0))
+	v.inner = inner
 	k := kids.At(0)
 	k.Layout(gunim.Tight(inner))
 	v.listAt = geom.Pt(pad, pad)
@@ -139,12 +169,171 @@ func (v *LogView) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gun
 // Access implements [gunim.Accessible]: a list of lines.
 func (v *LogView) Access() access.Info { return access.Info{Role: access.RoleList, Name: "Log"} }
 
+// Selection returns the ends of the selection, start before end, each as a line's number and a rune of its Text.
+func (v *LogView) Selection() (startLine int64, startAt int, endLine int64, endAt int) {
+	a, b := v.ordered()
+	return a.line, a.at, b.line, b.at
+}
+
+// ordered returns the ends of the selection, the first one first.
+func (v *LogView) ordered() (start, end logPoint) {
+	if v.caret.before(v.anchor) {
+		return v.caret, v.anchor
+	}
+	return v.anchor, v.caret
+}
+
+// SelectedText returns the selected text, a line to each line of it. A line selected from its start brings its
+// Lead with it, a space after it.
+func (v *LogView) SelectedText() string {
+	start, end := v.ordered()
+	if start == end {
+		return ""
+	}
+	var b strings.Builder
+	for n := max(start.line, v.end-int64(len(v.lines))); n <= end.line && n < v.end; n++ {
+		l, ok := v.lines[logKey(n)]
+		if !ok {
+			continue
+		}
+		rs := []rune(l.Text)
+		from, to := 0, len(rs)
+		if n == start.line {
+			from = min(start.at, len(rs))
+		}
+		if n == end.line {
+			to = min(end.at, len(rs))
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		if from == 0 && l.Lead != "" && (n < end.line || to > 0) {
+			b.WriteString(l.Lead)
+			b.WriteByte(' ')
+		}
+		b.WriteString(string(rs[from:max(from, to)]))
+	}
+	return b.String()
+}
+
+// logKey is the list's key for line n.
+func logKey(n int64) Key { return Key(strconv.FormatInt(n, 10)) }
+
+// Focusable implements [gunim.Focusable]: a click gives the view the keyboard, so Ctrl+C reaches it.
+func (v *LogView) Focusable() bool { return true }
+
+// SkipsTab implements [gunim.TabSkipper].
+func (v *LogView) SkipsTab() {}
+
+// DragHeld implements [gunim.DragHolder], so the lines scroll while a selection is dragged past their edge.
+func (v *LogView) DragHeld() bool { return v.held }
+
+// EdgeScroll implements [gunim.EdgeScroller]: a selection held near the top or the bottom scrolls the lines.
+func (v *LogView) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.Point {
+	return v.list.EdgeScroll(p.Sub(v.listAt), dt, u)
+}
+
+// Cursor implements [gunim.CursorShaper]: the I-beam over the lines.
+func (v *LogView) Cursor(geom.Point) input.Cursor { return input.CursorText }
+
+// pointAt returns the place in the text at p, in the view's space. Above the lines it is the top line's, below them
+// the bottom line's, and under the newest line the newest line's end.
+func (v *LogView) pointAt(p geom.Point) (logPoint, bool) {
+	if len(v.lines) == 0 {
+		return logPoint{}, false
+	}
+	p = p.Sub(v.listAt)
+	key, _, _, ok := v.list.drawnAt(max(0, min(p.Y, v.inner.H-0.5)))
+	if !ok {
+		last := v.end - 1
+		return logPoint{last, utf8.RuneCountInString(v.lines[logKey(last)].Text)}, true
+	}
+	n, err := strconv.ParseInt(string(key), 10, 64)
+	if err != nil {
+		return logPoint{}, false
+	}
+	at := 0
+	if node, ok := v.list.Row(key); ok {
+		if r, ok := node.(*logRow); ok && r.text.ok {
+			at = r.text.run.Index(p.X - r.x)
+		}
+	}
+	return logPoint{n, at}, true
+}
+
+// Handle implements [gunim.Handler]: the mouse selects, Ctrl+C copies and Ctrl+A selects every line. Other keys
+// scroll the lines.
+func (v *LogView) Handle(e input.Event, u *gunim.UI) bool {
+	switch e := e.(type) {
+	case input.FocusLost:
+		v.anchor, v.held = v.caret, false
+	case input.PointerDown:
+		// A finger scrolls the lines rather than selecting them.
+		if e.Button != input.ButtonPrimary || e.Touch {
+			return false
+		}
+		at, ok := v.pointAt(e.Pos)
+		if !ok {
+			return false
+		}
+		switch rs := []rune(v.lines[logKey(at.line)].Text); {
+		case e.Clicks < 2 && e.Mods.Has(input.ModShift):
+			v.caret = at
+		case e.Clicks == 2:
+			a, c := wordAt(rs, at.at, WordStops.Get(u.Theme()))
+			v.anchor, v.caret = logPoint{at.line, a}, logPoint{at.line, c}
+		case e.Clicks >= 3:
+			v.anchor, v.caret = logPoint{at.line, 0}, logPoint{at.line, len(rs)}
+		default:
+			v.anchor, v.caret = at, at
+		}
+		v.held = true
+	case input.PointerMove:
+		if !v.held {
+			return false
+		}
+		if at, ok := v.pointAt(e.Pos); ok {
+			v.caret = at
+		}
+	case input.PointerUp:
+		if !v.held {
+			return false
+		}
+		v.held = false
+	case input.KeyPress:
+		if e.Typed || !e.Mods.Has(input.ModControl) && !e.Mods.Has(input.ModSuper) || e.Mods.Has(input.ModShift) {
+			return v.list.Handle(e, u)
+		}
+		switch e.Key {
+		case input.KeyC:
+			if picked := v.SelectedText(); picked != "" {
+				u.SetClipboard(picked)
+			}
+		case input.KeyA:
+			if len(v.lines) == 0 {
+				return true
+			}
+			last := v.end - 1
+			v.anchor = logPoint{v.end - int64(len(v.lines)), 0}
+			v.caret = logPoint{last, utf8.RuneCountInString(v.lines[logKey(last)].Text)}
+		default:
+			return v.list.Handle(e, u)
+		}
+	default:
+		return false
+	}
+	u.Invalidate()
+	return true
+}
+
 // logRow is one line of a log view.
 type logRow struct {
 	v    *LogView
 	key  Key
 	lead shapedText
 	text shapedText
+	// x is where the text was last painted, after the lead.
+	x float32
 }
 
 // Layout implements [gunim.Node]: one line.
@@ -173,7 +362,35 @@ func (r *logRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		ink = l.Ink.Get(th)
 	}
 	run := r.text.shape(face, l.Text, size)
+	r.x = x
+	r.paintSelection(p, th, box, run)
 	run.PaintFaded(p, geom.Pt(x, box.H/2-run.Height()/2), ink, max(box.W-x, 0), TextFade.Get(th))
+}
+
+// paintSelection paints the part of the selection on this line: from its start, lead and all, where the selection
+// came from the line before, and to the end of its text where it goes on to the next.
+func (r *logRow) paintSelection(p *paint.Painter, th *theme.Live, box geom.Size, run text.Run) {
+	start, end := r.v.ordered()
+	if start == end {
+		return
+	}
+	n, err := strconv.ParseInt(string(r.key), 10, 64)
+	if err != nil || n < start.line || n > end.line {
+		return
+	}
+	x0, x1 := float32(0), r.x+run.Advance
+	if n == start.line && start.at > 0 {
+		x0 = r.x + run.CaretX(start.at)
+	}
+	if n == end.line {
+		x1 = r.x + run.CaretX(end.at)
+	}
+	x1 = min(x1, box.W)
+	if x1 <= x0 {
+		return
+	}
+	sel := NewSelectionShape(p, th, Selection.Get(th))
+	sel.draw(geom.Rc(x0, 0, x1-x0, box.H), n == start.line, n == end.line)
 }
 
 // Access implements [gunim.Accessible]: an item of the log, read as the line's words.
