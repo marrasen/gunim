@@ -179,25 +179,15 @@ func filesOf(obj uintptr) []string {
 	if obj == 0 {
 		return nil
 	}
-	format := struct {
-		cf     uint16
-		ptd    uintptr
-		aspect uint32
-		index  int32
-		tymed  uint32
-	}{cf: cfHDrop, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
-	var medium struct {
-		tymed  uint32
-		handle uintptr
-		unk    uintptr
-	}
+	format := formatEtc{cf: cfHDrop, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
+	var medium stgMedium
 	vtbl := *(*[4]uintptr)(unsafe.Pointer(*(*uintptr)(unsafe.Pointer(obj))))
 	hr, _, _ := syscall.SyscallN(vtbl[3], obj, uintptr(unsafe.Pointer(&format)), uintptr(unsafe.Pointer(&medium)))
-	if int32(hr) < 0 || medium.handle == 0 {
+	if int32(hr) < 0 || medium.data == 0 {
 		return nil
 	}
 	defer func() { _, _, _ = procReleaseStgMedium.Call(uintptr(unsafe.Pointer(&medium))) }()
-	drop := _HDROP(medium.handle)
+	drop := _HDROP(medium.data)
 	count := _DragQueryFileW(drop, 0xffffffff, nil)
 	if count == 0 {
 		return nil
