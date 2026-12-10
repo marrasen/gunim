@@ -47,8 +47,9 @@ func TestDropFilesLaysPathsOut(t *testing.T) {
 func TestDragOutDataTakesFilesOfManyFolders(t *testing.T) {
 	// OLE belongs to the thread that starts it, so it starts here, on
 	// this test's own thread, whichever thread initOLE ran on before.
+	// The thread stays locked, so it ends with the test instead of
+	// going back to Go with OLE still set up on it.
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	if hr, _, _ := procOleInitialize.Call(0); int32(hr) < 0 {
 		t.Fatalf("OleInitialize: HRESULT %#x", uint32(hr))
 	}
