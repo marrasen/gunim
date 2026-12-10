@@ -46,6 +46,22 @@ const (
 	sOK                        = 0
 )
 
+// formatEtc is a FORMATETC, which names a format of a data object.
+type formatEtc struct {
+	cf     uint16
+	ptd    uintptr
+	aspect uint32
+	index  int32
+	tymed  uint32
+}
+
+// stgMedium is a STGMEDIUM, which holds a format's data.
+type stgMedium struct {
+	tymed uint32
+	data  uintptr
+	unk   uintptr
+}
+
 var (
 	iidIUnknown    = windows.GUID{Data1: 0x00000000, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
 	iidIDropSource = windows.GUID{Data1: 0x00000121, Data4: [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
@@ -124,59 +140,12 @@ func (w *Window) platformStartDragOut(paths []string, end func(taken, back bool)
 		return err
 	}
 
-	// The shell makes the data object from the folder holding the files
-	// and the files' item IDs within it, the way Explorer describes a
-	// selection. The files must share a folder.
 	if len(paths) == 0 {
 		return nil
 	}
-	dir := filepath.Dir(paths[0])
-	for _, p := range paths[1:] {
-		if filepath.Dir(p) != dir {
-			return fmt.Errorf("glfw: files dragged out must share a folder: %s and %s", paths[0], p)
-		}
-	}
-	var pidls []uintptr
-	defer func() {
-		for _, p := range pidls {
-			_, _, _ = procCoTaskMemFree.Call(p)
-		}
-	}()
-	parse := func(path string) (uintptr, error) {
-		name, err := windows.UTF16PtrFromString(path)
-		if err != nil {
-			return 0, err
-		}
-		var pidl uintptr
-		hr, _, _ := procSHParseDisplayName.Call(uintptr(unsafe.Pointer(name)), 0,
-			uintptr(unsafe.Pointer(&pidl)), 0, 0)
-		dragOutLog("SHParseDisplayName %s: HRESULT %#x", path, uint32(hr))
-		if int32(hr) < 0 {
-			return 0, fmt.Errorf("glfw: SHParseDisplayName %s: HRESULT %#x", path, uint32(hr))
-		}
-		pidls = append(pidls, pidl)
-		return pidl, nil
-	}
-	folder, err := parse(dir)
+	data, err := dragOutData(paths)
 	if err != nil {
 		return err
-	}
-	children := make([]uintptr, 0, len(paths))
-	for _, path := range paths {
-		abs, err := parse(path)
-		if err != nil {
-			return err
-		}
-		// The last item of a file's full ID is its ID within its folder.
-		child, _, _ := procILFindLastID.Call(abs)
-		children = append(children, child)
-	}
-	var data uintptr
-	hr, _, _ := procSHCreateDataObject.Call(folder, uintptr(len(children)), uintptr(unsafe.Pointer(&children[0])),
-		0, uintptr(unsafe.Pointer(&iidIDataObject)), uintptr(unsafe.Pointer(&data)))
-	dragOutLog("SHCreateDataObject: HRESULT %#x", uint32(hr))
-	if int32(hr) < 0 {
-		return fmt.Errorf("glfw: SHCreateDataObject: HRESULT %#x", uint32(hr))
 	}
 	defer comRelease(data)
 	dragOutLog("the data object offers files (CF_HDROP): HRESULT %#x", queryHDrop(data))
@@ -184,7 +153,7 @@ func (w *Window) platformStartDragOut(paths []string, end func(taken, back bool)
 	src := &dropSource{vtbl: dropSourceTable(), refs: 1}
 	dragOutBack = false
 	var effect uint32
-	hr, _, _ = procDoDragDrop.Call(data, uintptr(unsafe.Pointer(src)), dropEffectCopy,
+	hr, _, _ := procDoDragDrop.Call(data, uintptr(unsafe.Pointer(src)), dropEffectCopy,
 		uintptr(unsafe.Pointer(&effect)))
 	dragOutLog("DoDragDrop: HRESULT %#x, effect %d", uint32(hr), effect)
 	// OLE kept the source until here.
@@ -214,6 +183,126 @@ func (w *Window) platformStartDragOut(paths []string, end func(taken, back bool)
 		end(uint32(hr) == dragdropSDrop && effect != 0, false)
 	}
 	return nil
+}
+
+// dragOutData makes the data object a drag out of the files at paths
+// carries. Files that share a folder go as the shell describes them,
+// from the folder's item ID and theirs within it, the way Explorer
+// describes a selection. Files of different folders, such as copies of
+// another computer's files, each fetched to a folder of its own, go as
+// a list of paths (CF_HDROP), which every drop target reads.
+func dragOutData(paths []string) (uintptr, error) {
+	dir := filepath.Dir(paths[0])
+	for _, p := range paths[1:] {
+		if filepath.Dir(p) != dir {
+			dragOutLog("files of more than one folder go as a list of paths")
+			return pathsDataObject(paths)
+		}
+	}
+	return shellDataObject(dir, paths)
+}
+
+// shellDataObject has the shell make the data object of the files at
+// paths, all in folder dir, from their item IDs.
+func shellDataObject(dir string, paths []string) (uintptr, error) {
+	var pidls []uintptr
+	defer func() {
+		for _, p := range pidls {
+			_, _, _ = procCoTaskMemFree.Call(p)
+		}
+	}()
+	parse := func(path string) (uintptr, error) {
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return 0, err
+		}
+		var pidl uintptr
+		hr, _, _ := procSHParseDisplayName.Call(uintptr(unsafe.Pointer(name)), 0,
+			uintptr(unsafe.Pointer(&pidl)), 0, 0)
+		dragOutLog("SHParseDisplayName %s: HRESULT %#x", path, uint32(hr))
+		if int32(hr) < 0 {
+			return 0, fmt.Errorf("glfw: SHParseDisplayName %s: HRESULT %#x", path, uint32(hr))
+		}
+		pidls = append(pidls, pidl)
+		return pidl, nil
+	}
+	folder, err := parse(dir)
+	if err != nil {
+		return 0, err
+	}
+	children := make([]uintptr, 0, len(paths))
+	for _, path := range paths {
+		abs, err := parse(path)
+		if err != nil {
+			return 0, err
+		}
+		// The last item of a file's full ID is its ID within its folder.
+		child, _, _ := procILFindLastID.Call(abs)
+		children = append(children, child)
+	}
+	var data uintptr
+	hr, _, _ := procSHCreateDataObject.Call(folder, uintptr(len(children)), uintptr(unsafe.Pointer(&children[0])),
+		0, uintptr(unsafe.Pointer(&iidIDataObject)), uintptr(unsafe.Pointer(&data)))
+	dragOutLog("SHCreateDataObject: HRESULT %#x", uint32(hr))
+	if int32(hr) < 0 {
+		return 0, fmt.Errorf("glfw: SHCreateDataObject: HRESULT %#x", uint32(hr))
+	}
+	return data, nil
+}
+
+// pathsDataObject makes an empty data object of the shell's and sets
+// the files at paths on it as a CF_HDROP, a list of their paths, which
+// may be in any folders.
+func pathsDataObject(paths []string) (uintptr, error) {
+	var data uintptr
+	hr, _, _ := procSHCreateDataObject.Call(0, 0, 0, 0,
+		uintptr(unsafe.Pointer(&iidIDataObject)), uintptr(unsafe.Pointer(&data)))
+	dragOutLog("SHCreateDataObject, empty: HRESULT %#x", uint32(hr))
+	if int32(hr) < 0 {
+		return 0, fmt.Errorf("glfw: SHCreateDataObject: HRESULT %#x", uint32(hr))
+	}
+	list, err := dropFiles(paths)
+	if err != nil {
+		comRelease(data)
+		return 0, err
+	}
+	object, err := globalBytes(list)
+	if err != nil {
+		comRelease(data)
+		return 0, err
+	}
+	format := formatEtc{cf: cfHDrop, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
+	medium := stgMedium{tymed: tymedHGlobal, data: object}
+	// IDataObject::SetData, its eighth method; with fRelease set it
+	// owns the memory once it takes it.
+	vtbl := *(*[8]uintptr)(unsafe.Pointer(*(*uintptr)(unsafe.Pointer(data))))
+	hr, _, _ = syscall.SyscallN(vtbl[7], data, uintptr(unsafe.Pointer(&format)), uintptr(unsafe.Pointer(&medium)), 1)
+	dragOutLog("SetData CF_HDROP, %d files: HRESULT %#x", len(paths), uint32(hr))
+	if int32(hr) < 0 {
+		_, _, _ = procGlobalFree.Call(object)
+		comRelease(data)
+		return 0, fmt.Errorf("glfw: IDataObject.SetData CF_HDROP: HRESULT %#x", uint32(hr))
+	}
+	return data, nil
+}
+
+// dropFiles lays the paths out as a DROPFILES: its 20-byte head, then
+// each path in UTF-16 ending in a zero, and one more zero at the end.
+func dropFiles(paths []string) ([]byte, error) {
+	const head = 20
+	b := make([]byte, head, head+64*len(paths))
+	b[0] = head // pFiles: where the paths start
+	b[16] = 1   // fWide: the paths are UTF-16
+	for _, p := range paths {
+		u, err := windows.UTF16FromString(p)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range u {
+			b = append(b, byte(c), byte(c>>8))
+		}
+	}
+	return append(b, 0, 0), nil
 }
 
 // pointerOverApp reports whether the pointer is over one of the application's windows.
@@ -248,13 +337,7 @@ func dragOutLog(format string, args ...any) {
 // queryHDrop asks a data object whether it can give its files as a
 // CF_HDROP, and returns its answer: 0 for yes.
 func queryHDrop(obj uintptr) uint32 {
-	format := struct {
-		cf     uint16
-		ptd    uintptr
-		aspect uint32
-		index  int32
-		tymed  uint32
-	}{cf: 15, aspect: 1, index: -1, tymed: 1}
+	format := formatEtc{cf: cfHDrop, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
 	vtbl := *(*[6]uintptr)(unsafe.Pointer(*(*uintptr)(unsafe.Pointer(obj))))
 	hr, _, _ := syscall.SyscallN(vtbl[5], obj, uintptr(unsafe.Pointer(&format)))
 	return uint32(hr)
