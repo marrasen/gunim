@@ -191,14 +191,8 @@ func openWindow(app *gunim.App, s *Session) (*runner, error) {
 // and height tall unless a's Look says otherwise, showing sc, and
 // returns its client.
 func openStage(app *gunim.App, a *App, title string, height float32, sc scene) (gunim.Client, error) {
+	img, icons := stageIcon(a)
 	accent := accentFor(a)
-	var img *paint.Image
-	var icons []image.Image
-	if a.Icon != nil {
-		b := a.Icon.Bounds()
-		img = paint.NewImage(square(a.Icon, min(512, max(b.Dx(), b.Dy(), 128))))
-		icons = []image.Image{square(a.Icon, 256), square(a.Icon, 64), square(a.Icon, 32)}
-	}
 	size := geom.Sz(defaultWidth, height)
 	if a.Look.Width > 0 {
 		size.W = a.Look.Width
@@ -222,6 +216,18 @@ func openStage(app *gunim.App, a *App, title string, height float32, sc scene) (
 		return gunim.Client{}, err
 	}
 	return mountStage(w, a, img, accent, sc)
+}
+
+// stageIcon makes a's icon from IconFunc where only that is set, and returns it as the stage draws it and as the
+// window's icons, or nil for none.
+func stageIcon(a *App) (*paint.Image, []image.Image) {
+	a.makeIcon()
+	if a.Icon == nil {
+		return nil, nil
+	}
+	b := a.Icon.Bounds()
+	img := paint.NewImage(square(a.Icon, min(512, max(b.Dx(), b.Dy(), 128))))
+	return img, []image.Image{square(a.Icon, 256), square(a.Icon, 64), square(a.Icon, 32)}
 }
 
 // mountStage registers the installer's views with w, in a's look, and

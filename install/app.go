@@ -465,6 +465,13 @@ func (a *App) exe() string {
 	return name + exeSuffix
 }
 
+// makeIcon sets Icon from IconFunc when only IconFunc is set.
+func (a *App) makeIcon() {
+	if a.Icon == nil && a.IconFunc != nil {
+		a.Icon = a.IconFunc()
+	}
+}
+
 // check says what is missing from a.
 func (a *App) check() error {
 	if strings.TrimSpace(a.Name) == "" {
