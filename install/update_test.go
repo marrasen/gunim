@@ -741,3 +741,50 @@ func TestARedirectHomeIsRefused(t *testing.T) {
 		t.Errorf("a redirect between servers on this computer was refused: %v", err)
 	}
 }
+
+// An App that trusts two keys runs an update signed with either, and
+// none signed with neither; a key that is no key is an error.
+func TestUpdateKeysTakeEitherKey(t *testing.T) {
+	srv := fakeGitHub(t, release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}})
+	other := publicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, ed25519.SeedSize)))
+	third := publicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{11}, ed25519.SeedSize)))
+	for name, c := range map[string]struct {
+		key  string
+		keys []string
+		ok   bool
+	}{
+		"the old key signs":         {key: testKey, keys: []string{other}, ok: true},
+		"the new key signs":         {key: other, keys: []string{testKey}, ok: true},
+		"only UpdateKeys":           {keys: []string{other, testKey}, ok: true},
+		"neither key signs":         {key: other, keys: []string{third}},
+		"only UpdateKeys, wrong":    {keys: []string{third}},
+		"one more key is no key":    {key: testKey, keys: []string{"not a key"}},
+		"one more key is too short": {key: testKey, keys: []string{base64.StdEncoding.EncodeToString([]byte("short"))}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "studio"+exeSuffix)
+			if err := os.WriteFile(exe, []byte("one"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil },
+				Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: c.key, UpdateKeys: c.keys}
+			r, _, err := Check(context.Background(), a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = Stage(context.Background(), a, r)
+			raw, _ := os.ReadFile(exe)
+			switch {
+			case c.ok && err != nil:
+				t.Fatalf("not put in place: %v", err)
+			case c.ok && string(raw) != "two":
+				t.Fatalf("the program holds %q", raw)
+			case !c.ok && err == nil:
+				t.Fatal("put in place")
+			case !c.ok && string(raw) != "one":
+				t.Fatalf("a refused release left %q", raw)
+			}
+		})
+	}
+}
