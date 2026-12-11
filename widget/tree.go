@@ -82,7 +82,8 @@ type Tree struct {
 	// application as the tree's intent.
 	OnDrop func(key Key, d input.Drop, u *gunim.UI) gunim.Intent
 	// HintDrop, when set, says what a drop on the row would do as the drag moves over it, for the picture the drag
-	// carries to show, such as a [DropHint].
+	// carries to show, such as a [DropHint]. It is asked for rows AcceptDrop refuses too, to say why: such a row
+	// answers a non-nil hint without ringing, and a drop on it is not taken.
 	HintDrop func(key Key, e input.DragOver) any
 	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
 	// and out. Nil shows nothing.
@@ -616,13 +617,18 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
 	case input.DragOver:
-		if !r.takes(e.Data) {
+		takes := r.takes(e.Data)
+		var hint any
+		if t.HintDrop != nil {
+			hint = t.HintDrop(r.key, e)
+		}
+		if !takes && hint == nil {
 			return false
 		}
-		if t.HintDrop != nil {
-			u.AnswerDrag(t.HintDrop(r.key, e))
+		if hint != nil {
+			u.AnswerDrag(hint)
 		}
-		r.drop.aim(true, u.Theme())
+		r.drop.aim(takes, u.Theme())
 		return true
 	case input.DragLeave:
 		r.drop.aim(false, u.Theme())

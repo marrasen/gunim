@@ -102,14 +102,22 @@ func (a *answers) Handle(e input.Event, _ *gunim.UI) bool {
 	return false
 }
 
-// A value dragged in the application onto a row that takes it rings the row, the picture hears the row's hint, and
-// the drop carries the value.
+// A value dragged in the application over a row that refuses it tells the picture why and rings nothing. Onto a row
+// that takes it, it rings the row a frame at a time, the picture hears the row's hint, and the drop carries the value.
 func TestAValueDraggedOntoATreeRow(t *testing.T) {
 	m := treeModel{open: map[Key]bool{}}
 	tr := NewTree()
 	tr.Item = m.item
 	tr.AcceptDrop = func(k Key, data any) bool { return data == "apple" && k == "b" }
-	tr.HintDrop = func(k Key, _ input.DragOver) any { return DropHint{Text: "Move to " + string(k), Effect: DropMove} }
+	tr.HintDrop = func(k Key, _ input.DragOver) any {
+		switch k {
+		case "b":
+			return DropHint{Text: "Move to " + string(k), Effect: DropMove}
+		case "a":
+			return DropHint{Text: "In a already", Effect: DropRefused}
+		}
+		return nil
+	}
 	tr.OnDrop = func(k Key, d input.Drop, u *gunim.UI) gunim.Intent { return treeDropped{Key: k} }
 	pic := &answers{block: block{h: 20}}
 	d := NewDraggable(&block{h: 50}, "apple")
@@ -123,19 +131,36 @@ func TestAValueDraggedOntoATreeRow(t *testing.T) {
 	overB := geom.Pt(300, rowH+rowH/2)
 	w.Input(input.PointerDown{Pos: geom.Pt(5, 10), Clicks: 1, Time: time.Now()})
 	w.Input(input.PointerMove{Pos: geom.Pt(20, 10), Time: time.Now()})
+	// Over a, which refuses it: the picture hears why, and a never rings.
+	overA := geom.Pt(300, rowH/2)
+	w.Input(input.PointerMove{Pos: overA, Time: time.Now()})
+	for f := range 10 {
+		run(1)
+		if v := treeRowOf(tr, "a").drop.Value(); v != 0 {
+			t.Fatalf("frame %d: a rang at %v for a drag it refuses", f, v)
+		}
+	}
+	if want := (DropHint{Text: "In a already", Effect: DropRefused}); len(pic.got) == 0 || pic.got[len(pic.got)-1] != want {
+		t.Fatalf("over a the picture heard %v, want %v", pic.got, want)
+	}
 	w.Input(input.PointerMove{Pos: overB, Time: time.Now()})
-	run(20)
+	in := fades(t, "b ringing", 1)
+	for f := range 20 {
+		run(1)
+		in(f, treeRowOf(tr, "b").drop.Value())
+	}
 	if v := treeRowOf(tr, "b").drop.Value(); v < 0.99 {
 		t.Fatalf("b's ring is at %v under the drag", v)
 	}
-	if v := treeRowOf(tr, "a").drop.Value(); v != 0 {
-		t.Fatalf("a's ring is at %v", v)
-	}
-	if want := (DropHint{Text: "Move to b", Effect: DropMove}); len(pic.got) == 0 || pic.got[len(pic.got)-1] != want {
-		t.Fatalf("the picture heard %v, want %v", pic.got, want)
+	if want := (DropHint{Text: "Move to b", Effect: DropMove}); pic.got[len(pic.got)-1] != want {
+		t.Fatalf("over b the picture heard %v, want %v", pic.got, want)
 	}
 	w.Input(input.PointerUp{Pos: overB, Time: time.Now()})
-	run(30)
+	out := fades(t, "b's ring after the drop", 0)
+	for f := range 30 {
+		run(1)
+		out(f, treeRowOf(tr, "b").drop.Value())
+	}
 	if got := sent(w); len(got) != 1 || got[0].(treeDropped).Key != "b" {
 		t.Fatalf("intents %v, want a drop on b", got)
 	}
