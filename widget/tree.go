@@ -67,6 +67,7 @@ type TreeItem struct {
 // to it, with the row mark at its left, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
 // ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
 // shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// A row that takes a drop rings in the accent while something it takes is dragged over it.
 // A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
 type Tree struct {
 	anim.Group
@@ -74,6 +75,16 @@ type Tree struct {
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
+	// AcceptDrop says whether the row key takes a drop of data: a value dragged in the application, or
+	// [input.Files] from another program. Nil takes no drop.
+	AcceptDrop func(key Key, data any) bool
+	// OnDrop runs on the UI goroutine with a drop on a row AcceptDrop takes. A non-nil result is sent to the
+	// application as the tree's intent.
+	OnDrop func(key Key, d input.Drop, u *gunim.UI) gunim.Intent
+	// HintDrop, when set, says what a drop on the row would do as the drag moves over it, for the picture the drag
+	// carries to show, such as a [DropHint]. It is asked for rows AcceptDrop refuses too, to say why: such a row
+	// answers a non-nil hint without ringing, and a drop on it is not taken.
+	HintDrop func(key Key, e input.DragOver) any
 	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
 	// and out. Nil shows nothing.
 	Empty gunim.Node
@@ -460,9 +471,11 @@ type treeRow struct {
 	anim.Group
 	t   *Tree
 	key Key
-	// hot follows the pointer over the row, press a press held on it, and turn the chevron, 1 open.
+	// hot follows the pointer over the row, press a press held on it, drop a drag it takes over it, and turn the
+	// chevron, 1 open.
 	hot    rowFade
 	press  rowPress
+	drop   rowFade
 	turn   *anim.Float
 	laid   bool
 	click  Clicker
@@ -481,23 +494,24 @@ type treeRow struct {
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), turn: anim.NewFloat(0), at: -1}
-	r.hot.aimed = true
-	r.Add(r.hot.Float, r.press.Float, r.turn)
+	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), drop: newRowFade(), turn: anim.NewFloat(0), at: -1}
+	r.hot.aimed, r.drop.aimed = true, true
+	r.Add(r.hot.Float, r.press.Float, r.drop.Float, r.turn)
 	return r
 }
 
 // treeRowKey is what a row draws, beside its item, which input, a command or an Invalidate brings: a row at rest is
 // carried while it holds.
 type treeRowKey struct {
-	th                 *theme.Live
-	open, hot, pressed bool
+	th                          *theme.Live
+	open, hot, pressed, dropped bool
 }
 
 // SteadyKey implements [gunim.Steady]: a row at rest draws the same until its item, the theme or the pointer over
 // it change. Its springs moving, the hover fading or the chevron turning, draw it anew.
 func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
-	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0, pressed: r.press.Target() > 0}
+	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0, pressed: r.press.Target() > 0,
+		dropped: r.drop.Target() > 0}
 	if r.keyed == nil || k != r.steady {
 		r.steady, r.keyed = k, k
 	}
@@ -528,6 +542,11 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	defer p.Still()()
 	band := RowBand(box.W, 0, box.H, th)
 	PaintRow(p, band, RowLook{Hover: r.hot.at(), Press: r.press.at(), HoverFill: TreeHover}, th)
+	if g := r.drop.at(); g > 0.01 {
+		c := Accent.Get(th)
+		c.A = uint8(float32(c.A) * g)
+		p.RRectStroke(band.Inset(geom.Uniform(1)), RowRadius.Get(th), paint.Fill{}, paint.Stroke{Width: 2, Color: c})
+	}
 	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
 	side := IconSize.Get(th)
 	left := band.Min.X + pad
@@ -587,10 +606,42 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	}
 }
 
-// Handle implements [gunim.Handler]: the pointer lights the row, and a click puts the cursor on it and activates it.
+// takes reports whether the row takes a drop of data.
+func (r *treeRow) takes(data any) bool {
+	return r.t.AcceptDrop != nil && r.t.AcceptDrop(r.key, data)
+}
+
+// Handle implements [gunim.Handler]: the pointer lights the row, a click puts the cursor on it and activates it, and a
+// drag it takes rings it.
 func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
+	case input.DragOver:
+		takes := r.takes(e.Data)
+		var hint any
+		if t.HintDrop != nil {
+			hint = t.HintDrop(r.key, e)
+		}
+		if !takes && hint == nil {
+			return false
+		}
+		if hint != nil {
+			u.AnswerDrag(hint)
+		}
+		r.drop.aim(takes, u.Theme())
+		return true
+	case input.DragLeave:
+		r.drop.aim(false, u.Theme())
+		return true
+	case input.Drop:
+		if !r.takes(e.Data) {
+			return false
+		}
+		r.drop.aim(false, u.Theme())
+		if t.OnDrop != nil {
+			send(u, t, t.OnDrop(r.key, e, u))
+		}
+		return true
 	case input.PointerEnter:
 		r.hot.aim(true, u.Theme())
 		t.tip.Handle(e, u, r, r.tipText())
