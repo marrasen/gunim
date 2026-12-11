@@ -547,7 +547,7 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 	}
 	// And what replacing them left beside them.
 	for _, f := range slices.Clone(files) {
-		files = append(files, f+".old", f+".new", f+".back", trialPath(f))
+		files = append(files, f+".old", f+".new", f+".back", trialPath(f), seenPath(f))
 		files = append(files, leftovers(f, ".new")...)
 		files = append(files, leftovers(f, ".old")...)
 	}

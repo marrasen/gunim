@@ -788,3 +788,8 @@ func TestUpdateKeysTakeEitherKey(t *testing.T) {
 		})
 	}
 }
+
+// publicKeyOf is the public key of a test key made from seed.
+func publicKeyOf(seed byte) string {
+	return publicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize)))
+}
