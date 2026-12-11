@@ -146,7 +146,7 @@ func TestUpdateShots(t *testing.T) {
 	if dir == "" {
 		t.Skip("set GUNIM_INSTALL_SHOTS to a folder to write pictures of an update to")
 	}
-	a := App{Name: "kakel", Version: "v0.6.0", Publisher: "Marcus Johansson", Icon: testIcon(),
+	a := App{Name: "kakel", Version: "v0.6.0", Publisher: "Marcus Johansson", IconFunc: testIcon,
 		Updates: GitHub{Repo: "marrasen/kakel"}, UpdateKey: testKey}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
