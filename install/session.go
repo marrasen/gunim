@@ -223,9 +223,7 @@ func sessionFor(a App, self string, uninstall bool) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.Icon == nil && a.IconFunc != nil {
-		a.Icon = a.IconFunc()
-	}
+	a.makeIcon()
 	s := &Session{App: a, Dir: dir, Exe: filepath.Join(dir, a.exe()), self: self, Free: -1}
 	m, err := readManifest(dir, a.id())
 	if err != nil {
