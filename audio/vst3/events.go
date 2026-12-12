@@ -28,6 +28,7 @@ const (
 	evPolyPressure   = 3
 	evNoteExpression = 4
 	noteExprTuning   = 2
+	noteExprBright   = 5
 	maxEvents        = 512
 	maxNotes         = 256
 	channels         = 16
@@ -179,6 +180,8 @@ type keyboard struct {
 	// tuning says the plugin bends a note of its own, by note
 	// expression.
 	tuning bool
+	// bright says the plugin takes a note's timbre, as its brightness note expression.
+	bright bool
 	// lifting says the notes sounding end and the controllers rest at
 	// the next block's start, after a reset.
 	lifting bool
@@ -212,9 +215,9 @@ func (k *keyboard) learn(p *Plugin) {
 		n := max(int(i32(call(ne, mGetNoteExpressionCount, 0, 0))), 0)
 		for i := range n {
 			var info noteExpressionInfo
-			if result(call(ne, mGetNoteExpressionInfo, 0, 0, uintptr(i), uintptr(unsafe.Pointer(&info)))) == resultOK &&
-				info.typeID == noteExprTuning {
-				k.tuning = true
+			if result(call(ne, mGetNoteExpressionInfo, 0, 0, uintptr(i), uintptr(unsafe.Pointer(&info)))) == resultOK {
+				k.tuning = k.tuning || info.typeID == noteExprTuning
+				k.bright = k.bright || info.typeID == noteExprBright
 			}
 		}
 		release(ne)
@@ -477,6 +480,10 @@ func (k *keyboard) play(p *Plugin, e *plug.Event) {
 			p.events.add(polyPressure(f, n.channel, n.pitch, float32(min(max(e.Value, 0), 1)), n.id))
 		case plug.Mod:
 			k.move(p, k.groupOf(n.group), n.channel, mapMod, f, min(max(e.Value, 0), 1))
+		case plug.Timbre:
+			if k.bright {
+				p.events.add(noteExpression(f, noteExprBright, n.id, min(max(e.Value, 0), 1)))
+			}
 		}
 	case plug.Pedal:
 		gi, ch := k.channel(laneOf(e))

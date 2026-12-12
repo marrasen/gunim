@@ -197,6 +197,41 @@ func TestABendIsANotesOwnWherePluginsTakeIt(t *testing.T) {
 	}
 }
 
+// TestATimbreReachesAPluginAsItsBrightness sends a note's timbre as VST3's brightness note expression to a plugin
+// that takes it, and nothing to one that doesn't.
+func TestATimbreReachesAPluginAsItsBrightness(t *testing.T) {
+	for _, bright := range []bool{true, false} {
+		f := fakeSynth()
+		f.bright = bright
+		p, err := f.open(t, Config{Rate: 48000, Block: 256})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := stereoBlock(64)
+		b.Events = []plug.Event{
+			{Frame: 0, Kind: plug.NoteOn, Note: 1, Pitch: 60, Velocity: 1},
+			{Frame: 5, Kind: plug.Expression, Note: 1, Expr: plug.Timbre, Value: 0.75},
+		}
+		p.ProcessBlock(b)
+		got := f.last(t)
+		p.Close()
+		if !bright {
+			if len(got.events) != 1 {
+				t.Fatalf("a plugin without brightness heard %+v", got.events)
+			}
+			continue
+		}
+		if len(got.events) != 2 {
+			t.Fatalf("the fake heard %+v", got.events)
+		}
+		e := got.events[1]
+		v := math.Float64frombits(uint64(uint32(e.i32(8))) | uint64(uint32(e.i32(12)))<<32)
+		if e.kind != evNoteExpression || e.offset != 5 || uint32(e.i32(0)) != noteExprBright || e.i32(4) != 1 || v != 0.75 {
+			t.Fatalf("the timbre came as kind %d at %d, type %d, note %d, value %v", e.kind, e.offset, e.i32(0), e.i32(4), v)
+		}
+	}
+}
+
 // TestBusesCarryABlocksPorts runs a fake instrument's buses through a
 // block's ports: its aux input from the block's, or silence where
 // unconnected, as an instrument has no sound of its own going in; its
