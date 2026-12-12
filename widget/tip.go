@@ -3,6 +3,7 @@ package widget
 import (
 	"image/color"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -20,7 +21,7 @@ import (
 //
 // The card fades in as it arrives and out as it leaves. Words changed while it shows turn over in place: the words
 // before slide up and away as the new come up under them, and the card glides to the new words' size. Words wider
-// than [TooltipMaxWidth] wrap.
+// than [TooltipMaxWidth] wrap. A last line after a line break is a hint, shown smaller and quieter under the rest.
 //
 // The card keeps [MenuMargin] round it for its shadow and arrow, as a [Menu] does. In a popup whose window cannot
 // blend, it fills its box, square, with no shadow and no arrow.
@@ -37,14 +38,11 @@ type Tip struct {
 	words, was string
 	in, turn   *anim.Float
 	// w and h are the card's size, gliding to the size of the words; sized says they have been set once.
-	w, h        *anim.Float
-	sized       bool
-	run, wasRun shapedText
-	// para and wasPara are the words wrapped, for words wider than [TooltipMaxWidth]; wrapped and wasWrapped say
-	// which words are.
-	para, wasPara       laidText
-	wrapped, wasWrapped bool
-	margin              float32
+	w, h  *anim.Float
+	sized bool
+	// laid and wasLaid are the words and the words before, laid out.
+	laid, wasLaid tipWords
+	margin        float32
 	// square says the card fills its box, in a popup whose window cannot blend.
 	square bool
 	// popped says a tooltip opened the card by the pointer, so its arrow points at the pointer: up from the card's
@@ -159,10 +157,9 @@ func (t *Tip) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.
 	if t.wide > 0 {
 		widest = max(min(widest, t.wide-pad.Left-pad.Right-2*t.margin), tipNarrowest)
 	}
-	var words geom.Size
-	words, t.wrapped = t.lay(f, &t.run, &t.para, t.words, widest)
+	words := t.laid.lay(f, t.words, widest)
 	if t.turn.Value() < 1 {
-		_, t.wasWrapped = t.lay(f, &t.wasRun, &t.wasPara, t.was, widest)
+		t.wasLaid.lay(f, t.was, widest)
 	}
 	// The card ends on whole pixels, so its edges and the arrow on one meet with no seam.
 	w := ceilPixels(words.W+pad.Left+pad.Right, f.Scale)
@@ -197,17 +194,85 @@ func ceilPixels(v, scale float32) float32 {
 	return float32(math.Ceil(float64(v*scale-1e-3))) / scale
 }
 
-// lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size and whether it
-// wraps.
-func (t *Tip) lay(f gunim.Frame, run *shapedText, para *laidText, s string, widest float32) (geom.Size, bool) {
-	face, size := faceIn(Font, f.Theme), TooltipSize.Get(f.Theme)
-	r := run.shape(face, s, size)
-	if r.Advance <= widest {
-		return geom.Sz(r.Advance, r.Height()), false
+// tipWords are one set of a tip's words laid out: the words up to the last line break, and the hint after it.
+type tipWords struct {
+	main, hint tipLine
+	hinted     bool
+}
+
+// tipLine is a run of a tip's words, shaped into run, or wrapped into para where wrapped says so.
+type tipLine struct {
+	run     shapedText
+	para    laidText
+	wrapped bool
+}
+
+// The hint's size and ink, against the words', and the room above it.
+const (
+	tipHintSize = 0.9
+	tipHintInk  = 0.62
+	tipHintGap  = 3
+)
+
+// lay lays out s, as wide as widest at most, and returns its size.
+func (w *tipWords) lay(f gunim.Frame, s string, widest float32) geom.Size {
+	size := TooltipSize.Get(f.Theme)
+	main, hint := s, ""
+	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+		main, hint = s[:i], s[i+1:]
+	}
+	got := w.main.lay(f, main, size, widest)
+	w.hinted = hint != ""
+	if !w.hinted {
+		return got
+	}
+	h := w.hint.lay(f, hint, size*tipHintSize, widest)
+	return geom.Sz(max(got.W, h.W), got.H+tipHintGap+h.H)
+}
+
+// lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size.
+func (l *tipLine) lay(f gunim.Frame, s string, size, widest float32) geom.Size {
+	face := faceIn(Font, f.Theme)
+	r := l.run.shape(face, s, size)
+	if l.wrapped = r.Advance > widest; !l.wrapped {
+		return geom.Sz(r.Advance, r.Height())
 	}
 	st := f.TextStyle(size)
 	st.MaxLines = tipLines
-	return para.layout(face, s, st, widest).Size, true
+	return l.para.layout(face, s, st, widest).Size
+}
+
+// paint paints the words from pos in ink, and the hint under them quieter.
+func (w *tipWords) paint(p *paint.Painter, pos geom.Point, ink color.NRGBA) {
+	w.main.paint(p, pos, ink)
+	if w.hinted {
+		w.hint.paint(p, pos.Add(geom.Pt(0, w.main.height()+tipHintGap)), fadedBy(ink, tipHintInk))
+	}
+}
+
+// height is how tall the words stand, with the hint.
+func (w *tipWords) height() float32 {
+	if !w.hinted {
+		return w.main.height()
+	}
+	return w.main.height() + tipHintGap + w.hint.height()
+}
+
+// paint paints the line from pos in ink.
+func (l *tipLine) paint(p *paint.Painter, pos geom.Point, ink color.NRGBA) {
+	if l.wrapped {
+		l.para.p.Paint(p, pos, ink)
+		return
+	}
+	l.run.run.Paint(p, pos, ink)
+}
+
+// height is how tall the line stands.
+func (l *tipLine) height() float32 {
+	if l.wrapped {
+		return l.para.p.Size.H
+	}
+	return l.run.run.Height()
 }
 
 // Paint implements [gunim.Node].
@@ -235,17 +300,17 @@ func (t *Tip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chil
 	at, ink := card.Min.Add(geom.Pt(pad.Left, pad.Top)), TooltipInk.Get(th)
 	turn := min(max(t.turn.Value(), 0), 1)
 	if turn >= 1 && !t.w.Active() && !t.h.Active() {
-		t.paintWords(p, at, ink, t.wrapped, &t.run, &t.para)
+		t.laid.paint(p, at, ink)
 		return
 	}
 	// The words turning over, and the card gliding, cut to the card.
 	defer p.Layer(paint.LayerOpts{Bounds: card, Opacity: 1, Clip: true})()
 	if turn < 1 {
-		up := t.wordsHeight(t.wasWrapped, &t.wasRun, &t.wasPara)
-		t.paintWords(p, at.Sub(geom.Pt(0, up*turn)), fadedBy(ink, 1-turn), t.wasWrapped, &t.wasRun, &t.wasPara)
+		up := t.wasLaid.height()
+		t.wasLaid.paint(p, at.Sub(geom.Pt(0, up*turn)), fadedBy(ink, 1-turn))
 	}
-	in := t.wordsHeight(t.wrapped, &t.run, &t.para)
-	t.paintWords(p, at.Add(geom.Pt(0, in*(1-turn))), fadedBy(ink, turn), t.wrapped, &t.run, &t.para)
+	in := t.laid.height()
+	t.laid.paint(p, at.Add(geom.Pt(0, in*(1-turn))), fadedBy(ink, turn))
 }
 
 // paintArrow draws the arrow out from the card's edge, as one ribbon that tapers from its base on the edge to its
@@ -309,22 +374,4 @@ func (t *Tip) CoverRects() []geom.Rect { return []geom.Rect{t.card()} }
 func (t *Tip) card() geom.Rect {
 	at := geom.Pt(t.margin, t.margin)
 	return geom.Rect{Min: at, Max: at.Add(geom.Pt(max(t.w.Value(), 0), max(t.h.Value(), 0)))}
-}
-
-// paintWords paints one set of words from pos in ink, wrapped into para or shaped into run.
-func (t *Tip) paintWords(p *paint.Painter, pos geom.Point, ink color.NRGBA, wrapped bool, run *shapedText,
-	para *laidText) {
-	if wrapped {
-		para.p.Paint(p, pos, ink)
-		return
-	}
-	run.run.Paint(p, pos, ink)
-}
-
-// wordsHeight is how tall one set of words stands, wrapped into para or shaped into run.
-func (t *Tip) wordsHeight(wrapped bool, run *shapedText, para *laidText) float32 {
-	if wrapped {
-		return para.p.Size.H
-	}
-	return run.run.Height()
 }

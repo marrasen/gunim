@@ -488,7 +488,7 @@ func TestADataGridTipsACellCutShortWithItsWholeText(t *testing.T) {
 		t.Fatalf("the tooltip says %q, want the whole value", got)
 	}
 	card := g.tip.tip.card
-	if !card.wrapped {
+	if !card.laid.main.wrapped {
 		t.Fatal("a tooltip far wider than the most a tooltip may be did not wrap")
 	}
 	w.Input(input.PointerLeave{Time: time.Now()})

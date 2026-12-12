@@ -144,7 +144,7 @@ type Knob struct {
 	Compact bool
 	// nameCut says the knob's name is cut short under it, as last laid out.
 	nameCut bool
-	// Tooltip, where set, says what the knob does, before how to turn it.
+	// Tooltip, where set, says what the knob does in place of its parameter's Help, before how to turn it.
 	Tooltip string
 	// Taper, where set, turns the knob unevenly across its values.
 	Taper *Taper
@@ -578,9 +578,21 @@ func (k *Knob) stepTo(v float64, u *gunim.UI) {
 	k.end(u)
 }
 
-// tooltip is what the knob's tooltip says: Why while greyed with one, and how to turn it only while it turns.
+// knobHow is the hint under a knob's tooltip that says how to turn it.
+const knobHow = "Drag · Wheel · Shift: fine · Double-click: reset"
+
+// about is what the knob does: Tooltip, or else its parameter's Help.
+func (k *Knob) about() string {
+	if k.Tooltip != "" {
+		return k.Tooltip
+	}
+	return k.p.Help
+}
+
+// tooltip is what the knob's tooltip says: what it does, or Why while greyed with one, and under it how to turn it,
+// only while it turns.
 func (k *Knob) tooltip() string {
-	what := k.Tooltip
+	what := k.about()
 	if k.Why != "" && (k.Disabled || k.Locked) {
 		what = k.Why
 	}
@@ -594,11 +606,18 @@ func (k *Knob) tooltip() string {
 		}
 		return what
 	}
-	how := "Drag up or down, or turn the wheel, with Shift for fine steps; double-click to reset"
-	if what != "" {
-		return what + ". " + how
+	if what == "" {
+		return k.p.Name + "\n" + knobHow
 	}
-	return k.p.Name + ": " + strings.ToLower(how[:1]) + how[1:]
+	return endSentence(what) + "\n" + knobHow
+}
+
+// endSentence is s with a full stop at its end, where it ends with no other mark.
+func endSentence(s string) string {
+	if strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }
 
 // stepSize is a step of an arrow key, of the way round.
@@ -835,8 +854,8 @@ func (k *Knob) openMenu(pos geom.Point, u *gunim.UI) bool {
 // parameter, its value as the parameter writes it, disabled and read
 // only while locked, and described by Why while greyed.
 func (k *Knob) Access() access.Info {
-	st, about := access.State(0), ""
-	if k.Disabled || k.Locked {
+	st, about := access.State(0), k.about()
+	if (k.Disabled || k.Locked) && k.Why != "" {
 		about = k.Why
 	}
 	if k.Locked {

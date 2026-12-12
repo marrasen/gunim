@@ -14,7 +14,7 @@ import (
 
 const why = "A hit on Next preset plays Unit 7"
 
-const how = "Drag up or down, or turn the wheel, with Shift for fine steps; double-click to reset"
+const how = knobHow
 
 // held is one control a program greys, as a test works it.
 type held struct {
@@ -55,7 +55,7 @@ func helds() []held {
 
 	return []held{
 		{"locked knob", k, func(on bool, w string) { k.Disabled, k.Locked, k.Why = on, on, w }, mid,
-			"How long it rings. " + how, "How long it rings", kn},
+			"How long it rings.\n" + how, "How long it rings", kn},
 		{"selector", sel, func(on bool, w string) { sel.Locked, sel.Why = on, w },
 			func() geom.Point { return sel.cells[0].Center() }, "Left: Only the left", "Left: Only the left", sn},
 		{"power lamp", pw, func(on bool, w string) { pw.Disabled, pw.Why = on, w },
@@ -117,11 +117,11 @@ func TestAGreyedControlsTooltipIsItsReason(t *testing.T) {
 func TestAGreyedKnobThatTurnsSaysItsReasonAndHowToTurnIt(t *testing.T) {
 	k := NewKnob(&host{values: map[uint32]float64{3: 100}}, release)
 	k.Tooltip, k.Disabled = "How long it rings", true
-	if got := k.tooltip(); got != "How long it rings. "+how {
+	if got := k.tooltip(); got != "How long it rings.\n"+how {
 		t.Errorf("greyed with no reason, the knob says %q", got)
 	}
 	k.Why = why
-	if got := k.tooltip(); got != why+". "+how {
+	if got := k.tooltip(); got != why+".\n"+how {
 		t.Errorf("greyed with a reason, the knob says %q", got)
 	}
 }

@@ -438,8 +438,8 @@ func TestAKnobNotDrawnShowsItsMarkAsItIs(t *testing.T) {
 	}
 }
 
-// A knob that never has a modulation costs what it did before its mark faded: 10 allocations and 1 808 bytes to
-// make, and 3 allocations to step and paint.
+// A knob that never has a modulation costs what it did before its mark faded: 10 allocations and 1 856 bytes to
+// make, with its parameter's Help, and 3 allocations to step and paint.
 func TestAKnobWithNoModulationCostsWhatItDid(t *testing.T) {
 	h := &host{values: map[uint32]float64{3: 100}}
 	if n := testing.AllocsPerRun(200, func() { NewKnob(h, release) }); n > 10 {
@@ -451,8 +451,8 @@ func TestAKnobWithNoModulationCostsWhatItDid(t *testing.T) {
 			NewKnob(h, release)
 		}
 	})
-	if n := r.AllocedBytesPerOp(); n > 1808 {
-		t.Errorf("a new knob takes %d bytes, want 1 808 at most", n)
+	if n := r.AllocedBytesPerOp(); n > 1856 {
+		t.Errorf("a new knob takes %d bytes, want 1 856 at most", n)
 	}
 	k := NewKnob(h, release)
 	k.Step(0)
