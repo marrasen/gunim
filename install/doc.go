@@ -106,7 +106,8 @@
 //     the program through Available so it can ask first, or nothing; and
 //     Updated, to hear of a release put in place and offer to [Restart]
 //     into it; and UpdateAge, how long a release waits before it goes in
-//     by itself, from when this computer first saw it. [Check] and [Stage] do the same at the program's asking,
+//     by itself, from when this computer first saw it; and UpdatesOffer and UpdatesDetail, the
+//     installer's words for its offer of updates. [Check] and [Stage] do the same at the program's asking,
 //     as for a Check for Updates button.
 //   - How it shows an update: [ShowUpdate] opens the installer's window
 //     for a newer release, with what the releases since this one

@@ -163,10 +163,13 @@ func (m *manifest) installation(a *App, dir string) *Installation {
 
 // mode is how the install takes newer releases: as it keeps it, or, in
 // one from before there was a choice, as its offer was ticked, or as a
-// starts.
+// starts. A mode it can't read asks first.
 func (m *manifest) mode(a *App) UpdateMode {
 	if m.Updates.valid() {
 		return m.Updates
+	}
+	if m.Updates != "" {
+		return a.unticked()
 	}
 	if on, ok := m.Picks[PickUpdates]; ok {
 		if on {

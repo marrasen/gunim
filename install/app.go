@@ -135,6 +135,10 @@ type App struct {
 	// it used this package gives that setting here, so an install of it
 	// taken on keeps what the user chose.
 	UpdateMode UpdateMode
+	// UpdatesOffer and UpdatesDetail, when set, are the words of the
+	// installer's offer to keep the program up to date and the line under
+	// it, in place of the usual ones, as to match the program's own setting.
+	UpdatesOffer, UpdatesDetail string
 	// Available, when set, hears of a newer release, with the updates
 	// set to UpdatesNotify, on a goroutine of its own: for the program to
 	// ask the user, and on a yes put it in place with [Stage] and offer
@@ -602,7 +606,14 @@ func (a *App) offers(kept map[string]bool) []Offer {
 		if a.Available != nil {
 			detail = "New releases install by themselves; unticked, " + a.Name + " asks first."
 		}
-		out = append(out, Offer{Key: PickUpdates, Label: "Keep " + a.Name + " up to date", Detail: detail,
+		label := "Keep " + a.Name + " up to date"
+		if a.UpdatesOffer != "" {
+			label = a.UpdatesOffer
+		}
+		if a.UpdatesDetail != "" {
+			detail = a.UpdatesDetail
+		}
+		out = append(out, Offer{Key: PickUpdates, Label: label, Detail: detail,
 			On: pick(PickUpdates, a.startMode() == UpdatesInstall)})
 	}
 	for _, c := range a.Choices {
