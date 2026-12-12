@@ -1340,7 +1340,7 @@ func (w *Window) install() {
 		switch action {
 		case glfw.Press, glfw.Repeat:
 			w.in.Push(input.KeyPress{Key: keyOf(k), Mods: w.mods, Repeat: action == glfw.Repeat, Typed: gw.KeyTyped(), Char: charOf(k, scancode),
-				Locks: locksOf(mods), Time: now})
+				Keypad: keyOf(gw.KeypadKey()), Locks: locksOf(mods), Time: now})
 		case glfw.Release:
 			w.in.Push(input.KeyRelease{Key: keyOf(k), Mods: w.mods, Time: now})
 		}

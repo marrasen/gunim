@@ -855,7 +855,12 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		// Lock off, and keys a script sends without the extended flag,
 		// come as these with the keypad's scancodes, which read as the
 		// keypad's digits.
+		padKey := KeyUnknown
 		if k, ok := navigationKeys[uint32(wParam)]; ok {
+			if scancode&_KF_EXTENDED == 0 && fromHardware() {
+				// The keypad with Num Lock off
+				padKey = key
+			}
 			key = k
 		}
 
@@ -904,7 +909,9 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 			window.inputKey(key, int(scancode), Release, mods)
 		} else {
 			// gunim change: say whether the press typed text.
+			window.keypadKey = padKey
 			window.inputKeyTyped(key, int(scancode), action, mods, action == Press && typedNext(hWnd))
+			window.keypadKey = KeyUnknown
 		}
 
 	case _WM_LBUTTONDOWN, _WM_RBUTTONDOWN, _WM_MBUTTONDOWN, _WM_XBUTTONDOWN, _WM_LBUTTONUP, _WM_RBUTTONUP, _WM_MBUTTONUP, _WM_XBUTTONUP:
