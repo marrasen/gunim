@@ -21,7 +21,7 @@ import (
 //
 // The card fades in as it arrives and out as it leaves. Words changed while it shows turn over in place: the words
 // before slide up and away as the new come up under them, and the card glides to the new words' size. Words wider
-// than [TooltipMaxWidth] wrap. A last line after a line break is a hint, shown smaller and quieter under the rest.
+// than [TooltipMaxWidth] wrap. Words after [TipHint] are a hint, shown smaller and quieter under the rest.
 //
 // The card keeps [MenuMargin] round it for its shadow and arrow, as a [Menu] does. In a popup whose window cannot
 // blend, it fills its box, square, with no shadow and no arrow.
@@ -194,7 +194,10 @@ func ceilPixels(v, scale float32) float32 {
 	return float32(math.Ceil(float64(v*scale-1e-3))) / scale
 }
 
-// tipWords are one set of a tip's words laid out: the words up to the last line break, and the hint after it.
+// TipHint sets off a tip's hint: the words after it show smaller and quieter, under the rest.
+const TipHint = "\x1f"
+
+// tipWords are one set of a tip's words laid out: the words up to [TipHint], and the hint after it.
 type tipWords struct {
 	main, hint tipLine
 	hinted     bool
@@ -207,38 +210,39 @@ type tipLine struct {
 	wrapped bool
 }
 
-// The hint's size and ink, against the words', and the room above it.
+// The hint's size and ink, against the words', the room above it, and how many lines it shows.
 const (
-	tipHintSize = 0.9
-	tipHintInk  = 0.62
-	tipHintGap  = 3
+	tipHintSize  = 0.9
+	tipHintInk   = 0.62
+	tipHintGap   = 3
+	tipHintLines = 2
 )
 
 // lay lays out s, as wide as widest at most, and returns its size.
 func (w *tipWords) lay(f gunim.Frame, s string, widest float32) geom.Size {
 	size := TooltipSize.Get(f.Theme)
 	main, hint := s, ""
-	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
-		main, hint = s[:i], s[i+1:]
+	if i := strings.LastIndex(s, TipHint); i >= 0 {
+		main, hint = s[:i], s[i+len(TipHint):]
 	}
-	got := w.main.lay(f, main, size, widest)
+	got := w.main.lay(f, main, size, widest, tipLines)
 	w.hinted = hint != ""
 	if !w.hinted {
 		return got
 	}
-	h := w.hint.lay(f, hint, size*tipHintSize, widest)
+	h := w.hint.lay(f, hint, size*tipHintSize, widest, tipHintLines)
 	return geom.Sz(max(got.W, h.W), got.H+tipHintGap+h.H)
 }
 
-// lay shapes s into run, or wraps it into para where it is wider than widest, and returns its size.
-func (l *tipLine) lay(f gunim.Frame, s string, size, widest float32) geom.Size {
+// lay shapes s into run, or wraps it into para, lines at most, where it is wider than widest, and returns its size.
+func (l *tipLine) lay(f gunim.Frame, s string, size, widest float32, lines int) geom.Size {
 	face := faceIn(Font, f.Theme)
 	r := l.run.shape(face, s, size)
 	if l.wrapped = r.Advance > widest; !l.wrapped {
 		return geom.Sz(r.Advance, r.Height())
 	}
 	st := f.TextStyle(size)
-	st.MaxLines = tipLines
+	st.MaxLines = lines
 	return l.para.layout(face, s, st, widest).Size
 }
 

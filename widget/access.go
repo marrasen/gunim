@@ -310,7 +310,9 @@ func (m *Menu) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible].
-func (t *Tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.words} }
+func (t *Tip) Access() access.Info {
+	return access.Info{Role: access.RoleTooltip, Name: strings.ReplaceAll(t.words, TipHint, "\n")}
+}
 
 // Access implements [gunim.Accessible].
 func (i *Image) Access() access.Info { return access.Info{Role: access.RoleImage, Name: i.Alt} }

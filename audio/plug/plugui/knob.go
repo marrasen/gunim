@@ -607,9 +607,9 @@ func (k *Knob) tooltip() string {
 		return what
 	}
 	if what == "" {
-		return k.p.Name + "\n" + knobHow
+		return k.p.Name + widget.TipHint + knobHow
 	}
-	return endSentence(what) + "\n" + knobHow
+	return endSentence(what) + widget.TipHint + knobHow
 }
 
 // endSentence is s with a full stop at its end, where it ends with no other mark.
@@ -852,7 +852,7 @@ func (k *Knob) openMenu(pos geom.Point, u *gunim.UI) bool {
 
 // Access implements [gunim.Accessible]: a slider, named as its
 // parameter, its value as the parameter writes it, disabled and read
-// only while locked, and described by Why while greyed.
+// only while locked, and described by what it does, or by Why while greyed.
 func (k *Knob) Access() access.Info {
 	st, about := access.State(0), k.about()
 	if (k.Disabled || k.Locked) && k.Why != "" {
