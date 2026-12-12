@@ -544,7 +544,7 @@ func (a *App) updateKeys() ([]ed25519.PublicKey, error) {
 		}
 	}
 	if len(keys) == 0 {
-		return nil, errors.New("install: App.Updates needs App.UpdateKey, the key its releases are signed with; gunimsign -keygen makes one")
+		return nil, errors.New("install: App.Updates needs App.UpdateKey or App.UpdateKeys, the keys its releases are signed with; gunimsign -keygen makes one")
 	}
 	return keys, nil
 }

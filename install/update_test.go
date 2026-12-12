@@ -760,6 +760,7 @@ func TestUpdateKeysTakeEitherKey(t *testing.T) {
 		"only UpdateKeys, wrong":    {keys: []string{third}},
 		"one more key is no key":    {key: testKey, keys: []string{"not a key"}},
 		"one more key is too short": {key: testKey, keys: []string{base64.StdEncoding.EncodeToString([]byte("short"))}},
+		"no key at all":             {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
