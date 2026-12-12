@@ -449,6 +449,9 @@ type Param struct {
 	// parameter gone keeps its ID unused.
 	ID   uint32
 	Name string
+	// Help says in a sentence or two what the parameter changes in the sound, for its knob's tooltip and a screen
+	// reader.
+	Help string
 	// Unit is what the value counts, as "dB" or "Hz".
 	Unit string
 	// Min and Max bound the value, and Default is where it starts.

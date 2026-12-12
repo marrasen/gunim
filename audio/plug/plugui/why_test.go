@@ -10,11 +10,12 @@ import (
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/widget"
 )
 
 const why = "A hit on Next preset plays Unit 7"
 
-const how = "Drag up or down, or turn the wheel, with Shift for fine steps; double-click to reset"
+const how = knobHow
 
 // held is one control a program greys, as a test works it.
 type held struct {
@@ -23,7 +24,7 @@ type held struct {
 	// grey greys the control or brings it back, with a reason; at is where a test rests the pointer on it.
 	grey func(on bool, why string)
 	at   func() geom.Point
-	// tip is what its tooltip says enabled, and bare what it says greyed with no reason.
+	// tip is what its tooltip reads enabled, and bare what it reads greyed with no reason.
 	tip, bare string
 	// acted counts what it did for the user.
 	acted *int
@@ -55,7 +56,7 @@ func helds() []held {
 
 	return []held{
 		{"locked knob", k, func(on bool, w string) { k.Disabled, k.Locked, k.Why = on, on, w }, mid,
-			"How long it rings. " + how, "How long it rings", kn},
+			"How long it rings.\n" + how, "How long it rings", kn},
 		{"selector", sel, func(on bool, w string) { sel.Locked, sel.Why = on, w },
 			func() geom.Point { return sel.cells[0].Center() }, "Left: Only the left", "Left: Only the left", sn},
 		{"power lamp", pw, func(on bool, w string) { pw.Disabled, pw.Why = on, w },
@@ -117,11 +118,11 @@ func TestAGreyedControlsTooltipIsItsReason(t *testing.T) {
 func TestAGreyedKnobThatTurnsSaysItsReasonAndHowToTurnIt(t *testing.T) {
 	k := NewKnob(&host{values: map[uint32]float64{3: 100}}, release)
 	k.Tooltip, k.Disabled = "How long it rings", true
-	if got := k.tooltip(); got != "How long it rings. "+how {
+	if got := k.tooltip(); got != "How long it rings."+widget.TipHint+how {
 		t.Errorf("greyed with no reason, the knob says %q", got)
 	}
 	k.Why = why
-	if got := k.tooltip(); got != why+". "+how {
+	if got := k.tooltip(); got != why+"."+widget.TipHint+how {
 		t.Errorf("greyed with a reason, the knob says %q", got)
 	}
 }

@@ -2085,7 +2085,7 @@ func (p *PartTip) Handle(e input.Event, u *gunim.UI, owner gunim.Node, words str
 	p.tip.handle(e, u, owner, words, tipDelay)
 }
 
-// Hide hides the tooltip, such as while the part under the pointer is dragged.
+// Hide hides the tooltip, such as while the part under the pointer is dragged. u may be nil, as from a Step.
 func (p *PartTip) Hide(u *gunim.UI) { p.tip.hide(u) }
 
 // Retext turns the words of the tooltip showing over to words, from Layout, as the part's text changes under a
