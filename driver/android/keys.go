@@ -87,7 +87,21 @@ const (
 	metaAlt   = 0x2
 	metaCtrl  = 0x1000
 	metaMeta  = 0x10000
+	metaCaps  = 0x100000
+	metaNum   = 0x200000
 )
+
+// locksOf returns the lock keys an Android meta state has on.
+func locksOf(meta int) input.Locks {
+	var l input.Locks
+	if meta&metaCaps != 0 {
+		l |= input.LockCaps
+	}
+	if meta&metaNum != 0 {
+		l |= input.LockNum
+	}
+	return l
+}
 
 // modsOf returns the modifiers an Android meta state holds.
 func modsOf(meta int) input.Mods {

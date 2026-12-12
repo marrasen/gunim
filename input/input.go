@@ -241,7 +241,10 @@ type KeyPress struct {
 	// the key rather than where the key sits. Zero when the system does
 	// not say.
 	Char rune
-	Time time.Time
+	// Locks are the lock keys that are on. Reported on Windows, Linux, the web and Android; a Mac reports Caps Lock
+	// alone.
+	Locks Locks
+	Time  time.Time
 }
 
 // KeyRelease arrives when a key comes back up.
@@ -516,6 +519,18 @@ const (
 
 // Has reports whether every modifier in m is held.
 func (m Mods) Has(want Mods) bool { return m&want == want }
+
+// Locks is the set of lock keys that are on, as the keyboard's lights show them.
+type Locks uint8
+
+// The lock keys gunim reports.
+const (
+	LockCaps Locks = 1 << iota
+	LockNum
+)
+
+// Has reports whether every lock in want is on.
+func (l Locks) Has(want Locks) bool { return l&want == want }
 
 // Key is a physical key, whatever layout is in force. Matching on the
 // physical key keeps a shortcut on the same spot on the keyboard for
