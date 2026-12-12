@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -47,6 +48,8 @@ type Release struct {
 	// Sums where the SHA256SUMS file that checks it does, and Signature
 	// where SHA256SUMS.sig, its signature, does. Each is an https URL.
 	Name, Program, Sums, Signature string
+	// Published is when the source published the release, or zero when it doesn't say.
+	Published time.Time
 }
 
 // GitHub finds a program's releases on GitHub.
@@ -82,11 +85,12 @@ const (
 
 // ghRelease is a release as GitHub's API tells of it.
 type ghRelease struct {
-	Tag        string `json:"tag_name"`
-	Page       string `json:"html_url"`
-	Body       string `json:"body"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	Tag        string    `json:"tag_name"`
+	Page       string    `json:"html_url"`
+	Body       string    `json:"body"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Published  time.Time `json:"published_at"`
 	Assets     []struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
@@ -163,7 +167,7 @@ func (g GitHub) Latest(ctx context.Context) (Release, error) {
 		for _, name := range g.names(strings.TrimPrefix(r.Tag, "v")) {
 			if at, ok := assets[name]; ok {
 				best = Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
-					Signature: assets["SHA256SUMS.sig"]}
+					Signature: assets["SHA256SUMS.sig"], Published: r.Published}
 				break
 			}
 		}
@@ -295,6 +299,12 @@ func Stage(ctx context.Context, a App, r Release) error {
 
 // stageReporting is [Stage], telling report how the download goes.
 func stageReporting(ctx context.Context, a App, r Release, report func(Progress)) error {
+	return stagePinned(ctx, a, r, report, "")
+}
+
+// stagePinned is [stageReporting] for a release whose SHA256SUMS must
+// have the SHA-256 sums, in hex, or any when sums is empty.
+func stagePinned(ctx context.Context, a App, r Release, report func(Progress), sums string) error {
 	if err := a.check(); err != nil {
 		return err
 	}
@@ -319,7 +329,7 @@ func stageReporting(ctx context.Context, a App, r Release, report func(Progress)
 		// In place already, and on trial.
 		return nil
 	}
-	body, err := download(ctx, a, r, report)
+	body, err := download(ctx, a, r, report, sums)
 	if err != nil {
 		// A download that fails leaves the program and what is kept of
 		// the one before as they were.
@@ -367,7 +377,7 @@ func StageTo(ctx context.Context, a App, r Release, exe string) error {
 
 // stageToReporting is [StageTo], telling report how the download goes.
 func stageToReporting(ctx context.Context, a App, r Release, exe string, report func(Progress)) error {
-	body, err := download(ctx, a, r, report)
+	body, err := download(ctx, a, r, report, "")
 	if err != nil {
 		return err
 	}
@@ -375,8 +385,9 @@ func stageToReporting(ctx context.Context, a App, r Release, exe string, report 
 }
 
 // download fetches r's program for a, checked, telling report how it
-// goes, and returns it to put in place.
-func download(ctx context.Context, a App, r Release, report func(Progress)) ([]byte, error) {
+// goes, and returns it to put in place. A non-empty sums is the SHA-256,
+// in hex, that r's SHA256SUMS must have.
+func download(ctx context.Context, a App, r Release, report func(Progress), sums string) ([]byte, error) {
 	if err := a.check(); err != nil {
 		return nil, err
 	}
@@ -384,7 +395,7 @@ func download(ctx context.Context, a App, r Release, report func(Progress)) ([]b
 	if err != nil {
 		return nil, err
 	}
-	body, err := fetch(ctx, a.exe(), keys, r, report)
+	body, err := fetch(ctx, a.exe(), keys, r, report, sums)
 	if err != nil {
 		return nil, err
 	}
@@ -409,25 +420,15 @@ func newerThanInstalled(r Release, installed string) bool {
 // signature one of keys checks, taking the file named program out of an
 // archive. report, when set, hears how the download goes: the program
 // is most of the work, up to 0.9 of it.
-func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Release, report func(Progress)) ([]byte, error) {
+func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Release, report func(Progress), pinned string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchPatience)
 	defer cancel()
-	if r.Sums == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS to check it against", r.Version)
-	}
-	if r.Signature == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
-	}
-	sums, err := get(ctx, r.Sums, readLimit)
+	sums, err := signedSums(ctx, keys, r)
 	if err != nil {
-		return nil, fmt.Errorf("fetch SHA256SUMS: %w", err)
+		return nil, err
 	}
-	sig, err := get(ctx, r.Signature, readLimit)
-	if err != nil {
-		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
-	}
-	if !verifyAny(keys, sums, sig) {
-		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
+	if pinned != "" && sumsDigest(sums) != pinned {
+		return nil, fmt.Errorf("the SHA256SUMS of %s changed since it was first seen", r.Version)
 	}
 	want, err := sumOf(sums, r.Name)
 	if err != nil {
@@ -463,6 +464,35 @@ func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Rele
 		}
 	}
 	return body, nil
+}
+
+// signedSums fetches r's SHA256SUMS, and returns it once one of keys
+// checks its signature.
+func signedSums(ctx context.Context, keys []ed25519.PublicKey, r Release) ([]byte, error) {
+	if r.Sums == "" {
+		return nil, fmt.Errorf("%s has no SHA256SUMS to check it against", r.Version)
+	}
+	if r.Signature == "" {
+		return nil, fmt.Errorf("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
+	}
+	sums, err := get(ctx, r.Sums, readLimit)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS: %w", err)
+	}
+	sig, err := get(ctx, r.Signature, readLimit)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
+	}
+	if !verifyAny(keys, sums, sig) {
+		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
+	}
+	return sums, nil
+}
+
+// sumsDigest is the SHA-256 of a SHA256SUMS file, in hex.
+func sumsDigest(sums []byte) string {
+	sum := sha256.Sum256(sums)
+	return hex.EncodeToString(sum[:])
 }
 
 // verifyAny reports whether sig, as gunimsign writes it, is a signature
@@ -685,7 +715,20 @@ func keepUpToDate(ctx context.Context, a App) {
 			a.Available(r)
 			continue
 		}
-		if err := Stage(ctx, a, r); err != nil {
+		pinned := ""
+		if a.UpdateAge > 0 {
+			left, sums, err := ageLeft(ctx, a, in.Exe, r, time.Now())
+			if err != nil {
+				log.Printf("install: %s does not go in by itself, as when this computer first saw it is not known: %v", r.Version, err)
+				continue
+			}
+			if left > 0 {
+				wait = min(updateEvery, left)
+				continue
+			}
+			pinned = sums
+		}
+		if err := stagePinned(ctx, a, r, nil, pinned); err != nil {
 			continue
 		}
 		told = r.Version
