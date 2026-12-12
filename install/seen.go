@@ -22,23 +22,20 @@ type seen struct {
 // seenPath is where the program at exe keeps what it has seen.
 func seenPath(exe string) string { return exe + ".seen" }
 
-// firstSeen is when the program at exe first saw version with SHA256SUMS
-// of SHA-256 sums; a release it has not seen is seen first at now.
-func firstSeen(exe, version, sums string, now time.Time) (time.Time, error) {
+// firstSeen is when the program at exe first saw version with SHA256SUMS of SHA-256 sums, never before published; a
+// release it has not seen, or a record it can't parse, is seen first at now.
+func firstSeen(exe, version, sums string, published, now time.Time) (time.Time, error) {
 	raw, err := os.ReadFile(seenPath(exe))
 	switch {
 	case err == nil:
 		var s seen
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return time.Time{}, fmt.Errorf("read %s: %w", seenPath(exe), err)
-		}
-		if s.Version == version && s.Sums == sums {
-			return s.First, nil
+		if json.Unmarshal(raw, &s) == nil && s.Version == version && s.Sums == sums {
+			return latest(s.First, published), nil
 		}
 	case !errors.Is(err, fs.ErrNotExist):
-		return time.Time{}, err
+		return time.Time{}, fmt.Errorf("read %s: %w", seenPath(exe), err)
 	}
-	s := seen{Version: version, Sums: sums, First: now.UTC()}
+	s := seen{Version: version, Sums: sums, First: latest(now, published).UTC()}
 	raw, err = json.Marshal(s)
 	if err != nil {
 		return time.Time{}, err
@@ -47,9 +44,17 @@ func firstSeen(exe, version, sums string, now time.Time) (time.Time, error) {
 		_, err := f.Write(raw)
 		return err
 	}); err != nil {
-		return time.Time{}, err
+		return time.Time{}, fmt.Errorf("write %s: %w", seenPath(exe), err)
 	}
 	return s.First, nil
+}
+
+// latest is the later of a and b.
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // ageLeft is how much longer r waits, at now, before the updates put it
@@ -67,7 +72,7 @@ func ageLeft(ctx context.Context, a App, exe string, r Release, now time.Time) (
 		return 0, "", err
 	}
 	digest := sumsDigest(sums)
-	first, err := firstSeen(exe, r.Version, digest, now)
+	first, err := firstSeen(exe, r.Version, digest, r.Published, now)
 	if err != nil {
 		return 0, "", err
 	}

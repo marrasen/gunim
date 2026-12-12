@@ -90,6 +90,7 @@ type release struct {
 	tag, notes string
 	prerelease bool
 	files      map[string][]byte
+	published  time.Time
 }
 
 // fakeGitHub serves releases as GitHub's API does, each with a
@@ -120,8 +121,12 @@ func fakeGitHub(t *testing.T, rels ...release) *httptest.Server {
 		sig := sign([]byte(body))
 		mux.HandleFunc(sumsURL+".sig", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sig) })
 		assets = append(assets, map[string]string{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + sumsURL + ".sig"})
-		list = append(list, map[string]any{"tag_name": r.tag, "prerelease": r.prerelease, "html_url": "https://example.com/" + r.tag,
-			"body": r.notes, "assets": assets})
+		said := map[string]any{"tag_name": r.tag, "prerelease": r.prerelease, "html_url": "https://example.com/" + r.tag,
+			"body": r.notes, "assets": assets}
+		if !r.published.IsZero() {
+			said["published_at"] = r.published
+		}
+		list = append(list, said)
 	}
 	mux.HandleFunc("/repos/marrasen/studio/releases", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(list)

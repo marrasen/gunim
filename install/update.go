@@ -48,6 +48,8 @@ type Release struct {
 	// Sums where the SHA256SUMS file that checks it does, and Signature
 	// where SHA256SUMS.sig, its signature, does. Each is an https URL.
 	Name, Program, Sums, Signature string
+	// Published is when the source published the release, or zero when it doesn't say.
+	Published time.Time
 }
 
 // GitHub finds a program's releases on GitHub.
@@ -83,11 +85,12 @@ const (
 
 // ghRelease is a release as GitHub's API tells of it.
 type ghRelease struct {
-	Tag        string `json:"tag_name"`
-	Page       string `json:"html_url"`
-	Body       string `json:"body"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	Tag        string    `json:"tag_name"`
+	Page       string    `json:"html_url"`
+	Body       string    `json:"body"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Published  time.Time `json:"published_at"`
 	Assets     []struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
@@ -164,7 +167,7 @@ func (g GitHub) Latest(ctx context.Context) (Release, error) {
 		for _, name := range g.names(strings.TrimPrefix(r.Tag, "v")) {
 			if at, ok := assets[name]; ok {
 				best = Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
-					Signature: assets["SHA256SUMS.sig"]}
+					Signature: assets["SHA256SUMS.sig"], Published: r.Published}
 				break
 			}
 		}
@@ -716,7 +719,7 @@ func keepUpToDate(ctx context.Context, a App) {
 		if a.UpdateAge > 0 {
 			left, sums, err := ageLeft(ctx, a, in.Exe, r, time.Now())
 			if err != nil {
-				log.Printf("install: %s waits, as its age is not known: %v", r.Version, err)
+				log.Printf("install: %s does not go in by itself, as when this computer first saw it is not known: %v", r.Version, err)
 				continue
 			}
 			if left > 0 {
