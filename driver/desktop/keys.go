@@ -156,6 +156,18 @@ func modsAfter(k glfw.Key, action glfw.Action, mods glfw.ModifierKey) glfw.Modif
 	return mods | m
 }
 
+// locksOf returns the lock keys m has on.
+func locksOf(m glfw.ModifierKey) input.Locks {
+	var out input.Locks
+	if m&glfw.ModCapsLock != 0 {
+		out |= input.LockCaps
+	}
+	if m&glfw.ModNumLock != 0 {
+		out |= input.LockNum
+	}
+	return out
+}
+
 func modsOf(m glfw.ModifierKey) input.Mods {
 	var out input.Mods
 	if m&glfw.ModShift != 0 {
