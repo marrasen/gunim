@@ -290,9 +290,12 @@ type Lister interface {
 }
 
 // ErrUnsigned is what a release whose SHA256SUMS no update key of the
-// program signed, or whose program that SHA256SUMS does not name or
-// match, fails with.
+// program signed, or does not name the release's program, fails with.
 var ErrUnsigned = errors.New("install: the release is not signed with an update key of the program")
+
+// ErrMismatch is what a release fails with when the program downloaded
+// is not what its signed SHA256SUMS says.
+var ErrMismatch = errors.New("install: the program downloaded is not what its SHA256SUMS says")
 
 // unsignedError is an error that is [ErrUnsigned].
 type unsignedError string
@@ -307,10 +310,15 @@ func unsigned(format string, args ...any) error { return unsignedError(fmt.Sprin
 
 // Check asks a's source for its newest release whose SHA256SUMS an
 // update key of a signs and names the program, and reports whether it is
-// newer than this build. It passes over a release that fails, and logs
-// it, for the one before it, as a [Lister] lists them, checking at most
-// five. A build that is no release has no order against one, and is
-// never behind.
+// newer than this build. A build that is no release has no order against
+// one, and is never behind.
+//
+// Check needs App.UpdateKey or App.UpdateKeys, and fetches each checked
+// release's SHA256SUMS and SHA256SUMS.sig. It passes over a release that
+// fails with [ErrUnsigned], and logs it, for the one before it, as a
+// [Lister] lists them. It checks at most five, so five such releases
+// above the newest signed one stop offers until they go. Any other error
+// ends the look at once.
 func Check(ctx context.Context, a App) (Release, bool, error) {
 	if a.Updates == nil {
 		return Release{}, false, errors.New("install: App.Updates is not set")
@@ -330,21 +338,17 @@ func Check(ctx context.Context, a App) (Release, bool, error) {
 	if err != nil {
 		return Release{}, false, err
 	}
-	var first error
 	for _, r := range all[:min(len(all), mostChecked)] {
 		err := checkSigned(ctx, keys, r)
 		if err == nil {
 			return r, IsRelease(a.Version) && Newer(r.Version, a.Version), nil
 		}
-		if ctx.Err() != nil {
-			return Release{}, false, ctx.Err()
+		if !errors.Is(err, ErrUnsigned) {
+			return Release{}, false, fmt.Errorf("check %s: %w", r.Version, err)
 		}
-		log.Printf("install: passing over %s, as it can't be checked: %v", r.Version, err)
-		if first == nil {
-			first = err
-		}
+		log.Printf("install: passing over %s, as it is not signed: %v", r.Version, err)
 	}
-	return Release{}, false, fmt.Errorf("install: none of the newest releases can be checked: %w", first)
+	return Release{}, false, fmt.Errorf("none of the newest %d releases is signed: %w", min(len(all), mostChecked), ErrUnsigned)
 }
 
 // checkSigned fails unless r's SHA256SUMS carries a signature by one of
@@ -533,7 +537,7 @@ func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Rele
 	}
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != want {
-		return nil, unsigned("%s is not what SHA256SUMS says it is", r.Name)
+		return nil, fmt.Errorf("%s: %w", r.Name, ErrMismatch)
 	}
 	switch {
 	case strings.HasSuffix(r.Name, ".zip"), strings.HasSuffix(r.Name, ".tar.gz"):

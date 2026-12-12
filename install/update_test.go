@@ -824,7 +824,7 @@ func publicKeyOf(seed byte) string {
 // Check offers only a release whose SHA256SUMS an update key signs and
 // that names the program: it passes over a newer one that fails for the
 // newest that passes, checking at most mostChecked, and Stage refuses one
-// that fails with ErrUnsigned.
+// that fails with ErrUnsigned. Any other error ends the look.
 func TestCheckPassesOverAnUnsignedRelease(t *testing.T) {
 	file := func(v string) map[string][]byte { return map[string][]byte{asset(v): []byte(v)} }
 	srv := fakeGitHub(t,
@@ -849,6 +849,20 @@ func TestCheckPassesOverAnUnsignedRelease(t *testing.T) {
 		if err := Stage(context.Background(), a, bad); !errors.Is(err, ErrUnsigned) {
 			t.Errorf("Stage %s: %v, want ErrUnsigned", bad.Version, err)
 		}
+	}
+
+	// A program that isn't what its signed SHA256SUMS says fails with ErrMismatch.
+	swapped := all[4]
+	swapped.Program = all[0].Program
+	if err := Stage(context.Background(), a, swapped); !errors.Is(err, ErrMismatch) || errors.Is(err, ErrUnsigned) {
+		t.Errorf("Stage of a swapped program: %v, want ErrMismatch", err)
+	}
+
+	// A release whose SHA256SUMS can't be fetched ends the look, in place of giving way to an older one.
+	a.Updates = brokenSums{GitHub{Repo: "marrasen/studio", API: fakeGitHub(t,
+		release{tag: "v3.0.0", files: file("3.0.0")}, release{tag: "v2.0.0", files: file("2.0.0")}).URL}}
+	if r, _, err := Check(context.Background(), a); err == nil || errors.Is(err, ErrUnsigned) {
+		t.Errorf("the newest SHA256SUMS can't be fetched: found %s, %v; want another error", r.Version, err)
 	}
 
 	many := make([]release, 0, mostChecked+1)
@@ -895,4 +909,16 @@ func TestTheProgramHearsOnlyOfASignedRelease(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("not told of the signed release by App.UpdateFirst")
 	}
+}
+
+// brokenSums is a source whose newest release's SHA256SUMS can't be
+// fetched, as when the server is down for a moment.
+type brokenSums struct{ GitHub }
+
+func (b brokenSums) Releases(ctx context.Context) ([]Release, error) {
+	all, err := b.GitHub.Releases(ctx)
+	if err == nil {
+		all[0].Sums += ".gone"
+	}
+	return all, err
 }

@@ -106,9 +106,10 @@ type App struct {
 	// Updates is where newer releases come from, such as [GitHub]. With
 	// one, the installer offers to keep the program up to date, and an
 	// installed release then looks for a newer one a minute after it
-	// starts, or UpdateFirst, and every four hours: as the user's [UpdateMode] says, it puts it
-	// in place for the next start by itself, tells the program, or does
-	// nothing. Nil looks for none.
+	// starts, or after UpdateFirst, and every four hours after that. As
+	// the user's [UpdateMode] says, it puts the release in place for the
+	// next start by itself, tells the program, or does nothing. Nil looks
+	// for none.
 	Updates Source
 	// UpdateKey is the public key the program's releases are signed
 	// with, as "gunimsign -keygen" prints it. Updates needs it, or
