@@ -529,7 +529,8 @@ func (c *paletteCard) refill(u *gunim.UI) {
 		c.place[keys[k]] = k
 	}
 	c.list.SetKeys(keys, u)
-	c.light(u)
+	// The callers scroll to the top, so the first row shows.
+	c.tell(u)
 	rows := float32(min(len(c.found), paletteRows))
 	c.height.Animate(rows*(c.rowOr(u)+PaletteSpacing.Get(u.Theme())), Settle.Get(u.Theme()))
 }
@@ -565,6 +566,11 @@ func (c *paletteCard) light(u *gunim.UI) {
 		y := float32(c.hot) * step
 		c.list.revealContent(geom.Rc(0, y, 1, step), u)
 	}
+	c.tell(u)
+}
+
+// tell tells OnHighlight where the highlight is, when it has moved.
+func (c *paletteCard) tell(u *gunim.UI) {
 	if i := c.hotIndex(); c.p.OnHighlight != nil && i != c.p.told {
 		c.p.told = i
 		send(u, c.p.opener, c.p.OnHighlight(i, u))
