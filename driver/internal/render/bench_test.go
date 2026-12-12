@@ -319,3 +319,28 @@ func TestAFlippedWindowGetsItsTopRowFirst(t *testing.T) {
 		t.Fatalf("first row %d, last row %d; want the white top first", first, last)
 	}
 }
+
+// BenchmarkRenderFadedControls draws 120 faded controls with text, as a page of greyed knobs, with subpixel text.
+func BenchmarkRenderFadedControls(b *testing.B) {
+	r, done := hiddenGL(b)
+	defer done()
+	r.SetText(lcd, false)
+	var p paint.Painter
+	p.RRect(geom.Rect{Max: benchSize.Point()}, 0, paint.Solid(white))
+	run := text.Default().Shape("Cutoff 440 Hz", 11)
+	for i := range 120 {
+		x, y := float32(10+(i%10)*78), float32(10+(i/10)*48)
+		end := p.Layer(paint.LayerOpts{Bounds: geom.Rc(x-4, y-4, 74, 44), Opacity: 0.4})
+		p.RRect(geom.Rc(x, y, 66, 36), 6, paint.Solid(black))
+		run.Paint(&p, geom.Pt(x+4, y+24), white)
+		end()
+	}
+	ops := p.Ops()
+	w, h := int(benchSize.W), int(benchSize.H)
+	r.KeepInCanvas = true
+	b.ResetTimer()
+	for range b.N {
+		r.Draw(ops, paint.Everything, w, h, 1)
+		r.GL.Finish()
+	}
+}

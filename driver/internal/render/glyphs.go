@@ -111,8 +111,9 @@ func (r *Renderer) newAtlas(unit uint32, internal int32, format uint32, channels
 // any zoom. Under a rotation or a skew the glyphs keep their resting
 // size in the atlas and the quads carry the transform.
 //
-// Glyphs use the panel's subpixels only at rest, and straight on the
-// canvas or the window, whose pixels behind them are opaque.
+// Glyphs use the panel's subpixels only at rest, and only where the
+// pixels behind them are opaque: on the canvas or the window, or inside
+// a layer's seed.
 func (r *Renderer) text(op *paint.TextOp) {
 	if len(op.Glyphs) == 0 || op.Size <= 0 || op.Color.A == 0 {
 		return
@@ -142,7 +143,10 @@ func (r *Renderer) text(op *paint.TextOp) {
 	raster := text.Raster{Hint: r.textRendering.Hinting == text.HintingLight}
 	add := op.Blend == paint.BlendAdd
 	l := look{kind: kindGlyph, add: add, color0: rgba(op.Color), color1: r.gamma, stroke: greyContrast}
-	if r.subpixels && plain && r.depth == 0 {
+	// grey is how a glyph in a layer that reaches past its seed draws.
+	grey, greyRaster := l, raster
+	seeded := r.depth > 0 && !r.seed.Empty()
+	if r.subpixels && plain && (r.depth == 0 || seeded) {
 		raster.LCD = true
 		l.radius, l.stroke = 1, lcdContrast
 		if r.textRendering.Smoothing == text.SubpixelBGR {
@@ -157,7 +161,7 @@ func (r *Renderer) text(op *paint.TextOp) {
 		// shader finds each point's place across it.
 		x0, x1 := t.Apply(geom.Pt(op.FadeFrom, 0)).X*r.scale, t.Apply(geom.Pt(op.FadeTo, 0)).X*r.scale
 		fade := geom.Rect{Min: geom.Pt(x0/float32(r.fbW), 0), Max: geom.Pt(x1/float32(r.fbW), 0)}
-		l.rect, colorLook.rect = fade, fade
+		l.rect, colorLook.rect, grey.rect = fade, fade, fade
 	}
 
 	// How far about its origin a glyph may reach, for those of the browser's.
@@ -213,9 +217,19 @@ func (r *Renderer) text(op *paint.TextOp) {
 		if !ok {
 			continue
 		}
+		lk := &l
+		if raster.LCD && seeded && !contains(r.seed, slot.rect().Add(geom.Pt(ox, oy))) {
+			key = glyphKeyFor(faceID, gly.ID, sizePx, shift, greyRaster)
+			if slot, ok = r.glyph(key, func() text.Mask {
+				return face.Rasterize(key.id, sizePx, float32(key.shift)/subpixel, key.raster)
+			}); !ok {
+				continue
+			}
+			lk = &grey
+		}
 		r.uses(0)
 		shape.C, shape.F = ox, oy
-		r.quad(corners(slot.rect(), slot.uv()), shape, 1, &l)
+		r.quad(corners(slot.rect(), slot.uv()), shape, 1, lk)
 	}
 }
 

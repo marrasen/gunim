@@ -126,7 +126,9 @@ type Renderer struct {
 	// the ratios the shader corrects coverage by.
 	textRendering text.Rendering
 	subpixels     bool
-	gamma         [4]float32
+	// seed is the device-pixel box of the layer drawn into that holds a copy of what lies under it; see seedLayer.
+	seed  geom.Rect
+	gamma [4]float32
 	// rasterAt, when not zero, is the device size text under an upright
 	// scale rasterizes at, stretched to the size it shows at: cells set it
 	// for their glyphs drawn stretched while their zoom moves.
@@ -242,6 +244,8 @@ type openLayer struct {
 	inPlace bool
 	clip    geom.Rect
 	cut     clipCut
+	// seed is the seed of the layer around it, put back as it closes.
+	seed geom.Rect
 }
 
 // clipCut is the ellipse, or the rounded rectangle, that quads are cut
@@ -922,7 +926,7 @@ func (r *Renderer) DrawRects(ops []paint.Op, damage []geom.Rect, fbW, fbH int, s
 	r.cellsState.cellsFrame()
 	r.browser.newFrame()
 	r.stack, r.depth = r.stack[:0], 0
-	r.cut = clipCut{}
+	r.cut, r.seed = clipCut{}, geom.Rect{}
 	// bindDraw, below, makes the plain draw program current.
 	r.scratchX = 0
 	if len(r.layers) == 0 {
@@ -1011,7 +1015,7 @@ func (r *Renderer) DrawRects(ops []paint.Op, damage []geom.Rect, fbW, fbH int, s
 		for i, b := range boxes {
 			if i > 0 {
 				r.stack, r.depth = r.stack[:0], 0
-				r.cut = clipCut{}
+				r.cut, r.seed = clipCut{}, geom.Rect{}
 				r.scratchX = 0
 				r.bindDraw()
 			}
@@ -1702,7 +1706,7 @@ func abs32(v float32) float32 { return max(v, -v) }
 // in place.
 func (r *Renderer) openLayer(op *paint.LayerOp) {
 	r.flush()
-	r.stack = append(r.stack, openLayer{op: op, clip: r.clip, cut: r.cut})
+	r.stack = append(r.stack, openLayer{op: op, clip: r.clip, cut: r.cut, seed: r.seed})
 	if box, ok := r.inPlace(op); ok {
 		r.stack[len(r.stack)-1].inPlace = true
 		r.setClip(intersect(r.clip, box))
@@ -1736,6 +1740,37 @@ func (r *Renderer) openLayer(op *paint.LayerOp) {
 	g := r.GL
 	g.BindFramebuffer(gl.FRAMEBUFFER, t.fbo)
 	g.Clear(glColorBufferBit)
+	r.seed = r.seedLayer(op, t)
+}
+
+// seedLayer copies what lies under layer op into its target t, so glyphs inside can use subpixels, and returns the
+// device-pixel box it copied. It seeds only a layer on the canvas or the window, with subpixels on, that blurs, adds
+// and tilts nothing. Where the canvas is opaque or clear, a seeded layer composites to the same pixels as an unseeded
+// one.
+func (r *Renderer) seedLayer(op *paint.LayerOp, t *target) geom.Rect {
+	o := op.Opts
+	if !r.subpixels || r.depth != 1 || r.fading || o.Blur > 0 || o.Backdrop > 0 ||
+		o.Blend == paint.BlendAdd || tilted(op) {
+		return geom.Rect{}
+	}
+	b := r.region(op, true)
+	b = geom.Rect{
+		Min: geom.Pt(float32(math.Floor(float64(b.Min.X))), float32(math.Floor(float64(b.Min.Y)))),
+		Max: geom.Pt(float32(math.Ceil(float64(b.Max.X))), float32(math.Ceil(float64(b.Max.Y)))),
+	}
+	b = intersect(b, r.clip)
+	if b.Empty() {
+		return geom.Rect{}
+	}
+	g := r.GL
+	g.Disable(gl.SCISSOR_TEST)
+	g.BindFramebuffer(glReadFramebuffer, r.fbo(0))
+	g.BindFramebuffer(glDrawFramebuffer, t.fbo)
+	x, y, w, h := scissor(b, r.fbW, r.fbH)
+	g.BlitFramebuffer(x, y, x+w, y+h, x, y, x+w, y+h, glColorBufferBit, glNearest)
+	g.BindFramebuffer(gl.FRAMEBUFFER, t.fbo)
+	r.applyClip()
+	return b
 }
 
 // inPlace reports whether a layer draws the same straight into the
@@ -1794,6 +1829,7 @@ func (r *Renderer) closeLayer() {
 	if top.inPlace {
 		return
 	}
+	r.seed = top.seed
 	depth := r.depth
 	r.depth--
 	op := top.op
