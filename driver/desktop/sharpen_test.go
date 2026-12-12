@@ -34,7 +34,8 @@ func TestABigMaskDrawnStretchedSharpensWithNoNewFrame(t *testing.T) {
 	if display == nil {
 		t.Skip("no display")
 	}
-	dw, err := display.NewWindow(driver.Options{Title: "gunim sharpen", Size: geom.Sz(600, 400)})
+	// The display's profile is left out, so the stripes read pure red.
+	dw, err := display.NewWindow(driver.Options{Title: "gunim sharpen", Size: geom.Sz(600, 400), NoColorManagement: true})
 	if err != nil {
 		t.Fatal(err)
 	}
