@@ -146,6 +146,10 @@ type Window struct {
 	// key press that typed text. See KeyTyped.
 	keyTyped bool
 
+	// gunim change: keypadKey is the keypad key behind a navigation key while the key callback reports it. See
+	// KeypadKey.
+	keypadKey Key
+
 	// gunim change: hitTest says what a point in a chromeless window is.
 	// See chrome.go.
 	hitTest HitTestCallback

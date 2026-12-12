@@ -241,6 +241,10 @@ type KeyPress struct {
 	// the key rather than where the key sits. Zero when the system does
 	// not say.
 	Char rune
+	// Keypad is the keypad key that sent Key, where the keypad sends a navigation key with Num Lock off: KeyKP1 for an
+	// End from the keypad's 1. It is KeyUnknown for any other key. Reported on Windows; elsewhere the keypad's keys
+	// come as themselves.
+	Keypad Key
 	// Locks are the lock keys that are on. Reported on Windows, Linux, the web and Android; a Mac reports Caps Lock
 	// alone.
 	Locks Locks
