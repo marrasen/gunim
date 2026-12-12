@@ -1156,6 +1156,8 @@ func (w *Window) logical(x, y float64) geom.Point {
 // install connects GLFW's callbacks. They all run on the main thread.
 func (w *Window) install() {
 	gw := w.gw
+	// Key events carry Caps Lock and Num Lock
+	_ = gw.SetInputMode(glfw.LockKeyMods, glfw.True)
 	watchMoveSize(w)
 	remeasure := func() {
 		was := w.Scale()
@@ -1337,7 +1339,8 @@ func (w *Window) install() {
 		now := time.Now()
 		switch action {
 		case glfw.Press, glfw.Repeat:
-			w.in.Push(input.KeyPress{Key: keyOf(k), Mods: w.mods, Repeat: action == glfw.Repeat, Typed: gw.KeyTyped(), Char: charOf(k, scancode), Time: now})
+			w.in.Push(input.KeyPress{Key: keyOf(k), Mods: w.mods, Repeat: action == glfw.Repeat, Typed: gw.KeyTyped(), Char: charOf(k, scancode),
+				Locks: locksOf(mods), Time: now})
 		case glfw.Release:
 			w.in.Push(input.KeyRelease{Key: keyOf(k), Mods: w.mods, Time: now})
 		}

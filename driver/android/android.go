@@ -743,7 +743,7 @@ func (d *Driver) key(down bool, code, meta int, ch rune, repeat bool) {
 		return
 	}
 	typed := ch != 0 && mods&(input.ModControl|input.ModAlt|input.ModSuper) == 0 && k != input.KeyEnter && k != input.KeyTab
-	w.in.Push(input.KeyPress{Key: k, Mods: mods, Repeat: repeat, Typed: typed, Char: ch, Time: now})
+	w.in.Push(input.KeyPress{Key: k, Mods: mods, Repeat: repeat, Typed: typed, Char: ch, Locks: locksOf(meta), Time: now})
 	if typed {
 		w.in.Push(input.TextInput{Text: string(ch), Time: now})
 	}
