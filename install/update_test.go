@@ -64,8 +64,14 @@ func publicKey(k ed25519.PrivateKey) string {
 }
 
 // sign is testSigner's signature of sums, as gunimsign writes it.
-func sign(sums []byte) []byte {
-	return []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(testSigner, sums)) + "\n")
+func sign(sums []byte) []byte { return signWith(testSigner, sums) }
+
+// otherSigner is a key the test's programs don't trust.
+var otherSigner = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{8}, ed25519.SeedSize))
+
+// signWith is k's signature of sums, as gunimsign writes it.
+func signWith(k ed25519.PrivateKey, sums []byte) []byte {
+	return []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(k, sums)) + "\n")
 }
 
 // lookFor runs a's updater until stop, which waits for it to end, as
@@ -91,6 +97,11 @@ type release struct {
 	prerelease bool
 	files      map[string][]byte
 	published  time.Time
+	// forged signs the SHA256SUMS with another key than testSigner, and
+	// unsigned leaves out SHA256SUMS.sig.
+	forged, unsigned bool
+	// unnamed leaves the release's files out of its SHA256SUMS.
+	unnamed bool
 }
 
 // fakeGitHub serves releases as GitHub's API does, each with a
@@ -106,7 +117,9 @@ func fakeGitHub(t *testing.T, rels ...release) *httptest.Server {
 		assets := make([]map[string]string, 0, len(r.files)+2)
 		for name, body := range r.files {
 			sum := sha256.Sum256(body)
-			fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+			if !r.unnamed {
+				fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+			}
 			url := "/dl/" + r.tag + "/" + name
 			mux.HandleFunc(url, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Length", strconv.Itoa(len(body)))
@@ -119,8 +132,13 @@ func fakeGitHub(t *testing.T, rels ...release) *httptest.Server {
 		mux.HandleFunc(sumsURL, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 		assets = append(assets, map[string]string{"name": "SHA256SUMS", "browser_download_url": srv.URL + sumsURL})
 		sig := sign([]byte(body))
+		if r.forged {
+			sig = signWith(otherSigner, []byte(body))
+		}
 		mux.HandleFunc(sumsURL+".sig", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(sig) })
-		assets = append(assets, map[string]string{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + sumsURL + ".sig"})
+		if !r.unsigned {
+			assets = append(assets, map[string]string{"name": "SHA256SUMS.sig", "browser_download_url": srv.URL + sumsURL + ".sig"})
+		}
 		said := map[string]any{"tag_name": r.tag, "prerelease": r.prerelease, "html_url": "https://example.com/" + r.tag,
 			"body": r.notes, "assets": assets}
 		if !r.published.IsZero() {
@@ -747,8 +765,8 @@ func TestARedirectHomeIsRefused(t *testing.T) {
 	}
 }
 
-// An App that trusts two keys runs an update signed with either, and
-// none signed with neither; a key that is no key is an error.
+// An App that trusts two keys finds and runs an update signed with
+// either, and none signed with neither; a key that is no key is an error.
 func TestUpdateKeysTakeEitherKey(t *testing.T) {
 	srv := fakeGitHub(t, release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}})
 	other := publicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, ed25519.SeedSize)))
@@ -775,7 +793,10 @@ func TestUpdateKeysTakeEitherKey(t *testing.T) {
 			}
 			a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil },
 				Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: c.key, UpdateKeys: c.keys}
-			r, _, err := Check(context.Background(), a)
+			if _, _, err := Check(context.Background(), a); (err == nil) != c.ok {
+				t.Fatalf("Check: %v", err)
+			}
+			r, err := a.Updates.Latest(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -798,4 +819,80 @@ func TestUpdateKeysTakeEitherKey(t *testing.T) {
 // publicKeyOf is the public key of a test key made from seed.
 func publicKeyOf(seed byte) string {
 	return publicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize)))
+}
+
+// Check offers only a release whose SHA256SUMS an update key signs and
+// that names the program: it passes over a newer one that fails for the
+// newest that passes, checking at most mostChecked, and Stage refuses one
+// that fails with ErrUnsigned.
+func TestCheckPassesOverAnUnsignedRelease(t *testing.T) {
+	file := func(v string) map[string][]byte { return map[string][]byte{asset(v): []byte(v)} }
+	srv := fakeGitHub(t,
+		release{tag: "v2.0.0", files: file("2.0.0")},
+		release{tag: "v9.0.0", files: file("9.0.0"), forged: true},
+		release{tag: "v8.0.0", files: file("8.0.0"), unsigned: true},
+		release{tag: "v7.0.0", files: file("7.0.0"), unnamed: true},
+		release{tag: "v1.0.0", files: file("1.0.0")},
+	)
+	dir := t.TempDir()
+	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil },
+		Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: testKey}
+	r, newer, err := Check(context.Background(), a)
+	if err != nil || !newer || r.Version != "v2.0.0" {
+		t.Fatalf("Check %s, %v, %v; want v2.0.0", r.Version, newer, err)
+	}
+	all, err := a.Updates.(Lister).Releases(context.Background())
+	if err != nil || len(all) != 5 || all[0].Version != "v9.0.0" {
+		t.Fatalf("Releases %+v, %v", all, err)
+	}
+	for _, bad := range all[:3] {
+		if err := Stage(context.Background(), a, bad); !errors.Is(err, ErrUnsigned) {
+			t.Errorf("Stage %s: %v, want ErrUnsigned", bad.Version, err)
+		}
+	}
+
+	many := make([]release, 0, mostChecked+1)
+	for i := range mostChecked {
+		v := fmt.Sprintf("%d.0.0", 10+i)
+		many = append(many, release{tag: "v" + v, files: file(v), forged: true})
+	}
+	a.Updates = GitHub{Repo: "marrasen/studio", API: fakeGitHub(t, many...).URL}
+	if _, _, err := Check(context.Background(), a); !errors.Is(err, ErrUnsigned) {
+		t.Errorf("only forged releases: %v, want ErrUnsigned", err)
+	}
+	many = append(many, release{tag: "v2.0.0", files: file("2.0.0")})
+	a.Updates = GitHub{Repo: "marrasen/studio", API: fakeGitHub(t, many...).URL}
+	if r, _, err := Check(context.Background(), a); err == nil {
+		t.Errorf("a signed release under %d forged ones: found %s, want no more checks than that", mostChecked, r.Version)
+	}
+}
+
+// Set to notify, the program hears only of a signed release, and first
+// looks as soon as App.UpdateFirst says.
+func TestTheProgramHearsOnlyOfASignedRelease(t *testing.T) {
+	was, wasEvery := updateFirst, updateEvery
+	updateFirst, updateEvery = time.Hour, time.Hour
+	t.Cleanup(func() { updateFirst, updateEvery = was, wasEvery })
+	srv := fakeGitHub(t,
+		release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}},
+		release{tag: "v3.0.0", files: map[string][]byte{asset("3.0.0"): []byte("forged")}, forged: true},
+	)
+	dir := t.TempDir()
+	available := make(chan Release, 4)
+	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil },
+		Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: testKey,
+		UpdateFirst: time.Millisecond, Available: func(r Release) { available <- r }}
+	m := manifest{ID: "studio", Version: "v1.0.0", Exe: "studio" + exeSuffix, Updates: UpdatesNotify}
+	if err := m.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	lookFor(t, a)
+	select {
+	case r := <-available:
+		if r.Version != "v2.0.0" {
+			t.Fatalf("told of %s, want v2.0.0", r.Version)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told of the signed release by App.UpdateFirst")
+	}
 }

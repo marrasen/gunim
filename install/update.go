@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,11 @@ const (
 	// largest program fetched.
 	readLimit    = 4 << 20
 	programLimit = 1 << 30
+	// pageSize is how many of its latest releases GitHub is asked for,
+	// and mostChecked how many of them [Check] checks the signature of
+	// at one look.
+	pageSize    = 30
+	mostChecked = 5
 )
 
 // ghRelease is a release as GitHub's API tells of it.
@@ -97,9 +103,9 @@ type ghRelease struct {
 	} `json:"assets"`
 }
 
-// releases asks GitHub for the repository's latest releases, and keeps
+// listed asks GitHub for the repository's latest releases, and keeps
 // those the updates take: published, and pre-releases only when asked.
-func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
+func (g GitHub) listed(ctx context.Context) ([]ghRelease, error) {
 	if !strings.Contains(g.Repo, "/") {
 		return nil, fmt.Errorf("install: GitHub.Repo %q is not owner/name", g.Repo)
 	}
@@ -109,7 +115,7 @@ func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, apiPatience)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/repos/"+g.Repo+"/releases?per_page=30", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/repos/"+g.Repo+"/releases?per_page="+strconv.Itoa(pageSize), http.NoBody)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +140,7 @@ func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
 
 // ReleaseNotes implements [Changelog].
 func (g GitHub) ReleaseNotes(ctx context.Context) ([]ReleaseNotes, error) {
-	said, err := g.releases(ctx)
+	said, err := g.listed(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -147,15 +153,22 @@ func (g GitHub) ReleaseNotes(ctx context.Context) ([]ReleaseNotes, error) {
 
 // Latest implements [Source].
 func (g GitHub) Latest(ctx context.Context) (Release, error) {
-	said, err := g.releases(ctx)
+	all, err := g.Releases(ctx)
 	if err != nil {
 		return Release{}, err
 	}
-	var best Release
+	return all[0], nil
+}
+
+// Releases implements [Lister]: the releases among GitHub's latest that
+// have a program for this system and a SHA256SUMS, newest first.
+func (g GitHub) Releases(ctx context.Context) ([]Release, error) {
+	said, err := g.listed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Release
 	for _, r := range said {
-		if best.Version != "" && compare(r.Tag, best.Version) <= 0 {
-			continue
-		}
 		assets := map[string]string{}
 		for _, a := range r.Assets {
 			assets[a.Name] = a.URL
@@ -166,16 +179,17 @@ func (g GitHub) Latest(ctx context.Context) (Release, error) {
 		}
 		for _, name := range g.names(strings.TrimPrefix(r.Tag, "v")) {
 			if at, ok := assets[name]; ok {
-				best = Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
-					Signature: assets["SHA256SUMS.sig"], Published: r.Published}
+				out = append(out, Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
+					Signature: assets["SHA256SUMS.sig"], Published: r.Published})
 				break
 			}
 		}
 	}
-	if best.Version == "" {
-		return Release{}, fmt.Errorf("%s has no release with a program for %s/%s", g.Repo, runtime.GOOS, runtime.GOARCH)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s has no release with a program for %s/%s", g.Repo, runtime.GOOS, runtime.GOARCH)
 	}
-	return best, nil
+	slices.SortStableFunc(out, func(x, y Release) int { return compare(y.Version, x.Version) })
+	return out, nil
 }
 
 // names are the names the program for this system may have in the
@@ -267,18 +281,83 @@ func keptNotes(ctx context.Context, cl Changelog) ([]ReleaseNotes, error) {
 	return all, nil
 }
 
-// Check asks a's source for its newest release, and reports whether it
-// is newer than this build. A build that is no release has no order
-// against one, and is never behind.
+// Lister is a [Source] that can list its releases with a program for
+// this system, newest first, as [GitHub] can, so [Check] can pass over
+// a release whose signature fails for the one before it.
+type Lister interface {
+	// Releases are the releases, newest first: at least one, or an error.
+	Releases(ctx context.Context) ([]Release, error)
+}
+
+// ErrUnsigned is what a release whose SHA256SUMS no update key of the
+// program signed, or whose program that SHA256SUMS does not name or
+// match, fails with.
+var ErrUnsigned = errors.New("install: the release is not signed with an update key of the program")
+
+// unsignedError is an error that is [ErrUnsigned].
+type unsignedError string
+
+func (e unsignedError) Error() string { return string(e) }
+
+// Is reports whether target is [ErrUnsigned].
+func (unsignedError) Is(target error) bool { return target == ErrUnsigned }
+
+// unsigned is an [ErrUnsigned] that says what failed.
+func unsigned(format string, args ...any) error { return unsignedError(fmt.Sprintf(format, args...)) }
+
+// Check asks a's source for its newest release whose SHA256SUMS an
+// update key of a signs and names the program, and reports whether it is
+// newer than this build. It passes over a release that fails, and logs
+// it, for the one before it, as a [Lister] lists them, checking at most
+// five. A build that is no release has no order against one, and is
+// never behind.
 func Check(ctx context.Context, a App) (Release, bool, error) {
 	if a.Updates == nil {
 		return Release{}, false, errors.New("install: App.Updates is not set")
 	}
-	r, err := a.Updates.Latest(ctx)
+	keys, err := a.updateKeys()
 	if err != nil {
 		return Release{}, false, err
 	}
-	return r, IsRelease(a.Version) && Newer(r.Version, a.Version), nil
+	var all []Release
+	if l, ok := a.Updates.(Lister); ok {
+		all, err = l.Releases(ctx)
+	} else {
+		var r Release
+		r, err = a.Updates.Latest(ctx)
+		all = []Release{r}
+	}
+	if err != nil {
+		return Release{}, false, err
+	}
+	var first error
+	for _, r := range all[:min(len(all), mostChecked)] {
+		err := checkSigned(ctx, keys, r)
+		if err == nil {
+			return r, IsRelease(a.Version) && Newer(r.Version, a.Version), nil
+		}
+		if ctx.Err() != nil {
+			return Release{}, false, ctx.Err()
+		}
+		log.Printf("install: passing over %s, as it can't be checked: %v", r.Version, err)
+		if first == nil {
+			first = err
+		}
+	}
+	return Release{}, false, fmt.Errorf("install: none of the newest releases can be checked: %w", first)
+}
+
+// checkSigned fails unless r's SHA256SUMS carries a signature by one of
+// keys, and names r's program.
+func checkSigned(ctx context.Context, keys []ed25519.PublicKey, r Release) error {
+	ctx, cancel := context.WithTimeout(ctx, apiPatience)
+	defer cancel()
+	sums, err := signedSums(ctx, keys, r)
+	if err != nil {
+		return err
+	}
+	_, err = sumOf(sums, r.Name)
+	return err
 }
 
 // stageMu keeps two stagings of a program from running at once.
@@ -454,7 +533,7 @@ func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Rele
 	}
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != want {
-		return nil, fmt.Errorf("%s is not what SHA256SUMS says it is", r.Name)
+		return nil, unsigned("%s is not what SHA256SUMS says it is", r.Name)
 	}
 	switch {
 	case strings.HasSuffix(r.Name, ".zip"), strings.HasSuffix(r.Name, ".tar.gz"):
@@ -470,10 +549,10 @@ func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Rele
 // checks its signature.
 func signedSums(ctx context.Context, keys []ed25519.PublicKey, r Release) ([]byte, error) {
 	if r.Sums == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS to check it against", r.Version)
+		return nil, unsigned("%s has no SHA256SUMS to check it against", r.Version)
 	}
 	if r.Signature == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
+		return nil, unsigned("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
 	}
 	sums, err := get(ctx, r.Sums, readLimit)
 	if err != nil {
@@ -484,7 +563,7 @@ func signedSums(ctx context.Context, keys []ed25519.PublicKey, r Release) ([]byt
 		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
 	}
 	if !verifyAny(keys, sums, sig) {
-		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
+		return nil, unsigned("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
 	}
 	return sums, nil
 }
@@ -616,7 +695,7 @@ func sumOf(sums []byte, name string) (string, error) {
 			return strings.ToLower(f[0]), nil
 		}
 	}
-	return "", fmt.Errorf("SHA256SUMS says nothing of %s", name)
+	return "", unsigned("SHA256SUMS says nothing of %s", name)
 }
 
 // unpack is the file called program in archive, at any depth.
@@ -677,8 +756,8 @@ func Restart(a App, args ...string) error {
 }
 
 // How soon after it starts an installed program first looks for a newer
-// release, and how often after that: often enough that a program left
-// open all day finds a release the same day.
+// release, unless App.UpdateFirst says, and how often after that: often
+// enough that a program left open all day finds a release the same day.
 var (
 	updateFirst = time.Minute
 	updateEvery = 4 * time.Hour
@@ -690,6 +769,9 @@ var (
 func keepUpToDate(ctx context.Context, a App) {
 	told := ""
 	wait := updateFirst
+	if a.UpdateFirst > 0 {
+		wait = a.UpdateFirst
+	}
 	for {
 		select {
 		case <-ctx.Done():
