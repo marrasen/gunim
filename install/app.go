@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"io/fs"
@@ -109,11 +110,15 @@ type App struct {
 	// nothing. Nil looks for none.
 	Updates Source
 	// UpdateKey is the public key the program's releases are signed
-	// with, as "gunimsign -keygen" prints it. Updates needs it: an update
-	// runs only when its SHA256SUMS carries a signature this key checks,
-	// so a release no one with the private key made never runs, wherever
-	// it comes from.
+	// with, as "gunimsign -keygen" prints it. Updates needs it, or
+	// UpdateKeys: an update runs only when its SHA256SUMS carries a
+	// signature one of these keys checks, so a release no one with a
+	// private key made never runs, wherever it comes from.
 	UpdateKey string
+	// UpdateKeys are more public keys the releases may be signed with, as
+	// while the program moves from one key to the next. A signature by
+	// any key of UpdateKey and UpdateKeys passes.
+	UpdateKeys []string
 	// UpdateMode is how updates go until the user chooses: UpdatesInstall
 	// when empty. A program that kept a setting of its own for it before
 	// it used this package gives that setting here, so an install of it
@@ -501,7 +506,7 @@ func (a *App) check() error {
 		seen[sc.Name] = true
 	}
 	if a.Updates != nil {
-		if _, err := a.updateKey(); err != nil {
+		if _, err := a.updateKeys(); err != nil {
 			return err
 		}
 	}
@@ -517,16 +522,31 @@ func (a *App) check() error {
 	return nil
 }
 
-// updateKey is App.UpdateKey, read.
-func (a *App) updateKey() (ed25519.PublicKey, error) {
-	if a.UpdateKey == "" {
-		return nil, errors.New("install: App.Updates needs App.UpdateKey, the key its releases are signed with; gunimsign -keygen makes one")
+// updateKeys are App.UpdateKey and App.UpdateKeys, read.
+func (a *App) updateKeys() ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	read := func(field, key string) error {
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return errors.New("install: " + field + " is not a key gunimsign -keygen prints")
+		}
+		keys = append(keys, ed25519.PublicKey(raw))
+		return nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(a.UpdateKey))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, errors.New("install: App.UpdateKey is not a key gunimsign -keygen prints")
+	if a.UpdateKey != "" {
+		if err := read("App.UpdateKey", a.UpdateKey); err != nil {
+			return nil, err
+		}
 	}
-	return ed25519.PublicKey(raw), nil
+	for i, key := range a.UpdateKeys {
+		if err := read(fmt.Sprintf("App.UpdateKeys[%d]", i), key); err != nil {
+			return nil, err
+		}
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("install: App.Updates needs App.UpdateKey or App.UpdateKeys, the keys its releases are signed with; gunimsign -keygen makes one")
+	}
+	return keys, nil
 }
 
 // offers are the installer's offers to a, with how each starts: as the

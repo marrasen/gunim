@@ -194,7 +194,7 @@ func TestUpdateShots(t *testing.T) {
 		set(func() { r.sc.Page, r.sc.Have = pageNotes, "0.6.0" })
 		shot("6-whatsnew", 900*time.Millisecond)
 		set(func() {
-			r.sc.Page, r.sc.Problem = pageFailed, "the SHA256SUMS of v0.7.0 is not signed with App.UpdateKey"
+			r.sc.Page, r.sc.Problem = pageFailed, "the SHA256SUMS of v0.7.0 is not signed with an update key of the program"
 		})
 		shot("7-failed", 900*time.Millisecond)
 		set(func() {

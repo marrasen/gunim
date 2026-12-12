@@ -380,11 +380,11 @@ func download(ctx context.Context, a App, r Release, report func(Progress)) ([]b
 	if err := a.check(); err != nil {
 		return nil, err
 	}
-	key, err := a.updateKey()
+	keys, err := a.updateKeys()
 	if err != nil {
 		return nil, err
 	}
-	body, err := fetch(ctx, a.exe(), key, r, report)
+	body, err := fetch(ctx, a.exe(), keys, r, report)
 	if err != nil {
 		return nil, err
 	}
@@ -406,10 +406,10 @@ func newerThanInstalled(r Release, installed string) bool {
 }
 
 // fetch downloads r's program, checked against its SHA256SUMS, whose
-// signature key checks, taking the file named program out of an
+// signature one of keys checks, taking the file named program out of an
 // archive. report, when set, hears how the download goes: the program
 // is most of the work, up to 0.9 of it.
-func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release, report func(Progress)) ([]byte, error) {
+func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Release, report func(Progress)) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchPatience)
 	defer cancel()
 	if r.Sums == "" {
@@ -426,8 +426,8 @@ func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release
 	if err != nil {
 		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
 	}
-	if !verify(key, sums, sig) {
-		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with App.UpdateKey", r.Version)
+	if !verifyAny(keys, sums, sig) {
+		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
 	}
 	want, err := sumOf(sums, r.Name)
 	if err != nil {
@@ -465,11 +465,14 @@ func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release
 	return body, nil
 }
 
-// verify reports whether sig, as gunimsign writes it, is key's
-// signature of sums.
-func verify(key ed25519.PublicKey, sums, sig []byte) bool {
+// verifyAny reports whether sig, as gunimsign writes it, is a signature
+// of sums by one of keys.
+func verifyAny(keys []ed25519.PublicKey, sums, sig []byte) bool {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
-	return err == nil && len(raw) == ed25519.SignatureSize && ed25519.Verify(key, sums, raw)
+	if err != nil || len(raw) != ed25519.SignatureSize {
+		return false
+	}
+	return slices.ContainsFunc(keys, func(key ed25519.PublicKey) bool { return ed25519.Verify(key, sums, raw) })
 }
 
 // client fetches over https only, redirects too, so no one on the way
