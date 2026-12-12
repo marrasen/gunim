@@ -314,3 +314,20 @@ func TestAPaletteTellsWhereItsHighlightIs(t *testing.T) {
 		t.Fatalf("picked, Cancel ran %d times and %v was picked", cancelled, o.picked)
 	}
 }
+
+// A palette of more items than it shows opens at the top of its list.
+func TestALongPaletteOpensAtTheTop(t *testing.T) {
+	w, o, run := newPaletteStage(t)
+	o.p.Items = nil
+	for i := range paletteRows + 2 {
+		o.p.Items = append(o.p.Items, PaletteItem{Title: "Command number " + strconv.Itoa(i)})
+	}
+	focusOpener(w, run)
+	w.Input(input.KeyPress{Key: input.KeyF1})
+	for i := range 60 {
+		run(1)
+		if y := o.p.card.list.Offset(); y != 0 {
+			t.Fatalf("frame %d: the list is scrolled to %v, want the top", i, y)
+		}
+	}
+}
