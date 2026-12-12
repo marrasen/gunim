@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/marrasen/gunim"
@@ -119,11 +120,25 @@ type App struct {
 	// while the program moves from one key to the next. A signature by
 	// any key of UpdateKey and UpdateKeys passes.
 	UpdateKeys []string
+	// UpdateAge, when set, is how long a release waits before the
+	// updates put it in place by themselves, with the updates set to
+	// UpdatesInstall. It counts from when this computer first saw the
+	// release's SHA256SUMS, but never from before the release was
+	// published, and starts again when that SHA256SUMS changes. Only one
+	// release is recorded, so a latest release that goes back and forth
+	// between two starts its wait again at each change. The age is read off this
+	// computer's clock, so a clock set forward can skip the wait.
+	// [Stage], as on the user's word, never waits.
+	UpdateAge time.Duration
 	// UpdateMode is how updates go until the user chooses: UpdatesInstall
 	// when empty. A program that kept a setting of its own for it before
 	// it used this package gives that setting here, so an install of it
 	// taken on keeps what the user chose.
 	UpdateMode UpdateMode
+	// UpdatesOffer and UpdatesDetail, when set, are the words of the
+	// installer's offer to keep the program up to date and the line under
+	// it, in place of the usual ones, as to match the program's own setting.
+	UpdatesOffer, UpdatesDetail string
 	// Available, when set, hears of a newer release, with the updates
 	// set to UpdatesNotify, on a goroutine of its own: for the program to
 	// ask the user, and on a yes put it in place with [Stage] and offer
@@ -591,7 +606,14 @@ func (a *App) offers(kept map[string]bool) []Offer {
 		if a.Available != nil {
 			detail = "New releases install by themselves; unticked, " + a.Name + " asks first."
 		}
-		out = append(out, Offer{Key: PickUpdates, Label: "Keep " + a.Name + " up to date", Detail: detail,
+		label := "Keep " + a.Name + " up to date"
+		if a.UpdatesOffer != "" {
+			label = a.UpdatesOffer
+		}
+		if a.UpdatesDetail != "" {
+			detail = a.UpdatesDetail
+		}
+		out = append(out, Offer{Key: PickUpdates, Label: label, Detail: detail,
 			On: pick(PickUpdates, a.startMode() == UpdatesInstall)})
 	}
 	for _, c := range a.Choices {
