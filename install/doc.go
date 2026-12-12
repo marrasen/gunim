@@ -42,8 +42,8 @@
 // # Signed updates
 //
 // An installed program runs an update only when the release's
-// SHA256SUMS carries a signature that App.UpdateKey checks, and it
-// fetches only over https. The checksums say a download came whole; the
+// SHA256SUMS carries a signature that App.UpdateKey, or a key of
+// App.UpdateKeys, checks, and it fetches only over https. The checksums say a download came whole; the
 // signature says the program's maker made it, so a release anyone else
 // puts up, with a stolen token or through a broken build, never runs.
 //
@@ -74,11 +74,16 @@
 // sign stops before it publishes. SHA256SUMS.sig stays out of
 // SHA256SUMS: it is written after it.
 //
-// To change the key, publish one release signed with the old key that
-// holds the new public key, and sign every release after it with the new
-// key. A lost private key cannot be replaced that way: installed copies
-// take no more updates, and their users download the next release by
-// hand. A [Source] of the program's own sets [Release.Signature].
+// To change the key, publish a release signed with the old key that
+// holds the new public key in App.UpdateKeys, beside the old one in
+// App.UpdateKey. That release, and every copy that takes it, runs an
+// update signed with either key. Go on signing with the old key until
+// the copies out there have taken it, as a copy from before it checks
+// only the old key. Then sign with the new key, and a later release can
+// drop the old one. A lost private key cannot be replaced that way:
+// installed copies take no more updates, and their users download the
+// next release by hand. A [Source] of the program's own sets
+// [Release.Signature].
 //
 // # Making it the program's own
 //
