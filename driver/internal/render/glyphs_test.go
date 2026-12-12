@@ -4,6 +4,7 @@ package render
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/marrasen/gunim/geom"
@@ -69,7 +70,8 @@ func TestSubpixelTextFallsBackToGreyscale(t *testing.T) {
 		{"in an opaque layer", layer(paint.LayerOpts{Opacity: 1}), false, true},
 		{"scaled", under(paint.Scale(1.2, geom.Pt(20, 20))), false, false},
 		{"rotated", under(paint.Rotate(0.1, geom.Pt(20, 20))), false, false},
-		{"fading", layer(paint.LayerOpts{Opacity: 0.5}), false, false},
+		// A fading layer is seeded with the canvas under it.
+		{"fading", layer(paint.LayerOpts{Opacity: 0.5}), false, true},
 		// A rounded clip draws in place, cut as it draws, onto what is beneath.
 		{"in a rounded clip", layer(paint.LayerOpts{Opacity: 1, Clip: true, Radius: 6}), false, true},
 		{"blurred", layer(paint.LayerOpts{Opacity: 1, Blur: 2}), false, false},
@@ -150,5 +152,58 @@ func TestAnOpaqueClipDrawsInPlace(t *testing.T) {
 		if got := at(pt[0], pt[1]); got != [3]byte{0xff, 0xff, 0xff} {
 			t.Errorf("outside the clip at %v is %v, want white", pt, got)
 		}
+	}
+}
+
+// pixelsOf draws ops into the canvas and returns what it holds.
+func pixelsOf(r *Renderer, ops []paint.Op) []byte {
+	r.canvasOK, r.direct = false, false
+	// The first frame goes straight to the window; the second fills the canvas, which a test can read.
+	r.Draw(ops, paint.Everything, int(benchSize.W), int(benchSize.H), 1)
+	r.Draw(ops, geom.Rc(0, 0, 1, 1), int(benchSize.W), int(benchSize.H), 1)
+	return canvas(r)
+}
+
+func TestTextInAFadingLayerFadesFromHowItDrawsAtRest(t *testing.T) {
+	r, done := hiddenGL(t)
+	defer done()
+	if !r.dual {
+		t.Skip("the context has no dual-source blending")
+	}
+	r.SetText(lcd, false)
+	rest := pixelsOf(r, textOps(func(_ *paint.Painter, draw func()) { draw() }))
+	for _, a := range []float32{0.999, 0.5} {
+		faded := pixelsOf(r, textOps(func(p *paint.Painter, draw func()) {
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(10, 0, 400, 40), Opacity: a})()
+			draw()
+		}))
+		worst := 0
+		for i := range rest {
+			if i%4 == 3 {
+				continue
+			}
+			want := float32(a)*float32(rest[i]) + (1-a)*0xff
+			worst = max(worst, int(math.Abs(float64(float32(faded[i])-want))+0.5))
+		}
+		if worst > 2 {
+			t.Errorf("at opacity %v the text is %d off the text at rest faded over white, want 2 at most", a, worst)
+		}
+	}
+}
+
+func TestTextReachingPastAFadingLayersBoundsDrawsThereInGreyscale(t *testing.T) {
+	r, done := hiddenGL(t)
+	defer done()
+	if !r.dual {
+		t.Skip("the context has no dual-source blending")
+	}
+	r.SetText(lcd, false)
+	grey, sub := drewGlyphs(r, textOps(func(p *paint.Painter, draw func()) {
+		// The bounds hold the first words, and the last reach past them.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(10, 0, 80, 40), Opacity: 0.5})()
+		draw()
+	}))
+	if !grey || !sub {
+		t.Errorf("drew greyscale glyphs %v and subpixel glyphs %v, want both", grey, sub)
 	}
 }
