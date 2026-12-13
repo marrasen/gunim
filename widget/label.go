@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -23,6 +24,9 @@ import (
 // label's size gliding from the one to the other, and a new Color fades
 // in from the one before, all on [Quick]. Without it, a change shows at
 // once, as for a counter or a clock.
+//
+// Flash lights the text from behind in its own colour and fades it back,
+// for the same words said again, as a second failure like the first.
 type Label struct {
 	Text string
 	// Size and Color default to the theme's [TextSize] and [Ink]; set
@@ -85,6 +89,9 @@ type Label struct {
 	// is the text before laid out.
 	swap    *textSwap
 	wasLaid laidText
+	// flash runs from 1 down to 0 after Flash, lighting the text from
+	// behind; nil until the first Flash.
+	flash *anim.Float
 	// room is the width the label was last laid out in, which a fading
 	// label's texts are set to while its box glides.
 	room float32
@@ -176,10 +183,51 @@ func (l *Label) wasParagraph(f gunim.Frame, width float32) text.Paragraph {
 // Step implements [gunim.Animator]: a label with Fades moves while its
 // text or colour fades.
 func (l *Label) Step(dt time.Duration) bool {
+	moving := l.flash != nil && l.flash.Step(dt)
 	if l.swap == nil {
-		return false
+		return moving
 	}
-	return l.swap.Step(dt)
+	return l.swap.Step(dt) || moving
+}
+
+// Flash lights the text from behind in its own colour, by [LabelFlash],
+// and fades it back over flashTime: for the same words said again, which
+// would otherwise show no change. u may be nil, before the label is laid
+// out; it flashes all the same.
+func (l *Label) Flash(u *gunim.UI) {
+	if l.flash == nil {
+		l.flash = anim.NewFloat(0)
+	}
+	l.flash.Jump(1)
+	l.flash.Animate(0, anim.Tween{Duration: flashTime, Ease: anim.EaseInOut})
+	if u != nil {
+		u.Invalidate()
+	}
+}
+
+// paintFlash lights the paragraph para wide and high at x from behind
+// while a flash fades, inside the box.
+func (l *Label) paintFlash(p *paint.Painter, f gunim.Frame, box, para geom.Size, x float32) {
+	if l.flash == nil {
+		return
+	}
+	t := clamp01(l.flash.Value())
+	if t <= 0.001 || para.W <= 0 {
+		return
+	}
+	c := l.color(f.Theme)
+	c.A = uint8(float32(c.A)*LabelFlash.Get(f.Theme)*t + 0.5)
+	// The light reaches up to LabelFlashPad past either end of the text,
+	// as far as the box has room for at both, so it stays even about
+	// the text and inside the box.
+	pad := LabelFlashPad.Get(f.Theme)
+	across := max(min(pad, x, box.W-x-para.W), 0)
+	r := geom.Rc(x-across, 0, para.W+2*across, para.H)
+	r.Min.X, r.Max.X, r.Max.Y = max(r.Min.X, 0), min(r.Max.X, box.W), min(r.Max.Y, box.H)
+	if r.Empty() {
+		return
+	}
+	p.RRect(r, min(pad/2, r.Size().H/2), paint.Solid(c))
 }
 
 // SizeMoved implements [gunim.SizeMover]: a label with Fades glides to
@@ -232,6 +280,7 @@ func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	}
 	para := l.paragraph(f, l.room)
 	l.sel.x = l.placeX(box.W, para.Size.W)
+	l.paintFlash(p, f, box, para.Size, l.sel.x)
 	para.Paint(p, geom.Pt(l.sel.x, 0), faded(ink, l.swap.nowShown()))
 }
 
@@ -281,6 +330,7 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		}
 	}
 	l.sel.x = x
+	l.paintFlash(p, f, box, para.Size, x)
 	if start, end := l.Selection(); start != end {
 		sel := NewSelectionShape(p, f.Theme, Selection.Get(f.Theme))
 		paraSpans(para, start, end, func(r geom.Rect) { sel.Line(r.Add(geom.Pt(x, 0))) })
