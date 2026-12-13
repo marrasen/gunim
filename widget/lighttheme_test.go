@@ -12,6 +12,8 @@ import (
 var bothThemes = map[string]bool{
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
+	// A camera reads a QR code dark on light, so it stays so in both.
+	"qr.ink": true, "qr.paper": true,
 	// Strong fills with white on them.
 	"button.primary": true, "button.primary.hover": true, "button.danger": true, "button.danger.hover": true,
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
