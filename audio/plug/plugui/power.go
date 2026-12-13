@@ -36,7 +36,7 @@ func PaintPower(p *paint.Painter, c geom.Point, on, hover float32, accent, ink c
 
 // Power switches something on and off, as a power lamp: lit while on,
 // gliding as it changes, lighting a little under the pointer, its
-// tooltip saying what a click does. Tab brings the keyboard to it, a
+// tooltip saying what it switches, and under it whether it is on and what a click does. Tab brings the keyboard to it, a
 // focus ring fades in round it, and Space or Enter switches it.
 // Disabled, it fades faint and takes no click, key or focus.
 type Power struct {
@@ -59,7 +59,10 @@ type Power struct {
 	OnChange func(on bool, u *gunim.UI) gunim.Intent
 	// Name is what it switches, for its tooltip and for access.
 	Name string
-	// Tooltip, where set, replaces the default tooltip, which says whether Name is on and what a click does.
+	// Help says what the lamp switches, for its tooltip and a screen reader, as a parameter's Help does.
+	Help string
+	// Tooltip, where set, replaces the default tooltip: Help, or Name and whether it is on, with a hint under it of
+	// whether it is on and what a click does.
 	Tooltip string
 	// Disabled fades the lamp faint, and it takes no click, key or focus, for a switch something else holds.
 	Disabled bool
@@ -122,8 +125,9 @@ func (p *Power) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	PaintPower(pt, mid, p.on.Value(), p.hover.Value(), widget.Accent.Get(th), widget.Ink.Get(th))
 }
 
-// tooltip says whether it is on and what a click does, as "Follow song: on. Click to turn off.". Disabled, it says
-// Why where set, and leaves out what a click does.
+// tooltip says what the lamp switches, with a hint under it of whether it is on and what a click does, as "Moves
+// the voice onto the song's notes." over "On · Click to turn off". With no Help, it says Name and whether it is on.
+// Disabled, it says Why where set, and leaves out what a click does.
 func (p *Power) tooltip() string {
 	if p.Disabled && p.Why != "" {
 		return p.Why
@@ -131,20 +135,30 @@ func (p *Power) tooltip() string {
 	if p.Tooltip != "" {
 		return p.Tooltip
 	}
-	now, to := "off", "on"
+	now, to := "Off", "on"
 	if p.checked {
-		now, to = "on", "off"
+		now, to = "On", "off"
 	}
-	how := " Click to turn " + to + "."
-	if p.Disabled {
-		how = ""
+	hint := now
+	if !p.Disabled {
+		hint += " · Click to turn " + to
+	}
+	if p.Help != "" {
+		return endSentence(p.Help) + widget.TipHint + hint
 	}
 	if p.Name == "" {
-		r, n := utf8.DecodeRuneInString(now)
-		return string(unicode.ToUpper(r)) + now[n:] + "." + how
+		return hint
 	}
 	r, n := utf8.DecodeRuneInString(p.Name)
-	return string(unicode.ToUpper(r)) + p.Name[n:] + ": " + now + "." + how
+	return string(unicode.ToUpper(r)) + p.Name[n:] + widget.TipHint + hint
+}
+
+// about is what a screen reader reads of the lamp: Tooltip, or else Help.
+func (p *Power) about() string {
+	if p.Tooltip != "" {
+		return widget.TipText(p.Tooltip)
+	}
+	return p.Help
 }
 
 // Focusable implements [gunim.Focusable]: the lamp takes the keyboard while it is enabled.
@@ -219,17 +233,22 @@ func (p *Power) toggle(u *gunim.UI) {
 	}
 }
 
-// Access implements [gunim.Accessible]: a switch that can be checked, named as what it switches. Disabled, it offers
-// no press and is described by Why.
+// Access implements [gunim.Accessible]: a switch that can be checked, named as what it switches and described by
+// Tooltip or Help. Disabled, it offers no press and is described by Why where set.
 func (p *Power) Access() access.Info {
 	st := access.StateCheckable
 	if p.checked {
 		st |= access.StateChecked
 	}
+	about := p.about()
 	if p.Disabled {
-		return access.Info{Role: access.RoleSwitch, Name: p.Name, Description: p.Why, State: st | access.StateDisabled}
+		if p.Why != "" {
+			about = p.Why
+		}
+		return access.Info{Role: access.RoleSwitch, Name: p.Name, Description: about, State: st | access.StateDisabled}
 	}
-	return access.Info{Role: access.RoleSwitch, Name: p.Name, State: st, Actions: []string{access.ActionPress}}
+	return access.Info{Role: access.RoleSwitch, Name: p.Name, Description: about, State: st,
+		Actions: []string{access.ActionPress}}
 }
 
 // AccessAct implements [gunim.AccessActor]: pressing switches it.

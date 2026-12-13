@@ -172,6 +172,28 @@ func TestQuietSoundPassesUnchangedButLate(t *testing.T) {
 	}
 }
 
+// Makeup is the compressor's: with the compressor off, quiet sound passes unchanged at any Makeup.
+func TestMakeupIsOffWithTheCompressor(t *testing.T) {
+	p, _ := newDynamics(t)
+	pr := p.Processor()
+	pr.Prepare(plug.Setup{Rate: 48000, MaxBlock: 512, Channels: 2})
+	in := make([]float32, 2048)
+	for i := range in {
+		in[i] = float32(0.1 * math.Sin(2*math.Pi*1000*float64(i)/48000))
+	}
+	out := make([]float32, len(in))
+	changes := append(limiting(0, -1), set(float64(CompMakeupID), 12)...)
+	for at := 0; at < len(in); at += 512 {
+		pr.Process(&plug.Block{In: [][]float32{in[at : at+512]}, Out: [][]float32{out[at : at+512]}, Frames: 512, Changes: changes})
+		changes = nil
+	}
+	for i := 240; i < len(out); i++ {
+		if math.Abs(float64(out[i]-in[i-240])) > 1e-6 {
+			t.Fatalf("frame %d came out %v with the compressor off, want %v", i, out[i], in[i-240])
+		}
+	}
+}
+
 func TestTheCompressorTurnsDownByItsRatioOverItsThreshold(t *testing.T) {
 	k := comp{threshold: -20, ratio: 4, knee: 10}
 	for _, c := range []struct{ level, want float64 }{

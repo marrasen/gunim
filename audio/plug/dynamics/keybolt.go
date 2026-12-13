@@ -37,7 +37,7 @@ var (
 )
 
 // keyBoltTip is the bolt's tooltip.
-const keyBoltTip = "Hits drive the gate and the compressor: Key is wired, so they follow the hits, not the sound"
+const keyBoltTip = "Key is wired, so the gate and the compressor follow its hits, not the sound."
 
 // keyBolt is the small bolt the panel shows by the sidechain's name while Key is wired. It fades in and out on a
 // spring, and each hit lights it up for a moment.

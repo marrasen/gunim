@@ -60,6 +60,9 @@ func NewSection(h plug.Host, d *plug.Descriptor, name string, on uint32, ids ...
 	}
 	if on != 0 {
 		s.Switch = NewPower(name)
+		if p, ok := d.Param(on); ok {
+			s.Switch.Help = p.Help
+		}
 		s.Switch.SetChecked(h.Param(on) > 0.5, nil)
 		s.Switch.OnChange = func(v bool, u *gunim.UI) gunim.Intent {
 			h.Begin(on, u)

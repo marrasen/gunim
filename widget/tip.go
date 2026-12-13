@@ -197,6 +197,9 @@ func ceilPixels(v, scale float32) float32 {
 // TipHint sets off a tip's hint: the words after it show smaller and quieter, under the rest.
 const TipHint = "\x1f"
 
+// TipText returns a tooltip's words as a screen reader reads them, with the hint on a line of its own.
+func TipText(s string) string { return strings.ReplaceAll(s, TipHint, "\n") }
+
 // tipWords are one set of a tip's words laid out: the words up to [TipHint], and the hint after it.
 type tipWords struct {
 	main, hint tipLine

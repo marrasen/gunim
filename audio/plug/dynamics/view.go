@@ -177,7 +177,6 @@ func newPanel(h plug.Host) *panel {
 	p.gr = newVU("GAIN REDUCTION", r.Read)
 	p.out = newVU("OUTPUT", vuOf(out, func() float64 { return p.ref }))
 	p.zero = plugui.NewTrimPot(h, param(MeterID))
-	p.zero.Tooltip = "The level that reads 0 VU on the output meter, in dBFS"
 	p.side = plugui.NewSelector("Sidechain", sideNames, sideTips)
 	p.side.Columns = 2
 	p.side.SetSelected(int(math.Round(h.Param(SideModeID))), nil)
@@ -187,7 +186,7 @@ func newPanel(h plug.Host) *panel {
 		h.Set(SideModeID, float64(i), u)
 		h.End(SideModeID, u)
 	}
-	p.listen = widget.NewIconButton(icon.Headphones, "Listen to what the compressor listens to")
+	p.listen = widget.NewIconButton(icon.Headphones, param(SideListenID).Help)
 	p.listen.Active = h.Param(SideListenID) > 0.5
 	p.listen.OnClick = func(u *gunim.UI) gunim.Intent {
 		on := 1.0
@@ -201,7 +200,6 @@ func newPanel(h plug.Host) *panel {
 	}
 	side := plugui.NewSection(h, &Descriptor, "SIDECHAIN", 0, SideFreqID)
 	p.freq = side.Knobs[0]
-	p.freq.Tooltip = "The frequency the compressor listens under, about or over"
 	p.freq.Disabled = p.side.Selected() == SideFull
 	side.Add(p.side, 56).Add(p.listen, 32)
 	p.sections = []*plugui.Section{
@@ -214,6 +212,12 @@ func newPanel(h plug.Host) *panel {
 		plugui.NewSection(h, &Descriptor, "LIMITER", LimitOnID, LimitCeilingID, LimitReleaseID).
 			Meter(h, HistoryCut, barDB, LimitGRID),
 		plugui.NewSection(h, &Descriptor, "OUTPUT", 0, OutputID),
+	}
+	// The power lamps say what their part does
+	for _, s := range p.sections {
+		if s.Switch != nil {
+			s.Switch.Help = param(s.On).Help
+		}
 	}
 	p.key = newKeyBolt(h)
 	return p

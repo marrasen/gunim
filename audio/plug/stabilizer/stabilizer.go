@@ -158,22 +158,39 @@ var Descriptor = plug.Descriptor{
 	New:         func(h plug.Host) plug.Plugin { return &plugin{} },
 	Params: []plug.Param{
 		{ID: ModeID, Name: "Mode", Max: modes - 1, Steps: modes - 1, Flags: plug.Automatable,
-			Format: func(v float64) string { return modeNames[int(math.Round(v))] }},
+			Format: func(v float64) string { return modeNames[int(math.Round(v))] },
+			Help: "How the stabilizer works. Shape draws the track's balance slowly toward the target, and Cut " +
+				"quickly cuts narrow pitches that ring out."},
 		{ID: TargetID, Name: "Target", Max: float64(len(tonal.Targets) - 1), Steps: len(tonal.Targets) - 1,
-			Flags: plug.Automatable, Format: func(v float64) string { return tonal.TargetAt(v).Short }},
-		{ID: AmountID, Name: "Amount", Unit: "%", Max: 100, Default: 50, Flags: plug.Automatable, Format: pct},
-		{ID: SpeedID, Name: "Speed", Unit: "%", Max: 100, Default: 50, Flags: plug.Automatable, Format: pct},
+			Flags: plug.Automatable, Format: func(v float64) string { return tonal.TargetAt(v).Short },
+			Help: "The balance Shape draws the track toward: pink noise, or the slope recorded music commonly has. " +
+				"It has no effect in Cut."},
+		{ID: AmountID, Name: "Amount", Unit: "%", Max: 100, Default: 50, Flags: plug.Automatable, Format: pct,
+			Help: "How much the stabilizer corrects, within Range. At 100%, Shape draws the balance all the way to the " +
+				"target, and Cut removes all of a strong resonance's rise."},
+		{ID: SpeedID, Name: "Speed", Unit: "%", Max: 100, Default: 50, Flags: plug.Automatable, Format: pct,
+			Help: "How fast the stabilizer reacts. Left listens over about 20 s in Shape and cuts over 200 ms in Cut. " +
+				"Right listens over 0.5 s and cuts over 5 ms."},
 		{ID: RangeID, Name: "Range", Unit: "dB", Min: 1, Max: 12, Default: 6, Flags: plug.Automatable,
-			Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) }},
+			Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) },
+			Help:   "The most any pitch is lifted or cut. Cut never lifts a pitch."},
 		{ID: SmoothID, Name: "Smooth", Unit: "oct", Min: 1.0 / 12, Max: 1, Default: 1.0 / 3, Log: true,
-			Flags: plug.Automatable, Format: octaves},
+			Flags: plug.Automatable, Format: octaves,
+			Help: "How wide a stretch of pitches the stabilizer hears together, in octaves. In Shape, wide makes the " +
+				"lifts and cuts broad and gentle. In Cut, it sets how far round a resonance the pitches it is compared " +
+				"with reach."},
 		{ID: LowID, Name: "Low", Unit: "Hz", Min: 20, Max: 20000, Default: 40, Log: true, Flags: plug.Automatable,
-			Format: hz},
+			Format: hz,
+			Help:   "Where the stabilizer starts working. Below it, the changes fade out within half an octave."},
 		{ID: HighID, Name: "High", Unit: "Hz", Min: 20, Max: 20000, Default: 16000, Log: true,
-			Flags: plug.Automatable, Format: hz},
-		{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db},
+			Flags: plug.Automatable, Format: hz,
+			Help: "Where the stabilizer stops working. Above it, the changes fade out within half an octave."},
+		{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db,
+			Help: "Turns the sound up or down at the end, by up to 12 dB."},
 		{ID: KneeID, Name: "Knee", Unit: "Hz", Min: tonal.KneeLow, Max: tonal.KneeHigh, Default: tonal.Knee, Log: true,
-			Flags: plug.Automatable, Format: hz},
+			Flags: plug.Automatable, Format: hz,
+			Help: "Where the music slope stops being level and starts to fall 6 dB an octave. It is used only by Shape " +
+				"with the music slope."},
 	},
 	Patches: []plug.Patch{
 		{Name: "Default"},

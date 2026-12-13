@@ -126,7 +126,10 @@ func (b *MenuButton) Access() access.Info {
 	info.State &^= access.StateCheckable | access.StateChecked
 	info.State |= access.StateExpandable | access.StateHasPopup
 	if b.Label == "" && b.Tooltip != "" {
-		info.Name = b.Tooltip
+		info.Name = TipText(b.Tooltip)
+		if info.Description == info.Name {
+			info.Description = ""
+		}
 	}
 	return info
 }

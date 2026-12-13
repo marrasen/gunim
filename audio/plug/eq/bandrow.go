@@ -30,23 +30,35 @@ var kindTips = []string{
 // What the band's knobs turn.
 var (
 	freqParam = plug.Param{Name: "Freq", Min: eqLow, Max: eqHigh, Default: 1000, Log: true,
-		Format: func(v float64) string { return hzText(float32(v)) }}
+		Format: func(v float64) string { return hzText(float32(v)) },
+		Help: "The band's frequency. A bell or a notch is centred on it, and a shelf or a cut changes the pitches " +
+			"below or above it."}
 	gainParam = plug.Param{Name: "Gain", Min: -eqRange, Max: eqRange,
-		Format: func(v float64) string { return fmt.Sprintf("%+.1f dB", v) }}
+		Format: func(v float64) string { return fmt.Sprintf("%+.1f dB", v) },
+		Help:   "How far the band lifts or lowers the sound, by up to 18 dB. A cut or a notch has no gain."}
 	qParam = plug.Param{Name: "Q", Min: minQ, Max: maxQ, Default: 1, Log: true,
-		Format: func(v float64) string { return fmt.Sprintf("%.2f", v) }}
+		Format: func(v float64) string { return fmt.Sprintf("%.2f", v) },
+		Help:   "How narrow the band is. Left makes it wide and gentle, and right makes it narrow."}
 	slopeParam = plug.Param{Name: "Slope", Min: 12, Max: 48, Default: 24, Steps: 3,
-		Format: func(v float64) string { return fmt.Sprintf("%.0f dB/oct", v) }}
+		Format: func(v float64) string { return fmt.Sprintf("%.0f dB/oct", v) },
+		Help:   "How steeply the cut falls past its frequency: 12, 24, 36 or 48 dB an octave."}
 	thresholdParam = plug.Param{Name: "Threshold", Min: dynLowThreshold, Max: dynHighThreshold,
-		Default: float64(dynDefaults.Threshold), Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) }}
+		Default: float64(dynDefaults.Threshold), Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) },
+		Help: "The level where the band starts to turn itself down. A bell listens to the sound around its " +
+			"frequency, a low shelf to the sound below it, and a high shelf to the sound above it."}
 	ratioParam = plug.Param{Name: "Ratio", Min: 1, Max: dynMaxRatio, Default: float64(dynDefaults.Ratio), Log: true,
-		Format: func(v float64) string { return fmt.Sprintf("%.1f:1", v) }}
+		Format: func(v float64) string { return fmt.Sprintf("%.1f:1", v) },
+		Help: "How far the band turns down as its sound rises over the threshold. At 4:1, a sound 8 dB over turns " +
+			"the band down 6 dB."}
 	attackParam = plug.Param{Name: "Attack", Min: dynLowAttack, Max: dynHighAttack, Default: float64(dynDefaults.Attack),
-		Log: true, Format: func(v float64) string { return msText(float32(v)) }}
+		Log: true, Format: func(v float64) string { return msText(float32(v)) },
+		Help: "How fast the band turns down when its sound rises over the threshold."}
 	releaseParam = plug.Param{Name: "Release", Min: dynLowRelease, Max: dynHighRelease,
-		Default: float64(dynDefaults.Release), Log: true, Format: func(v float64) string { return msText(float32(v)) }}
+		Default: float64(dynDefaults.Release), Log: true, Format: func(v float64) string { return msText(float32(v)) },
+		Help: "How fast the band comes back up after its sound falls below the threshold."}
 	rangeParam = plug.Param{Name: "Range", Min: 0, Max: dynMaxRange, Default: float64(dynDefaults.Range),
-		Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) }}
+		Format: func(v float64) string { return fmt.Sprintf("%.1f dB", v) },
+		Help:   "The most the band turns itself down. A bell set to 0 dB can dip by up to this much."}
 )
 
 // msText writes a time in milliseconds, to a tenth under 10.
@@ -104,11 +116,6 @@ func newBandRow(g *graph, numbered bool) *bandRow {
 	for k, p := range params {
 		r.knobs = append(r.knobs, plugui.NewKnobFunc(p, p.Default, r.begin(k), r.set(k), r.end))
 	}
-	r.knobs[0].Tooltip, r.knobs[1].Tooltip = "The band's frequency", "How far the band lifts or lowers"
-	r.knobs[3].Tooltip = "The level of the band's sound where it starts to turn down"
-	r.knobs[4].Tooltip = "How far it turns down over the threshold: at 4:1, 8 dB over turns down 6"
-	r.knobs[5].Tooltip, r.knobs[6].Tooltip = "How fast it turns down", "How fast it comes back up"
-	r.knobs[7].Tooltip = "The most it turns down"
 	r.on = widget.NewIconButton(icon.Power, "Turn the band off")
 	r.on.OnClick = func(u *gunim.UI) gunim.Intent { g.toggle(r.id, u); return nil }
 	r.dyn = widget.NewIconButton(icon.Gauge, "Make the band dynamic: it turns itself down as its sound grows loud")
