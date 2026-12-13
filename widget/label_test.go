@@ -3,9 +3,11 @@ package widget
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 )
@@ -277,4 +279,76 @@ func noWrapFade(ops []paint.Op) geom.Insets {
 		}
 	}
 	return geom.Insets{}
+}
+
+// A flashed label lights its text from behind in its own colour, inside
+// its box, and the light fades out steadily on every frame until the
+// label looks as it did and rests.
+func TestAFlashedLabelLightsAndFadesBack(t *testing.T) {
+	l := NewLabel("Couldn't add the key")
+	l.Color = FieldErrorInk
+	w, run := stage(t, &frame{child: l, size: geom.Sz(300, 40)})
+	// The light is measured where the text left the window bare, so
+	// the text's own edges, drawn over it, don't count.
+	before := gunimtest.Pixels(t, w)
+	bg := before.RGBAAt(299, 39)
+	// lit is how much colour the light shows, and spread over how many
+	// pixels: the renderer may round a faint light a step either way on
+	// each, which is not the light growing.
+	spread := 0
+	lit := func() int {
+		img := gunimtest.Pixels(t, w)
+		n, on := 0, 0
+		for y := range 40 {
+			for x := range 300 {
+				if before.RGBAAt(x, y) != bg {
+					continue
+				}
+				c := img.RGBAAt(x, y)
+				d := absDiff(c.R, bg.R) + absDiff(c.G, bg.G) + absDiff(c.B, bg.B)
+				n += d
+				if d > 0 {
+					on++
+				}
+			}
+		}
+		spread = max(spread, on)
+		return n
+	}
+	still := lit()
+	l.Flash(nil)
+	run(1)
+	last := lit()
+	if last <= still {
+		t.Fatalf("flashed, the label shows %d of colour, as much as before (%d)", last, still)
+	}
+	for i := range 60 {
+		run(1)
+		now := lit()
+		if now > last+spread {
+			t.Fatalf("frame %d: the light grew from %d to %d", i, last, now)
+		}
+		last = now
+	}
+	if last != still {
+		t.Fatalf("a second on, the label shows %d of colour, before the flash %d", last, still)
+	}
+	if l.Step(time.Second / 60) {
+		t.Fatal("the flash done, the label still moves")
+	}
+	// Paint stays inside the box: the window outside the label's box is
+	// untouched at the flash's height.
+	l.Flash(nil)
+	run(2)
+	img := gunimtest.Pixels(t, w)
+	if c, bg := img.RGBAAt(305, 10), img.RGBAAt(500, 10); c != bg {
+		t.Fatalf("flashing, the label drew %v past its box, the window is %v", c, bg)
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

@@ -492,6 +492,11 @@ var (
 	// TextFade is how far before its end text cut short fades out, where
 	// a table's cell or a tab has less room than its text takes.
 	TextFade = theme.Length("text.fade", 28)
+	// LabelFlash is how strongly a label's Flash lights its text from
+	// behind, as a part of the text's own colour, and LabelFlashPad how
+	// far the light reaches past the text.
+	LabelFlash    = theme.Number("label.flash", 0.22)
+	LabelFlashPad = theme.Length("label.flash.pad", 6)
 )
 
 // Surface tokens.
