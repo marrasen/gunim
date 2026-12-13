@@ -158,7 +158,10 @@ func (p *Power) about() string {
 	if p.Tooltip != "" {
 		return widget.TipText(p.Tooltip)
 	}
-	return p.Help
+	if p.Help == "" {
+		return ""
+	}
+	return endSentence(p.Help)
 }
 
 // Focusable implements [gunim.Focusable]: the lamp takes the keyboard while it is enabled.

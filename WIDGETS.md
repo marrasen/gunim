@@ -430,7 +430,8 @@ and `StateDisabled` while disabled (`Control.accessState` gives it). While disab
 its description (`Control.accessHeld` does both). A view of rows publishes the rows in view.
 A widget that draws no name of its own takes a `Label` for screen readers, as `NavList` does, and passes it to
 `accessName`. A name such as "Pages" then doesn't also pop up as a tooltip. `Tooltip` stays the name where `Label` is
-empty.
+empty. A button's `Tooltip` is its description where it says more than the name. `TipText` turns the `TipHint`
+before a tooltip's hint line into a line break for screen readers.
 
 A view whose children join the tree in another order than they stand on screen, as `VirtualList` builds its rows as
 they come into view, implements `gunim.AccessOrderer`, so a screen reader walks them in screen order.

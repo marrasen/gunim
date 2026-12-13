@@ -266,10 +266,10 @@ func (d *ActionDial) click(u *gunim.UI) {
 // its value saying how it stands.
 func (d *ActionDial) Access() access.Info {
 	if d.Disabled {
-		return access.Info{Role: access.RoleButton, Name: d.Title, Value: d.Value, Description: d.tipText(),
+		return access.Info{Role: access.RoleButton, Name: d.Title, Value: d.Value, Description: widget.TipText(d.tipText()),
 			State: access.StateDisabled}
 	}
-	return access.Info{Role: access.RoleButton, Name: d.Title, Value: d.Value, Description: d.Tooltip,
+	return access.Info{Role: access.RoleButton, Name: d.Title, Value: d.Value, Description: widget.TipText(d.Tooltip),
 		Actions: []string{access.ActionPress}}
 }
 

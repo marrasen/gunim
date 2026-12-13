@@ -213,12 +213,6 @@ func newPanel(h plug.Host) *panel {
 			Meter(h, HistoryCut, barDB, LimitGRID),
 		plugui.NewSection(h, &Descriptor, "OUTPUT", 0, OutputID),
 	}
-	// The power lamps say what their part does
-	for _, s := range p.sections {
-		if s.Switch != nil {
-			s.Switch.Help = param(s.On).Help
-		}
-	}
 	p.key = newKeyBolt(h)
 	return p
 }

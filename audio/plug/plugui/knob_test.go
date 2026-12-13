@@ -319,7 +319,7 @@ func TestAPowerLampsTooltipReadsRight(t *testing.T) {
 	if got := p.tooltip(); got != "Moves the voice onto the song's notes."+widget.TipHint+"On · Click to turn off" {
 		t.Errorf("with Help, it says %q", got)
 	}
-	if got := p.Access().Description; got != p.Help {
+	if got := p.Access().Description; got != "Moves the voice onto the song's notes." {
 		t.Errorf("with Help, a screen reader hears %q", got)
 	}
 	p.Tooltip = "Keep the view on the playhead"
