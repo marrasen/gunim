@@ -56,12 +56,24 @@ var Descriptor = plug.Descriptor{
 	Tagline:  "Gain & stereo",
 	Keywords: []string{"gain", "trim", "volume", "stereo", "mono", "pan", "invert", "phase", "polarity", "utility", "channel"},
 	Params: []plug.Param{
-		{ID: GainID, Name: "Gain", Unit: "dB", Min: GainOff, Max: 48, Default: 0, Flags: plug.Automatable, Format: gainText},
-		{ID: InvertLID, Name: "Invert L", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff},
-		{ID: InvertRID, Name: "Invert R", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff},
-		{ID: MonoID, Name: "Mono", Max: MonoRight, Steps: MonoRight, Flags: plug.Automatable, Format: monoText},
-		{ID: PanLID, Name: "Pan L", Min: -100, Max: 100, Default: -100, Flags: plug.Automatable, Format: panText},
-		{ID: PanRID, Name: "Pan R", Min: -100, Max: 100, Default: 100, Flags: plug.Automatable, Format: panText},
+		{ID: GainID, Name: "Gain", Unit: "dB", Min: GainOff, Max: 48, Default: 0, Flags: plug.Automatable, Format: gainText,
+			Help: "Turns the sound up or down, after the other settings. All the way left is silence, and all the way " +
+				"right is 48 dB louder."},
+		{ID: InvertLID, Name: "Invert L", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff,
+			Help: "Inverts the polarity of the left channel, which turns its wave upside down. This can fix a left " +
+				"channel that cancels out the right."},
+		{ID: InvertRID, Name: "Invert R", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff,
+			Help: "Inverts the polarity of the right channel, which turns its wave upside down. This can fix a right " +
+				"channel that cancels out the left."},
+		{ID: MonoID, Name: "Mono", Max: MonoRight, Steps: MonoRight, Flags: plug.Automatable, Format: monoText,
+			Help: "Makes the sound mono. Sum mixes both channels and plays the mix on both sides. Left only and Right " +
+				"only play one channel on both sides and drop the other."},
+		{ID: PanLID, Name: "Pan L", Min: -100, Max: 100, Default: -100, Flags: plug.Automatable, Format: panText,
+			Help: "Where the left channel plays, from left to right. In the middle it plays on both sides, 3 dB " +
+				"quieter on each. It has no effect while Mono is Left only or Right only."},
+		{ID: PanRID, Name: "Pan R", Min: -100, Max: 100, Default: 100, Flags: plug.Automatable, Format: panText,
+			Help: "Where the right channel plays, from left to right. In the middle it plays on both sides, 3 dB " +
+				"quieter on each. It has no effect while Mono is Left only or Right only."},
 	},
 	ViewSize:    geom.Sz(640, 300),
 	ViewMinSize: geom.Sz(480, 280),

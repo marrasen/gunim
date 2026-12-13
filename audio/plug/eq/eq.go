@@ -66,36 +66,48 @@ var Descriptor = plug.Descriptor{
 		ID: BypassID, Name: "Bypass",
 		Min: 0, Max: 1, Default: 0, Steps: 1,
 		Flags: plug.Bypass | plug.Hidden,
+		Help:  "Passes the sound through the EQ unchanged.",
 	}, {
 		ID: AmountID, Name: "Amount", Unit: "%",
 		Min: 0, Max: 200, Default: 100,
 		Flags:  plug.Automatable,
 		Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v) },
+		Help: "Scales how far every bell and shelf lifts or lowers, and how far dynamic bands turn down. At 0% " +
+			"they are flat and at 200% they do twice as much, but cuts and notches are unchanged.",
 	}, {
 		ID: QID, Name: "Q", Unit: "%",
 		Min: 25, Max: 400, Default: 100, Log: true,
 		Flags:  plug.Automatable,
 		Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v) },
+		Help: "Makes every bell, shelf and notch narrower or wider. Over 100% narrows them, under 100% widens " +
+			"them, and cuts are unchanged.",
 	}, {
 		ID: ThresholdID, Name: "Threshold", Unit: "dB",
 		Min: -24, Max: 24, Default: 0,
 		Flags:  plug.Automatable,
 		Format: func(v float64) string { return fmt.Sprintf("%+.1f dB", v) },
+		Help: "Moves every dynamic band's threshold up or down. Up makes the bands turn down later, and down makes " +
+			"them turn down sooner.",
 	}, {
 		ID: GainID, Name: "Gain", Unit: "dB",
 		Min: -12, Max: 12, Default: 0,
 		Flags:  plug.Automatable,
 		Format: func(v float64) string { return fmt.Sprintf("%+.1f dB", v) },
+		Help:   "Turns the sound up or down after the bands, by up to 12 dB. It has no effect while the EQ is bypassed.",
 	}, {
 		ID: TargetID, Name: "Match to",
 		Min: 0, Max: float64(len(tonal.Targets) - 1), Default: 0, Steps: len(tonal.Targets) - 1,
 		Flags:  plug.Hidden,
 		Format: func(v float64) string { return tonal.TargetAt(v).Short },
+		Help: "The balance the match button shapes the bands toward: pink noise, or the slope recorded music " +
+			"commonly has.",
 	}, {
 		ID: KneeID, Name: "Knee", Unit: "Hz",
 		Min: tonal.KneeLow, Max: tonal.KneeHigh, Default: tonal.Knee, Log: true,
 		Flags:  plug.Hidden,
 		Format: func(v float64) string { return fmt.Sprintf("%.0f Hz", v) },
+		Help: "Where the music slope stops being level and starts to fall 6 dB an octave. It is used only when " +
+			"matching to the music slope.",
 	}},
 	Patches:     patches,
 	ViewSize:    geom.Sz(880, 520),

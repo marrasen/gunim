@@ -136,10 +136,10 @@ const (
 var (
 	sideNames = []string{"Full", "Low", "Band", "High"}
 	sideTips  = []string{
-		"The compressor listens to the whole sound",
-		"The compressor listens only under the frequency: the kick and the bass pump it",
-		"The compressor listens only about the frequency, an octave wide: a harsh band, or the voice",
-		"The compressor listens only over the frequency: sibilance and cymbals",
+		"The compressor listens to the whole sound.",
+		"The compressor listens only to the sound under the frequency, so the kick and the bass drive it.",
+		"The compressor listens only to about an octave around the frequency, such as a harsh band or a voice.",
+		"The compressor listens only to the sound over the frequency, such as sibilance and cymbals.",
 	}
 )
 
@@ -173,43 +173,86 @@ var Descriptor = plug.Descriptor{
 		LimitOut: {Name: "Limiting", Key: "limiting", Unit: "dB", Min: -24, Measures: plug.MeasureLimiting},
 	},
 	Params: []plug.Param{
-		{ID: InputID, Name: "Input", Unit: "dB", Min: -24, Max: 24, Flags: plug.Automatable, Format: signed},
-		{ID: OutputID, Name: "Output", Unit: "dB", Min: -24, Max: 24, Flags: plug.Automatable, Format: signed},
+		{ID: InputID, Name: "Input", Unit: "dB", Min: -24, Max: 24, Flags: plug.Automatable, Format: signed,
+			Help: "Turns the sound up or down before the gate, the compressor and the limiter."},
+		{ID: OutputID, Name: "Output", Unit: "dB", Min: -24, Max: 24, Flags: plug.Automatable, Format: signed,
+			Help: "Turns the sound up or down after the limiter. Turning it up can take peaks over the limiter's ceiling."},
 
-		{ID: GateOnID, Name: "Gate", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff},
-		{ID: GateThresholdID, Name: "Threshold", Unit: "dB", Min: -90, Max: 0, Default: -60, Flags: plug.Automatable, Format: db},
-		{ID: GateRangeID, Name: "Range", Unit: "dB", Min: 0, Max: 90, Default: 40, Flags: plug.Automatable, Format: db},
-		{ID: GateAttackID, Name: "Attack", Unit: "ms", Min: 0.1, Max: 50, Default: 1, Log: true, Flags: plug.Automatable, Format: ms},
-		{ID: GateReleaseID, Name: "Release", Unit: "ms", Min: 5, Max: 2000, Default: 150, Log: true, Flags: plug.Automatable, Format: ms},
+		{ID: GateOnID, Name: "Gate", Max: 1, Steps: 1, Flags: plug.Automatable, Format: onOff,
+			Help: "Turns the gate on or off. The gate turns the sound down while it is quieter than the gate's " +
+				"threshold, such as the noise between notes."},
+		{ID: GateThresholdID, Name: "Threshold", Unit: "dB", Min: -90, Max: 0, Default: -60, Flags: plug.Automatable, Format: db,
+			Help: "The gate opens when the sound reaches this level, and closes when it falls 4 dB below it. Left " +
+				"opens it for almost any sound, right only for the loudest peaks."},
+		{ID: GateRangeID, Name: "Range", Unit: "dB", Min: 0, Max: 90, Default: 40, Flags: plug.Automatable, Format: db,
+			Help: "How far the gate turns the sound down while it is closed. At 0 dB it does nothing, and at 90 dB " +
+				"the sound is close to silent."},
+		{ID: GateAttackID, Name: "Attack", Unit: "ms", Min: 0.1, Max: 50, Default: 1, Log: true, Flags: plug.Automatable, Format: ms,
+			Help: "How fast the gate opens when the sound reaches the threshold. Left opens it almost at once, so " +
+				"hits start sharply. Right fades the sound in."},
+		{ID: GateReleaseID, Name: "Release", Unit: "ms", Min: 5, Max: 2000, Default: 150, Log: true, Flags: plug.Automatable, Format: ms,
+			Help: "How fast the gate closes after the sound falls below the threshold. Left cuts the end of each " +
+				"note short. Right lets it fade out slowly."},
 
-		{ID: CompOnID, Name: "Compressor", Max: 1, Default: 1, Steps: 1, Flags: plug.Automatable, Format: onOff},
-		{ID: CompThresholdID, Name: "Threshold", Unit: "dB", Min: -60, Max: 0, Default: -18, Flags: plug.Automatable, Format: db},
+		{ID: CompOnID, Name: "Compressor", Max: 1, Default: 1, Steps: 1, Flags: plug.Automatable, Format: onOff,
+			Help: "Turns the compressor on or off. The compressor turns the sound down when it rises over the " +
+				"compressor's threshold, which evens out the level."},
+		{ID: CompThresholdID, Name: "Threshold", Unit: "dB", Min: -60, Max: 0, Default: -18, Flags: plug.Automatable, Format: db,
+			Help: "The compressor turns down the sound above this level. Left turns down almost all of the sound, " +
+				"right only the loudest peaks."},
 		{ID: CompRatioID, Name: "Ratio", Min: 1, Max: 20, Default: 3, Log: true, Flags: plug.Automatable,
-			Format: func(v float64) string { return fmt.Sprintf("%.1f:1", v) }},
-		{ID: CompKneeID, Name: "Knee", Unit: "dB", Min: 0, Max: 24, Default: 6, Flags: plug.Automatable, Format: db},
-		{ID: CompAttackID, Name: "Attack", Unit: "ms", Min: 0.1, Max: 400, Default: 10, Log: true, Flags: plug.Automatable, Format: ms},
-		{ID: CompReleaseID, Name: "Release", Unit: "ms", Min: 5, Max: 2000, Default: 120, Log: true, Flags: plug.Automatable, Format: ms},
-		{ID: CompMakeupID, Name: "Makeup", Unit: "dB", Min: 0, Max: 24, Flags: plug.Automatable, Format: signed},
+			Format: func(v float64) string { return fmt.Sprintf("%.1f:1", v) },
+			Help: "How hard the compressor turns down the sound above the threshold. At 4:1, a sound 4 dB over the " +
+				"threshold comes out 1 dB over. At 1:1 nothing changes, and at 20:1 it works almost like a limiter."},
+		{ID: CompKneeID, Name: "Knee", Unit: "dB", Min: 0, Max: 24, Default: 6, Flags: plug.Automatable, Format: db,
+			Help: "How gently the compressor starts to work around the threshold. At 0 dB it starts all at once. " +
+				"At 24 dB it starts gradually, from 12 dB below the threshold to 12 dB above it."},
+		{ID: CompAttackID, Name: "Attack", Unit: "ms", Min: 0.1, Max: 400, Default: 10, Log: true, Flags: plug.Automatable, Format: ms,
+			Help: "How fast the compressor turns the sound down when it rises over the threshold. Short times catch " +
+				"the start of each hit, and long times let it through."},
+		{ID: CompReleaseID, Name: "Release", Unit: "ms", Min: 5, Max: 2000, Default: 120, Log: true, Flags: plug.Automatable, Format: ms,
+			Help: "How fast the compressor turns the sound back up after it falls below the threshold. Short times " +
+				"can make the level audibly rise and fall. Long times bring it back smoothly."},
+		{ID: CompMakeupID, Name: "Makeup", Unit: "dB", Min: 0, Max: 24, Flags: plug.Automatable, Format: signed,
+			Help: "Turns the sound up after the compressor, to make up for the level it turned down. The limiter " +
+				"works after it."},
 		{ID: SideModeID, Name: "Sidechain", Max: sideModes - 1, Steps: sideModes - 1, Flags: plug.Automatable,
-			Format: func(v float64) string { return sideNames[int(math.Round(v))] }},
+			Format: func(v float64) string { return sideNames[int(math.Round(v))] },
+			Help: "Which part of the sound the compressor listens to: all of it, or only what is under, around or " +
+				"over Frequency. The gate always listens to all of it."},
 		{ID: SideFreqID, Name: "Frequency", Unit: "Hz", Min: 20, Max: 20000, Default: 1000, Log: true,
-			Flags: plug.Automatable, Format: hz},
-		{ID: SideListenID, Name: "Listen", Max: 1, Steps: 1, Format: onOff},
+			Flags: plug.Automatable, Format: hz,
+			Help: "The frequency the compressor listens under, around or over, as Sidechain sets. It has no effect " +
+				"while Sidechain is Full."},
+		{ID: SideListenID, Name: "Listen", Max: 1, Steps: 1, Format: onOff,
+			Help: "Plays what the compressor listens to in place of the sound, to help you find the frequency by ear."},
 
-		{ID: LimitOnID, Name: "Limiter", Max: 1, Default: 1, Steps: 1, Flags: plug.Automatable, Format: onOff},
-		{ID: LimitCeilingID, Name: "Ceiling", Unit: "dB", Min: -12, Max: 0, Default: -1, Flags: plug.Automatable, Format: db},
-		{ID: LimitReleaseID, Name: "Release", Unit: "ms", Min: 10, Max: 1000, Default: 120, Log: true, Flags: plug.Automatable, Format: ms},
+		{ID: LimitOnID, Name: "Limiter", Max: 1, Default: 1, Steps: 1, Flags: plug.Automatable, Format: onOff,
+			Help: "Turns the limiter on or off. The limiter stops peaks from going over its ceiling."},
+		{ID: LimitCeilingID, Name: "Ceiling", Unit: "dB", Min: -12, Max: 0, Default: -1, Flags: plug.Automatable, Format: db,
+			Help: "The highest level the limiter lets the sound reach. It looks 5 ms ahead, so it turns peaks down " +
+				"smoothly before they arrive."},
+		{ID: LimitReleaseID, Name: "Release", Unit: "ms", Min: 10, Max: 1000, Default: 120, Log: true, Flags: plug.Automatable, Format: ms,
+			Help: "How fast the limiter turns the sound back up after a peak. Left recovers quickly. Right recovers " +
+				"slowly and more smoothly."},
 
 		{ID: MeterID, Name: "0 VU", Unit: "dBFS", Min: -24, Max: -6, Default: -14, Steps: 18,
-			Format: func(v float64) string { return fmt.Sprintf("%.0f dBFS", v) }},
+			Format: func(v float64) string { return fmt.Sprintf("%.0f dBFS", v) },
+			Help:   "The level that reads 0 VU on the output meter, in dBFS. It changes only the meter, not the sound."},
 
-		{ID: GateGRID, Name: "Gate reduction", Unit: "dB", Min: -90, Max: 0, Flags: plug.ReadOnly, Format: db},
-		{ID: CompGRID, Name: "Compression", Unit: "dB", Min: -60, Max: 0, Flags: plug.ReadOnly, Format: db},
-		{ID: LimitGRID, Name: "Limiting", Unit: "dB", Min: -24, Max: 0, Flags: plug.ReadOnly, Format: db},
+		{ID: GateGRID, Name: "Gate reduction", Unit: "dB", Min: -90, Max: 0, Flags: plug.ReadOnly, Format: db,
+			Help: "How far the gate turns the sound down now."},
+		{ID: CompGRID, Name: "Compression", Unit: "dB", Min: -60, Max: 0, Flags: plug.ReadOnly, Format: db,
+			Help: "How far the compressor turns the sound down now."},
+		{ID: LimitGRID, Name: "Limiting", Unit: "dB", Min: -24, Max: 0, Flags: plug.ReadOnly, Format: db,
+			Help: "How far the limiter turns the sound down now."},
 
-		{ID: KeyWiredID, Name: "Key wired", Max: 1, Steps: 1, Flags: plug.ReadOnly | plug.Hidden, Format: onOff},
+		{ID: KeyWiredID, Name: "Key wired", Max: 1, Steps: 1, Flags: plug.ReadOnly | plug.Hidden, Format: onOff,
+			Help: "Whether the Key input is wired. While it is, the gate and the compressor follow its hits instead " +
+				"of the sound."},
 		{ID: KeyHitsID, Name: "Key hits", Max: keyHitsWrap - 1, Flags: plug.ReadOnly | plug.Hidden,
-			Format: func(v float64) string { return fmt.Sprintf("%.0f", v) }},
+			Format: func(v float64) string { return fmt.Sprintf("%.0f", v) },
+			Help:   "How many hits the Key input has taken. The count starts again at 0 after about a million."},
 	},
 	Patches: []plug.Patch{
 		{Name: "Default"},
@@ -394,6 +437,14 @@ type comp struct {
 	kneeAt float64
 }
 
+// makeupAim is the gain makeup glides to: Makeup while the compressor is on, none while it is off.
+func (k *comp) makeupAim() float64 {
+	if !k.on {
+		return 1
+	}
+	return k.makeupTo
+}
+
 // side is the compressor's sidechain: a filter on each channel, of the
 // sound the compressor listens to, where its mode is a band.
 type side struct {
@@ -539,7 +590,7 @@ func (p *processor) take(c plug.Change) {
 		l.release = coef(v, rate)
 	}
 	if p.fresh {
-		p.in, p.out, k.makeup = p.inTo, p.outTo, k.makeupTo
+		p.in, p.out, k.makeup = p.inTo, p.outTo, k.makeupAim()
 	}
 }
 
@@ -731,8 +782,9 @@ func (p *processor) stages(inL, inR, keyL, keyR, hits, outL, outR []float32, ctl
 	for i, v := range heard {
 		cdb[i] = k.step(v, gdb[i])
 	}
+	aim := k.makeupAim()
 	for i := range xl {
-		k.makeup += (k.makeupTo - k.makeup) * p.glide
+		k.makeup += (aim - k.makeup) * p.glide
 		// No reduction, the commonest, needs no gain worked out.
 		shape := k.makeup
 		if d := gdb[i] + cdb[i]; d != 0 {
@@ -927,7 +979,7 @@ func (p *processor) Reset() {
 	p.gate.env, p.gate.open, p.gate.gain = 0, true, 0
 	p.comp.gr = 0
 	p.side.z = [2][2]float64{}
-	p.in, p.out, p.comp.makeup = p.inTo, p.outTo, p.comp.makeupTo
+	p.in, p.out, p.comp.makeup = p.inTo, p.outTo, p.comp.makeupAim()
 	p.fresh = true
 	p.hits.clear()
 	p.unsettled.Store(false)

@@ -616,9 +616,6 @@ func newPanel(h plug.Host) *panel {
 		CrossoverID, CrossoverID+1, CrossoverID+2))
 	for b := range bands {
 		s := plugui.NewSection(h, &Descriptor, bandNames[b], 0, WidthID+uint32(b), StereoizeID+uint32(b))
-		s.Knobs[0].Tooltip = "How wide the band is: -100% is mono, 0% as it was, +100% twice as wide"
-		s.Knobs[1].Tooltip = "Width for a band too narrow to widen: its middle, a moment late, in its sides, " +
-			"which leaves it in mono as it was"
 		p.sections = append(p.sections, s)
 	}
 	return p

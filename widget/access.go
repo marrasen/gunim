@@ -20,14 +20,18 @@ func (l *Label) Access() access.Info {
 }
 
 // Access implements [gunim.Accessible]. A button showing an icon alone is named by the icon; an active one reads as
-// checked, as a toggle that is on.
+// checked, as a toggle that is on. Its Tooltip describes it.
 func (b *Button) Access() access.Info {
 	name := b.Label
 	if name == "" {
 		name = iconName(b.Icon)
 	}
-	return b.accessHeld(access.Info{Role: access.RoleButton, Name: name, State: b.state(),
-		Actions: []string{access.ActionPress}})
+	info := access.Info{Role: access.RoleButton, Name: name, State: b.state(), Actions: []string{access.ActionPress}}
+	// The tooltip describes the button where it says more than the name
+	if d := TipText(b.Tooltip); d != name {
+		info.Description = d
+	}
+	return b.accessHeld(info)
 }
 
 // state is the button's state: active, disabled, both or neither.
@@ -311,7 +315,7 @@ func (m *Menu) AccessAct(r access.Request, u *gunim.UI) bool {
 
 // Access implements [gunim.Accessible].
 func (t *Tip) Access() access.Info {
-	return access.Info{Role: access.RoleTooltip, Name: strings.ReplaceAll(t.words, TipHint, "\n")}
+	return access.Info{Role: access.RoleTooltip, Name: TipText(t.words)}
 }
 
 // Access implements [gunim.Accessible].

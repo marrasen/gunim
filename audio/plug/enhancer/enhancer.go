@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/audio/plug"
@@ -59,6 +60,9 @@ var (
 // bandNames name the bands, low to high.
 var bandNames = [bands]string{"Low", "Low mid", "High mid", "High"}
 
+// band returns band b's name in lower case, for Help.
+func band(b int) string { return strings.ToLower(bandNames[b]) }
+
 func pct(v float64) string { return fmt.Sprintf("%.0f%%", v) }
 
 func hz(v float64) string {
@@ -89,28 +93,41 @@ var Descriptor = func() plug.Descriptor {
 	}
 	homes := [bands - 1][3]float64{{30, 1000, 120}, {200, 5000, 1200}, {1000, 16000, 6000}}
 	for i, x := range homes {
+		help := fmt.Sprintf("The frequency where the %s band ends and the %s band starts.", band(i), band(i+1))
+		if i > 0 {
+			help += fmt.Sprintf(" It is always at least half an octave over Split %d.", i)
+		}
 		d.Params = append(d.Params, plug.Param{ID: CrossoverID + uint32(i), Name: fmt.Sprintf("Split %d", i+1),
-			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz})
+			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz, Help: help})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: AmountID + uint32(b), Name: "Amount", Unit: "%", Max: 200,
-			Flags: plug.Automatable, Format: pct})
+			Flags: plug.Automatable, Format: pct,
+			Help: fmt.Sprintf("How much of the %s band's harmonics is added, without turning the band itself down. "+
+				"At 0%% the band is unchanged, and past 100%% the harmonics are louder still.", band(b))})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: StyleID + uint32(b), Name: "Style", Max: styles - 1,
 			Steps: styles - 1, Flags: plug.Automatable,
-			Format: func(v float64) string { return styleNames[int(math.Round(v))] }})
+			Format: func(v float64) string { return styleNames[int(math.Round(v))] },
+			Help: fmt.Sprintf("The kind of harmonics the %s band adds. Tape adds soft odd harmonics, Tube adds even "+
+				"harmonics first, Warm mixes the two, and Crisp adds sharper, higher ones.", band(b))})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: DriveID + uint32(b), Name: "Drive", Unit: "dB", Max: 36, Default: 12,
-			Flags: plug.Automatable, Format: driveFmt})
+			Flags: plug.Automatable, Format: driveFmt,
+			Help: fmt.Sprintf("How hard the %s band is driven into its curve. Turning it up adds more harmonics, "+
+				"and higher ones.", band(b))})
 	}
 	d.Params = append(d.Params,
-		plug.Param{ID: MixID, Name: "Mix", Unit: "%", Max: 100, Default: 100, Flags: plug.Automatable, Format: pct},
-		plug.Param{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db})
+		plug.Param{ID: MixID, Name: "Mix", Unit: "%", Max: 100, Default: 100, Flags: plug.Automatable, Format: pct,
+			Help: "How much of all the bands' harmonics is added. At 0% no harmonics are added."},
+		plug.Param{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db,
+			Help: "Turns the sound up or down at the end, by up to 12 dB."})
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: AddedID + uint32(b), Name: bandNames[b] + " added", Unit: "dB",
-			Min: addedFloor, Max: 0, Default: addedFloor, Flags: plug.ReadOnly, Format: db})
+			Min: addedFloor, Max: 0, Default: addedFloor, Flags: plug.ReadOnly, Format: db,
+			Help: fmt.Sprintf("How loud the harmonics added to the %s band are now.", band(b))})
 	}
 	d.Patches = []plug.Patch{
 		{Name: "Default"},

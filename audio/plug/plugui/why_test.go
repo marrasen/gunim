@@ -60,7 +60,7 @@ func helds() []held {
 		{"selector", sel, func(on bool, w string) { sel.Locked, sel.Why = on, w },
 			func() geom.Point { return sel.cells[0].Center() }, "Left: Only the left", "Left: Only the left", sn},
 		{"power lamp", pw, func(on bool, w string) { pw.Disabled, pw.Why = on, w },
-			mid, "Gate: off. Click to turn on.", "Gate: off.", pn},
+			mid, "Gate\nOff · Click to turn on", "Gate\nOff", pn},
 		{"action dial", d, func(on bool, w string) { d.Disabled, d.Why = on, w }, mid,
 			"Learn the voice's level", "Learn the voice's level", dn},
 	}

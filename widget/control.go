@@ -418,7 +418,7 @@ func (c *Control) accessName(own string) string {
 	if own != "" {
 		return own
 	}
-	return c.Tooltip
+	return TipText(c.Tooltip)
 }
 
 // FaintOpacity is how much of a disabled control shows, from 0 to 1. The default, 0.6, is enough for a label to read

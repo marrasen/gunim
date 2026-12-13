@@ -14,6 +14,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/widget"
 )
 
 // host is a host for tests, which notes the gestures it is sent.
@@ -137,11 +138,11 @@ func TestAPowerLampSwitchesAndGlides(t *testing.T) {
 		told = append(told, on)
 		return nil
 	}
-	if p.Checked() || p.tooltip() != "Gate: off. Click to turn on." {
+	if p.Checked() || p.tooltip() != "Gate"+widget.TipHint+"Off · Click to turn on" {
 		t.Errorf("new, it is on %v and says %q", p.Checked(), p.tooltip())
 	}
 	p.SetChecked(true, nil)
-	if !p.Checked() || p.on.Value() != 1 || p.tooltip() != "Gate: on. Click to turn off." {
+	if !p.Checked() || p.on.Value() != 1 || p.tooltip() != "Gate"+widget.TipHint+"On · Click to turn off" {
 		t.Errorf("set on, it is on %v, lit %v, and says %q", p.Checked(), p.on.Value(), p.tooltip())
 	}
 	if s := p.Layout(gunim.Constraints{Max: geom.Sz(100, 100)}, gunim.Frame{}, gunim.Children{}); s != geom.Sz(PowerSize, PowerSize) {
@@ -303,21 +304,29 @@ func TestAKnobGlidesToGreyAndStartsThereWithoutAGlide(t *testing.T) {
 	}
 }
 
-// The default tooltip reads right for any name, and a caller's own takes its place.
+// The default tooltip says Help, or else the name, over a hint of whether it is on, and a caller's own takes its
+// place.
 func TestAPowerLampsTooltipReadsRight(t *testing.T) {
 	p := NewPower("Follow song")
-	if got := p.tooltip(); got != "Follow song: off. Click to turn on." {
+	if got := p.tooltip(); got != "Follow song"+widget.TipHint+"Off · Click to turn on" {
 		t.Errorf("off, it says %q", got)
 	}
 	p.SetChecked(true, nil)
-	if got := p.tooltip(); got != "Follow song: on. Click to turn off." {
+	if got := p.tooltip(); got != "Follow song"+widget.TipHint+"On · Click to turn off" {
 		t.Errorf("on, it says %q", got)
+	}
+	p.Help = "Moves the voice onto the song's notes"
+	if got := p.tooltip(); got != "Moves the voice onto the song's notes."+widget.TipHint+"On · Click to turn off" {
+		t.Errorf("with Help, it says %q", got)
+	}
+	if got := p.Access().Description; got != "Moves the voice onto the song's notes." {
+		t.Errorf("with Help, a screen reader hears %q", got)
 	}
 	p.Tooltip = "Keep the view on the playhead"
 	if got := p.tooltip(); got != p.Tooltip {
 		t.Errorf("given its own, it says %q", got)
 	}
-	if got := NewPower("").tooltip(); got != "Off. Click to turn on." {
+	if got := NewPower("").tooltip(); got != "Off · Click to turn on" {
 		t.Errorf("with no name, it says %q", got)
 	}
 }
@@ -327,10 +336,10 @@ func TestASectionsSwitchSaysItsTitleAsWritten(t *testing.T) {
 	d := &plug.Descriptor{Params: []plug.Param{{ID: 1, Name: "On", Max: 1}, release}}
 	h := &host{values: map[uint32]float64{1: 1, 3: 100}}
 	for title, want := range map[string]string{
-		"FILTERS":  "FILTERS: on. Click to turn off.",
-		"EQ":       "EQ: on. Click to turn off.",
-		"CLEAN EQ": "CLEAN EQ: on. Click to turn off.",
-		"De-esser": "De-esser: on. Click to turn off.",
+		"FILTERS":  "FILTERS" + widget.TipHint + "On · Click to turn off",
+		"EQ":       "EQ" + widget.TipHint + "On · Click to turn off",
+		"CLEAN EQ": "CLEAN EQ" + widget.TipHint + "On · Click to turn off",
+		"De-esser": "De-esser" + widget.TipHint + "On · Click to turn off",
 	} {
 		s := NewSection(h, d, title, 1, 3)
 		if got := s.Switch.tooltip(); got != want {
