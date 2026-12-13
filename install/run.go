@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -44,8 +45,8 @@ const Env = "GUNIM_INSTALL"
 // The installed copy, as it starts, takes away what an update moved
 // aside once the new release has run a while, or puts it back in place
 // for a release that keeps ending as it starts, puts the rest of a new
-// release in place on its first start,
-// and, if the user chose to keep it up to date, looks for newer
+// release in place on its first start, or as its trial passes where the
+// first start could not, and, if the user chose to keep it up to date, looks for newer
 // releases while it runs.
 //
 // A mistake in a, such as no Name, ends the program with the mistake
@@ -205,7 +206,9 @@ func startInstalled(a App, self, dir string) {
 		// program is in place already, and stopping now would leave it
 		// with the last release's files.
 		if err := adopt(a, self); err != nil {
-			fmt.Fprintf(os.Stderr, "install: finishing the update to %s: %v\n", a.Version, err)
+			// The log, where a program with no console keeps what it says:
+			// the release's trial tries again as it passes.
+			log.Printf("install: finishing the update to %s: %v", a.Version, err)
 		}
 		if IsRelease(m.Version) && Newer(a.Version, m.Version) {
 			// Not a release that gave way, which runs an older one.

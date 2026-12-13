@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -609,12 +610,20 @@ func RewriteFiles(ctx context.Context, a App) error {
 	return err
 }
 
+// filesMu keeps two writes of the program's files from running at once.
+var filesMu sync.Mutex
+
 // copyFiles writes a's Files into dir, each whole or not at all, and
 // returns their names, as slash paths.
 func (a *App) copyFiles(ctx context.Context, dir string, progress func(float32)) ([]string, error) {
 	if a.Files == nil {
 		return nil, nil
 	}
+	// One at a time, as the program may write them again while its
+	// update is finished: two writes of one file at once could each move
+	// the other's aside.
+	filesMu.Lock()
+	defer filesMu.Unlock()
 	var names []string
 	err := fs.WalkDir(a.Files, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -649,6 +658,11 @@ func (a *App) copyFiles(ctx context.Context, dir string, progress func(float32))
 		if err := writeFile(to, raw, mode); err != nil {
 			return nil, fmt.Errorf("write %s: %w", to, err)
 		}
+		// Where the file before was moved aside, it goes now: nothing
+		// gives way to it, as an update gives way to the program, and a
+		// file the program does not run can be taken away at once. One a
+		// process still holds stays, for the program's next start.
+		CleanOld(to)
 		progress(float32(i+1) / float32(len(names)))
 	}
 	return names, nil

@@ -539,6 +539,13 @@ func TestALinkInAZipIsNoProgram(t *testing.T) {
 // returns the old release's App, the program, and its folder.
 func stagedOver(t *testing.T) (a App, exe, dir string) {
 	t.Helper()
+	// A trial that passes finishes the update, which here must not touch
+	// the system: finishedUpdates hears it in its place.
+	was := finishUpdate
+	finishedUpdates = make(chan string, 4)
+	heard := finishedUpdates
+	finishUpdate = func(a App, _ string) error { heard <- a.Version; return nil }
+	t.Cleanup(func() { finishUpdate = was })
 	srv := fakeGitHub(t, release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}})
 	dir = t.TempDir()
 	exe = filepath.Join(dir, "studio"+exeSuffix)
@@ -568,6 +575,10 @@ func stagedOver(t *testing.T) (a App, exe, dir string) {
 	}
 	return a, exe, dir
 }
+
+// finishedUpdates hears the releases whose update a trial that passed
+// finished, in a test that staged one with stagedOver.
+var finishedUpdates chan string
 
 // A release that keeps ending as it starts gives way to the program
 // before it, which the updates then leave in place.
@@ -636,6 +647,15 @@ func TestAGoodUpdatePasses(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(exe); string(raw) != "two" {
 		t.Fatalf("passed, the program holds %q", raw)
+	}
+	// The install still names v1, so passing finishes the update.
+	select {
+	case v := <-finishedUpdates:
+		if v != "v2.0.0" {
+			t.Errorf("passing finished the update to %s, want v2.0.0", v)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("passing left the install naming v1")
 	}
 }
 

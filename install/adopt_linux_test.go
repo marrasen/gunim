@@ -6,8 +6,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // An older version's install in ~/.local/bin, with no record of itself,
@@ -203,6 +205,84 @@ func TestPseudoVersionsAreNoReleases(t *testing.T) {
 	} {
 		if IsRelease(v) != want {
 			t.Errorf("IsRelease(%q) = %v", v, !want)
+		}
+	}
+}
+
+// An update whose first start did not finish it, as on Windows while
+// the program it replaced still ran, is finished as its trial passes:
+// the install's record names the new release and its files, the old
+// release's files go, and so do the copies moved aside.
+func TestAPassedTrialFinishesTheUpdate(t *testing.T) {
+	movesAside = true
+	t.Cleanup(func() { movesAside = false })
+	_, program := testHome(t)
+	one := App{Name: "kakel", Version: "v1.0.0",
+		Files: fstest.MapFS{"README.txt": {Data: []byte("one")}, "lib/one.so": {Data: []byte("one")}}}
+	s, err := sessionFor(one, program, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(context.Background(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	dir, exe, _ := Where(one)
+
+	// v2 put in place, as Stage does, its first start having finished
+	// nothing: the program and its trial, and the program before kept.
+	two := one
+	two.Version = "v2.0.0"
+	two.Files = fstest.MapFS{"README.txt": {Data: []byte("two")}, "lib/two.so": {Data: []byte("two")}}
+	if err := os.Rename(exe, exe+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("kakel v2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (trial{Version: two.Version}).write(exe); err != nil {
+		t.Fatal(err)
+	}
+
+	passed(two, exe, two.Version)
+	m, err := readManifest(dir, two.id())
+	if err != nil || m == nil {
+		t.Fatalf("passed, the install's record is %+v, %v", m, err)
+	}
+	if m.Version != "v2.0.0" || !slices.Equal(m.Files, []string{"README.txt", "lib/two.so"}) {
+		t.Errorf("passed, the record names %s with %v; want v2.0.0 with README.txt and lib/two.so", m.Version, m.Files)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "README.txt")); string(raw) != "two" {
+		t.Errorf("passed, README.txt holds %q, want v2's", raw)
+	}
+	for _, gone := range []string{"lib/one.so", "README.txt.old", "kakel.old", "kakel.trial"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(gone))); err == nil {
+			t.Errorf("passed, %s is still there", gone)
+		}
+	}
+	if raw, _ := os.ReadFile(exe); string(raw) != "kakel v2" {
+		t.Errorf("passed, the program holds %q", raw)
+	}
+}
+
+// Writing the program's files again, where the file before is moved
+// aside, as on Windows, leaves no copy of it.
+func TestRewriteFilesLeavesNoOldCopies(t *testing.T) {
+	movesAside = true
+	t.Cleanup(func() { movesAside = false })
+	dir := t.TempDir()
+	a := App{Name: "studio", Dir: func() (string, error) { return dir, nil },
+		Files: fstest.MapFS{"lib/engine.so": {Data: []byte("engine")}, "README.txt": {Data: []byte("read me")}}}
+	for range 2 {
+		if err := RewriteFiles(context.Background(), a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"lib/engine.so", "README.txt"} {
+		if left := leftovers(filepath.Join(dir, filepath.FromSlash(name)), ".old"); len(left) > 0 {
+			t.Errorf("%s left %v", name, left)
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)) + ".old"); err == nil {
+			t.Errorf("%s left %s.old", name, name)
 		}
 	}
 }
