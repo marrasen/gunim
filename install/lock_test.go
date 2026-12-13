@@ -1,13 +1,14 @@
 package install
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,84 +16,179 @@ import (
 	"time"
 )
 
-// holdLock writes dir's lock file as a process with number pid would.
-func holdLock(t *testing.T, dir string, pid int) {
+// lockHelper names the environment variable that makes the test binary
+// a helper that takes the lock, and lockHelperDir the folder it locks.
+const (
+	lockHelper    = "GUNIM_TEST_LOCK_HELPER"
+	lockHelperDir = "GUNIM_TEST_LOCK_DIR"
+)
+
+// TestHelperLock is not a test: run as a child of the tests below, it
+// takes the lock as another copy of the program would.
+func TestHelperLock(t *testing.T) {
+	dir := os.Getenv(lockHelperDir)
+	switch os.Getenv(lockHelper) {
+	case "write":
+		if err := writeUnderLock(dir, 30); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	case "hold":
+		if _, err := lockFiles(context.Background(), dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("held")
+		time.Sleep(time.Minute)
+		os.Exit(2)
+	default:
+		t.Skip("run only by the tests of the lock")
+	}
+}
+
+// lockChild starts the test binary as a helper that takes the lock on
+// dir as mode says.
+func lockChild(t *testing.T, mode, dir string) *exec.Cmd {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, lockName), []byte(strconv.Itoa(pid)), 0o644); err != nil {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperLock$", "-test.count=1") //nolint:noctx
+	cmd.Env = append(os.Environ(), lockHelper+"="+mode, lockHelperDir+"="+dir)
+	cmd.Stderr = os.Stderr
+	return cmd
+}
+
+// writeUnderLock takes the lock on dir n times, and each time writes a
+// marker that says who is inside, and checks nobody else came in.
+func writeUnderLock(dir string, n int) error {
+	marker := filepath.Join(dir, "inside")
+	me := strconv.Itoa(os.Getpid())
+	for range n {
+		unlock, err := lockFiles(context.Background(), dir)
+		if err != nil {
+			return err
+		}
+		if raw, err := os.ReadFile(marker); err == nil {
+			unlock()
+			return fmt.Errorf("process %s is inside the lock with %s", raw, me)
+		}
+		if err := os.WriteFile(marker, []byte(me), 0o644); err != nil {
+			unlock()
+			return err
+		}
+		time.Sleep(2 * time.Millisecond)
+		raw, err := os.ReadFile(marker)
+		if err != nil || string(raw) != me {
+			unlock()
+			return fmt.Errorf("process %s came inside the lock with %s", raw, me)
+		}
+		err = os.Remove(marker)
+		unlock()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Copies of the program take the lock on one folder in turn: no two are
+// inside at once.
+func TestTheLockHoldsAcrossProcesses(t *testing.T) {
+	was := lockEvery
+	lockEvery = 2 * time.Millisecond
+	t.Cleanup(func() { lockEvery = was })
+	dir := t.TempDir()
+	children := make([]*exec.Cmd, 0, 3)
+	for range 3 {
+		cmd := lockChild(t, "write", dir)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		children = append(children, cmd)
+	}
+	if err := writeUnderLock(dir, 30); err != nil {
+		t.Error(err)
+	}
+	for _, cmd := range children {
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("a child: %v", err)
+		}
+	}
+}
+
+// The lock of a process that ends while it holds it goes with it, so
+// the next write takes it at once.
+func TestTheLockGoesWithItsProcess(t *testing.T) {
+	dir := t.TempDir()
+	cmd := lockChild(t, "hold", dir)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-// liveOther is a process other than this one that runs for the whole
-// test: the one that started it.
-func liveOther(t *testing.T) int {
-	t.Helper()
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("no way to see whether a process runs here")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
-	return os.Getppid()
-}
-
-// A write of the install waits while another process holds the lock.
-func TestTheLockWaitsForAnotherProcess(t *testing.T) {
-	dir := t.TempDir()
-	holdLock(t, dir, liveOther(t))
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil || line != "held\n" {
+		t.Fatalf("the child said %q: %v", line, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	if unlock, err := lockFiles(ctx, dir); !errors.Is(err, errLocked) {
 		if unlock != nil {
 			unlock()
 		}
-		t.Fatalf("lockFiles over a live process's lock: %v, want errLocked", err)
+		t.Fatalf("lockFiles while another process holds it: %v, want errLocked", err)
 	}
-	// And takes it once that process lets it go.
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		_ = os.Remove(filepath.Join(dir, lockName))
-	}()
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	unlock, err := lockFiles(ctx, dir)
+	if err != nil {
+		t.Fatalf("lockFiles once the holder was killed: %v", err)
+	}
+	unlock()
+	unlock()
+}
+
+// An uninstall takes the lock file away while it holds the lock. A
+// write that waited on it then locks the one in the folder, not the one
+// taken away.
+func TestALockTakenAwayIsLockedAgain(t *testing.T) {
+	dir := t.TempDir()
+	l, err := lockInstall(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What another process that waits has open.
+	f, held, err := tryLock(filepath.Join(dir, lockName))
+	if err != nil || held {
+		t.Fatalf("tryLock on a held lock: %v, %v", held, err)
+	}
+	l.remove()
+	if _, err := os.Stat(filepath.Join(dir, lockName)); err == nil {
+		t.Error("remove left the lock file")
+	}
+	if held, err := lockFile(f); err != nil || !held {
+		t.Fatalf("the waiter's lock once it was let go: %v, %v", held, err)
+	}
+	if sameFile(f, filepath.Join(dir, lockName)) {
+		t.Error("the waiter takes the file taken away for the lock")
+	}
+	_ = unlockFile(f)
+	_ = f.Close()
 	unlock, err := lockFiles(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := os.ReadFile(filepath.Join(dir, lockName)); string(raw) != strconv.Itoa(os.Getpid()) {
-		t.Errorf("the lock file holds %q, want this process's number", raw)
-	}
-	unlock()
-	unlock()
-	if _, err := os.Stat(filepath.Join(dir, lockName)); err == nil {
-		t.Error("unlock left the lock file")
-	}
-}
-
-// A lock left by a process that has ended, or by this one before, is
-// taken over at once.
-func TestALeftLockIsTakenOver(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("no way to see whether a process runs here")
-	}
-	for _, pid := range []int{os.Getpid(), 1 << 30} {
-		dir := t.TempDir()
-		holdLock(t, dir, pid)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		unlock, err := lockFiles(ctx, dir)
-		cancel()
-		if err != nil {
-			t.Fatalf("a lock left by %d: %v", pid, err)
-		}
-		unlock()
-	}
-	// And one older than any write takes, whoever has its number now.
-	dir := t.TempDir()
-	holdLock(t, dir, liveOther(t))
-	old := time.Now().Add(-2 * lockStale)
-	if err := os.Chtimes(filepath.Join(dir, lockName), old, old); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	unlock, err := lockFiles(ctx, dir)
-	if err != nil {
-		t.Fatalf("a stale lock: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, lockName)); err != nil {
+		t.Errorf("the lock file is not in the folder: %v", err)
 	}
 	unlock()
 }
@@ -194,7 +290,11 @@ func TestLogfHearsAFailedFinish(t *testing.T) {
 // long, and says so through App.Logf.
 func TestLogfHearsAStartThatFindsTheInstallLocked(t *testing.T) {
 	dir := t.TempDir()
-	holdLock(t, dir, liveOther(t))
+	unlock, err := lockFiles(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
 	var heard []string
 	a := App{Name: "studio", Version: "v2.0.0", Logf: func(format string, args ...any) {
 		heard = append(heard, fmt.Sprintf(format, args...))

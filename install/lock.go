@@ -4,42 +4,59 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
 
-// lockName is the file in the install's folder that says a process is
-// writing the install: its files, its record and its entries.
+// lockName is the file in the install's folder that a process holds a
+// lock on while it writes the install: its files, its record and its
+// entries. The lock is the system's, on the open file, so the system
+// lets it go when the process ends, however it ends. The file itself
+// stays: taking it away as the lock is let go would let a process that
+// waits lock a file no longer in the folder, while another makes a new
+// one and locks that. Only an uninstall takes it away.
 const lockName = ".installing"
-
-// lockStale is how old a lock file is before it counts as left by a
-// process that ended without letting it go, whatever process now has
-// its number.
-const lockStale = 10 * time.Minute
 
 // lockEvery is how often a write that waits for the lock tries again.
 var lockEvery = 100 * time.Millisecond
 
+// uninstallLock is how long an uninstall waits for another write of the
+// install to end before it gives up.
+var uninstallLock = 5 * time.Second
+
 // filesHeld is held by the write of the install in this process, and
-// the lock file by the one across all of them. A write moves each file
-// it replaces aside and takes the copy away after, so two at once, in
-// two copies of the program, could each take away the copy the other
-// would put back.
+// the lock on the lock file by the one across all of them. A write
+// moves each file it replaces aside and takes the copy away after, so
+// two at once, in two copies of the program, could each take away the
+// copy the other would put back.
 var filesHeld = make(chan struct{}, 1)
 
 // errLocked says another process writes the install.
 var errLocked = errors.New("another copy of the program is writing the install")
+
+// installLock is the lock on the install in one folder, held.
+type installLock struct {
+	f    *os.File
+	path string
+	once sync.Once
+}
 
 // lockFiles waits until no other write of the install in dir runs, in
 // this process or another, and holds it until unlock. It tries at least
 // once, and stops waiting when ctx ends, with errLocked. unlock may be
 // called more than once.
 func lockFiles(ctx context.Context, dir string) (unlock func(), err error) {
+	l, err := lockInstall(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	return l.unlock, nil
+}
+
+// lockInstall is lockFiles, giving the lock itself.
+func lockInstall(ctx context.Context, dir string) (*installLock, error) {
 	select {
 	case filesHeld <- struct{}{}:
 	default:
@@ -49,87 +66,83 @@ func lockFiles(ctx context.Context, dir string) (unlock func(), err error) {
 			return nil, errLocked
 		}
 	}
-	release := func() { <-filesHeld }
 	path := filepath.Join(dir, lockName)
+	busy := 0
 	for {
-		held, err := takeLock(path)
-		if err != nil {
-			release()
-			return nil, err
-		}
-		if held {
-			var once sync.Once
-			return func() {
-				once.Do(func() {
-					_ = os.Remove(path)
-					release()
-				})
-			}, nil
+		f, held, err := tryLock(path)
+		switch {
+		case err != nil && openBusy(err) && busy < 50:
+			// Being taken away by an uninstall.
+			busy++
+		case err != nil:
+			<-filesHeld
+			return nil, fmt.Errorf("install: lock %s: %w", dir, err)
+		case held:
+			if sameFile(f, path) {
+				return &installLock{f: f, path: path}, nil
+			}
+			// An uninstall took the file away while this one waited
+			// on it: lock the one in the folder now, if there is one.
+			_ = unlockFile(f)
+			_ = f.Close()
+			continue
+		default:
+			_ = f.Close()
+			busy = 0
 		}
 		select {
 		case <-ctx.Done():
-			release()
+			<-filesHeld
 			return nil, errLocked
 		case <-time.After(lockEvery):
 		}
 	}
 }
 
-// takeLock makes the lock file at path, and reports false when a live
-// process holds it already. One left by a process that has ended is
-// taken away first.
-func takeLock(path string) (bool, error) {
-	for range 2 {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, werr := f.WriteString(strconv.Itoa(os.Getpid()))
-			if cerr := f.Close(); werr == nil {
-				werr = cerr
-			}
-			if werr != nil {
-				_ = os.Remove(path)
-				return false, fmt.Errorf("install: write %s: %w", path, werr)
-			}
-			return true, nil
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return false, fmt.Errorf("install: lock %s: %w", filepath.Dir(path), err)
-		}
-		if lockHeld(path) {
-			return false, nil
-		}
-		// Left by a process that ended without letting it go.
-		_ = os.Remove(path)
+// tryLock opens the lock file at path, made if need be, and locks it if
+// no other process holds it. Where it reports false, the caller closes
+// f.
+func tryLock(path string) (f *os.File, held bool, err error) {
+	f, err = openLock(path)
+	if err != nil {
+		return nil, false, err
 	}
-	return false, nil
+	held, err = lockFile(f)
+	if err != nil {
+		_ = f.Close()
+		return nil, false, err
+	}
+	return f, held, nil
 }
 
-// lockHeld reports whether the lock file at path belongs to a process
-// that still runs. This process holds filesHeld, so a lock file with its
-// own number is left from before.
-func lockHeld(path string) bool {
-	fi, err := os.Stat(path)
+// sameFile reports whether path still names the file f has open.
+func sameFile(f *os.File, path string) bool {
+	a, err := f.Stat()
 	if err != nil {
 		return false
 	}
-	if time.Since(fi.ModTime()) > lockStale {
-		return false
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		// Being written or taken away: someone has it.
-		return true
-	}
-	s := strings.TrimSpace(string(raw))
-	if s == "" {
-		// Made, its number not yet written.
-		return time.Since(fi.ModTime()) < time.Second
-	}
-	pid, err := strconv.Atoi(s)
-	if err != nil || pid == os.Getpid() {
-		return false
-	}
-	alive, done := watchProcess(pid)
-	defer done()
-	return alive()
+	b, err := os.Stat(path)
+	return err == nil && os.SameFile(a, b)
+}
+
+// unlock lets the lock go. The file stays.
+func (l *installLock) unlock() {
+	l.once.Do(func() {
+		_ = unlockFile(l.f)
+		_ = l.f.Close()
+		<-filesHeld
+	})
+}
+
+// remove takes the lock file away and lets the lock go, for an
+// uninstall that leaves the folder empty. It is taken away while still
+// held, so no other process can lock it in between; one that waited on
+// it sees it gone once it gets the lock.
+func (l *installLock) remove() {
+	l.once.Do(func() {
+		_ = os.Remove(l.path)
+		_ = unlockFile(l.f)
+		_ = l.f.Close()
+		<-filesHeld
+	})
 }

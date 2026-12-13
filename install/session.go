@@ -396,16 +396,23 @@ func (s *Session) installTo(ctx context.Context, picks map[string]bool, progress
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return Installation{}, err
 	}
-	unlock, err := lockFiles(ctx, s.Dir)
+	l, err := lockInstall(ctx, s.Dir)
 	if err != nil {
 		return Installation{}, err
 	}
 	in, err := s.installHeld(ctx, picks, progress, room)
-	unlock()
-	if err != nil {
-		// A fresh install that failed is taken away, but for its folder,
-		// which held the lock: it goes now, where it is empty.
+	if err == nil {
+		l.unlock()
+		return in, nil
+	}
+	// A fresh install that failed is taken away, but for its folder,
+	// which holds the lock file: they go now, where nothing else is
+	// left.
+	if left, rerr := os.ReadDir(s.Dir); rerr == nil && len(left) == 1 && left[0].Name() == lockName {
+		l.remove()
 		_ = os.Remove(s.Dir)
+	} else {
+		l.unlock()
 	}
 	return in, err
 }
@@ -553,8 +560,41 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 		return err
 	}
 	progress(Progress{Step: "Removing its files", Done: 0.5})
+	if err := s.removeInstall(ctx); err != nil {
+		return err
+	}
+	if data {
+		progress(Progress{Step: "Removing your data", Done: 0.8})
+		for _, d := range s.App.Data {
+			if err := removeData(d); err != nil {
+				return err
+			}
+		}
+	}
+	progress(Progress{Step: "Done", Done: 1})
+	s.Have = nil
+	return nil
+}
+
+// removeInstall takes the install's files away, under the lock, so no
+// other copy of the program writes them at the same time. The lock file
+// goes last, and then the folder, if that leaves it empty.
+func (s *Session) removeInstall(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, uninstallLock)
+	l, err := lockInstall(ctx, s.Dir)
+	cancel()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// No folder, so no lock to take, and nothing in it to write.
+		l = nil
+	case err != nil:
+		return err
+	}
 	m, err := readManifest(s.Dir, s.App.id())
 	if err != nil {
+		if l != nil {
+			l.unlock()
+		}
 		return err
 	}
 	var files []string
@@ -574,20 +614,12 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 		files = append(files, leftovers(f, ".new")...)
 		files = append(files, leftovers(f, ".old")...)
 	}
-	if err := removeFiles(files, s.Dir); err != nil {
-		return err
+	err = removeFiles(files, s.Dir)
+	if l != nil {
+		l.remove()
+		_ = os.Remove(s.Dir)
 	}
-	if data {
-		progress(Progress{Step: "Removing your data", Done: 0.8})
-		for _, d := range s.App.Data {
-			if err := removeData(d); err != nil {
-				return err
-			}
-		}
-	}
-	progress(Progress{Step: "Done", Done: 1})
-	s.Have = nil
-	return nil
+	return err
 }
 
 // removeData takes the folder d of the user's data away, unless it is a
