@@ -4,8 +4,14 @@ package install
 
 import "os"
 
-func openLock(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+// openLock opens the lock file at path, made if need be where create is
+// true.
+func openLock(path string, create bool) (*os.File, error) {
+	flag := os.O_RDONLY
+	if create {
+		flag |= os.O_CREATE
+	}
+	return os.OpenFile(path, flag, 0o644)
 }
 
 func openBusy(error) bool { return false }
