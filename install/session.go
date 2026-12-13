@@ -594,6 +594,21 @@ func removeData(d string) error {
 	return os.RemoveAll(d)
 }
 
+// RewriteFiles writes a's Files beside the installed program again, each
+// whole, as the install did, for a program that finds them damaged or
+// missing.
+func RewriteFiles(ctx context.Context, a App) error {
+	if err := a.check(); err != nil {
+		return err
+	}
+	dir, err := a.dir()
+	if err != nil {
+		return err
+	}
+	_, err = a.copyFiles(ctx, dir, func(float32) {})
+	return err
+}
+
 // copyFiles writes a's Files into dir, each whole or not at all, and
 // returns their names, as slash paths.
 func (a *App) copyFiles(ctx context.Context, dir string, progress func(float32)) ([]string, error) {
