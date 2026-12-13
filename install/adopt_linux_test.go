@@ -272,6 +272,9 @@ func TestRewriteFilesLeavesNoOldCopies(t *testing.T) {
 	dir := t.TempDir()
 	a := App{Name: "studio", Dir: func() (string, error) { return dir, nil },
 		Files: fstest.MapFS{"lib/engine.so": {Data: []byte("engine")}, "README.txt": {Data: []byte("read me")}}}
+	if err := (&manifest{ID: a.id(), Version: "v1.0.0"}).write(dir); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := RewriteFiles(context.Background(), a); err != nil {
 			t.Fatal(err)

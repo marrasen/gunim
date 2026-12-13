@@ -180,7 +180,8 @@ type App struct {
 	// Installed, when set, runs once the program is in place and
 	// registered, on a fresh install, on an update put in place, and on
 	// an install over an older copy, with what the user chose. An error
-	// fails the install and is shown.
+	// fails the install and is shown. It runs once the install has let
+	// its lock go, so it may call [RewriteFiles].
 	Installed func(ctx context.Context, in Installation) error
 	// Uninstalling, when set, runs before the program is taken away. An
 	// error stops the uninstall and is shown.

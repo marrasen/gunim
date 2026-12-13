@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -33,6 +35,21 @@ func TestHelperLock(t *testing.T) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		os.Exit(0)
+	case "finish":
+		// A copy whose trial passes, and finishes the update, while
+		// the parent uninstalls.
+		lockEvery = 5 * time.Millisecond
+		lockWaits = func() { fmt.Println("waiting") }
+		finishUpdate = func(App, string) (func() error, error) {
+			fmt.Println("finished")
+			return nil, nil
+		}
+		a := App{Name: "studio", Version: "v2.0.0", Logf: func(format string, args ...any) {
+			fmt.Printf("heard "+format+"\n", args...)
+		}}
+		recordRelease(a, filepath.Join(dir, a.exe()+exeSuffix))
+		fmt.Println("done")
 		os.Exit(0)
 	case "hold":
 		if _, err := lockFiles(context.Background(), dir); err != nil {
@@ -158,16 +175,17 @@ func TestTheLockGoesWithItsProcess(t *testing.T) {
 }
 
 // An uninstall takes the lock file away while it holds the lock. A
-// write that waited on it then locks the one in the folder, not the one
-// taken away.
+// write that waited on it does not lock the one taken away. One that
+// finishes the install stops, and makes no lock file; an install makes
+// one in the folder.
 func TestALockTakenAwayIsLockedAgain(t *testing.T) {
 	dir := t.TempDir()
-	l, err := lockInstall(context.Background(), dir)
+	l, err := lockInstall(context.Background(), dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// What another process that waits has open.
-	f, held, err := tryLock(filepath.Join(dir, lockName))
+	f, held, err := tryLock(filepath.Join(dir, lockName), false)
 	if err != nil || held {
 		t.Fatalf("tryLock on a held lock: %v, %v", held, err)
 	}
@@ -183,6 +201,27 @@ func TestALockTakenAwayIsLockedAgain(t *testing.T) {
 	}
 	_ = unlockFile(f)
 	_ = f.Close()
+	if l, err := lockInstalled(context.Background(), dir); !errors.Is(err, fs.ErrNotExist) {
+		if l != nil {
+			l.unlock()
+		}
+		t.Fatalf("lockInstalled once the install is gone: %v, want fs.ErrNotExist", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, lockName)); err == nil {
+		t.Fatal("lockInstalled made the lock file again")
+	}
+	// An install made before there was a lock file has its record.
+	if err := (&manifest{ID: "studio"}).write(dir); err != nil {
+		t.Fatal(err)
+	}
+	old, err := lockInstalled(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("lockInstalled on an install with no lock file: %v", err)
+	}
+	old.unlock()
+	if err := os.Remove(filepath.Join(dir, manifestName)); err != nil {
+		t.Fatal(err)
+	}
 	unlock, err := lockFiles(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +230,60 @@ func TestALockTakenAwayIsLockedAgain(t *testing.T) {
 		t.Errorf("the lock file is not in the folder: %v", err)
 	}
 	unlock()
+}
+
+// A copy that waits to finish the update while another uninstalls gives
+// up once it gets the lock, and leaves nothing behind: the folder goes.
+func TestAnUninstallWhileAnotherCopyWaits(t *testing.T) {
+	for range 3 {
+		dir := filepath.Join(t.TempDir(), "studio")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil }}
+		exe := filepath.Join(dir, a.exe()+exeSuffix)
+		if err := os.WriteFile(exe, []byte("v1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&manifest{ID: a.id(), Version: "v1.0.0", Exe: a.exe() + exeSuffix}).write(dir); err != nil {
+			t.Fatal(err)
+		}
+		l, err := lockInstall(context.Background(), dir, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := lockChild(t, "finish", dir)
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		r := bufio.NewReader(out)
+		if line, err := r.ReadString('\n'); err != nil || line != "waiting\n" {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			l.unlock()
+			t.Fatalf("the child said %q: %v", line, err)
+		}
+		// The uninstall, with the lock it took before the child came.
+		s := &Session{App: a, Dir: dir, Exe: exe}
+		if err := s.removeHeld(l); err != nil {
+			t.Fatal(err)
+		}
+		rest, _ := io.ReadAll(r)
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("the child: %v", err)
+		}
+		if string(rest) != "done\n" {
+			t.Errorf("after the uninstall the child said %q, want only done", rest)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			left, _ := os.ReadDir(dir)
+			t.Errorf("the folder is still there, holding %v: %v", left, err)
+		}
+	}
 }
 
 // Within one process, a second write waits for the first, and stops
@@ -226,13 +319,18 @@ func TestRecordReleaseSkipsAnUpdateFinishedWhileItWaited(t *testing.T) {
 	was := finishUpdate
 	var mu sync.Mutex
 	calls := 0
-	finishUpdate = func(App, string) error {
+	finishUpdate = func(App, string) (func() error, error) {
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		return nil
+		return nil, nil
 	}
-	t.Cleanup(func() { finishUpdate = was })
+	waits := make(chan struct{}, 1)
+	lockWaits = func() { waits <- struct{}{} }
+	t.Cleanup(func() {
+		finishUpdate = was
+		lockWaits = nil
+	})
 
 	unlock, err := lockFiles(context.Background(), dir)
 	if err != nil {
@@ -243,13 +341,20 @@ func TestRecordReleaseSkipsAnUpdateFinishedWhileItWaited(t *testing.T) {
 		recordRelease(a, exe)
 		close(done)
 	}()
-	time.Sleep(100 * time.Millisecond)
+	// It read v1 before it waits for the lock: were v2 written first,
+	// it would not wait, and the test would pass whatever happens next.
+	select {
+	case <-waits:
+	case <-done:
+		t.Fatal("recordRelease did not wait for the lock")
+	}
 	// The other copy finishes the update while recordRelease waits.
 	if err := (&manifest{ID: a.id(), Version: "v2.0.0"}).write(dir); err != nil {
 		t.Fatal(err)
 	}
 	unlock()
 	<-done
+	lockWaits = nil
 	if calls != 0 {
 		t.Errorf("recordRelease finished the update %d times after another copy had", calls)
 	}
@@ -277,7 +382,7 @@ func TestLogfHearsAFailedFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	was := finishUpdate
-	finishUpdate = func(App, string) error { return errors.New("the file is in use") }
+	finishUpdate = func(App, string) (func() error, error) { return nil, errors.New("the file is in use") }
 	t.Cleanup(func() { finishUpdate = was })
 
 	recordRelease(a, exe)

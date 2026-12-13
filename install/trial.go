@@ -177,16 +177,30 @@ func recordRelease(a App, self string) {
 	}
 	// Locked, and read again under the lock, as another copy that starts
 	// may finish the update at the same time.
-	unlock, err := lockFiles(context.Background(), dir)
-	if err != nil {
+	l, err := lockInstalled(context.Background(), dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Uninstalled while it waited: nothing is left to finish.
+		return
+	case err != nil:
 		a.logf("install: finishing the update to %s: %v", a.Version, err)
 		return
 	}
-	defer unlock()
-	if m, err := readManifest(dir, a.id()); err != nil || m == nil || m.Version == a.Version {
+	m, err := readManifest(dir, a.id())
+	switch {
+	case err == nil && m == nil:
+		l.unlockGone()
+		return
+	case err != nil || m.Version == a.Version:
+		l.unlock()
 		return
 	}
-	if err := finishUpdate(a, self); err != nil {
+	setUp, err := finishUpdate(a, self)
+	l.unlock()
+	if err == nil && setUp != nil {
+		err = setUp()
+	}
+	if err != nil {
 		a.logf("install: finishing the update to %s: %v", a.Version, err)
 	}
 }

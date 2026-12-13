@@ -544,7 +544,7 @@ func stagedOver(t *testing.T) (a App, exe, dir string) {
 	was := finishUpdate
 	finishedUpdates = make(chan string, 4)
 	heard := finishedUpdates
-	finishUpdate = func(a App, _ string) error { heard <- a.Version; return nil }
+	finishUpdate = func(a App, _ string) (func() error, error) { heard <- a.Version; return nil, nil }
 	t.Cleanup(func() { finishUpdate = was })
 	srv := fakeGitHub(t, release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}})
 	dir = t.TempDir()

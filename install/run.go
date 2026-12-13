@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -223,42 +224,63 @@ var startLock = 2 * time.Second
 // not.
 func readyInstall(a App, self, dir string) {
 	ctx, cancel := context.WithTimeout(context.Background(), startLock)
-	unlock, err := lockFiles(ctx, dir)
+	l, err := lockInstalled(ctx, dir)
 	cancel()
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Uninstalled as it started: nothing is left to ready.
+		return
+	case err != nil:
 		if IsRelease(a.Version) {
 			a.logf("install: readying the install of %s: %v", a.Version, err)
 		}
 		return
 	}
-	defer unlock()
 	// Read again, as the other copy may have written it while this one
 	// waited.
 	m, err := readManifest(dir, a.id())
-	if err != nil || m == nil {
+	if err != nil {
+		l.unlock()
+		return
+	}
+	if m == nil {
+		l.unlockGone()
 		return
 	}
 	CleanOld(filepath.Join(dir, manifestName))
 	for _, f := range m.Files {
 		CleanOld(filepath.Join(dir, filepath.FromSlash(f)))
 	}
+	var setUp func() error
 	if m.Version != a.Version && IsRelease(a.Version) {
-		if err := adoptHeld(a, self); err != nil {
-			// Through Logf, as a program with no console shows no
-			// stderr: the release's trial tries again as it passes.
-			a.logf("install: finishing the update to %s: %v", a.Version, err)
-		}
+		setUp, err = adoptHeld(a, self)
+	}
+	l.unlock()
+	if err == nil && setUp != nil {
+		err = setUp()
+	}
+	if err != nil {
+		// Through Logf, as a program with no console shows no stderr:
+		// the release's trial tries again as it passes.
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
 	}
 }
 
-// adoptHeld is [adopt], run while the install is locked.
-func adoptHeld(a App, self string) error {
+// adoptHeld is [adopt], run while the install is locked. It returns
+// what is left to run once the lock is let go: App.Installed.
+func adoptHeld(a App, self string) (setUp func() error, err error) {
 	s, err := sessionFor(a, self, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = s.installHeld(context.Background(), nil, nil, false)
-	return err
+	in, err := s.installHeld(context.Background(), nil, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		_, err := s.setUp(context.Background(), in, nil)
+		return err
+	}, nil
 }
 
 // adopt installs the program at self quietly, with the picks the

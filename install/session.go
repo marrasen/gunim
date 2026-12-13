@@ -396,14 +396,20 @@ func (s *Session) installTo(ctx context.Context, picks map[string]bool, progress
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return Installation{}, err
 	}
-	l, err := lockInstall(ctx, s.Dir)
+	l, err := lockInstall(ctx, s.Dir, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		// An uninstall took the folder away while this one waited.
+		if err = os.MkdirAll(s.Dir, 0o755); err == nil {
+			l, err = lockInstall(ctx, s.Dir, true)
+		}
+	}
 	if err != nil {
 		return Installation{}, err
 	}
 	in, err := s.installHeld(ctx, picks, progress, room)
 	if err == nil {
 		l.unlock()
-		return in, nil
+		return s.setUp(ctx, in, progress)
 	}
 	// A fresh install that failed is taken away, but for its folder,
 	// which holds the lock file: they go now, where nothing else is
@@ -417,7 +423,8 @@ func (s *Session) installTo(ctx context.Context, picks map[string]bool, progress
 	return in, err
 }
 
-// installHeld is installTo, run while the install is locked.
+// installHeld is installTo, run while the install is locked, up to
+// [Session.setUp], which the caller runs once it has let the lock go.
 func (s *Session) installHeld(ctx context.Context, picks map[string]bool, progress func(Progress), room bool) (Installation, error) {
 	if progress == nil {
 		progress = func(Progress) {}
@@ -526,6 +533,16 @@ func (s *Session) installHeld(ctx context.Context, picks map[string]bool, progre
 	if err := m.write(s.Dir); err != nil {
 		return fail(err)
 	}
+	return in, nil
+}
+
+// setUp ends the install in that installHeld wrote: it runs
+// App.Installed. It runs once the install is no longer locked, so
+// Installed may write it again, as with [RewriteFiles].
+func (s *Session) setUp(ctx context.Context, in Installation, progress func(Progress)) (Installation, error) {
+	if progress == nil {
+		progress = func(Progress) {}
+	}
 	if s.App.Installed != nil {
 		progress(Progress{Step: "Setting it up", Done: 0.9})
 		if err := s.App.Installed(ctx, in); err != nil {
@@ -581,7 +598,9 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 // goes last, and then the folder, if that leaves it empty.
 func (s *Session) removeInstall(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, uninstallLock)
-	l, err := lockInstall(ctx, s.Dir)
+	// It makes the lock file, as an install made before there was one
+	// has none; it takes it away again below.
+	l, err := lockInstall(ctx, s.Dir, true)
 	cancel()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -590,6 +609,12 @@ func (s *Session) removeInstall(ctx context.Context) error {
 	case err != nil:
 		return err
 	}
+	return s.removeHeld(l)
+}
+
+// removeHeld is removeInstall, run while l holds the install's lock, or
+// with l nil where there is no folder. It lets l go.
+func (s *Session) removeHeld(l *installLock) error {
 	m, err := readManifest(s.Dir, s.App.id())
 	if err != nil {
 		if l != nil {
@@ -648,7 +673,8 @@ func removeData(d string) error {
 
 // RewriteFiles writes a's Files beside the installed program again, each
 // whole, as the install did, for a program that finds them damaged or
-// missing.
+// missing. It returns [ErrNotInstalled] where the program is not
+// installed, as after an uninstall, and writes nothing then.
 func RewriteFiles(ctx context.Context, a App) error {
 	if err := a.check(); err != nil {
 		return err
@@ -657,14 +683,25 @@ func RewriteFiles(ctx context.Context, a App) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	// Only an install writes the folder and the lock file where there
+	// are none: this must not put them back after an uninstall.
+	l, err := lockInstalled(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
 	}
-	unlock, err := lockFiles(ctx, dir)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	m, err := readManifest(dir, a.id())
+	if err != nil {
+		l.unlock()
+		return err
+	}
+	if m == nil {
+		l.unlockGone()
+		return ErrNotInstalled
+	}
+	defer l.unlock()
 	_, err = a.copyFiles(ctx, dir, func(float32) {})
 	return err
 }

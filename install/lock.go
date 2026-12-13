@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -44,22 +45,43 @@ type installLock struct {
 }
 
 // lockFiles waits until no other write of the install in dir runs, in
-// this process or another, and holds it until unlock. It tries at least
-// once, and stops waiting when ctx ends, with errLocked. unlock may be
-// called more than once.
+// this process or another, and holds it until unlock. It makes the lock
+// file where there is none, so the folder must be there. It tries at
+// least once, and stops waiting when ctx ends, with errLocked. unlock
+// may be called more than once.
 func lockFiles(ctx context.Context, dir string) (unlock func(), err error) {
-	l, err := lockInstall(ctx, dir)
+	l, err := lockInstall(ctx, dir, true)
 	if err != nil {
 		return nil, err
 	}
 	return l.unlock, nil
 }
 
-// lockInstall is lockFiles, giving the lock itself.
-func lockInstall(ctx context.Context, dir string) (*installLock, error) {
+// lockInstalled is lockInstall for a write that finishes what is
+// installed in dir, and so never makes the lock file once an uninstall
+// has taken it away: that would leave the folder behind. It makes the
+// lock file only where an install made before there was one has its
+// record and no lock file. Where the install is gone, or goes while it
+// waits, it returns an error that is [fs.ErrNotExist].
+func lockInstalled(ctx context.Context, dir string) (*installLock, error) {
+	return lockInstall(ctx, dir, false)
+}
+
+// lockWaits, when set, hears that a lock is held by another, in this
+// process or another, once for each wait, as the tests wait for that.
+var lockWaits func()
+
+// lockInstall is lockFiles, giving the lock itself. Where makes is
+// false, it is lockInstalled.
+func lockInstall(ctx context.Context, dir string, makes bool) (*installLock, error) {
+	heard := false
 	select {
 	case filesHeld <- struct{}{}:
 	default:
+		heard = true
+		if lockWaits != nil {
+			lockWaits()
+		}
 		select {
 		case filesHeld <- struct{}{}:
 		case <-ctx.Done():
@@ -68,11 +90,19 @@ func lockInstall(ctx context.Context, dir string) (*installLock, error) {
 	}
 	path := filepath.Join(dir, lockName)
 	busy := 0
+	create := makes
+	moved := false
 	for {
-		f, held, err := tryLock(path)
+		f, held, err := tryLock(path, create)
+		if err != nil && !create && !moved && errors.Is(err, fs.ErrNotExist) && hasRecord(dir) {
+			// Installed before there was a lock file.
+			create = true
+			f, held, err = tryLock(path, true)
+		}
 		switch {
 		case err != nil && openBusy(err) && busy < 50:
-			// Being taken away by an uninstall.
+			// Being taken away by an uninstall, or open in another
+			// program that shares it with none, for a moment.
 			busy++
 		case err != nil:
 			<-filesHeld
@@ -82,13 +112,21 @@ func lockInstall(ctx context.Context, dir string) (*installLock, error) {
 				return &installLock{f: f, path: path}, nil
 			}
 			// An uninstall took the file away while this one waited
-			// on it: lock the one in the folder now, if there is one.
+			// on it. A write that finishes the install stops there, as
+			// the install is gone; one that makes it locks the file in
+			// the folder now, if there is one.
 			_ = unlockFile(f)
 			_ = f.Close()
+			moved = true
+			create = makes
 			continue
 		default:
 			_ = f.Close()
 			busy = 0
+			if !heard && lockWaits != nil {
+				heard = true
+				lockWaits()
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -99,11 +137,17 @@ func lockInstall(ctx context.Context, dir string) (*installLock, error) {
 	}
 }
 
-// tryLock opens the lock file at path, made if need be, and locks it if
-// no other process holds it. Where it reports false, the caller closes
-// f.
-func tryLock(path string) (f *os.File, held bool, err error) {
-	f, err = openLock(path)
+// hasRecord reports whether dir holds an install's record.
+func hasRecord(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, manifestName))
+	return err == nil
+}
+
+// tryLock opens the lock file at path, made if need be where create is
+// true, and locks it if no other process holds it. Where it reports
+// false, the caller closes f.
+func tryLock(path string, create bool) (f *os.File, held bool, err error) {
+	f, err = openLock(path, create)
 	if err != nil {
 		return nil, false, err
 	}
@@ -132,6 +176,20 @@ func (l *installLock) unlock() {
 		_ = l.f.Close()
 		<-filesHeld
 	})
+}
+
+// unlockGone lets the lock go, for a write that found no install's
+// record once it held the lock, as after an uninstall. Then the lock
+// file goes too, and the folder, if that leaves it empty, as the
+// uninstall would have taken them away.
+func (l *installLock) unlockGone() {
+	dir := filepath.Dir(l.path)
+	if hasRecord(dir) {
+		l.unlock()
+		return
+	}
+	l.remove()
+	_ = os.Remove(dir)
 }
 
 // remove takes the lock file away and lets the lock go, for an

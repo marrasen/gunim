@@ -9,9 +9,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// openLock opens the lock file at path, made if need be.
-func openLock(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+// openLock opens the lock file at path, to read, made if need be where
+// create is true. flock needs no more.
+func openLock(path string, create bool) (*os.File, error) {
+	flag := os.O_RDONLY
+	if create {
+		flag |= os.O_CREATE
+	}
+	return os.OpenFile(path, flag, 0o644)
 }
 
 // openBusy reports whether openLock failed only for a moment.

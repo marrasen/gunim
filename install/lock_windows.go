@@ -7,17 +7,23 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// openLock opens the lock file at path, made if need be. Others may
-// read, write and take it away while it is open, so an uninstall can
-// take it away while it holds the lock.
-func openLock(path string) (*os.File, error) {
+// openLock opens the lock file at path, made if need be where create is
+// true. It opens it to read only, which LockFileEx needs and no more,
+// so it stands in the way of other programs, such as a virus scanner,
+// as little as it can. Others may read, write and take it away while it
+// is open, so an uninstall can take it away while it holds the lock.
+func openLock(path string, create bool) (*os.File, error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE,
+	how := uint32(windows.OPEN_EXISTING)
+	if create {
+		how = windows.OPEN_ALWAYS
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		nil, how, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
@@ -25,9 +31,11 @@ func openLock(path string) (*os.File, error) {
 }
 
 // openBusy reports whether openLock failed only for a moment: the file
-// is being taken away, and stays until every handle to it is closed.
+// is being taken away, and stays until every handle to it is closed, or
+// another program has it open and shares it with no one.
 func openBusy(err error) bool {
-	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_DELETE_PENDING)
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_DELETE_PENDING) ||
+		errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }
 
 // lockFile locks f's first byte, and reports false where another handle
