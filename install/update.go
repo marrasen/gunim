@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -346,7 +345,7 @@ func Check(ctx context.Context, a App) (Release, bool, error) {
 		if !errors.Is(err, ErrUnsigned) {
 			return Release{}, false, fmt.Errorf("check %s: %w", r.Version, err)
 		}
-		log.Printf("install: passing over %s, as it is not signed: %v", r.Version, err)
+		a.logf("install: passing over %s, as it is not signed: %v", r.Version, err)
 	}
 	return Release{}, false, fmt.Errorf("none of the newest %d releases is signed: %w", min(len(all), mostChecked), ErrUnsigned)
 }
@@ -805,7 +804,7 @@ func keepUpToDate(ctx context.Context, a App) {
 		if a.UpdateAge > 0 {
 			left, sums, err := ageLeft(ctx, a, in.Exe, r, time.Now())
 			if err != nil {
-				log.Printf("install: %s does not go in by itself, as when this computer first saw it is not known: %v", r.Version, err)
+				a.logf("install: %s does not go in by itself, as when this computer first saw it is not known: %v", r.Version, err)
 				continue
 			}
 			if left > 0 {

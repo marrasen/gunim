@@ -14,11 +14,11 @@ func TestAProblemShownIsLoggedOnce(t *testing.T) {
 	log.SetOutput(&buf)
 	defer log.SetOutput(was)
 	var l logged
-	l.log("update", scene{Problem: "no network"})
-	l.log("update", scene{Problem: "no network"})
-	l.log("update", scene{NotesErr: "gone"})
-	l.log("update", scene{})
-	l.log("update", scene{Trouble: true, Status: "Couldn't check: offline"})
+	l.log(log.Printf, "update", scene{Problem: "no network"})
+	l.log(log.Printf, "update", scene{Problem: "no network"})
+	l.log(log.Printf, "update", scene{NotesErr: "gone"})
+	l.log(log.Printf, "update", scene{})
+	l.log(log.Printf, "update", scene{Trouble: true, Status: "Couldn't check: offline"})
 	got := buf.String()
 	if n := strings.Count(got, "update: no network"); n != 1 {
 		t.Errorf("the problem is logged %d times, want once: %q", n, got)

@@ -1,10 +1,10 @@
 package install
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -171,18 +171,29 @@ func recordRelease(a App, self string) {
 	if !IsRelease(a.Version) {
 		return
 	}
-	m, err := readManifest(filepath.Dir(self), a.id())
-	if err != nil || m == nil || m.Version == a.Version {
+	dir := filepath.Dir(self)
+	if m, err := readManifest(dir, a.id()); err != nil || m == nil || m.Version == a.Version {
+		return
+	}
+	// Locked, and read again under the lock, as another copy that starts
+	// may finish the update at the same time.
+	unlock, err := lockFiles(context.Background(), dir)
+	if err != nil {
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
+		return
+	}
+	defer unlock()
+	if m, err := readManifest(dir, a.id()); err != nil || m == nil || m.Version == a.Version {
 		return
 	}
 	if err := finishUpdate(a, self); err != nil {
-		log.Printf("install: finishing the update to %s: %v", a.Version, err)
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
 	}
 }
 
-// finishUpdate is adopt, which the tests replace where they must not
+// finishUpdate is adoptHeld, which the tests replace where they must not
 // change the system.
-var finishUpdate = adopt
+var finishUpdate = adoptHeld
 
 // giveWay puts back the program an update replaced with t's release,
 // and has the updates pass that release over.

@@ -463,15 +463,7 @@ func listInstalled(a *App, in Installation) error {
 		return err
 	}
 	defer func() { _ = k.Close() }()
-	size := uint32(0)
-	_ = filepath.WalkDir(in.Dir, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, err := d.Info(); err == nil {
-				size += uint32(fi.Size() / 1024)
-			}
-		}
-		return nil
-	})
+	size := installSize(in.Dir)
 	values := []struct{ name, value string }{
 		{"DisplayName", a.Name},
 		{"DisplayVersion", strings.TrimPrefix(a.Version, "v")},

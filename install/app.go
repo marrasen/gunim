@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -148,6 +149,14 @@ type App struct {
 	// ask the user, and on a yes put it in place with [Stage] and offer
 	// to [Restart] into it. Without it, UpdatesNotify does nothing.
 	Available func(Release)
+	// Logf, when set, hears what goes wrong where no window shows it, as
+	// when an update cannot be finished as the program starts, or as its
+	// trial passes. Without it, those lines go to the standard logger,
+	// [log.Printf], which writes to stderr unless the program sets it to
+	// write elsewhere. A program with no console, as on Windows, gives
+	// one that writes to its own log file, or the lines are lost. It may
+	// be called on any goroutine.
+	Logf func(format string, args ...any)
 	// Updated, when set, hears of each release put in place for the next
 	// start by itself, with the updates set to UpdatesInstall, on a
 	// goroutine of its own, so the program can offer to restart into it
@@ -456,6 +465,15 @@ func (a *App) startMode() UpdateMode {
 var ErrUnsupported = errors.New("install: not done on this system yet")
 
 // id is the program's ID: as set, or made from its name.
+// logf says what went wrong through Logf, or [log.Printf] without it.
+func (a *App) logf(format string, args ...any) {
+	if a.Logf != nil {
+		a.Logf(format, args...)
+		return
+	}
+	log.Printf(format, args...)
+}
+
 func (a *App) id() string {
 	if a.ID != "" {
 		return a.ID
