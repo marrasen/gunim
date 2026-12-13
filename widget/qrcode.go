@@ -32,6 +32,8 @@ var (
 // QRCode shows a text as a QR code, so a phone's or another computer's camera can take it. It draws the code dark on
 // light paper with a quiet zone round it, at error correction level M, each module a whole number of device pixels.
 // A text too long for a QR code shows the paper alone, and [QRCode.Err] says why.
+// The encoder (rsc.io/qr) always uses mask pattern 0 rather than scoring the eight: the codes are valid and read,
+// but give a code room (Size) to spare for a camera.
 //
 // Once laid out, a new text fades in over the code before it with the theme's [Crossfade] motion. It takes no keys.
 type QRCode struct {
@@ -224,11 +226,12 @@ func (q *QRCode) paintGrid(p *paint.Painter, f gunim.Frame, box geom.Size, g qrG
 	}
 }
 
-// Access implements [gunim.Accessible]: the code reads as an image named by its Label, with its text as the value.
+// Access implements [gunim.Accessible]: the code reads as an image named by its Label. With no Label it reads as
+// "QR code" with its text as the value; with one, the Label alone, as the text is most often shown beside it and a
+// long link read out in full helps nobody.
 func (q *QRCode) Access() access.Info {
-	name := q.Label
-	if name == "" {
-		name = "QR code"
+	if q.Label != "" {
+		return access.Info{Role: access.RoleImage, Name: q.Label}
 	}
-	return access.Info{Role: access.RoleImage, Name: name, Value: q.Text}
+	return access.Info{Role: access.RoleImage, Name: "QR code", Value: q.Text}
 }

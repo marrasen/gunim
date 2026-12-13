@@ -228,8 +228,8 @@ func TestAQRCodesSizeAndWords(t *testing.T) {
 		t.Fatalf("the code reads %+v", a)
 	}
 	q.Label = "Invite as a QR code"
-	if a := q.Access(); a.Name != "Invite as a QR code" {
-		t.Fatalf("the code reads %q, want its Label", a.Name)
+	if a := q.Access(); a.Name != "Invite as a QR code" || a.Value != "" {
+		t.Fatalf("the code reads %+v, want its Label alone", a)
 	}
 }
 
