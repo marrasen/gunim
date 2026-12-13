@@ -210,7 +210,7 @@ func (r *updater) start(ctx context.Context, from, to string) {
 }
 
 func (r *updater) show() {
-	r.logged.log("update", r.sc)
+	r.logged.log(r.a.logf, "update", r.sc)
 	_ = r.c.Update("installer", r.sc)
 }
 
@@ -539,7 +539,7 @@ func restarted(a App, self string, pid int) int {
 		// No display: the restart goes on without a word.
 		r.quietly(ctx)
 	} else if err != nil && !errors.Is(err, context.Canceled) {
-		fmt.Fprintln(os.Stderr, "install:", err)
+		a.logf("install: %v", err)
 	}
 	if r.finishing && installed {
 		// The window went while the update was being finished: the
@@ -555,7 +555,7 @@ func restarted(a App, self string, pid int) int {
 		env = []string{Env + "=skip"}
 	}
 	if err := launch(self, os.Args[1:], env...); err != nil {
-		fmt.Fprintf(os.Stderr, "install: starting %s: %v\n", self, err)
+		a.logf("install: starting %s: %v", self, err)
 		return 1
 	}
 	return 0
@@ -706,7 +706,7 @@ func (r *restarter) finish() {
 		if err != nil {
 			// The program is in place, and runs; its next start tries
 			// again.
-			fmt.Fprintf(os.Stderr, "install: finishing the update to %s: %v\n", r.a.Version, err)
+			r.a.logf("install: finishing the update to %s: %v", r.a.Version, err)
 		}
 		r.send(r.updated)
 	}()
@@ -739,7 +739,7 @@ func (r *restarter) quietly(ctx context.Context) {
 	}
 	if r.installed {
 		if err := adoptReporting(ctx, r.a, r.self, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "install: finishing the update to %s: %v\n", r.a.Version, err)
+			r.a.logf("install: finishing the update to %s: %v", r.a.Version, err)
 		}
 	}
 }

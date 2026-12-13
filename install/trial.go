@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -114,7 +115,7 @@ func onTrial(a App, self string) (gaveWay bool) {
 	run := trialRun
 	go func() {
 		time.Sleep(run)
-		passed(self, t.Version)
+		passed(a, self, t.Version)
 	}()
 	return false
 }
@@ -140,11 +141,12 @@ func keptOld(exe string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// passed ends the trial of version at self: the release ran long enough,
-// and the program before it goes. The trial is taken away a few times
-// over, as on Windows a file another process reads for a moment, as a
-// copy starting does, cannot be.
-func passed(self, version string) {
+// passed ends the trial of version at self, a's release: the release ran
+// long enough, and the program before it goes. The trial is taken away a
+// few times over, as on Windows a file another process reads for a
+// moment, as a copy starting does, cannot be. An install that still
+// names the release before is brought up to this one: see recordRelease.
+func passed(a App, self, version string) {
 	if t, ok := readTrial(self); ok && t.Version == version {
 		_ = persist(func() error {
 			if err := os.Remove(trialPath(self)); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -153,8 +155,59 @@ func passed(self, version string) {
 			return nil
 		})
 		CleanOld(self)
+		recordRelease(a, self)
 	}
 }
+
+// recordRelease finishes the update to a's release, the program at self,
+// where its first start did not: the release's files, the install's
+// record of its version and files, and its entries on the system. The
+// first start finishes it as it starts, but that can fail, as on Windows
+// while the program it replaced still runs and holds its files; and an
+// update that is not finished leaves the system naming the release
+// before, and the updates comparing with it. It does nothing where the
+// install already names a's release.
+func recordRelease(a App, self string) {
+	if !IsRelease(a.Version) {
+		return
+	}
+	dir := filepath.Dir(self)
+	if m, err := readManifest(dir, a.id()); err != nil || m == nil || m.Version == a.Version {
+		return
+	}
+	// Locked, and read again under the lock, as another copy that starts
+	// may finish the update at the same time.
+	l, err := lockInstalled(context.Background(), dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Uninstalled while it waited: nothing is left to finish.
+		return
+	case err != nil:
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
+		return
+	}
+	m, err := readManifest(dir, a.id())
+	switch {
+	case err == nil && m == nil:
+		l.unlockGone()
+		return
+	case err != nil || m.Version == a.Version:
+		l.unlock()
+		return
+	}
+	setUp, err := finishUpdate(a, self)
+	l.unlock()
+	if err == nil && setUp != nil {
+		err = setUp()
+	}
+	if err != nil {
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
+	}
+}
+
+// finishUpdate is adoptHeld, which the tests replace where they must not
+// change the system.
+var finishUpdate = adoptHeld
 
 // giveWay puts back the program an update replaced with t's release,
 // and has the updates pass that release over.

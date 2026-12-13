@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -389,11 +390,44 @@ func (s *Session) Install(ctx context.Context, picks map[string]bool, progress f
 
 // installTo is Install, checking there is room first with room.
 func (s *Session) installTo(ctx context.Context, picks map[string]bool, progress func(Progress), room bool) (Installation, error) {
-	if progress == nil {
-		progress = func(Progress) {}
-	}
 	if s.Mode == Remove {
 		return Installation{}, errors.New("install: this session uninstalls")
+	}
+	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
+		return Installation{}, err
+	}
+	l, err := lockInstall(ctx, s.Dir, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		// An uninstall took the folder away while this one waited.
+		if err = os.MkdirAll(s.Dir, 0o755); err == nil {
+			l, err = lockInstall(ctx, s.Dir, true)
+		}
+	}
+	if err != nil {
+		return Installation{}, err
+	}
+	in, err := s.installHeld(ctx, picks, progress, room)
+	if err == nil {
+		l.unlock()
+		return s.setUp(ctx, in, progress)
+	}
+	// A fresh install that failed is taken away, but for its folder,
+	// which holds the lock file: they go now, where nothing else is
+	// left.
+	if left, rerr := os.ReadDir(s.Dir); rerr == nil && len(left) == 1 && left[0].Name() == lockName {
+		l.remove()
+		_ = os.Remove(s.Dir)
+	} else {
+		l.unlock()
+	}
+	return in, err
+}
+
+// installHeld is installTo, run while the install is locked, up to
+// [Session.setUp], which the caller runs once it has let the lock go.
+func (s *Session) installHeld(ctx context.Context, picks map[string]bool, progress func(Progress), room bool) (Installation, error) {
+	if progress == nil {
+		progress = func(Progress) {}
 	}
 	if room {
 		if err := s.Room(); err != nil {
@@ -499,6 +533,16 @@ func (s *Session) installTo(ctx context.Context, picks map[string]bool, progress
 	if err := m.write(s.Dir); err != nil {
 		return fail(err)
 	}
+	return in, nil
+}
+
+// setUp ends the install in that installHeld wrote: it runs
+// App.Installed. It runs once the install is no longer locked, so
+// Installed may write it again, as with [RewriteFiles].
+func (s *Session) setUp(ctx context.Context, in Installation, progress func(Progress)) (Installation, error) {
+	if progress == nil {
+		progress = func(Progress) {}
+	}
 	if s.App.Installed != nil {
 		progress(Progress{Step: "Setting it up", Done: 0.9})
 		if err := s.App.Installed(ctx, in); err != nil {
@@ -533,8 +577,49 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 		return err
 	}
 	progress(Progress{Step: "Removing its files", Done: 0.5})
+	if err := s.removeInstall(ctx); err != nil {
+		return err
+	}
+	if data {
+		progress(Progress{Step: "Removing your data", Done: 0.8})
+		for _, d := range s.App.Data {
+			if err := removeData(d); err != nil {
+				return err
+			}
+		}
+	}
+	progress(Progress{Step: "Done", Done: 1})
+	s.Have = nil
+	return nil
+}
+
+// removeInstall takes the install's files away, under the lock, so no
+// other copy of the program writes them at the same time. The lock file
+// goes last, and then the folder, if that leaves it empty.
+func (s *Session) removeInstall(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, uninstallLock)
+	// It makes the lock file, as an install made before there was one
+	// has none; it takes it away again below.
+	l, err := lockInstall(ctx, s.Dir, true)
+	cancel()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// No folder, so no lock to take, and nothing in it to write.
+		l = nil
+	case err != nil:
+		return err
+	}
+	return s.removeHeld(l)
+}
+
+// removeHeld is removeInstall, run while l holds the install's lock, or
+// with l nil where there is no folder. It lets l go.
+func (s *Session) removeHeld(l *installLock) error {
 	m, err := readManifest(s.Dir, s.App.id())
 	if err != nil {
+		if l != nil {
+			l.unlock()
+		}
 		return err
 	}
 	var files []string
@@ -554,20 +639,12 @@ func (s *Session) Uninstall(ctx context.Context, data bool, progress func(Progre
 		files = append(files, leftovers(f, ".new")...)
 		files = append(files, leftovers(f, ".old")...)
 	}
-	if err := removeFiles(files, s.Dir); err != nil {
-		return err
+	err = removeFiles(files, s.Dir)
+	if l != nil {
+		l.remove()
+		_ = os.Remove(s.Dir)
 	}
-	if data {
-		progress(Progress{Step: "Removing your data", Done: 0.8})
-		for _, d := range s.App.Data {
-			if err := removeData(d); err != nil {
-				return err
-			}
-		}
-	}
-	progress(Progress{Step: "Done", Done: 1})
-	s.Have = nil
-	return nil
+	return err
 }
 
 // removeData takes the folder d of the user's data away, unless it is a
@@ -596,7 +673,8 @@ func removeData(d string) error {
 
 // RewriteFiles writes a's Files beside the installed program again, each
 // whole, as the install did, for a program that finds them damaged or
-// missing.
+// missing. It returns [ErrNotInstalled] where the program is not
+// installed, as after an uninstall, and writes nothing then.
 func RewriteFiles(ctx context.Context, a App) error {
 	if err := a.check(); err != nil {
 		return err
@@ -605,12 +683,31 @@ func RewriteFiles(ctx context.Context, a App) error {
 	if err != nil {
 		return err
 	}
+	// Only an install writes the folder and the lock file where there
+	// are none: this must not put them back after an uninstall.
+	l, err := lockInstalled(ctx, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
+	}
+	if err != nil {
+		return err
+	}
+	m, err := readManifest(dir, a.id())
+	if err != nil {
+		l.unlock()
+		return err
+	}
+	if m == nil {
+		l.unlockGone()
+		return ErrNotInstalled
+	}
+	defer l.unlock()
 	_, err = a.copyFiles(ctx, dir, func(float32) {})
 	return err
 }
 
 // copyFiles writes a's Files into dir, each whole or not at all, and
-// returns their names, as slash paths.
+// returns their names, as slash paths. The caller holds lockFiles.
 func (a *App) copyFiles(ctx context.Context, dir string, progress func(float32)) ([]string, error) {
 	if a.Files == nil {
 		return nil, nil
@@ -649,6 +746,11 @@ func (a *App) copyFiles(ctx context.Context, dir string, progress func(float32))
 		if err := writeFile(to, raw, mode); err != nil {
 			return nil, fmt.Errorf("write %s: %w", to, err)
 		}
+		// Where the file before was moved aside, it goes now: nothing
+		// gives way to it, as an update gives way to the program, and a
+		// file the program does not run can be taken away at once. One a
+		// process still holds stays, for the program's next start.
+		CleanOld(to)
 		progress(float32(i+1) / float32(len(names)))
 	}
 	return names, nil
@@ -812,6 +914,37 @@ func CleanOld(exe string) {
 	for _, f := range leftovers(exe, ".old") {
 		_ = os.Remove(f)
 	}
+}
+
+// installSize is the room the install in dir takes, in KiB, as the
+// system's list of installed programs shows it: its files, but not the
+// copies an update or a write moved aside or has not yet put in place,
+// nor its trial, which go at the program's next start, nor the lock.
+func installSize(dir string) uint32 {
+	var size int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !leftBehind(d.Name()) {
+			if fi, err := d.Info(); err == nil {
+				size += fi.Size() / 1024
+			}
+		}
+		return nil
+	})
+	return uint32(min(size, math.MaxUint32))
+}
+
+// leftBehind reports whether a file named name is one an install leaves
+// for a while beside the file it replaces, or its lock.
+func leftBehind(name string) bool {
+	if name == lockName {
+		return true
+	}
+	for _, ext := range []string{".old", ".new", ".trial"} {
+		if strings.HasSuffix(name, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 // pruneEmpty takes away the empty folders under dir, deepest first.

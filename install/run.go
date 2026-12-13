@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/driver"
@@ -44,8 +46,8 @@ const Env = "GUNIM_INSTALL"
 // The installed copy, as it starts, takes away what an update moved
 // aside once the new release has run a while, or puts it back in place
 // for a release that keeps ending as it starts, puts the rest of a new
-// release in place on its first start,
-// and, if the user chose to keep it up to date, looks for newer
+// release in place on its first start, or as its trial passes where the
+// first start could not, and, if the user chose to keep it up to date, looks for newer
 // releases while it runs.
 //
 // A mistake in a, such as no Name, ends the program with the mistake
@@ -122,7 +124,7 @@ func Run(a App) {
 		// or hands over to a newer version installed there already.
 		if newer := moveIn(a, self); newer != "" {
 			if err = launch(newer, os.Args[1:]); err != nil {
-				fmt.Fprintf(os.Stderr, "install: starting %s: %v\n", newer, err)
+				a.logf("install: starting %s: %v", newer, err)
 				return
 			}
 			os.Exit(0)
@@ -134,7 +136,7 @@ func Run(a App) {
 	}
 	s, err := sessionFor(a, self, false)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "install:", err)
+		a.logf("install: %v", err)
 		return
 	}
 	s.args = os.Args[1:]
@@ -171,7 +173,7 @@ func startInstalled(a App, self, dir string) {
 		// This release kept ending as it started, and the program before
 		// it is back in place: it runs in this one's stead.
 		if err := launch(self, os.Args[1:]); err != nil {
-			fmt.Fprintf(os.Stderr, "install: starting %s again: %v\n", self, err)
+			a.logf("install: starting %s again: %v", self, err)
 			return
 		}
 		os.Exit(0)
@@ -188,35 +190,97 @@ func startInstalled(a App, self, dir string) {
 		// version's own was: the program takes it on, with what it has
 		// on the system, as it would have been installed.
 		if err := adopt(a, self); err != nil {
-			fmt.Fprintf(os.Stderr, "install: taking on the install in %s: %v\n", dir, err)
+			a.logf("install: taking on the install in %s: %v", dir, err)
 			return
 		}
 		if m, err = readManifest(dir, a.id()); err != nil || m == nil {
 			return
 		}
 	}
-	CleanOld(filepath.Join(dir, manifestName))
-	for _, f := range m.Files {
-		CleanOld(filepath.Join(dir, filepath.FromSlash(f)))
-	}
-	if m.Version != a.Version && IsRelease(a.Version) {
-		// The first start after an update put this program in place: its
-		// files and its entries follow it. The room is not checked: the
-		// program is in place already, and stopping now would leave it
-		// with the last release's files.
-		if err := adopt(a, self); err != nil {
-			fmt.Fprintf(os.Stderr, "install: finishing the update to %s: %v\n", a.Version, err)
-		}
-		if IsRelease(m.Version) && Newer(a.Version, m.Version) {
-			// Not a release that gave way, which runs an older one.
-			updatedFrom = m.Version
-		}
+	readyInstall(a, self, dir)
+	if m.Version != a.Version && IsRelease(a.Version) && IsRelease(m.Version) && Newer(a.Version, m.Version) {
+		// The first start after an update put this program in place. Not
+		// a release that gave way, which runs an older one.
+		updatedFrom = m.Version
 	}
 	if a.Updates != nil && IsRelease(a.Version) {
 		// It reads the mode at each look, so a change of it in the
 		// program's settings holds from the next.
 		go keepUpToDate(context.Background(), a)
 	}
+}
+
+// startLock is how long the program waits, as it starts, for another
+// copy that writes the install.
+var startLock = 2 * time.Second
+
+// readyInstall takes away what the last write of the install in dir
+// moved aside, and finishes an update to a's release, the program at
+// self, whose files and entries follow it. The room is not checked: the
+// program is in place already, and stopping now would leave it with the
+// last release's files. Another copy that writes the install as this one
+// starts, as one whose trial passes, does it all instead: this one does
+// not wait long for it, as the trial finishes the update where this does
+// not.
+func readyInstall(a App, self, dir string) {
+	ctx, cancel := context.WithTimeout(context.Background(), startLock)
+	l, err := lockInstalled(ctx, dir)
+	cancel()
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Uninstalled as it started: nothing is left to ready.
+		return
+	case err != nil:
+		if IsRelease(a.Version) {
+			a.logf("install: readying the install of %s: %v", a.Version, err)
+		}
+		return
+	}
+	// Read again, as the other copy may have written it while this one
+	// waited.
+	m, err := readManifest(dir, a.id())
+	if err != nil {
+		l.unlock()
+		return
+	}
+	if m == nil {
+		l.unlockGone()
+		return
+	}
+	CleanOld(filepath.Join(dir, manifestName))
+	for _, f := range m.Files {
+		CleanOld(filepath.Join(dir, filepath.FromSlash(f)))
+	}
+	var setUp func() error
+	if m.Version != a.Version && IsRelease(a.Version) {
+		setUp, err = adoptHeld(a, self)
+	}
+	l.unlock()
+	if err == nil && setUp != nil {
+		err = setUp()
+	}
+	if err != nil {
+		// Through Logf, as a program with no console shows no stderr:
+		// the release's trial tries again as it passes.
+		a.logf("install: finishing the update to %s: %v", a.Version, err)
+	}
+}
+
+// adoptHeld is [adopt], run while the install is locked. It returns
+// what is left to run once the lock is let go: App.Installed.
+func adoptHeld(a App, self string) (setUp func() error, err error) {
+	s, err := sessionFor(a, self, false)
+	if err != nil {
+		return nil, err
+	}
+	in, err := s.installHeld(context.Background(), nil, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		_, err := s.setUp(context.Background(), in, nil)
+		return err
+	}, nil
 }
 
 // adopt installs the program at self quietly, with the picks the
@@ -243,7 +307,7 @@ func adoptReporting(ctx context.Context, a App, self string, progress func(Progr
 func moveIn(a App, self string) (newer string) {
 	s, err := sessionFor(a, self, false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "install: moving %s from %s: %v\n", a.Name, self, err)
+		a.logf("install: moving %s from %s: %v", a.Name, self, err)
 		return ""
 	}
 	if fi, err := os.Stat(s.Exe); err == nil && fi.Mode().IsRegular() && s.Mode == Downgrade {
@@ -251,7 +315,7 @@ func moveIn(a App, self string) (newer string) {
 		return s.Exe
 	}
 	if _, err := s.installTo(context.Background(), nil, nil, false); err != nil {
-		fmt.Fprintf(os.Stderr, "install: moving %s from %s: %v\n", a.Name, self, err)
+		a.logf("install: moving %s from %s: %v", a.Name, self, err)
 		return ""
 	}
 	removeOld(self)

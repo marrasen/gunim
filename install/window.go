@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"log"
 	"runtime"
 	"strings"
 	"time"
@@ -307,7 +306,7 @@ type runner struct {
 var leastWork = 1600 * time.Millisecond
 
 func (r *runner) show() {
-	r.logged.log("install", r.sc)
+	r.logged.log(r.s.App.logf, "install", r.sc)
 	_ = r.c.Update("installer", r.sc)
 }
 
@@ -946,17 +945,17 @@ func closeButton(label string) *widget.Button {
 // program's log, after the window has gone.
 type logged struct{ problem, notes, status string }
 
-// log logs the problems sc shows that it did not show before, after
-// what, which says which window it is.
-func (l *logged) log(what string, sc scene) {
+// log logs the problems sc shows that it did not show before, through
+// logf, after what, which says which window it is.
+func (l *logged) log(logf func(string, ...any), what string, sc scene) {
 	if sc.Problem != "" && sc.Problem != l.problem {
-		log.Printf("%s: %s", what, sc.Problem)
+		logf("%s: %s", what, sc.Problem)
 	}
 	if sc.NotesErr != "" && sc.NotesErr != l.notes {
-		log.Printf("%s: reading what's new: %s", what, sc.NotesErr)
+		logf("%s: reading what's new: %s", what, sc.NotesErr)
 	}
 	if sc.Trouble && sc.Status != l.status {
-		log.Printf("%s: %s", what, sc.Status)
+		logf("%s: %s", what, sc.Status)
 	}
 	l.problem, l.notes, l.status = sc.Problem, sc.NotesErr, ""
 	if sc.Trouble {
