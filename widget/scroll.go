@@ -19,7 +19,8 @@ import (
 // either end and springs back. A thin bar fades in while the content
 // moves or the pointer is over it, and out once both stop; the pointer
 // can drag the bar's thumb and press its track to page. At either end the wheel passes on to
-// whatever scrolls outside, so scroll views nest.
+// whatever scrolls outside, so scroll views nest. While a keyboard on the screen covers its bottom, it scrolls on
+// far enough to bring the end of the content above the keyboard.
 //
 // The child is laid out with unbounded height and the width the Scroll
 // is given, less its Padding at the sides, and less the bar's strip with
@@ -44,6 +45,8 @@ type Scroll struct {
 	child  gunim.Node
 	// top is the room above the child at the last layout.
 	top float32
+	// place is where the Scroll stood in its window, for how far a keyboard on the screen covers it.
+	place windowPlace
 }
 
 // NewScroll returns a Scroll showing child.
@@ -58,7 +61,8 @@ func (s *Scroll) Children() []gunim.Node { return []gunim.Node{s.child} }
 func (s *Scroll) Handle(e input.Event, u *gunim.UI) bool { return s.handle(e, u) }
 
 // Reveal implements [gunim.Revealer]: it scrolls just far enough to
-// bring inView fully into view, with a little room around it. Where that is
+// bring inView fully into view, with a little room around it, and above
+// a keyboard on the screen that covers the Scroll's bottom. Where that is
 // past the end of the content as it is, as a fold opening at its end, the
 // view follows the content down as it grows, until it gets there, the
 // content stops growing or the user scrolls. inView is
@@ -112,6 +116,8 @@ func (s *Scroll) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 		kid.Place(at())
 		return geom.Sz(own.W, max(size.H, c.Min.H))
 	}
+	_, kb := s.place.under(f)
+	s.covered = min(kb, own.H)
 	s.fit(size.H, own, f)
 	kid.Place(at())
 	return own
@@ -119,6 +125,7 @@ func (s *Scroll) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 
 // Paint implements [gunim.Node].
 func (s *Scroll) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
+	s.place.note(f, s)
 	func() {
 		defer s.layer(p, geom.Rect{Max: box.Point()}, f.Theme)()
 		kids.At(0).Paint(p)

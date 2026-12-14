@@ -8,6 +8,7 @@ import (
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -58,7 +59,16 @@ var (
 //
 // A field that leaves, as one removed with [gunim.UI.Remove], fades its label out with it and takes the label and its
 // row along once its exit ends. The rows under it glide up with the theme's [Reflow] motion.
+//
+// As the keyboard comes to a field, by Tab, Enter, a tap or code, the scroll views round the form bring the field's
+// whole row, label and all, into view, above a keyboard on the screen. Enter in a field that takes typing, and leaves
+// Enter to what is round it, goes to the next field. In the last field, or in a control such as a check box, Enter
+// submits, but only once every row has been in view: until then it goes to the first row not yet seen.
 type Form struct {
+	// OnSubmit runs when Enter submits the form, once every row has been in view. Nil leaves that Enter to what is
+	// round the form, as a [Dialog] takes it for its default button.
+	OnSubmit func(u *gunim.UI) gunim.Intent
+
 	// parts are the form's parts: the first, with no heading, holds the rows added before any [Form.Part].
 	parts []*FormPart
 	// springs holds col and each part's top and open.
@@ -70,6 +80,10 @@ type Form struct {
 	laid  bool
 	// grew is how far the last step grew the form's height, as parts opened and shut.
 	grew float32
+	// focused is the node that had the keyboard at the last layout, and keyboard how far up a keyboard on the screen
+	// reached then.
+	focused  gunim.Node
+	keyboard float32
 }
 
 // FormPart is a part of a [Form] under a heading, made by [Form.Part].
@@ -98,6 +112,8 @@ type FormPart struct {
 	// dropped is set by a layout that dropped a row whose field had left.
 	dropped bool
 	laid    bool
+	// at is where the form placed the part at the last layout.
+	at float32
 }
 
 type formRow struct {
@@ -110,6 +126,9 @@ type formRow struct {
 	// labelLeft, labelRight and fieldLeft are where the last layout put
 	// the label's edges and the field's left.
 	labelLeft, labelRight, fieldLeft float32
+	// box is the row, label and field, in its part's space at the last layout, and seen says it has been in view.
+	box  geom.Rect
+	seen bool
 }
 
 // formHeading is a form part's heading: a label a screen reader hears as a heading.
@@ -359,7 +378,99 @@ func (f *Form) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Children) 
 		}
 	}
 	f.width, f.laid = w, true
+	f.followFocus(fr)
 	return c.Constrain(geom.Sz(w, y))
+}
+
+// followFocus brings the focused field's row into view where the keyboard has come to a field of the form, or a
+// keyboard on the screen has moved, since the last layout.
+func (f *Form) followFocus(fr gunim.Frame) {
+	u := fr.UI()
+	if u == nil {
+		return
+	}
+	n := u.Focused()
+	moved := n != f.focused || fr.Keyboard != f.keyboard
+	f.focused, f.keyboard = n, fr.Keyboard
+	if moved && n != nil && f.rowOf(u) != nil {
+		u.Reveal(n)
+	}
+}
+
+// rowOf returns the row of an open part whose field has the keyboard, or nil.
+func (f *Form) rowOf(u *gunim.UI) *formRow {
+	for _, p := range f.parts {
+		if p.shut {
+			continue
+		}
+		for i := range p.rows {
+			if u.HasFocus(p.rows[i].field) {
+				return &p.rows[i]
+			}
+		}
+	}
+	return nil
+}
+
+// Reveal implements [gunim.Revealer]: a field's whole row, its label too, comes into view through the scroll views
+// round the form.
+func (f *Form) Reveal(r geom.Rect, u *gunim.UI) {
+	for _, p := range f.parts {
+		if p.shut {
+			continue
+		}
+		for _, row := range p.rows {
+			box := row.box.Add(geom.Pt(0, p.at))
+			if r.Min.Y < box.Max.Y && r.Max.Y > box.Min.Y {
+				u.RevealRect(f, box.Union(r))
+				return
+			}
+		}
+	}
+}
+
+// Handle implements [gunim.Handler]: Enter in a field that takes typing goes to the next field, and elsewhere submits
+// once every row has been in view.
+func (f *Form) Handle(e input.Event, u *gunim.UI) bool {
+	k, ok := e.(input.KeyPress)
+	if !ok || k.Key != input.KeyEnter && k.Key != input.KeyKPEnter || k.Mods != 0 || f.rowOf(u) == nil {
+		return false
+	}
+	// Held down, Enter moves once.
+	if k.Repeat {
+		return true
+	}
+	if u.FocusTakesText() && u.FocusWithin(f, true) {
+		return true
+	}
+	if row := f.unseen(); row != nil {
+		was := u.Focused()
+		if !u.FocusFirst(row.field) {
+			u.Focus(was)
+			u.Reveal(row.field)
+		}
+		return true
+	}
+	if f.OnSubmit == nil {
+		return false
+	}
+	act0(u, f, gunim.CuePress, f.OnSubmit)
+	return true
+}
+
+// unseen returns the first row of an open part, with room, that has not been in view, or nil.
+func (f *Form) unseen() *formRow {
+	for _, p := range f.parts {
+		if p.shut {
+			continue
+		}
+		for i := range p.rows {
+			if r := &p.rows[i]; !r.seen && !r.box.Empty() {
+				return r
+			}
+		}
+	}
+	return nil
 }
 
 // dropped reports whether the last layout of a part dropped a row.
@@ -390,7 +501,8 @@ func (f *Form) layParts(fr gunim.Frame, kids gunim.Children, w, labelW, colW flo
 		}
 		s := k.Layout(cs)
 		f.spring(p.top, y, resized, glide, th)
-		k.Place(geom.Pt(0, wholePixels(p.top.Value(), fr.Scale)))
+		p.at = wholePixels(p.top.Value(), fr.Scale)
+		k.Place(geom.Pt(0, p.at))
 		glide = glide || p.dropped
 		y += s.H
 	}
@@ -536,6 +648,7 @@ func (p *FormPart) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Childr
 			field.Place(geom.Pt(fieldX, top+px(fieldTop)))
 			label.Place(geom.Pt(px(labelX), top+px(labelTop)))
 			r.labelLeft, r.labelRight, r.fieldLeft = px(labelX), px(labelX)+ls.W, fieldX
+			r.box = geom.Rc(0, top, w, h)
 		}
 		y += h + rowGap
 	}
@@ -547,6 +660,30 @@ func (p *FormPart) Layout(c gunim.Constraints, fr gunim.Frame, kids gunim.Childr
 	}
 	p.box = c.Constrain(geom.Sz(w, y*p.shown()))
 	return p.box
+}
+
+// see marks the rows that show whole, or as much as the view holds, in the part of the window a keyboard on the
+// screen leaves in sight.
+func (p *FormPart) see(pt *paint.Painter, f gunim.Frame) {
+	var place windowPlace
+	place.note(f, p)
+	view := place.window(p.box)
+	view.Max.Y -= f.Keyboard
+	if clip, ok := pt.Visible(); ok {
+		view = geom.Rect{Min: geom.Pt(max(view.Min.X, clip.Min.X), max(view.Min.Y, clip.Min.Y)),
+			Max: geom.Pt(min(view.Max.X, clip.Max.X), min(view.Max.Y, clip.Max.Y))}
+	}
+	if view.Empty() {
+		return
+	}
+	for i := range p.rows {
+		r := &p.rows[i]
+		if r.seen || r.box.Empty() {
+			continue
+		}
+		shows := min(r.box.Max.Y, view.Max.Y) - max(r.box.Min.Y, view.Min.Y)
+		r.seen = shows >= min(r.box.Size().H, view.Size().H)-0.5
+	}
 }
 
 // leadOf is n's first part, where n is a [leader] with one.
@@ -573,6 +710,7 @@ func (p *FormPart) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids g
 	if p.heading != nil {
 		kids.Of(p.heading).Paint(pt)
 	}
+	p.see(pt, f)
 	// The rows still listed: a label dropped with its field is gone at once.
 	for _, r := range p.rows {
 		kids.Of(r.label).Paint(pt)

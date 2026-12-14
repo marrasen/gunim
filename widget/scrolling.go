@@ -59,6 +59,8 @@ type scrolling struct {
 	u *gunim.UI
 
 	content, viewport, width float32
+	// covered is how far up into the view from its bottom edge a keyboard on the screen reaches.
+	covered float32
 
 	// held is set while the pointer drags the content. grabY and
 	// grabAt are where the drag started and the offset then, and
@@ -124,8 +126,11 @@ func (s *scrolling) ScrollTo(y float32, motion anim.Motion) {
 
 func (s *scrolling) showBar() { s.bars.show(s.th) }
 
-// end returns the largest offset.
-func (s *scrolling) end() float32 { return max(0, s.content-s.viewport) }
+// end returns the largest offset: far enough to bring the content's end above a keyboard over the view.
+func (s *scrolling) end() float32 { return max(0, s.content-s.shown()) }
+
+// shown is the height of the view a keyboard on the screen leaves in sight.
+func (s *scrolling) shown() float32 { return max(0, s.viewport-s.covered) }
 
 func (s *scrolling) clamp(y float32) float32 { return max(0, min(y, s.end())) }
 
@@ -178,7 +183,7 @@ func (s *scrolling) Step(dt time.Duration) bool {
 func (s *scrolling) WakeIn() time.Duration { return s.bars.wakeIn(s.u) }
 
 // scrollable reports whether the content is taller than the view.
-func (s *scrolling) scrollable() bool { return s.content > s.viewport }
+func (s *scrolling) scrollable() bool { return s.content > s.shown() }
 
 // ClaimsPointer implements [gunim.PointerClaimer]: the strip along the
 // right edge is the bar's, over whatever content lies under it.
@@ -453,8 +458,8 @@ func (s *scrolling) revealContent(r geom.Rect, u *gunim.UI) {
 	switch {
 	case r.Min.Y < s.target:
 		s.ScrollTo(r.Min.Y-room, Quick.Get(u.Theme()))
-	case r.Max.Y > s.target+s.viewport:
-		y := r.Max.Y - s.viewport + room
+	case r.Max.Y > s.target+s.shown():
+		y := r.Max.Y - s.shown() + room
 		s.ScrollTo(y, Quick.Get(u.Theme()))
 		if y > s.target {
 			// Past the end as it is now: followed as the content grows.
