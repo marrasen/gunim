@@ -23,6 +23,8 @@ type editor struct {
 	multiline     bool
 	// secret keeps the text off the clipboard.
 	secret bool
+	// next says Enter moves on to the next field, as a [Form] sets it.
+	next bool
 	// tabs, when set and reporting true, keeps typed and pasted tabs,
 	// as code needs; otherwise a tab becomes a space.
 	tabs func() bool
@@ -426,6 +428,7 @@ func (e *editor) TextState() input.TextState {
 		Start:     b(lo),
 		Multiline: e.multiline,
 		Secret:    e.secret,
+		Next:      e.next,
 	}
 	s.Selection = [2]int{b(anchor), b(caret)}
 	if len(pre) > 0 {
@@ -983,3 +986,6 @@ func abs32(v float32) float32 {
 func functionKey(k input.Key) bool {
 	return k >= input.KeyF1 && k <= input.KeyF12 || k >= input.KeyF13 && k <= input.KeyF24
 }
+
+// enterNext sets whether Enter moves on to the next field, for a keyboard's Enter key.
+func (e *editor) enterNext(next bool) { e.next = next }

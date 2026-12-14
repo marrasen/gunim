@@ -34,3 +34,22 @@ func TestTheSpacingTokensGroupALabelWithItsField(t *testing.T) {
 		}
 	}
 }
+
+// The touch kit keeps a form's own gaps on its grid of 8, and a form's part gap follows the group gap.
+func TestTheTouchKitPutsAFormsGapsOnTheGrid(t *testing.T) {
+	th := theme.NewLive(Dark().With(Touch()...))
+	gaps := map[string]float32{
+		"row":     lengthOr(FormRowGap, FormGap, th),
+		"label":   lengthOr(FormLabelGap, FormGap, th),
+		"heading": FormHeadingGap.Get(th),
+		"part":    lengthOr(FormPartGap, GroupGap, th),
+	}
+	for name, v := range gaps {
+		if int(v)%8 != 0 || v != float32(int(v)) {
+			t.Errorf("the form's %s gap is %v, off the grid of 8", name, v)
+		}
+	}
+	if gaps["part"] != GroupGap.Get(th) {
+		t.Errorf("the form's part gap is %v, want the group gap %v", gaps["part"], GroupGap.Get(th))
+	}
+}

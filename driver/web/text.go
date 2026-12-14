@@ -92,6 +92,10 @@ func (d *Driver) syncText(w *Window) {
 	}
 	d.useMirror(state.Secret)
 	t := d.text
+	// A phone's keyboard labels Enter Next where Enter moves on to the next field
+	if hint := map[bool]string{true: "next"}[state.Next && !state.Multiline]; t.Get("enterKeyHint").String() != hint {
+		t.Set("enterKeyHint", hint)
+	}
 	// A secret is only there while it has focus: see listenText.
 	if state.Secret && (d.secretAway || !t.Equal(js.Global().Get("document").Get("activeElement"))) {
 		return

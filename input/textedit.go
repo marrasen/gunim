@@ -32,6 +32,9 @@ type TextState struct {
 	// capitalizes nothing, and offers no words. The engine sets it for a
 	// node that is a gunim.RawTexter.
 	Raw bool
+	// Next says Enter in a field of one line moves on to the next field, so a keyboard labels its Enter key Next
+	// rather than Done.
+	Next bool
 }
 
 // End returns where Text ends in the whole text.

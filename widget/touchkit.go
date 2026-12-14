@@ -117,6 +117,9 @@ func Touch() []theme.Entry {
 		theme.Set(GroupGap, 32),
 		theme.Set(FieldGap, 24),
 		theme.Set(LabelGap, 8),
+		// A form's part gap follows GroupGap; its other gaps go on the grid too.
+		theme.Set(FormGap, 16),
+		theme.Set(FormHeadingGap, 16),
 		theme.Set(Margin, geom.Uniform(16)),
 		theme.Set(CardRadius, 16),
 		theme.Set(CardPadding, geom.Uniform(16)),
