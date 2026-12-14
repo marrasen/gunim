@@ -91,6 +91,8 @@ type Form struct {
 	// reached then.
 	focused  gunim.Node
 	keyboard float32
+	// held says the form took the press of Enter that started the hold now, so it takes the repeats too.
+	held bool
 }
 
 // FormPart is a part of a [Form] under a heading, made by [Form.Part].
@@ -482,35 +484,39 @@ func (f *Form) Reveal(r geom.Rect, u *gunim.UI) {
 }
 
 // Handle implements [gunim.Handler]: Enter in a field that takes typing goes to the next that does, and in the last,
-// or in a control, submits once every row has been in view. Held down, it acts once.
+// or in a control, submits once every row has been in view. Held down, it acts once, and its repeats go where the
+// press that started it went.
 func (f *Form) Handle(e input.Event, u *gunim.UI) bool {
 	k, ok := e.(input.KeyPress)
 	if !ok || k.Key != input.KeyEnter && k.Key != input.KeyKPEnter || k.Mods != 0 || f.rowOf(u) == nil {
 		return false
 	}
+	if k.Repeat {
+		return f.held
+	}
+	f.held = f.enter(u)
+	return f.held
+}
+
+// enter acts on a press of Enter, and reports whether the form took it.
+func (f *Form) enter(u *gunim.UI) bool {
 	if next := f.nextText(u); next != nil {
-		if !k.Repeat {
-			u.FocusFirst(next)
-		}
+		u.FocusFirst(next)
 		return true
 	}
 	if row := f.unseen(u); row != nil {
-		if !k.Repeat {
-			row.tried = true
-			was := u.Focused()
-			if !u.FocusFirst(row.field) {
-				u.Focus(was)
-				u.Reveal(row.field)
-			}
+		row.tried = true
+		was := u.Focused()
+		if !u.FocusFirst(row.field) {
+			u.Focus(was)
+			u.Reveal(row.field)
 		}
 		return true
 	}
 	if f.OnSubmit == nil {
 		return false
 	}
-	if !k.Repeat {
-		act0(u, f, gunim.CuePress, f.OnSubmit)
-	}
+	act0(u, f, gunim.CuePress, f.OnSubmit)
 	return true
 }
 
