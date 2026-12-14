@@ -502,6 +502,9 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
 - **Motion.** The three theme springs only, and no tweens in widgets. A touch shows on the frame it lands. Things
   arrive with `Bounce`, leave with `Settle` and answer with `Quick`. Nothing moves at rest. A clock is the one tween:
   a `HoldButton`'s fill and a `PinPad`'s wait fill and drain at an even pace, as time passes.
+- **Forms.** The page's title, then `TitleGap`. Each group, a question and its answers, is a part with a heading of
+  its own and `GroupGap` round it. A label stands `LabelGap` over its own field and `FieldGap` under the field above.
+  One primary, filled, button per page.
 - **Layout.** One task per screen. Navigation runs down the left edge in landscape, with at most five places. Back
   is a swipe from the left edge (`Stack`) or a back button at the top left.
 - **Touch only.** No hover, no tooltips (`Tooltips` is off), no right click. A long press is never the only way to

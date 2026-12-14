@@ -45,6 +45,8 @@ func fillOr(c gunim.Constraints, want geom.Size) geom.Size {
 // widget.Dark().With(widget.Touch()...). It follows the design language in WIDGETS.md.
 //
 //   - Every target is at least 48 logical pixels both ways, and spacing is on a grid of 8.
+//   - A page's title stands 32 over its first group, groups 32 apart, a field 24 over the next field's label, and
+//     a label 8 over its field.
 //   - Text is set in Inter: 17 for body text, 24 for titles, 40 for one big figure, and 14 for captions. Titles and
 //     figures are semibold, and the words a design sets at weight 500, as a PIN's digits, medium.
 //   - Cards are rounded by 16 and buttons by 12.
@@ -111,6 +113,10 @@ func Touch() []theme.Entry {
 		theme.Set(ToastButtonsSmall, false),
 
 		theme.Set(Gap, 8),
+		theme.Set(TitleGap, 32),
+		theme.Set(GroupGap, 32),
+		theme.Set(FieldGap, 24),
+		theme.Set(LabelGap, 8),
 		theme.Set(Margin, geom.Uniform(16)),
 		theme.Set(CardRadius, 16),
 		theme.Set(CardPadding, geom.Uniform(16)),

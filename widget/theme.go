@@ -454,6 +454,14 @@ func Dark() theme.Theme { return theme.Make("dark") }
 var (
 	// Gap is the space between the children of a row or column.
 	Gap = theme.Length("layout.gap", 8)
+	// TitleGap is the room under a page's title, before its first group.
+	TitleGap = theme.Length("layout.title.gap", 24)
+	// GroupGap is the room round a group, a heading with what it holds, such as a question and its answers.
+	GroupGap = theme.Length("layout.group.gap", 24)
+	// FieldGap is the room between a field and the label of the field under it, well over [LabelGap].
+	FieldGap = theme.Length("layout.field.gap", 16)
+	// LabelGap is the room between a label and the field it names, under it.
+	LabelGap = theme.Length("layout.label.gap", 4)
 	// Reflow is the motion children spring to new places with when a
 	// row or column gains or loses one.
 	Reflow = theme.Spring("motion.reflow", anim.Snappy)
