@@ -52,15 +52,6 @@ func TestAFormDialogTakesTypingAndConfirmsWithEnter(t *testing.T) {
 	w.Input(input.TextInput{Text: "example.com"})
 	w.Input(input.KeyPress{Key: input.KeyTab})
 	w.Input(input.TextInput{Text: "hunter2"})
-	// Enter in the password goes on to the last field, and Enter there confirms.
-	w.Input(input.KeyPress{Key: input.KeyEnter})
-	run(2)
-	if got := sent(w); len(got) != 0 {
-		t.Fatalf("Enter before the last field sent %v", got)
-	}
-	if u := viewUI(t, w, "d", run); u.Focused() != fields[2] {
-		t.Fatalf("Enter in the password left the keyboard on %T, want the last field", u.Focused())
-	}
 	w.Input(input.KeyPress{Key: input.KeyEnter})
 	run(30)
 	got := sent(w)
