@@ -43,7 +43,8 @@ func stepFills(s *Steps, box geom.Size, u *gunim.UI) (fills, lines []float32) {
 // rests on the step it was sent to, over no label on the way.
 func TestStepsGlide(t *testing.T) {
 	s := NewSteps("Test", "home", "picard", "Start page")
-	if s.SetCurrent(1, nil); s.Current() != 1 {
+	s.SetCurrent(1, nil)
+	if s.Current() != 1 {
 		t.Fatalf("at step %d, want 1", s.Current())
 	}
 	w, run, u, box := stepsStage(t, s, 900)
@@ -83,7 +84,8 @@ func TestStepsGlide(t *testing.T) {
 	if was[0] != disc || was[1] != 0 || was[2] != 0 || wasLines[1] != 0 {
 		t.Fatalf("at rest the fills are %v and the lines %v, want step 0's alone", was, wasLines)
 	}
-	if s.SetCurrent(9, u); s.Current() != 3 {
+	s.SetCurrent(9, u)
+	if s.Current() != 3 {
 		t.Fatalf("past the end it is at step %d, want the last", s.Current())
 	}
 	run(120)

@@ -51,8 +51,9 @@ type StepItem struct {
 // over a wizard's [Pages]. It is there to look at: it takes no pointer and no keys, and the pages' own buttons move it.
 //
 // Once laid out, the fill glides from one step to the next: it shrinks away in the one, runs along the line between
-// them and grows in in the other, the labels' inks fading as it comes and goes. The tick of a step done springs in over its number. A step added at the end
-// grows in and one taken off the end shrinks out, and a label that changes fades to its new words.
+// them and appears in the other, the labels' inks fading as it comes and goes. The tick of a step done springs in over
+// its number. A step added at the end grows in and one taken off the end shrinks out, and a label that changes fades to
+// its new words.
 //
 // Given less room, the lines shorten first and then the labels, each fading out where it is cut.
 type Steps struct {
