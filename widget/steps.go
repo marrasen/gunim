@@ -12,6 +12,7 @@ import (
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 )
@@ -48,14 +49,16 @@ type StepItem struct {
 }
 
 // Steps shows where a task of several pages is: a round for each step with its number and label, joined by lines, as
-// over a wizard's [Pages]. It is there to look at: it takes no pointer and no keys, and the pages' own buttons move it.
+// over a wizard's [Pages]. It is there to look at: it takes no press and no keys, and the pages' own buttons move it.
 //
 // Once laid out, the fill glides from one step to the next: it shrinks away in the one, runs along the line between
 // them and appears in the other, the labels' inks fading as it comes and goes. The tick of a step done springs in over
 // its number. A step added at the end grows in and one taken off the end shrinks out, and a label that changes fades to
 // its new words.
 //
-// Given less room, the lines shorten first and then the labels, each fading out where it is cut.
+// Given less room, the lines shorten first. Where the labels still don't fit, only the step the task is at keeps its
+// label, the others shrinking away to leave their numbers, and that one fades out where it is cut. A step whose label
+// doesn't show whole says it in a tooltip once the pointer rests on it.
 type Steps struct {
 	anim.Group
 	items   []StepItem
@@ -68,9 +71,19 @@ type Steps struct {
 	// edits counts the changes of the items, for the steady key.
 	edits uint64
 	laid  bool
-	// lead is the room a step takes beside its label, and link what one after the first takes more, from the last
-	// layout; grew is how far the last step of the springs took the width.
-	lead, link, grew float32
+	// born is the number of the frame that first laid the steps out. A row may lay them out twice in it, and neither
+	// glides.
+	born uint64
+	// disc, gap, line and least are the sizes of the last layout, and most the room it had, 0 for no limit.
+	disc, gap, line, least, most float32
+	// grew is how far the last step of the springs took the width.
+	grew float32
+	// tight says the labels were cut to the room left at the last layout.
+	tight bool
+	// pointer is where the pointer rests on the steps, while over says it does, and tip what a cut label says whole.
+	pointer geom.Point
+	over    bool
+	tip     PartTip
 	// said and saidDone are the words for a screen reader, from the last layout's theme.
 	said, saidDone string
 }
@@ -79,11 +92,14 @@ type Steps struct {
 type stepMark struct {
 	// shown is how far the step has grown in, and tick how far its tick has.
 	shown, tick *anim.Float
-	swap        *textSwap
+	// worded is how far its label shows beside its number, from 0 to 1: short of room only the current step's does.
+	worded *anim.Float
+	swap   *textSwap
 	// label, was and number hold its words, those before them and its number, shaped.
 	label, was, number shapedText
-	// x is the left of its round and room the width its label has, from the last layout.
-	x, room float32
+	// x is the left of its round, slot the room the gap and the label after it take, and room what of it the label has,
+	// from the last layout.
+	x, slot, room float32
 }
 
 // NewSteps returns steps called labels, at the first.
@@ -138,8 +154,8 @@ func (s *Steps) SetItems(items []StepItem, u *gunim.UI) {
 		}
 	}
 	for len(s.marks) < len(items) {
-		m := &stepMark{shown: anim.NewFloat(0), tick: anim.NewFloat(0), swap: newTextSwap()}
-		s.Add(m.shown, m.tick, m.swap)
+		m := &stepMark{shown: anim.NewFloat(0), tick: anim.NewFloat(0), worded: anim.NewFloat(1), swap: newTextSwap()}
+		s.Add(m.shown, m.tick, m.worded, m.swap)
 		s.marks = append(s.marks, m)
 	}
 	for i, m := range s.marks {
@@ -162,27 +178,62 @@ func (s *Steps) SetItems(items []StepItem, u *gunim.UI) {
 
 // Step implements [gunim.Animator].
 func (s *Steps) Step(dt time.Duration) bool {
-	was := s.width()
+	was := s.fit(0, false)
 	moving := s.moves.Note(s.Group.Step(dt))
-	s.grew = s.width() - was
+	s.grew = s.fit(0, false) - was
 	return moving
 }
 
-// width is how wide the steps are, where nothing cuts them.
-func (s *Steps) width() float32 {
-	var w float32
+// fit works out the steps in most of room, 0 for no limit, and returns how wide they are: the lines shorten to their
+// least, and then the labels are cut, all by the same share. With place set it puts each step there too. The width is
+// that of the steps with every label whole, held to most: short of room they keep what they have, the label alone and
+// the numbers at its left, so the width never jumps as the labels go and come back.
+func (s *Steps) fit(most float32, place bool) float32 {
+	var fixed, words, whole, links float32
 	for i, m := range s.marks {
-		step := s.lead + m.swap.size.Value().W
+		t := clamp01(m.shown.Value())
+		fixed += t * s.disc
 		if i > 0 {
-			step += s.link
+			fixed += t * 2 * s.gap
+			links += t
 		}
-		w += clamp01(m.shown.Value()) * step
+		label := t * (s.gap + m.swap.size.Value().W)
+		whole += label
+		words += label * clamp01(m.worded.Value())
 	}
-	return w
+	line, share := s.line, float32(1)
+	if most > 0 {
+		if left := most - fixed - words; links > 0 && left < links*line {
+			line = max(s.least, left/links)
+		}
+		if left := max(most-fixed-links*line, 0); words > left+0.01 {
+			share = left / words
+		}
+	}
+	if place {
+		s.tight = share < 1
+		var x float32
+		for i, m := range s.marks {
+			t := clamp01(m.shown.Value())
+			if i > 0 {
+				x += t * (line + 2*s.gap)
+			}
+			m.x = x
+			m.slot = t * clamp01(m.worded.Value()) * share * (s.gap + m.swap.size.Value().W)
+			m.room = max(0, m.slot-s.gap)
+			x += t*s.disc + m.slot
+		}
+	}
+	wide := fixed + whole + links*s.line
+	if most > 0 {
+		return min(wide, most)
+	}
+	return wide
 }
 
 // SizeMoved implements [gunim.SizeMover]: what stands after the steps in a [Flex] moves with them as one grows in or
-// shrinks out, or a label changes.
+// shrinks out, or a label changes. It is how much wider they want to be, and a row short of room gives them its share
+// of that.
 func (s *Steps) SizeMoved() geom.Size { return geom.Sz(s.grew, 0) }
 
 // near is how far step i is filled, from 0 to 1. The fill has left one step by half way to the next, and grows in there
@@ -200,7 +251,7 @@ func (s *Steps) prune() {
 		if m.shown.Active() || m.shown.Value() > 0.001 {
 			return
 		}
-		s.Remove(m.shown, m.tick, m.swap)
+		s.Remove(m.shown, m.tick, m.worded, m.swap)
 		s.marks = s.marks[:n-1]
 	}
 }
@@ -209,57 +260,85 @@ func (s *Steps) prune() {
 func (s *Steps) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
 	s.prune()
-	s.laid = true
+	if !s.laid {
+		s.laid, s.born = true, f.Number()
+	}
 	s.said, s.saidDone = StepsSaid.Get(th), StepsSaidDone.Get(th)
-	disc, gap := StepsDisc.Get(th), StepsGap.Get(th)
-	// fixed is the room the rounds and gaps take, words the labels', and links how many lines there are.
-	var fixed, words, links float32
+	s.disc, s.gap = StepsDisc.Get(th), StepsGap.Get(th)
+	s.line, s.least = StepsLine.Get(th), StepsLineLeast.Get(th)
+	// A most of 0 is no limit, as a Flex measures its children.
+	s.most = c.Max.W
+	// need is what the steps take once they are at rest, with the lines at their shortest.
+	var need float32
 	for i, m := range s.marks {
 		said := m.swap.now
 		if i < len(s.items) {
 			said = s.items[i].Label
 		}
 		run := m.label.shape(mediumIn(th), said, StepsSize.Get(th))
-		m.room = m.swap.set(said, "", geom.Sz(run.Advance, 0), th, false).W
-		t := clamp01(m.shown.Value())
-		fixed += t * (disc + gap)
-		words += t * m.room
-		if i > 0 {
-			fixed += t * 2 * gap
-			links += t
+		m.swap.set(said, "", geom.Sz(run.Advance, 0), th, false)
+		if i < len(s.items) {
+			need += s.disc + s.gap + run.Advance
+			if i > 0 {
+				need += 2*s.gap + s.least
+			}
 		}
 	}
-	line, least := StepsLine.Get(th), StepsLineLeast.Get(th)
-	// A most of 0 is no limit, as a Flex measures its children.
-	most := c.Max.W
-	if most <= 0 {
-		most = fixed + words + links*line
-	}
-	if left := most - fixed - words; links > 0 && left < links*line {
-		line = max(least, left/links)
-	}
-	if left := max(most-fixed-links*line, 0); words > left+0.01 && words > 0 {
-		for _, m := range s.marks {
-			m.room *= left / words
-		}
-	}
-	s.lead, s.link = disc+gap, line+2*gap
-	var x float32
 	for i, m := range s.marks {
-		t := clamp01(m.shown.Value())
-		if i > 0 {
-			x += t * (line + 2*gap)
+		to := float32(1)
+		if s.most > 0 && need > s.most+0.01 && i != s.current {
+			to = 0
 		}
-		m.x = x
-		x += t * (disc + gap + m.room)
+		switch {
+		case f.Measuring():
+		case s.born == f.Number():
+			m.worded.Jump(to)
+		default:
+			toward(m.worded, to, Settle.Get(th))
+		}
 	}
-	return c.Constrain(geom.Sz(x, max(StepsHeight.Get(th), disc)))
+	w := s.fit(s.most, true)
+	if !f.Measuring() {
+		s.tip.Retext(s.tipText())
+	}
+	return c.Constrain(geom.Sz(w, max(StepsHeight.Get(th), s.disc)))
 }
 
 // MinWidth implements [Shrinker]: the rounds with no labels, joined by the shortest lines.
 func (s *Steps) MinWidth(f gunim.Frame) float32 {
 	th, n := f.Theme, float32(len(s.items))
-	return n*(StepsDisc.Get(th)+StepsGap.Get(th)) + max(n-1, 0)*(StepsLineLeast.Get(th)+2*StepsGap.Get(th))
+	return n*StepsDisc.Get(th) + max(n-1, 0)*(StepsLineLeast.Get(th)+2*StepsGap.Get(th))
+}
+
+// Handle implements [gunim.Handler]: it takes nothing, and has the step under the pointer say a label that doesn't show
+// whole.
+func (s *Steps) Handle(e input.Event, u *gunim.UI) bool {
+	switch e := e.(type) {
+	case input.PointerEnter:
+		s.pointer, s.over = e.Pos, true
+	case input.PointerMove:
+		s.pointer, s.over = e.Pos, true
+	case input.PointerLeave:
+		s.over = false
+	}
+	s.tip.Handle(e, u, s, s.tipText())
+	return false
+}
+
+// tipText is the label of the step under the pointer, where it doesn't show whole, or nothing.
+func (s *Steps) tipText() string {
+	if !s.over {
+		return ""
+	}
+	for i, m := range s.marks[:min(len(s.items), len(s.marks))] {
+		if x := s.pointer.X - m.x; x >= 0 && x < s.disc+m.slot {
+			if clamp01(m.worded.Target())*m.room < m.swap.size.Target().W-0.5 {
+				return s.items[i].Label
+			}
+			return ""
+		}
+	}
+	return ""
 }
 
 type stepsKey struct {
@@ -280,6 +359,8 @@ func (s *Steps) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	size, face := StepsSize.Get(th), mediumIn(th)
 	top, mid := (box.H-disc)/2, box.H/2
 	at := s.at.Value()
+	// The rounds, the lines and the words slide sideways as a step or a label changes, and keep their rows.
+	still := p.StillY()
 	for i, m := range s.marks {
 		t := clamp01(m.shown.Value())
 		if t < 0.001 {
@@ -287,7 +368,7 @@ func (s *Steps) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		}
 		if i > 0 {
 			from := s.marks[i-1]
-			x0 := from.x + clamp01(from.shown.Value())*(disc+gap+from.room) + gap*t
+			x0 := from.x + clamp01(from.shown.Value())*disc + from.slot + gap*t
 			if w := m.x - gap*t - x0; w > 0 {
 				y := mid - stroke/2
 				p.RRect(geom.Rc(x0, y, w, stroke), stroke/2, paint.Solid(paint.Faded(rest, t)))
@@ -301,13 +382,15 @@ func (s *Steps) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		if s.tickOf(i) > 0 {
 			been = max(been, s.tickOf(i))
 		}
-		still := p.Still()
 		ring := mixColor(quiet, accent, been)
 		p.DrawRRect(paint.RRectOp{Rect: geom.Rc(m.x, top, disc, disc), Radius: disc / 2, Fill: paint.Solid(color.NRGBA{}),
 			Inset: [2]paint.Shadow{{Spread: stroke, Color: paint.Faded(ring, t)}}})
-		still()
+	}
+	still()
+	for i, m := range s.marks {
+		t := clamp01(m.shown.Value())
 		// The fill of the step the task is at, shrinking away as the task leaves and growing in as it comes.
-		if d := disc * s.near(i); d > 0.01 {
+		if d := disc * s.near(i); d > 0.01 && t >= 0.001 {
 			p.RRect(geom.Rc(m.x+(disc-d)/2, mid-d/2, d, d), d/2, paint.Solid(paint.Faded(accent, t)))
 		}
 	}
@@ -318,20 +401,21 @@ func (s *Steps) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		}
 		near, tick := s.near(i), m.tick.Value()
 		on := ButtonStrongInk.Get(th)
-		still := p.Still()
+		still := p.StillY()
 		if a := clamp01(1-tick) * t; a > 0.001 {
 			run := m.number.shape(face, strconv.Itoa(i+1), size)
 			run.Paint(p, geom.Pt(m.x+(disc-run.Advance)/2, mid-run.Height()/2), paint.Faded(mixColor(quiet, on, near), a))
 		}
-		ink := paint.Faded(mixColor(quiet, Ink.Get(th), near), t)
-		x, fade := m.x+disc+gap, TextFade.Get(th)
-		room := m.room * t
-		if a := m.swap.wasShown(); a > 0 {
-			was := m.was.shape(face, m.swap.was, size)
-			was.PaintFaded(p, geom.Pt(x, mid-was.Height()/2), faded(ink, a), room, fade)
+		if m.room > 0 {
+			ink := paint.Faded(mixColor(quiet, Ink.Get(th), near), t*clamp01(m.worded.Value()))
+			x, fade := m.x+disc+gap, TextFade.Get(th)
+			if a := m.swap.wasShown(); a > 0 {
+				was := m.was.shape(face, m.swap.was, size)
+				was.PaintFaded(p, geom.Pt(x, mid-was.Height()/2), faded(ink, a), m.room, fade)
+			}
+			run := m.label.shape(face, m.swap.now, size)
+			run.PaintFaded(p, geom.Pt(x, mid-run.Height()/2), faded(ink, m.swap.nowShown()), s.wordRoom(i, box.W, run.Advance), fade)
 		}
-		run := m.label.shape(face, m.swap.now, size)
-		run.PaintFaded(p, geom.Pt(x, mid-run.Height()/2), faded(ink, m.swap.nowShown()), room, fade)
 		still()
 		if tick > 0.001 {
 			d := disc * StepsTick.Get(th) * tick
@@ -339,6 +423,26 @@ func (s *Steps) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 				paint.Faded(mixColor(accent, on, near), clamp01(tick)*t))
 		}
 	}
+}
+
+// wordRoom is the room the words of step i, wide wide, are drawn in, in steps boxW wide. A label is cut to its gliding
+// width only where room is short or the label itself comes or goes. Otherwise it has the room to the next round, so new
+// words never show cut while there is room for them.
+func (s *Steps) wordRoom(i int, boxW, wide float32) float32 {
+	m := s.marks[i]
+	room := m.room
+	if !s.tight && m.worded.Value() > 0.999 && m.shown.Value() > 0.999 {
+		end := boxW
+		if i+1 < len(s.marks) {
+			end = s.marks[i+1].x - s.gap
+		}
+		room = max(room, end-m.x-s.disc-s.gap)
+	}
+	// What adding up the widths lost cuts nothing.
+	if wide-room < 0.5 {
+		return wide
+	}
+	return room
 }
 
 // tickOf is how far the tick of step i has grown in, from 0 to 1.

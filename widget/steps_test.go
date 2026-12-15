@@ -3,9 +3,11 @@ package widget
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 )
 
@@ -160,7 +162,7 @@ func TestStepsTickAndGrow(t *testing.T) {
 	}
 }
 
-// Short of room, the steps stay inside it: the lines shorten, and then the labels are cut.
+// Short of room, the steps stay inside it: the lines shorten, and then only the current step keeps its label.
 func TestStepsFitTheirRoom(t *testing.T) {
 	for _, wide := range []float32{700, 420, 300, 200} {
 		s := NewSteps("Test the relays", "home-in-the-house", "picard-the-server", "The start page")
@@ -172,6 +174,166 @@ func TestStepsFitTheirRoom(t *testing.T) {
 		if out := spills(paintedIn(s, box().Size(), u.Theme()), box().Size(), 0.5); len(out) > 0 {
 			t.Errorf("in %v, drawn outside the box: %v", wide, out)
 		}
+	}
+}
+
+// labelShows is how much of each step's label shows, from 0 to 1.
+func labelShows(s *Steps) []float32 {
+	out := make([]float32, len(s.items))
+	for i := range s.items {
+		m := s.marks[i]
+		out[i] = m.room / m.swap.size.Value().W
+	}
+	return out
+}
+
+// Where the labels don't all fit, the first frame shows the current step's whole and the others' numbers alone. Moving
+// on, the one label shrinks away as the other grows, and with room again they all come back: no label jumps on any
+// frame, and nothing is drawn outside the box.
+func TestStepsKeepTheCurrentLabelAlone(t *testing.T) {
+	s := NewSteps("Name", "home", "picard", "Start page")
+	in := &frame{child: s, size: geom.Sz(320, 60)}
+	w, run := stage(t, in)
+	u := stageUI(t, w, run)
+	want := func(when string, full ...float32) {
+		t.Helper()
+		for i, got := range labelShows(s) {
+			if abs32(got-full[i]) > 0.02 {
+				t.Fatalf("%s, the labels show %v, want %v", when, labelShows(s), full)
+			}
+		}
+	}
+	want("at first", 1, 0, 0, 0)
+	was := labelShows(s)
+	watch := func(when string) {
+		t.Helper()
+		for i := range 120 {
+			run(1)
+			now := labelShows(s)
+			for k := range now {
+				if abs32(now[k]-was[k]) > 0.4 {
+					t.Fatalf("%s, frame %d: the labels jumped from %v to %v", when, i, was, now)
+				}
+			}
+			was = now
+			r, _ := u.Bounds(s)
+			if out := spills(paintedIn(s, r.Size(), u.Theme()), r.Size(), 0.5); len(out) > 0 {
+				t.Fatalf("%s, frame %d: drawn outside the box: %v", when, i, out)
+			}
+		}
+	}
+	s.SetCurrent(2, u)
+	watch("moving on")
+	want("moved on", 0, 0, 1, 0)
+	in.size.W = 700
+	u.Invalidate()
+	watch("with room")
+	want("with room", 1, 1, 1, 1)
+	in.size.W = 320
+	u.Invalidate()
+	run(1)
+	if labelShows(s)[0] <= 0 {
+		t.Fatal("made narrow, the labels were gone at once")
+	}
+	was = labelShows(s)
+	watch("made narrow")
+	want("made narrow", 0, 0, 1, 0)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// cutText reports whether any text in ops fades out where it is cut.
+func cutText(ops []paint.Op) bool {
+	for _, op := range ops {
+		if x, ok := op.(*paint.TextOp); ok && x.FadeTo > x.FadeFrom && x.Color.A > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// A label that changes to a shorter one with room to spare never shows its new words cut.
+func TestStepsNewLabelShowsWhole(t *testing.T) {
+	s := NewSteps("A label of many words", "home")
+	_, run, u, box := stepsStage(t, s, 900)
+	s.SetItems([]StepItem{{Label: "Name"}, {Label: "home"}}, u)
+	for i := range 60 {
+		run(1)
+		m := s.marks[0]
+		if got := s.wordRoom(0, box().Size().W, m.label.run.Advance); got < m.label.run.Advance {
+			t.Fatalf("frame %d: the new label has %v of %v", i, got, m.label.run.Advance)
+		}
+		if m.swap.wasShown() == 0 && cutText(paintedIn(s, box().Size(), u.Theme())) {
+			t.Fatalf("frame %d: a label is drawn cut with room to spare", i)
+		}
+	}
+}
+
+// What stands after the steps in a row moves with them on every frame, with room to spare, short of it, and crossing
+// from the one to the other.
+func TestStepsMoveTheirNeighbourAsFarAsTheyGo(t *testing.T) {
+	three := []StepItem{{Label: "Name"}, {Label: "home"}, {Label: "picard"}}
+	long := []StepItem{{Label: "A name of a good many words"}, {Label: "home"}, {Label: "picard"}}
+	for _, wide := range []float32{700, 430, 360, 300, 260} {
+		for _, c := range []struct {
+			name string
+			from []StepItem
+			do   func(s *Steps, u *gunim.UI)
+		}{
+			{"a longer label", three, func(s *Steps, u *gunim.UI) { s.SetItems(long, u) }},
+			{"a shorter label", long, func(s *Steps, u *gunim.UI) { s.SetItems(three, u) }},
+			{"a step more", three[:2], func(s *Steps, u *gunim.UI) { s.SetItems(long, u) }},
+			{"a step fewer", long, func(s *Steps, u *gunim.UI) { s.SetItems(long[:2], u) }},
+			{"moving on", long, func(s *Steps, u *gunim.UI) { s.SetCurrent(1, u) }},
+		} {
+			s := NewSteps()
+			s.SetItems(c.from, nil)
+			after := newSpot(60, 20)
+			row := topRow(s, after)
+			w, run := stage(t, &frame{child: row, size: geom.Sz(wide, 60)})
+			u := stageUI(t, w, run)
+			run(60)
+			c.do(s, u)
+			for i := range 120 {
+				run(1)
+				r, _ := u.Bounds(s)
+				n, _ := u.Bounds(after)
+				if off := n.Min.X - r.Max.X - row.Gap.Get(u.Theme()); abs32(off) > 2 {
+					t.Errorf("%s in %v, frame %d: what follows the steps is %v off, after steps that end at %v", c.name, wide, i, off, r.Max.X)
+					break
+				}
+			}
+			if s.SizeMoved().W != 0 {
+				t.Errorf("%s in %v: at rest the steps say they moved %v", c.name, wide, s.SizeMoved().W)
+			}
+		}
+	}
+}
+
+// The pointer resting on a step whose label doesn't show whole has it said in a tooltip; one that fits says nothing.
+func TestStepsSayACutLabel(t *testing.T) {
+	s := NewSteps("Name", "home", "picard", "Start page")
+	w, run, u, box := stepsStage(t, s, 320)
+	disc := StepsDisc.Get(u.Theme())
+	rest := func(i int) {
+		r := box()
+		w.Input(input.PointerMove{Pos: geom.Pt(r.Min.X+s.marks[i].x+disc/2, r.Center().Y)})
+		run(int(tipDelay/(time.Second/60)) + 5)
+	}
+	rest(0)
+	if s.tip.tip.popup != nil {
+		t.Fatalf("a label that fits has the tooltip %q", s.tip.tip.text)
+	}
+	rest(2)
+	if s.tip.tip.popup == nil || s.tip.tip.text != "picard" {
+		t.Fatalf("a step with its number alone says %q, want its label", s.tip.tip.text)
+	}
+	// Come to that step, its label shows, and the tooltip goes.
+	s.SetCurrent(2, u)
+	run(60)
+	if s.tip.tip.popup != nil {
+		t.Fatalf("the label shows whole, and the tooltip still says %q", s.tip.tip.text)
 	}
 }
 
