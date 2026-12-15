@@ -15,6 +15,8 @@ import (
 func TestEverySetterTakesANilUI(t *testing.T) {
 	var u *gunim.UI
 	sets := map[string]func(){
+		"Steps.SetCurrent":     func() { NewSteps("a", "b").SetCurrent(1, u) },
+		"Steps.SetItems":       func() { NewSteps("a").SetItems([]StepItem{{Label: "b", Done: true}, {Label: "c"}}, u) },
 		"TextArea.SetText":     func() { NewTextArea().SetText("a\nb", u) },
 		"AddressBar.SetPath":   func() { NewAddressBar().SetPath("/a/b", []Crumb{{Name: "a"}}, u) },
 		"CodeEditor.SetText":   func() { NewCodeEditor().SetText("x := 1", u) },

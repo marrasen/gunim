@@ -231,6 +231,10 @@ func chosenStates() []chosenState {
 					faceCue("medium label", widgetFace(noFace, SegmentedSelectedFont, th), faceIn(Font, th)),
 				}}
 			}},
+		{name: "Steps: current step", grounds: []theme.Token[color.NRGBA]{Background, CardFill},
+			look: func(th *theme.Live, g color.NRGBA) chosenLook {
+				return chosenLook{on: laid(Accent.Get(th), g), off: opaque(g)}
+			}},
 		{name: "Tabs: chosen tab", grounds: []theme.Token[color.NRGBA]{Background, CardFill},
 			look: func(th *theme.Live, g color.NRGBA) chosenLook {
 				l := chosenLook{on: opaque(g), off: opaque(g),

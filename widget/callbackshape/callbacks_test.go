@@ -64,6 +64,8 @@ var structs = []any{
 	(*widget.Avatar)(nil),
 	(*widget.StatusDot)(nil),
 	(*widget.QRCode)(nil),
+	(*widget.StepItem)(nil),
+	(*widget.Steps)(nil),
 	(*widget.BarMenu)(nil),
 	(*widget.Box)(nil),
 	(*widget.Button)(nil),
