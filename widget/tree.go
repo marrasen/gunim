@@ -240,9 +240,12 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	t.placed = false
 	clear(t.asked)
 	t.list.SetKeys(keys, u)
-	if t.edit != nil && seek(t.keys, t.edit.key, t.at) < 0 {
-		// The row being renamed has gone.
-		t.endRename(u)
+	if t.edit != nil {
+		t.edit.moved = true
+		if seek(t.keys, t.edit.key, t.at) < 0 {
+			// The row being renamed has gone.
+			t.endRename(u)
+		}
 	}
 	if t.mark.key != "" && seek(t.keys, t.mark.key, t.at) < 0 {
 		t.mark.hide(u.Theme())
@@ -401,6 +404,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 	case input.DragEnd:
 		return t.dragEnded(e, u)
 	case input.PointerDown:
+		t.settleRename(u)
 		if e.Button != input.ButtonSecondary || t.OnMenu == nil {
 			return false
 		}
@@ -536,7 +540,15 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		}()
 	}
 	for k := range kids.All {
-		k.Paint(p)
+		if _, ok := k.Node().(*treeEdit); !ok {
+			k.Paint(p)
+			continue
+		}
+		func() {
+			// Over a row part way out of view, the field keeps inside the tree as the row does.
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
+			k.Paint(p)
+		}()
 	}
 	t.mark.paint(p, t, box, th)
 	// The group's ring, only while no row has the cursor to show the keyboard is here.
@@ -751,7 +763,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		t.tip.Handle(e, u, r, "")
 		return false
 	case input.PointerMove:
-		if t.carry.armed && t.carry.key == r.key && !t.carry.on {
+		if t.carry.armed && t.carry.row == r && !t.carry.on {
 			return t.pickUp(r, e, u)
 		}
 		t.tip.Handle(e, u, r, r.tipText())
@@ -762,6 +774,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	case input.PointerDown:
 		t.tip.Handle(e, u, r, "")
 		if e.Button == input.ButtonSecondary && t.OnMenu != nil {
+			t.settleRename(u)
 			if i, ok := r.place(); ok {
 				t.move(i, u)
 				t.menu(r.key, t.fromRow(r, e.Pos, u), u)
@@ -772,7 +785,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		r.twice = e.Clicks == 2
-		t.carry = treeCarry{key: r.key, at: e.Pos, armed: t.DragRow != nil && !e.Touch}
+		t.carry = treeCarry{row: r, key: r.key, at: e.Pos, armed: t.DragRow != nil && !e.Touch}
 		r.click.Press(e, 0)
 		r.press.follow(e, u, r)
 		return true
@@ -790,10 +803,13 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
-		i, held := r.place()
-		if r.click.Release(e, over(e.Pos, r.box)) && held {
-			t.move(i, u)
-			t.activate(r.key, u)
+		if r.click.Release(e, over(e.Pos, r.box)) {
+			// A finger leaves the keyboard where it is, so the rename ends here. Its callback may change the rows.
+			t.settleRename(u)
+			if i, held := r.place(); held {
+				t.move(i, u)
+				t.activate(r.key, u)
+			}
 		}
 		return true
 	}

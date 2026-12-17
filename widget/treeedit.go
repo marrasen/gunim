@@ -19,11 +19,20 @@ type treeEdit struct {
 	was   string
 	field *TextField
 	shown *anim.Float
+	// row is the node the field was last over, and top where the field stood with the rows. A row that moves in the
+	// order is built anew at its new place: slip is how far the field has still to glide to it, and moved says the
+	// order changed since the last layout.
+	row   *row
+	top   float32
+	slip  *anim.Float
+	moved bool
 	// at is where the field stands in the tree, kept while its row is not built, and h its height with the words of a
 	// problem.
 	at geom.Rect
 	// tried says Enter was pressed on a name with a problem, which shows from then on.
 	tried, done bool
+	// left says a layout has asked for the field, done with, to leave the window.
+	left bool
 }
 
 // Rename opens a field over key's text to change it in place, with all of it selected, as a double click and F2 do.
@@ -46,7 +55,7 @@ func (t *Tree) Rename(key Key, u *gunim.UI) bool {
 	}
 	t.move(i, u)
 	t.tip.Handle(input.PointerLeave{}, u, t, "")
-	e := &treeEdit{t: t, key: key, was: t.item(key).Text, field: NewTextField(), shown: anim.NewFloat(0)}
+	e := &treeEdit{t: t, key: key, was: t.item(key).Text, field: NewTextField(), shown: anim.NewFloat(0), slip: anim.NewFloat(0)}
 	e.field.SetText(e.was, nil)
 	e.field.Select(0, len([]rune(e.was)))
 	e.field.Height = TreeRowHeight
@@ -78,6 +87,13 @@ func (t *Tree) Renaming() Key {
 	return t.edit.key
 }
 
+// settleRename ends a rename as a press elsewhere does, keeping a name with no problem.
+func (t *Tree) settleRename(u *gunim.UI) {
+	if t.edit != nil {
+		t.edit.finish(true, u)
+	}
+}
+
 // endRename takes the field away, the keyboard going back to the tree where the field had it.
 func (t *Tree) endRename(u *gunim.UI) {
 	e := t.edit
@@ -86,7 +102,7 @@ func (t *Tree) endRename(u *gunim.UI) {
 	}
 	t.edit, e.done = nil, true
 	if u == nil {
-		// The field fades out from the next layout, and leaves as the keyboard next finds it.
+		// The next layout has the field leave.
 		return
 	}
 	e.leave(u)
@@ -116,6 +132,8 @@ func (e *treeEdit) commit(u *gunim.UI) {
 	if why := e.problem(); why != "" {
 		e.tried, e.field.Problem = true, why
 		e.field.Flash()
+		// The row comes into view with the words under it.
+		e.t.list.RevealKey(e.key, u)
 		u.Announce(why)
 		u.Invalidate()
 		return
@@ -153,8 +171,24 @@ func (e *treeEdit) keys(k input.KeyPress, u *gunim.UI) bool {
 		// The name is kept, and Tab moves on from the tree.
 		e.finish(true, u)
 		return false
-	case k.Key == input.KeyF2:
+	case k.Key == input.KeyF2, k.Key == input.KeyUp, k.Key == input.KeyDown, k.Key == input.KeyPageUp, k.Key == input.KeyPageDown:
+		// One line has no use for them, and the tree's cursor stays on the row.
 		return true
+	}
+	return false
+}
+
+// TakesEscape implements [gunim.EscapeTaker]: Escape, and a phone's Back, give the rename up.
+func (e *treeEdit) TakesEscape(*gunim.UI) bool { return !e.done }
+
+// AccessName implements [gunim.AccessNamer]: the field is called by the row it renames.
+func (e *treeEdit) AccessName(gunim.Node) string { return strings.TrimSpace("Rename " + e.was) }
+
+// Handle implements [gunim.Handler]: the wheel over the field scrolls the rows, as it does beside it.
+func (e *treeEdit) Handle(ev input.Event, u *gunim.UI) bool {
+	switch ev.(type) {
+	case input.Scroll, input.ScrollEnd:
+		return e.t.list.Handle(ev, u)
 	}
 	return false
 }
@@ -175,7 +209,10 @@ func (e *treeEdit) lost(u *gunim.UI) {
 }
 
 // Step implements [gunim.Animator].
-func (e *treeEdit) Step(dt time.Duration) bool { return e.shown.Step(dt) }
+func (e *treeEdit) Step(dt time.Duration) bool {
+	shown := e.shown.Step(dt)
+	return e.slip.Step(dt) || shown
+}
 
 // Transition implements [gunim.Transitioner]: the field fades in and out.
 func (e *treeEdit) Transition(p gunim.Presence, f gunim.Frame) bool {
@@ -192,13 +229,27 @@ func (e *treeEdit) Transition(p gunim.Presence, f gunim.Frame) bool {
 // lay places the field over its row's text, in a tree of size own.
 func (e *treeEdit) lay(kid gunim.Child, own geom.Size, f gunim.Frame) {
 	th := f.Theme
-	if e.done && e.shown.Target() != 0 {
-		e.shown.Animate(0, Quick.Get(th))
+	if e.done && !e.left {
+		e.left = true
+		if e.shown.Target() != 0 {
+			e.shown.Animate(0, Quick.Get(th))
+		}
+		if u := f.UI(); u != nil {
+			u.After(0, e.leave)
+		}
 	}
-	top, _, ok := e.t.list.drawnNear(e.key, e.t.at)
-	if !ok || e.done && e.at != (geom.Rect{}) {
-		top = e.at.Min.Y
+	top, laid := e.top, e.at != (geom.Rect{})
+	if y, _, ok := e.t.list.drawnNear(e.key, e.t.at); ok && !(e.done && laid) {
+		r := e.t.list.live[e.key]
+		if laid && (r != e.row || e.moved) {
+			// From where it stood to the row's new place.
+			e.slip.Jump(e.top - y)
+			e.slip.Animate(0, Quick.Get(th))
+		}
+		e.row, e.moved = r, false
+		top = y + e.slip.Value()
 	}
+	e.top = top
 	band := RowBand(own.W, 0, TreeRowHeight.Get(th), th)
 	it := e.t.item(e.key)
 	least := band.Min.X
@@ -209,14 +260,14 @@ func (e *treeEdit) lay(kid gunim.Child, own geom.Size, f gunim.Frame) {
 	}
 	// The field's text stands where the row's does, or as near as the field clears the row's icon.
 	x = max(x-FieldPadding.Get(th), least)
-	if e.done && e.at != (geom.Rect{}) {
+	if e.done && laid {
 		x = e.at.Min.X
 	}
 	w := max(band.Max.X-x, 0)
 	s := kid.Layout(gunim.Constraints{Max: geom.Sz(w, own.H)})
 	e.at = geom.Rect{Min: geom.Pt(x, top), Max: geom.Pt(x+s.W, top+s.H)}
 	// The words of a problem under the last row in view push the field up.
-	if over := e.at.Max.Y - own.H; over > 0 && e.field.trouble.below() > 0 {
+	if over := min(e.at.Max.Y-own.H, e.field.trouble.below()); over > 0 {
 		e.at.Min.Y -= over
 		e.at.Max.Y -= over
 	}

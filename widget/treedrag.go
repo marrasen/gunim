@@ -21,8 +21,10 @@ const (
 	TreeAfter
 )
 
-// treeCarry is a press on the row key, at in the row's space, which a move far enough makes a drag; on says it has.
+// treeCarry is a press on row, whose key is key, at in the row's space, which a move far enough makes a drag; on says
+// it has.
 type treeCarry struct {
+	row       *treeRow
 	key       Key
 	at        geom.Point
 	armed, on bool

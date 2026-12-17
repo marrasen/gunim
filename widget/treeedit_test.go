@@ -1,12 +1,16 @@
 package widget
 
 import (
+	"fmt"
+	"image/color"
 	"testing"
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 )
 
 type (
@@ -391,5 +395,328 @@ func TestATreesRowWithNothingToDragIsClicked(t *testing.T) {
 	run(1)
 	if got := sent(w); len(got) != 1 || got[0] != (treeActivated{"c"}) {
 		t.Fatalf("sent %v, want c activated", got)
+	}
+}
+
+// longTreeStage is the tree stage with forty rows, more than fit, each renamed in place and dragged.
+func longTreeStage(t *testing.T) (*gunim.Window, *Tree, func(int), func(...Key)) {
+	t.Helper()
+	w, tr, run := treeNameStage(t)
+	keys := make([]Key, 40)
+	for i := range keys {
+		keys[i] = Key(fmt.Sprintf("row %02d", i))
+	}
+	set := func(keys ...Key) {
+		tr.SetKeys(keys, nil)
+		run(1)
+	}
+	set(keys...)
+	tr.SetCursor(keys[0], nil)
+	run(60)
+	sent(w)
+	return w, tr, run, set
+}
+
+// drawnInk returns the alpha the last frame drew the first shape of c's colour at, its place, and false for none.
+func drawnInk(w *gunim.Window, c color.NRGBA, fits func(geom.Size) bool) (float32, geom.Rect, bool) {
+	for _, op := range w.Offscreen().Ops() {
+		r, ok := op.(*paint.RRectOp)
+		if !ok || r.Fill.Gradient != nil || !fits(r.Rect.Size()) {
+			continue
+		}
+		if f := r.Fill.Solid; f.R == c.R && f.G == c.G && f.B == c.B && f.A > 0 {
+			return float32(f.A) / float32(max(c.A, 1)), r.Rect.Add(geom.Pt(r.Transform.C, r.Transform.F)), true
+		}
+	}
+	return 0, geom.Rect{}, false
+}
+
+// The field keeps inside the tree with its row part way out of view, and the wheel over it scrolls the rows under it.
+func TestATreesFieldScrollsWithItsRowInsideTheTree(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(30)
+	w.Input(input.PointerMove{Pos: geom.Pt(100, tr.rowH/2), Time: time.Now()})
+	w.Input(input.Scroll{Pos: geom.Pt(100, tr.rowH/2), Delta: geom.Pt(0, -tr.rowH/2)})
+	for f := range 60 {
+		run(1)
+		if top, _, _ := tr.list.drawn("row 00"); tr.edit == nil || tr.edit.at.Min.Y != top {
+			t.Fatalf("frame %d: the field left its row, at %v", f, top)
+		}
+		for _, s := range shownOps(w.Offscreen().Ops()) {
+			if s.r.Min.Y < 0 {
+				t.Fatalf("frame %d: %v is drawn above the tree at %v", f, s.what, s.r)
+			}
+		}
+	}
+	if tr.edit.at.Min.Y > -tr.rowH/4 {
+		t.Fatalf("the wheel over the field left it at %v", tr.edit.at.Min.Y)
+	}
+	clipped := false
+	for _, op := range w.Offscreen().Ops() {
+		if l, ok := op.(*paint.LayerOp); ok && l.Opts.Clip {
+			clipped = true
+		}
+	}
+	if !clipped {
+		t.Fatal("nothing clips the field")
+	}
+}
+
+// The keys that move the tree's cursor leave it alone while a name is typed.
+func TestTheTreesCursorStaysWhileANameIsTyped(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(2)
+	for _, k := range []input.Key{input.KeyUp, input.KeyDown, input.KeyPageUp, input.KeyPageDown, input.KeyHome, input.KeyEnd,
+		input.KeyLeft, input.KeyRight} {
+		// Twice, as the second finds the caret at its end.
+		w.Input(input.KeyPress{Key: k})
+		w.Input(input.KeyPress{Key: k})
+		run(1)
+		if c, _ := tr.Cursor(); c != "row 01" || tr.Renaming() != "row 01" {
+			t.Fatalf("key %v moved the cursor to %q, renaming %q", k, c, tr.Renaming())
+		}
+	}
+	if got := sent(w); len(got) != 0 {
+		t.Fatalf("the keys sent %v", got)
+	}
+}
+
+// The row being renamed moves in the order: the field glides to its new place.
+func TestATreesFieldGlidesWithARowThatMoves(t *testing.T) {
+	w, tr, run, set := longTreeStage(t)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(30)
+	last := tr.edit.at.Min.Y
+	set("row 01", "row 02", "row 03", "row 00", "row 04", "row 05")
+	for f := range 60 {
+		y := tr.edit.at.Min.Y
+		if d := y - last; d < -0.5 || d > tr.rowH {
+			t.Fatalf("frame %d: the field jumped from %v to %v", f, last, y)
+		}
+		last = y
+		run(1)
+	}
+	if top, _, _ := tr.list.drawn("row 00"); last < tr.rowH*2.5 || last-top > 0.5 || top-last > 0.5 {
+		t.Fatalf("the field came to rest at %v, its row at %v", last, top)
+	}
+}
+
+// A finger, which leaves the keyboard where it is, ends the rename on another row and in the room under the rows.
+func TestATapElsewhereEndsATreesRename(t *testing.T) {
+	for _, at := range []float32{2.5, 5.5} {
+		w, tr, run := treeNameStage(t)
+		tr.SetCursor("a", nil)
+		w.Input(input.KeyPress{Key: input.KeyF2})
+		run(2)
+		w.Input(input.TextInput{Text: "kept"})
+		w.Input(input.PointerDown{Pos: geom.Pt(100, tr.rowH*at), Clicks: 1, Touch: true, Time: time.Now()})
+		w.Input(input.PointerUp{Pos: geom.Pt(100, tr.rowH*at), Touch: true, Time: time.Now()})
+		run(2)
+		if got := renamesSent(w); tr.Renaming() != "" || len(got) != 1 || got[0] != (treeNamed{"a", "kept"}) {
+			t.Fatalf("a tap at row %v sent %v, renaming %q", at, got, tr.Renaming())
+		}
+	}
+}
+
+// Tab keeps the name typed.
+func TestTabKeepsATreesName(t *testing.T) {
+	w, tr, run := treeNameStage(t)
+	tr.SetCursor("a", nil)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(2)
+	w.Input(input.TextInput{Text: "kept"})
+	w.Input(input.KeyPress{Key: input.KeyTab})
+	run(3)
+	if got := renamesSent(w); tr.Renaming() != "" || len(got) != 1 || got[0] != (treeNamed{"a", "kept"}) {
+		t.Fatalf("Tab sent %v, renaming %q", got, tr.Renaming())
+	}
+}
+
+// A screen reader hears which row the field renames, and the field leaves the window once its row goes, with the
+// keyboard back on the tree and no key pressed.
+func TestATreesFieldIsNamedAndLeavesWithItsRow(t *testing.T) {
+	w, tr, run := treeNameStage(t)
+	w.Access()
+	tr.SetCursor("a", nil)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(2)
+	if !hasAccessName(w.Access().Root, "Rename a") {
+		t.Fatal("no field is called Rename a")
+	}
+	tr.SetKeys([]Key{"b", "c"}, nil)
+	run(60)
+	if hasAccessName(w.Access().Root, "Rename a") {
+		t.Fatal("the field stays after its row has gone")
+	}
+	if !tr.focused {
+		t.Fatal("the tree has not the keyboard back")
+	}
+}
+
+// The words of a problem under a row half out of view come in without the field jumping.
+func TestATreesProblemAtTheBottomEdgeSlidesIn(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	_, own, _ := tr.list.drawn("row 00")
+	i := int(200 / own)
+	k := Key(fmt.Sprintf("row %02d", i))
+	tr.SetCursor(k, nil)
+	tr.Rename(k, tr.list.u)
+	run(60)
+	// Scrolled so half the row is past the bottom.
+	top, _, _ := tr.list.drawn(k)
+	w.Input(input.Scroll{Pos: geom.Pt(100, 10), Delta: geom.Pt(0, 200-own/2-top)})
+	run(60)
+	w.Input(input.TextInput{Text: "taken"})
+	run(1)
+	last := tr.edit.at.Min.Y
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	for f := range 60 {
+		run(1)
+		y := tr.edit.at.Min.Y
+		if d := y - last; d < -own/3 || d > 0.5 {
+			t.Fatalf("frame %d: the field jumped from %v to %v", f, last, y)
+		}
+		last = y
+	}
+	if b := tr.edit.at.Max.Y; b > 200.5 || tr.edit.field.trouble.below() == 0 {
+		t.Fatalf("the problem ends at %v, past the tree's 200", b)
+	}
+}
+
+// What a drag draws, frame by frame: the row dims, the line fades in and, as the drag leaves the rows, out again. The
+// drag's end is told.
+func TestATreesDragIsDrawnAndItsEndTold(t *testing.T) {
+	w, tr, run := treeDragStage(t)
+	var ends []input.DragEnd
+	tr.OnDragEnd = func(e input.DragEnd, _ *gunim.UI) gunim.Intent { ends = append(ends, e); return nil }
+	h := tr.rowH
+	move := func(x, y float32) { w.Input(input.PointerMove{Pos: geom.Pt(x, y), Time: time.Now()}) }
+	ink := colorOr(TreeMarkInk, Accent, tr.list.th)
+	line := func() float32 {
+		a, r, ok := drawnInk(w, ink, func(s geom.Size) bool { return s.H <= TreeMarkWidth.Default()+0.01 && s.W > 50 })
+		if ok && (r.Min.Y < h-3 || r.Min.Y > h+3) {
+			t.Fatalf("the line is drawn at %v, want about %v", r, h)
+		}
+		return a
+	}
+	dimmed := func() float32 {
+		least := float32(1)
+		for _, op := range w.Offscreen().Ops() {
+			if l, ok := op.(*paint.LayerOp); ok && l.Transform.F == h*3 && l.Opts.Bounds.Size().H == h {
+				least = min(least, l.Opts.Opacity)
+			}
+		}
+		return least
+	}
+	w.Input(input.PointerDown{Pos: geom.Pt(100, h*3.5), Clicks: 1, Time: time.Now()})
+	move(100, h*3.6)
+	move(100, h*1.1)
+	in, dims := fades(t, "the line", 1), fades(t, "b", 0)
+	for f := range 40 {
+		run(1)
+		in(f, line())
+		dims(f, dimmed())
+	}
+	if line() < 0.95 || dimmed() > 0.4 {
+		t.Fatalf("the line is drawn at %v and b at %v", line(), dimmed())
+	}
+	// Off the window: the line goes.
+	move(-50, -50)
+	out := fades(t, "the line leaving", 0)
+	for f := range 60 {
+		run(1)
+		out(f, line())
+	}
+	if line() > 0.02 {
+		t.Fatalf("with the drag away the line is drawn at %v", line())
+	}
+	// The room under the rows shows it under the last row, and leaving that takes it away again.
+	move(100, h*6)
+	run(40)
+	if tr.mark.show.Value() < 0.95 {
+		t.Fatal("no line for the room under the rows")
+	}
+	move(-50, -50)
+	run(60)
+	if tr.mark.show.Value() > 0.02 {
+		t.Fatal("the line stays after the drag left the room under the rows")
+	}
+	w.Input(input.PointerUp{Pos: geom.Pt(-50, -50), Time: time.Now()})
+	run(60)
+	if len(ends) != 1 || dimmed() != 1 {
+		t.Fatalf("the drag's end was told %d times, with b drawn at %v", len(ends), dimmed())
+	}
+}
+
+// The row's text is drawn fading out as the field comes over it.
+func TestATreesTextIsDrawnFadingUnderItsField(t *testing.T) {
+	w, tr, run := treeNameStage(t)
+	ink := func() float32 {
+		// The row draws its text first, the field over it later.
+		for _, op := range w.Offscreen().Ops() {
+			if x, ok := op.(*paint.TextOp); ok && x.Transform.F < tr.rowH*2 && x.Transform.F >= tr.rowH {
+				return float32(x.Color.A) / 255
+			}
+		}
+		return 0
+	}
+	if ink() < 0.9 {
+		t.Fatalf("b's text is drawn at %v", ink())
+	}
+	tr.SetCursor("b", nil)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	e := fades(t, "b's text", 0)
+	for f := range 6 {
+		run(1)
+		e(f, ink())
+	}
+	if ink() > 0.9 {
+		t.Fatalf("b's text is still drawn at %v", ink())
+	}
+}
+
+// A press whose release was lost does not make a drag of the same row built anew.
+func TestAStalePressDragsNoTreeRow(t *testing.T) {
+	w, tr, run, set := longTreeStage(t)
+	dragged := 0
+	tr.DragRow = func(Key, geom.Point) (any, gunim.Node, geom.Point) {
+		dragged++
+		return "x", &block{h: 20}, geom.Point{}
+	}
+	w.Input(input.PointerDown{Pos: geom.Pt(100, tr.rowH/2), Clicks: 1, Time: time.Now()})
+	set("row 01")
+	run(60)
+	set("row 00", "row 01")
+	run(60)
+	treeRowOf(tr, "row 00").Handle(input.PointerMove{Pos: geom.Pt(200, 5)}, tr.list.u)
+	if dragged != 0 {
+		t.Fatal("a press on the row as it was before started a drag")
+	}
+}
+
+// A phone's Back gives a rename up, and leaves the program only with none going on.
+func TestBackGivesATreesRenameUp(t *testing.T) {
+	tr := NewTree()
+	tr.Item = func(k Key) TreeItem { return TreeItem{Text: string(k), Renames: true} }
+	tr.OnRename = func(Key, string, *gunim.UI) gunim.Intent { return nil }
+	tr.SetKeys([]Key{"a", "b"}, nil)
+	w, g, run := backStage(t, tr)
+	g.ui.Focus(tr)
+	run(1)
+	if !w.Offscreen().BackLeaves() {
+		t.Fatal("Back stays with no name being typed")
+	}
+	tr.Rename("a", g.ui)
+	run(1)
+	if w.Offscreen().BackLeaves() {
+		t.Fatal("Back would leave with a name being typed")
+	}
+	w.Input(driver.BackAsked{Time: time.Now()})
+	run(1)
+	if tr.Renaming() != "" || w.Offscreen().AppLeft() != 0 || !w.Offscreen().BackLeaves() {
+		t.Fatalf("after Back, renaming %q, the program left %d times", tr.Renaming(), w.Offscreen().AppLeft())
 	}
 }
