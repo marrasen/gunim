@@ -212,7 +212,6 @@ func (d *Dropdown) Access() access.Info {
 		State:   access.StateExpandable | access.StateHasPopup | d.accessState(),
 		Actions: []string{access.ActionPress},
 	}
-	items := d.list.items
 	if it := d.chosen(); it != nil {
 		// The hint the closed drop-down shows beside its choice
 		info.Value, info.Description = it.Label, it.Hint
@@ -221,8 +220,12 @@ func (d *Dropdown) Access() access.Info {
 		info.State |= access.StateExpanded
 		// While the list is open, its highlighted item is what the
 		// keys move through.
-		if h := d.menu.Highlighted(); h >= 0 && h < len(items) {
-			info.Value = items[h].Label
+		if h := d.menu.Highlighted(); h >= 0 && h < d.menu.len() {
+			info.Value = d.menu.label(h)
+		}
+		if d.find.typed != "" {
+			// The text typed shows in place of the choice and its hint.
+			info.Description = d.find.typed
 		}
 	}
 	return d.accessHeld(info)

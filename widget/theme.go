@@ -690,6 +690,11 @@ var (
 	DropdownFill    = theme.Color("dropdown.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	DropdownHover   = theme.Color("dropdown.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
 	DropdownChevron = theme.Foreground("dropdown.chevron", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// DropdownNone is the line a [Dropdown]'s list shows, and a screen reader hears, where the text typed finds no
+	// choice, and DropdownFound what a screen reader hears where it finds some: %d is how many. See
+	// [Dropdown.TypeToFind].
+	DropdownNone  = theme.Choice("dropdown.none", "No matches")
+	DropdownFound = theme.Choice("dropdown.found", "Matches: %d")
 )
 
 // Crossfade is the motion an [Image] fades with.

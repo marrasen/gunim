@@ -119,11 +119,15 @@ type Menu struct {
 	// room and wide are how tall and how wide the screen lets the menu's window be, from FitPopup, or 0 where nothing
 	// says.
 	room, wide float32
+	// below is the room the screen leaves below the anchor, from FitPopup.
+	below float32
 	// cover lets the menu cover its anchor, as a context menu covers the point pressed: it slides up the screen to fit,
 	// and keeps to the screen's whole height rather than the taller side of its anchor.
 	cover bool
 	// button says the menu opened from a button: it is at least [MenuMinWidth] wide.
 	button bool
+	// held is the least the card gets, scroll bar and all, for a drop-down's list that finds fewer choices; see hold.
+	held geom.Size
 
 	// sub is the submenu open, or nil. parent is the menu this one is the submenu of, or nil, and side the room the
 	// screen leaves beside the parent's item, from FitPopup.
@@ -442,7 +446,7 @@ func (m *Menu) reveal(i int) {
 // or, one that covers its anchor, to the screen's height, and scrolls what does not fit. It keeps to the screen's
 // width, and cuts long items short.
 func (m *Menu) FitPopup(r driver.Room) {
-	m.room, m.wide = 0, 0
+	m.room, m.wide, m.below = 0, 0, r.Below
 	if m.parent != nil {
 		m.fitBeside(r)
 		return
@@ -459,6 +463,18 @@ func (m *Menu) FitPopup(r driver.Room) {
 	}
 	if wide := r.Left + r.Right; !math.IsInf(float64(wide), 1) {
 		m.wide = wide
+	}
+}
+
+// hold keeps the card as wide as it is while its rows change. One that stands above its anchor, for want of room
+// below, also stays too tall to fit below, so it doesn't change sides as its rows get fewer.
+func (m *Menu) hold() {
+	if m.held.W > 0 {
+		return
+	}
+	m.held.W = m.card.Size().W
+	if h := m.card.Size().H; m.room > m.below && h+2*m.margin > m.below {
+		m.held.H = min(h, m.below+1)
 	}
 }
 
@@ -942,6 +958,7 @@ func (m *Menu) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		h = max(limit, m.row+2*m.pad)
 		w += ScrollbarGrabWidth.Get(th)
 	}
+	w, h = max(w, m.held.W), max(h, m.held.H)
 	// Too wide for its box or the screen, the menu keeps to them, and cuts its items' text short.
 	wide := c.Max.W
 	if m.wide > 0 {
@@ -1335,6 +1352,17 @@ func (m *Menu) gutter() float32 {
 // With focus, Space, Enter and the arrow keys open the list; the arrow
 // keys, Home and End move through it; Enter or Space picks; Escape and
 // Tab close it.
+//
+// With [Dropdown.TypeToFind], typing finds a choice in a long list. The
+// list opens where it is closed, and shows only the choices with a word
+// that starts with what was typed, those whose label starts so first. The
+// first is highlighted, so Enter picks it. The drop-down shows the text
+// typed, and the list marks its letters. Case does not matter, and a plain
+// letter finds an accented one, as "aland" finds "Åland", while "å" finds
+// only "å". Backspace takes a letter away, and Space is part of the text
+// once there is some. Escape and Tab close the list as ever, and the text
+// goes with it. A screen reader hears how many choices are found.
+// Captions, disabled choices and the choices in submenus are left out.
 type Dropdown struct {
 	Control
 
@@ -1346,6 +1374,10 @@ type Dropdown struct {
 	// MaxWidth caps the drop-down's width, cutting a longer item short with
 	// an ellipsis. Zero leaves it as wide as its longest item.
 	MaxWidth float32
+	// TypeToFind lets the user find a choice by typing, for a long list
+	// such as one of countries. It suits a list whose choices have names
+	// the user knows.
+	TypeToFind bool
 	// OnChange runs on the UI goroutine when the user picks an item other
 	// than the chosen one, with the new choice. It may act in the window
 	// through u, such as filling in a form from a saved entry; a non-nil
@@ -1368,6 +1400,8 @@ type Dropdown struct {
 	hintCut       fitText
 	// list is the choices, which the drop-down's menu shares.
 	list *menuList
+	// find is what the user has typed to find a choice, with TypeToFind.
+	find finding
 	// widest is the widest item's width, measured once for what widthOf names, and icons the room for the icons.
 	// paired is the widest item's text and hint together, with no gap, for the items with a hint.
 	widest, paired float32
@@ -1420,8 +1454,8 @@ func (d *Dropdown) SetSelectedPath(path []int, u *gunim.UI) {
 		return
 	}
 	m := d.menu
-	m.chosen = d.selected
-	m.Highlight(d.selected[0])
+	m.chosen = d.chosenRow()
+	m.Highlight(d.find.row(d.selected[0]))
 	if u == nil {
 		m.hotY.Jump(m.hotY.Target())
 		m.hotOn.Jump(m.hotOn.Target())
@@ -1467,6 +1501,8 @@ func (d *Dropdown) Handle(e input.Event, u *gunim.UI) bool {
 		d.ring.Animate(ringTo(e), RingFade.Get(th))
 	case input.KeyPress:
 		return d.key(e, u)
+	case input.TextInput:
+		return d.typeText(e.Text, u)
 	case input.KeyRelease:
 		act, took := d.keys.Follow(e, true)
 		if act && !d.IsOpen() {
@@ -1494,6 +1530,9 @@ func (d *Dropdown) key(k input.KeyPress, u *gunim.UI) bool {
 		default:
 			return false
 		}
+	}
+	if d.typedKey(k, u) {
+		return true
 	}
 	switch k.Key {
 	case input.KeyEscape:
@@ -1532,10 +1571,15 @@ func (d *Dropdown) chosen() *MenuItem {
 	return nil
 }
 
-// sync gives the menu the drop-down's items as they are now, with their width as the drop-down measured it.
+// sync gives the menu the drop-down's items as they are now, or those the text typed finds, with their width as the
+// drop-down measured it.
 func (d *Dropdown) sync(m *Menu) {
-	m.setList(d.list)
 	m.MinWidth = d.size.W
+	if d.find.list != nil {
+		m.setList(d.find.list)
+		return
+	}
+	m.setList(d.list)
 	// The drop-down's width seeds a menu yet to measure the list. One that has measured it keeps its own, which takes
 	// in what the drop-down's leaves out, as the captions.
 	if m.widthOf.list != d.list && d.widthOf.list == d.list && d.widthOf.face != nil {
@@ -1546,8 +1590,13 @@ func (d *Dropdown) sync(m *Menu) {
 func (d *Dropdown) open(u *gunim.UI) {
 	// The list opening ends a press by Space, so the gesture opens it once.
 	d.keys.Drop()
+	d.find = finding{}
 	m := d.listMenu()
 	m.OnPick = func(i int, u *gunim.UI) gunim.Intent {
+		if i = d.find.item(i); i < 0 {
+			// A screen reader pressed the line that says nothing is found.
+			return nil
+		}
 		d.close(u)
 		if !slices.Equal(d.selected, []int{i}) {
 			d.selected = []int{i}
@@ -1558,9 +1607,10 @@ func (d *Dropdown) open(u *gunim.UI) {
 		return nil
 	}
 	m.OnPickSub = func(path []int, u *gunim.UI) gunim.Intent {
+		path = append([]int{d.find.item(path[0])}, path[1:]...)
 		d.close(u)
 		if !slices.Equal(d.selected, path) {
-			d.selected = slices.Clone(path)
+			d.selected = path
 			if d.OnChangeSub != nil {
 				send(u, d, d.OnChangeSub(path, u))
 			}
@@ -1586,6 +1636,7 @@ func (d *Dropdown) shut(th *theme.Live) {
 		d.popup.Close()
 		d.popup = nil
 	}
+	d.find = finding{}
 	d.turn.Animate(0, Quick.Get(th))
 }
 
@@ -1611,6 +1662,7 @@ func (d *Dropdown) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 		d.shut(th)
 	}
 	if d.menu != nil && d.IsOpen() {
+		d.findAgain(th)
 		d.sync(d.menu)
 	}
 	return d.size
@@ -1671,7 +1723,9 @@ func (d *Dropdown) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	p.RRectStroke(r, radius, paint.Solid(fill), paint.Stroke{Width: 1, Color: border})
 
 	pad := FieldPadding.Get(th)
-	if it := d.chosen(); it != nil {
+	if it := d.chosen(); d.find.typed != "" {
+		d.paintTyped(p, th, box)
+	} else if it != nil {
 		x := pad
 		// The room for an icon is the list's: an item of a submenu shows its icon where the list has icons.
 		switch {
