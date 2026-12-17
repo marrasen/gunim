@@ -19,10 +19,9 @@ type treeEdit struct {
 	was   string
 	field *TextField
 	shown *anim.Float
-	// row is the node the field was last over, and top where the field stood with the rows. A row that moves in the
-	// order is built anew at its new place: slip is how far the field has still to glide to it, and moved says the
-	// order changed since the last layout.
-	row   *row
+	// top is where the field last stood with the rows. A row that moves in the order stands at its new place at once,
+	// growing in: slip is how far the field has still to glide there, and moved says the rows changed since the last
+	// layout.
 	top   float32
 	slip  *anim.Float
 	moved bool
@@ -48,6 +47,10 @@ func (t *Tree) Rename(key Key, u *gunim.UI) bool {
 			return true
 		}
 		t.edit.finish(true, u)
+		if t.edit != nil {
+			// Its callback started a rename, which stands.
+			return t.edit.key == key
+		}
 		// Its callback may have changed the rows.
 		if i = seek(t.keys, key, t.at); i < 0 {
 			return false
@@ -94,13 +97,12 @@ func (t *Tree) settleRename(u *gunim.UI) {
 	}
 }
 
-// endRename takes the field away, the keyboard going back to the tree where the field had it.
-func (t *Tree) endRename(u *gunim.UI) {
-	e := t.edit
-	if e == nil {
-		return
+// end takes the field away, the keyboard going back to the tree where the field had it.
+func (e *treeEdit) end(u *gunim.UI) {
+	if e.t.edit == e {
+		e.t.edit = nil
 	}
-	t.edit, e.done = nil, true
+	e.done = true
 	if u == nil {
 		// The next layout has the field leave.
 		return
@@ -149,7 +151,7 @@ func (e *treeEdit) finish(keep bool, u *gunim.UI) {
 	}
 	t, name := e.t, e.name()
 	keep = keep && name != "" && e.problem() == ""
-	t.endRename(u)
+	e.end(u)
 	switch {
 	case keep && t.OnRename != nil:
 		send(u, t, t.OnRename(e.key, name, u))
@@ -171,8 +173,8 @@ func (e *treeEdit) keys(k input.KeyPress, u *gunim.UI) bool {
 		// The name is kept, and Tab moves on from the tree.
 		e.finish(true, u)
 		return false
-	case k.Key == input.KeyF2, k.Key == input.KeyUp, k.Key == input.KeyDown, k.Key == input.KeyPageUp, k.Key == input.KeyPageDown:
-		// One line has no use for them, and the tree's cursor stays on the row.
+	case k.Key == input.KeyF10 && k.Mods == input.ModShift, k.Key == input.KeyF2, k.Key == input.KeyUp, k.Key == input.KeyDown, k.Key == input.KeyPageUp, k.Key == input.KeyPageDown:
+		// One line has no use for them: the tree's cursor stays on the row, and its menu stays shut.
 		return true
 	}
 	return false
@@ -239,14 +241,13 @@ func (e *treeEdit) lay(kid gunim.Child, own geom.Size, f gunim.Frame) {
 		}
 	}
 	top, laid := e.top, e.at != (geom.Rect{})
-	if y, _, ok := e.t.list.drawnNear(e.key, e.t.at); ok && !(e.done && laid) {
-		r := e.t.list.live[e.key]
-		if laid && (r != e.row || e.moved) {
+	if y, _, ok := e.t.list.drawnNear(e.key, e.t.at); ok && (!e.done || !laid) {
+		if laid && e.moved && e.t.list.moving(e.key) {
 			// From where it stood to the row's new place.
 			e.slip.Jump(e.top - y)
 			e.slip.Animate(0, Quick.Get(th))
 		}
-		e.row, e.moved = r, false
+		e.moved = false
 		top = y + e.slip.Value()
 	}
 	e.top = top

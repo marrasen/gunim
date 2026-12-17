@@ -171,6 +171,19 @@ func (l *VirtualList) letGo(sp *spacer) {
 	sp.h.Animate(0, Quick.Get(l.th))
 }
 
+// moving reports whether key's row has just taken a new place in the order, alone or as the rows cross-fade to it.
+func (l *VirtualList) moving(key Key) bool {
+	if l.swap.Active() {
+		return true
+	}
+	for _, sp := range l.spacers {
+		if sp.key == key {
+			return true
+		}
+	}
+	return false
+}
+
 // anchor returns the first row at or below the top of the view, and
 // where it sits in the content, when the list is scrolled from its top.
 func (l *VirtualList) anchor() (Key, float32, bool) {

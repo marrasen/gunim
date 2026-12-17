@@ -110,7 +110,7 @@ type Tree struct {
 	// data drags nothing, and the press stays a click. OnDragEnd hears how the drag ended.
 	DragRow   func(key Key, at geom.Point) (data any, ghost gunim.Node, grab geom.Point)
 	OnDragEnd func(e input.DragEnd, u *gunim.UI) gunim.Intent
-	// OnMenu runs on the UI goroutine as a menu is asked for, at at in the tree's space: on the row key, which the
+	// OnMenu runs on the UI goroutine as a menu is asked for, at a place in the tree's space: on the row key, which the
 	// cursor moves to, or with the key "" in the room under the rows. Open the menu with the [ContextMenu] round the
 	// tree, by its Open.
 	OnMenu func(key Key, at geom.Point, u *gunim.UI) gunim.Intent
@@ -241,11 +241,15 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	clear(t.asked)
 	t.list.SetKeys(keys, u)
 	if t.edit != nil {
-		t.edit.moved = true
+		t.edit.moved = t.edit.moved || hi > lo || khi > lo
 		if seek(t.keys, t.edit.key, t.at) < 0 {
 			// The row being renamed has gone.
-			t.endRename(u)
+			t.edit.end(u)
 		}
+	}
+	if t.carry.armed && !t.carry.on && seek(t.keys, t.carry.key, t.at) < 0 {
+		// The row pressed has gone, and with it the release.
+		t.carry = treeCarry{}
 	}
 	if t.mark.key != "" && seek(t.keys, t.mark.key, t.at) < 0 {
 		t.mark.hide(u.Theme())
@@ -775,7 +779,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		t.tip.Handle(e, u, r, "")
 		if e.Button == input.ButtonSecondary && t.OnMenu != nil {
 			t.settleRename(u)
-			if i, ok := r.place(); ok {
+			if i, ok := r.place(); ok && t.edit == nil {
 				t.move(i, u)
 				t.menu(r.key, t.fromRow(r, e.Pos, u), u)
 			}
@@ -806,7 +810,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		if r.click.Release(e, over(e.Pos, r.box)) {
 			// A finger leaves the keyboard where it is, so the rename ends here. Its callback may change the rows.
 			t.settleRename(u)
-			if i, held := r.place(); held {
+			if i, held := r.place(); held && t.edit == nil {
 				t.move(i, u)
 				t.activate(r.key, u)
 			}

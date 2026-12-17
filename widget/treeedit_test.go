@@ -399,15 +399,15 @@ func TestATreesRowWithNothingToDragIsClicked(t *testing.T) {
 }
 
 // longTreeStage is the tree stage with forty rows, more than fit, each renamed in place and dragged.
-func longTreeStage(t *testing.T) (*gunim.Window, *Tree, func(int), func(...Key)) {
+func longTreeStage(t *testing.T) (w *gunim.Window, tr *Tree, run func(int), set func(...Key)) {
 	t.Helper()
-	w, tr, run := treeNameStage(t)
+	w, tr, run = treeNameStage(t)
 	keys := make([]Key, 40)
 	for i := range keys {
 		keys[i] = Key(fmt.Sprintf("row %02d", i))
 	}
-	set := func(keys ...Key) {
-		tr.SetKeys(keys, nil)
+	set = func(keys ...Key) {
+		tr.SetKeys(keys, tr.list.u)
 		run(1)
 	}
 	set(keys...)
@@ -418,7 +418,7 @@ func longTreeStage(t *testing.T) (*gunim.Window, *Tree, func(int), func(...Key))
 }
 
 // drawnInk returns the alpha the last frame drew the first shape of c's colour at, its place, and false for none.
-func drawnInk(w *gunim.Window, c color.NRGBA, fits func(geom.Size) bool) (float32, geom.Rect, bool) {
+func drawnInk(w *gunim.Window, c color.NRGBA, fits func(geom.Size) bool) (alpha float32, at geom.Rect, ok bool) {
 	for _, op := range w.Offscreen().Ops() {
 		r, ok := op.(*paint.RRectOp)
 		if !ok || r.Fill.Gradient != nil || !fits(r.Rect.Size()) {
@@ -469,6 +469,8 @@ func TestTheTreesCursorStaysWhileANameIsTyped(t *testing.T) {
 	w.Input(input.KeyPress{Key: input.KeyDown})
 	w.Input(input.KeyPress{Key: input.KeyF2})
 	run(2)
+	tr.OnMenu = func(k Key, at geom.Point, _ *gunim.UI) gunim.Intent { return treeMenu{k, at} }
+	w.Input(input.KeyPress{Key: input.KeyF10, Mods: input.ModShift})
 	for _, k := range []input.Key{input.KeyUp, input.KeyDown, input.KeyPageUp, input.KeyPageDown, input.KeyHome, input.KeyEnd,
 		input.KeyLeft, input.KeyRight} {
 		// Twice, as the second finds the caret at its end.
@@ -500,6 +502,28 @@ func TestATreesFieldGlidesWithARowThatMoves(t *testing.T) {
 		run(1)
 	}
 	if top, _, _ := tr.list.drawn("row 00"); last < tr.rowH*2.5 || last-top > 0.5 || top-last > 0.5 {
+		t.Fatalf("the field came to rest at %v, its row at %v", last, top)
+	}
+}
+
+// The rows sorted another way cross-fade, and the field glides to its row's new place.
+func TestATreesFieldGlidesAsTheRowsAreSorted(t *testing.T) {
+	w, tr, run, set := longTreeStage(t)
+	set("row 00", "row 01", "row 02", "row 03", "row 04", "row 05")
+	run(60)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(30)
+	last := tr.edit.at.Min.Y
+	set("row 05", "row 04", "row 03", "row 02", "row 01", "row 00")
+	for f := range 60 {
+		y := tr.edit.at.Min.Y
+		if d := y - last; d < -0.5 || d > tr.rowH*1.5 {
+			t.Fatalf("frame %d: the field jumped from %v to %v", f, last, y)
+		}
+		last = y
+		run(1)
+	}
+	if top, _, _ := tr.list.drawn("row 00"); top != tr.rowH*5 || last-top > 0.5 || top-last > 0.5 {
 		t.Fatalf("the field came to rest at %v, its row at %v", last, top)
 	}
 }
@@ -688,7 +712,6 @@ func TestAStalePressDragsNoTreeRow(t *testing.T) {
 	}
 	w.Input(input.PointerDown{Pos: geom.Pt(100, tr.rowH/2), Clicks: 1, Time: time.Now()})
 	set("row 01")
-	run(60)
 	set("row 00", "row 01")
 	run(60)
 	treeRowOf(tr, "row 00").Handle(input.PointerMove{Pos: geom.Pt(200, 5)}, tr.list.u)
@@ -718,5 +741,72 @@ func TestBackGivesATreesRenameUp(t *testing.T) {
 	run(1)
 	if tr.Renaming() != "" || w.Offscreen().AppLeft() != 0 || !w.Offscreen().BackLeaves() {
 		t.Fatalf("after Back, renaming %q, the program left %d times", tr.Renaming(), w.Offscreen().AppLeft())
+	}
+}
+
+// Scrolled out of view and back, the field stays with its row, however often the rows are set again.
+func TestATreesFieldStaysWithItsRowAsItScrollsAwayAndBack(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(30)
+	seen := false
+	for _, dy := range []float32{-600, 600} {
+		w.Input(input.Scroll{Pos: geom.Pt(100, 100), Delta: geom.Pt(0, dy)})
+		for f := range 60 {
+			tr.SetKeys(append([]Key(nil), tr.keys...), tr.list.u)
+			run(1)
+			if tr.list.live["row 00"] == nil {
+				seen = true
+				continue
+			}
+			if top, _, _ := tr.list.drawn("row 00"); tr.edit.at.Min.Y != top {
+				t.Fatalf("scrolled %v, frame %d: the field is at %v, its row at %v", dy, f, tr.edit.at.Min.Y, top)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("the row never left the view")
+	}
+}
+
+// A rename whose callback starts the next leaves one field, the next one's, whatever ended it.
+func TestARenameThatStartsAnotherLeavesOneField(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	next := map[Key]Key{"row 00": "row 01", "row 01": "row 02"}
+	tr.OnRename = func(k Key, _ string, u *gunim.UI) gunim.Intent {
+		if n := next[k]; n != "" {
+			tr.Rename(n, u)
+		}
+		return nil
+	}
+	fields := func() int {
+		n := 0
+		for _, name := range []string{"Rename row 00", "Rename row 01", "Rename row 02", "Rename row 03"} {
+			if hasAccessName(w.Access().Root, name) {
+				n++
+			}
+		}
+		return n
+	}
+	w.Access()
+	tr.Rename("row 00", tr.list.u)
+	run(5)
+	if tr.Rename("row 03", tr.list.u) {
+		t.Fatal("row 03 is said to be renamed")
+	}
+	run(60)
+	if tr.Renaming() != "row 01" || fields() != 1 {
+		t.Fatalf("renaming %q with %d fields", tr.Renaming(), fields())
+	}
+	// A tap elsewhere ends it, and the one it starts stands.
+	click(w, 60, tr.rowH*4.5)
+	run(60)
+	if tr.Renaming() != "row 02" || fields() != 1 {
+		t.Fatalf("after a click, renaming %q with %d fields", tr.Renaming(), fields())
+	}
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	run(60)
+	if tr.Renaming() != "" || fields() != 0 {
+		t.Fatalf("after Enter, renaming %q with %d fields", tr.Renaming(), fields())
 	}
 }
