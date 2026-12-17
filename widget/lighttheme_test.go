@@ -90,10 +90,10 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs and over a form part's heading, which follow FieldBorder unless a theme sets them.
 	"tab.rule": true, "form.rule": true,
-	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
-	// which follow RowHover and Accent.
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover, branch icon and
+	// drop line, which follow RowHover and Accent.
 	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
-	"tree.branch": true,
+	"tree.branch": true, "tree.mark.ink": true,
 	// The header's close button, the danger mark's tile, and a sheet's and a drawer's colours, which follow
 	// Placeholder, DialogDangerInk, DialogFill, DialogBorder, PanelFill, MenuBorder and the tab count's unless a
 	// theme sets them.

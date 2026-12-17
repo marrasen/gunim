@@ -166,7 +166,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
 		hovers: []theme.Token[color.NRGBA]{RowHover, RowPress, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, RowMarkInk, GridMark, ColorPickerKnobHalo, ButtonActiveEdge,
+			GridRule, BandEdge, TileCursor, RowCursor, RowMarkInk, TreeMarkInk, GridMark, ColorPickerKnobHalo, ButtonActiveEdge,
 			// A tint of the highlight is too faint to show a chosen row or an active toolbar button on its own.
 			RowSelectEdge, ToolbarActiveEdge},
 		inverse: []contrastPair{{PaletteChipFill, PaletteChipInk}},

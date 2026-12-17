@@ -162,6 +162,8 @@ type TextField struct {
 	prefixRun shapedText
 	// keysAsked says a number field built on the field has asked Keys about the key it handles now.
 	keysAsked bool
+	// onLost, when set, hears the keyboard leave the field, for a widget that holds it over something.
+	onLost func(u *gunim.UI)
 
 	// aside runs from 0 to 1 as the placeholder slides clear of the caret: while the field has the keyboard and the
 	// caret shows.
@@ -358,6 +360,9 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 		t.closeMenu()
 		t.wording = false
 		t.closeHandles()
+		if t.onLost != nil {
+			t.onLost(u)
+		}
 	case input.PointerDown:
 		if e.Button == input.ButtonSecondary {
 			t.contextPress(t, t.indexAt(e.Pos, u), e.Pos, e.Touch, u)
