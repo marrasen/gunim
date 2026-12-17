@@ -235,7 +235,7 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 		if !within(r.Version) {
 			return nil, nil
 		}
-		return []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}}, nil
+		return limitNotes([]ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}}, a.NotesLimit), nil
 	}
 	all, err := keptNotes(ctx, cl)
 	if err != nil {
@@ -243,7 +243,27 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 	}
 	all = slices.DeleteFunc(all, func(c ReleaseNotes) bool { return !within(c.Version) })
 	slices.SortFunc(all, func(x, y ReleaseNotes) int { return compare(y.Version, x.Version) })
-	return all, nil
+	return limitNotes(all, a.NotesLimit), nil
+}
+
+// limitNotes are the newest of notes, newest first, that hold at most
+// limit bytes together, and all of them when it is 0. The newest is cut
+// to the limit when it alone is longer.
+func limitNotes(notes []ReleaseNotes, limit int) []ReleaseNotes {
+	if limit <= 0 {
+		return notes
+	}
+	for i, n := range notes {
+		if len(n.Notes) > limit {
+			if i > 0 {
+				return notes[:i]
+			}
+			n.Notes = strings.ToValidUTF8(n.Notes[:limit], "")
+			return []ReleaseNotes{n}
+		}
+		limit -= len(n.Notes)
+	}
+	return notes
 }
 
 // notesFor is how long the releases' notes are kept once read, so a
@@ -758,6 +778,28 @@ func Restart(a App, args ...string) error {
 	return launch(filepath.Join(dir, a.exe()), args)
 }
 
+// launch starts the program at exe with args, on its own, with env added
+// to this program's environment.
+func launch(exe string, args []string, env ...string) error {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return err
+	}
+	return p.Release()
+}
+
+// launchCopy is [launch], and returns what ends the copy it started.
+func launchCopy(exe string, args []string, env ...string) (end func(), err error) {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		_ = p.Kill()
+		_, _ = p.Wait()
+	}, nil
+}
+
 // How soon after it starts an installed program first looks for a newer
 // release, unless App.UpdateFirst says, and how often after that: often
 // enough that a program left open all day finds a release the same day.
@@ -770,7 +812,10 @@ var (
 // install's update mode says at each look: it puts one in place for the
 // next start, or tells the program of it, once a release.
 func keepUpToDate(ctx context.Context, a App) {
-	told := ""
+	// told is the release the program heard of last, and placed the one
+	// put in place last: one it was told of still goes in by itself once
+	// the user chooses that.
+	told, placed := "", ""
 	wait := updateFirst
 	if a.UpdateFirst > 0 {
 		wait = a.UpdateFirst
@@ -787,7 +832,7 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		r, newer, err := Check(ctx, a)
-		if err != nil || !newer || r.Version == told {
+		if err != nil || !newer || r.Version == placed {
 			continue
 		}
 		if !newerThanInstalled(r, in.Version) || r.Version == skipped(a) {
@@ -796,6 +841,16 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		if in.Updates == UpdatesNotify {
+			if r.Version == told {
+				continue
+			}
+			if a.UpdateAge > 0 {
+				// Its wait counts from now, should the user choose that it
+				// goes in by itself.
+				if _, _, err := ageLeft(ctx, a, in.Exe, r, time.Now()); err != nil {
+					a.logf("install: keeping when this computer first saw %s: %v", r.Version, err)
+				}
+			}
 			told = r.Version
 			a.Available(r)
 			continue
@@ -816,7 +871,7 @@ func keepUpToDate(ctx context.Context, a App) {
 		if err := stagePinned(ctx, a, r, nil, pinned); err != nil {
 			continue
 		}
-		told = r.Version
+		placed = r.Version
 		if a.Updated != nil {
 			a.Updated(r)
 		}

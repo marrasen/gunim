@@ -26,6 +26,20 @@ type Link struct{ URL string }
 
 func init() { gunim.RegisterType[Link]("markdown.link") }
 
+// Links is how a document's links show.
+type Links uint8
+
+const (
+	// LinksOpen shows a link as its words, which a click opens.
+	LinksOpen Links = iota
+	// LinksShown shows the address after the words, where it is not the
+	// words, so the reader sees where a link goes before a click.
+	LinksShown
+	// LinksPlain shows the address as LinksShown does, and makes neither a
+	// link: for a document from someone the reader need not trust.
+	LinksPlain
+)
+
 // View shows a Markdown document wrapped to its width. The reader selects its text with the mouse, across
 // paragraphs, and copies it with Ctrl+C; a double click selects a word and a triple click a paragraph.
 type View struct {
@@ -33,6 +47,8 @@ type View struct {
 	Breaks bool
 	// Ink colours the text, and the theme's [widget.Ink] when unset.
 	Ink theme.Token[color.NRGBA]
+	// Links is how the links show.
+	Links Links
 	// OnLink turns a click on a link into an intent. Unset, the view sends [Link].
 	OnLink func(url string) gunim.Intent
 	// Group, when set, lets a selection run on from this view into the group's others, and Key names this view
@@ -45,6 +61,7 @@ type View struct {
 	parsed struct {
 		src    string
 		breaks bool
+		links  Links
 	}
 	blocks []block
 
@@ -56,6 +73,7 @@ type View struct {
 		parsed             struct {
 			src    string
 			breaks bool
+			links  Links
 		}
 	}
 	// laidFrom tells when the fonts change what they were laid out as.
@@ -163,11 +181,11 @@ func (v *View) SelectedText() string {
 
 // parse parses the source, unless it already is.
 func (v *View) parse() {
-	if v.parsed.src == v.src && v.parsed.breaks == v.Breaks && v.blocks != nil {
+	if v.parsed.src == v.src && v.parsed.breaks == v.Breaks && v.parsed.links == v.Links && v.blocks != nil {
 		return
 	}
-	v.parsed.src, v.parsed.breaks = v.src, v.Breaks
-	v.blocks = parse(v.src, v.Breaks)
+	v.parsed.src, v.parsed.breaks, v.parsed.links = v.src, v.Breaks, v.Links
+	v.blocks = parseLinks(v.src, v.Breaks, v.Links)
 }
 
 // lay lays the document out w wide, unless it already is.

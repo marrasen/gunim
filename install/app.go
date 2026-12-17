@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -144,6 +145,13 @@ type App struct {
 	// UpdateFirst, when set, is how soon after it starts the program
 	// first looks for a newer release, in place of a minute.
 	UpdateFirst time.Duration
+	// NotesLimit, when set, is how many bytes of notes [WhatsNew] and the
+	// windows give at most, from the newest release down. The releases
+	// past it are left out, and the newest is cut when it alone is longer.
+	NotesLimit int
+	// NotesLinks is how a link in the releases' notes shows. One opens
+	// only an https address, whatever the notes say.
+	NotesLinks markdown.Links
 	// Available, when set, hears of a newer release, with the updates
 	// set to UpdatesNotify, on a goroutine of its own: for the program to
 	// ask the user, and on a yes put it in place with [Stage] and offer
@@ -385,6 +393,8 @@ type Words struct {
 	Done string
 	// Removed is said once the program is uninstalled.
 	Removed string
+	// Update are what the windows of an update say.
+	Update UpdateWords
 }
 
 // Installation is an installed copy of the program, as the installer

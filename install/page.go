@@ -18,6 +18,8 @@ type page struct {
 	anim.Group
 	// name is which page this is, as the scene says.
 	name string
+	// key is what the page was built from, as scene.key says.
+	key string
 	// items are stacked from the top, gaps the space over each, and foot
 	// is pinned to the bottom, or nil.
 	items []gunim.Node

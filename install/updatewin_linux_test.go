@@ -41,7 +41,7 @@ func TestWhatsNew(t *testing.T) {
 	if !slices.Equal(got, []string{"v1.3.0:thirteen", "v1.2.0:twelve"}) {
 		t.Fatalf("what's new is %q", got)
 	}
-	if doc := joinNotes(notes); !strings.HasPrefix(doc, "## 1.3.0\n\nthirteen\n\n## 1.2.0") {
+	if doc := joinNotes(notes, a.said); !strings.HasPrefix(doc, "## 1.3.0\n\nthirteen\n\n## 1.2.0") {
 		t.Fatalf("the notes read %q", doc)
 	}
 }
@@ -135,9 +135,9 @@ func TestUpdateWindowUpdatesAndRestarts(t *testing.T) {
 	var quits atomic.Int32
 	w, r := offscreenUpdate(t, a, Update{Release: rel, Quit: func() error { quits.Add(1); return nil }}, pageUpdate)
 	var started []string
-	r.launch = func(exe string, _ []string, env ...string) error {
+	r.launch = func(exe string, _ []string, env ...string) (func(), error) {
 		started = append(started, exe+" "+strings.Join(env, " "))
-		return nil
+		return nil, nil
 	}
 	r.pid = 4242
 	r.readNotes("v1.0.0", "v2.0.0")
@@ -180,7 +180,7 @@ func TestUpdateWindowSaysAnotherCopyRuns(t *testing.T) {
 	var asked []string
 	r.others = func(exe string) int { asked = append(asked, exe); return 1 }
 	var started int
-	r.launch = func(string, []string, ...string) error { started++; return nil }
+	r.launch = func(string, []string, ...string) (func(), error) { started++; return nil, nil }
 	updateFrames(w, r, 5)
 
 	r.handle(updateNow{})
@@ -211,9 +211,9 @@ func TestUpdateWindowReadyAndNoRestart(t *testing.T) {
 	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return t.TempDir(), nil },
 		Updates: GitHub{Repo: "marrasen/studio", API: "http://127.0.0.1:1"}, UpdateKey: testKey}
 	w, r := offscreenUpdate(t, a, Update{Release: Release{Version: "v2.0.0"}, Ready: true}, pageUpdate)
-	r.launch = func(string, []string, ...string) error {
+	r.launch = func(string, []string, ...string) (func(), error) {
 		t.Error("started a copy with no way to end this one")
-		return nil
+		return nil, nil
 	}
 	r.readNotes("v1.0.0", "v2.0.0")
 	until(t, func() bool { updateFrames(w, r, 1); return !r.sc.NotesLoading })

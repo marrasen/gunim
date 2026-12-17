@@ -182,9 +182,17 @@ func TestUpdateShots(t *testing.T) {
 			r.sc.Notes = joinNotes([]ReleaseNotes{
 				{Version: "v0.7.0", Notes: "### Changed\n\n**The installer waits for kakel to close.** Updating or uninstalling while kakel runs goes on by itself once it has closed.\n\n**Signed updates.** Each release now carries `SHA256SUMS.sig`, a signature of its checksums.\n\n**Back and Forward cross servers in the file manager.** Going from this computer's files to a server's no longer empties a window's history."},
 				{Version: "v0.6.0", Notes: "### Changed\n\n**An installer of its own.** A kakel started from the zip opens the installer.\n\n- one\n- two\n- three"},
-			})
+			}, a.said)
 		})
 		shot("2-notes", 600*time.Millisecond)
+		set(func() { r.sc.Held = "An SD card is being written. Wait until it is done." })
+		shot("2-held", 900*time.Millisecond)
+		set(func() {
+			r.sc.Held, r.sc.Others = "", 1
+			r.sc.Words.Note = "kakel restarts, and your terminals stay open."
+		})
+		shot("2-others", 900*time.Millisecond)
+		set(func() { r.sc.Others = 0 })
 		set(func() { r.sc.Page, r.sc.Step, r.sc.Progress = pageWorking, "Downloading 4.1 MB of 11.8 MB", 0.31 })
 		shot("3-downloading", 900*time.Millisecond)
 		set(func() { r.sc.Page = pageRestarting })

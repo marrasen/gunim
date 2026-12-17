@@ -30,10 +30,13 @@ func watchProcess(int) (alive func() bool, stop func()) {
 	return func() bool { return false }, func() {}
 }
 
-func launch(exe string, args []string, env ...string) error {
+func launchProcess(exe string, args []string, env ...string) (*os.Process, error) {
 	cmd := exec.Command(exe, args...) //nolint:noctx
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return cmd.Process, nil
 }

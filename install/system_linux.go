@@ -852,9 +852,9 @@ func toolOutput(name string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-// launch starts the program at exe with args, on its own, with env
+// launchProcess starts the program at exe with args, on its own, with env
 // added to this program's environment.
-func launch(exe string, args []string, env ...string) error {
+func launchProcess(exe string, args []string, env ...string) (*os.Process, error) {
 	// No context: the program started here outlives this one, which is
 	// the whole point of starting it this way.
 	cmd := exec.Command(exe, args...) //nolint:noctx
@@ -863,7 +863,7 @@ func launch(exe string, args []string, env ...string) error {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	return cmd.Process.Release()
+	return cmd.Process, nil
 }
