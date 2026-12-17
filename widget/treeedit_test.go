@@ -810,3 +810,82 @@ func TestARenameThatStartsAnotherLeavesOneField(t *testing.T) {
 		t.Fatalf("after Enter, renaming %q with %d fields", tr.Renaming(), fields())
 	}
 }
+
+// A row indented or outdented in its place glides in or out to its depth, its guide fading with it, and the field over
+// it goes along. One that arrives stands at its depth at once.
+func TestATreesRowGlidesToItsDepth(t *testing.T) {
+	w, tr, run, set := longTreeStage(t)
+	depth := 1
+	item := tr.Item
+	tr.Item = func(k Key) TreeItem {
+		it := item(k)
+		if k == "row 02" {
+			it.Depth = depth
+		}
+		return it
+	}
+	// The rows but row 02 change nothing, and it is new to the tree
+	set("row 00", "row 01")
+	run(60)
+	set("row 00", "row 01", "row 02")
+	row := tr.list.live["row 02"].child.(*treeRow)
+	if row.depth.Value() != 1 {
+		t.Fatalf("a row that arrives starts at depth %v", row.depth.Value())
+	}
+	run(60)
+	tr.SetCursor("row 02", tr.list.u)
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(30)
+	guide := func() float32 {
+		a, _, _ := drawnInk(w, TreeGuide.Get(tr.list.u.Theme()), func(s geom.Size) bool { return s.W == 1 })
+		return a
+	}
+	indent := TreeIndent.Get(tr.list.u.Theme())
+	for _, to := range []int{0, 1} {
+		was, fieldWas := row.depth.Value(), tr.edit.at.Min.X
+		depth = to
+		set("row 00", "row 01", "row 02")
+		seen := false
+		for f := range 60 {
+			at, x := row.depth.Value(), tr.edit.at.Min.X
+			if d := at - was; d > 0.5 || d < -0.5 {
+				t.Fatalf("to depth %d, frame %d: the row jumped from %v to %v", to, f, was, at)
+			}
+			if d := (x - fieldWas) - (at-was)*indent; d > 0.5 || d < -0.5 {
+				t.Fatalf("to depth %d, frame %d: the row went %v and the field %v", to, f, (at-was)*indent, x-fieldWas)
+			}
+			if at > 0.2 && at < 0.8 {
+				if g := guide(); g <= 0 || g >= 0.95 {
+					t.Fatalf("at depth %v its guide is drawn at %v", at, g)
+				}
+				seen = true
+			}
+			was, fieldWas = at, x
+			run(1)
+		}
+		if !seen || was != float32(to) {
+			t.Fatalf("to depth %d, the row came to rest at %v, seen on its way %v", to, was, seen)
+		}
+	}
+}
+
+// Where a menu of the cursor's row opens from the keyboard follows the row as the tree is scrolled, inside the tree.
+func TestATreesMenuSpotIsUnderTheRowAsScrolled(t *testing.T) {
+	w, tr, run, _ := longTreeStage(t)
+	u := tr.list.u
+	if at := tr.MenuSpot(u); at.Y != tr.rowH {
+		t.Fatalf("under the first row is %v", at)
+	}
+	tr.SetCursor("row 30", u)
+	run(90)
+	top, h, _ := tr.list.drawn("row 30")
+	if at := tr.MenuSpot(u); at.Y < top || at.Y > top+h+0.5 || at.Y > 200 || at.Y < 100 {
+		t.Fatalf("scrolled, under the row drawn at %v is %v", top, at)
+	}
+	w.Input(input.PointerMove{Pos: geom.Pt(60, 60)})
+	w.Input(input.Scroll{Pos: geom.Pt(60, 60), Delta: geom.Pt(0, -2000)})
+	run(90)
+	if at := tr.MenuSpot(u); at.Y != 0 && at.Y != 200 {
+		t.Fatalf("scrolled away, the spot is %v, out of the tree or inside it", at)
+	}
+}
