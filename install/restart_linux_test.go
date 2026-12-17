@@ -26,6 +26,11 @@ import (
 // file it logs in>".
 const restartEnv = "GUNIM_INSTALL_RESTART_TEST"
 
+// restartWindows, set, lets TestAWholeRestart open its windows on the
+// display there is. Without it the test opens none, so it never shows
+// windows on the desktop of who runs it.
+const restartWindows = "GUNIM_INSTALL_WINDOWS"
+
 func TestMain(m *testing.M) {
 	if v := os.Getenv(restartEnv); v != "" {
 		how, log, _ := strings.Cut(v, " ")
@@ -36,8 +41,8 @@ func TestMain(m *testing.M) {
 }
 
 // restartProgram is the program of TestAWholeRestart: its first copy
-// takes an update that is in place already, through the window where there
-// is a display, and the copy the restart starts says what it finds.
+// takes an update that is in place already, through the window where
+// restartWindows is set, and the copy the restart starts says what it finds.
 func restartProgram(how, log string) {
 	closeWait, watchEvery, updatedFor = 300*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond
 	say := func(format string, args ...any) {
@@ -81,9 +86,9 @@ func restartProgram(how, log string) {
 		}
 		quit := make(chan struct{})
 		asked := func() error { say("asked"); close(quit); return nil }
-		if os.Getenv("DISPLAY") != "" {
+		if os.Getenv(restartWindows) != "" {
 			go func() {
-				_ = gunim.Main(context.Background(), func(app *gunim.App) error {
+				err := gunim.Main(context.Background(), func(app *gunim.App) error {
 					w, err := OpenUpdate(context.Background(), app, a, Update{Release: Release{Version: "v2.0.0"}, Ready: true, Quit: asked})
 					if err != nil {
 						return err
@@ -91,6 +96,7 @@ func restartProgram(how, log string) {
 					w.r.events <- func() { w.r.handle(updateNow{}) }
 					select {}
 				})
+				say("no window: %v", err)
 			}()
 		} else {
 			c, err := launchWatched(self, nil, Env+"="+restartPrefix+strconv.Itoa(os.Getpid()))
@@ -149,6 +155,9 @@ func TestAWholeRestart(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), exe)
 			cmd.Env = append(os.Environ(), restartEnv+"="+how+" "+log)
+			if os.Getenv(restartWindows) == "" {
+				cmd.Env = append(cmd.Env, "DISPLAY=", "WAYLAND_DISPLAY=")
+			}
 			cmd.Stderr = os.Stderr
 			if err = cmd.Start(); err != nil {
 				t.Fatal(err)
@@ -161,12 +170,12 @@ func TestAWholeRestart(t *testing.T) {
 				}
 			})
 			said := ""
-			for end := time.Now().Add(30 * time.Second); !strings.Contains(said, "new runs") && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			for end := time.Now().Add(30 * time.Second); !strings.Contains(said, "new runs") && !strings.Contains(said, "no window") && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 				raw, _ := os.ReadFile(log)
 				said = string(raw)
 			}
 			if strings.Contains(said, "still runs") || !strings.HasSuffix(said, "new runs\n") || strings.Contains(said, "old ended") != (how != "hangs") ||
-				strings.Contains(said, "window closed") != (how == "closed" && os.Getenv("DISPLAY") != "") {
+				strings.Contains(said, "window closed") != (how == "closed" && os.Getenv(restartWindows) != "") {
 				t.Fatalf("the copies said:\n%s", said)
 			}
 			if strings.Index(said, "old ended") > strings.Index(said, "new runs") {
@@ -538,5 +547,64 @@ func TestAFailureIsToldWithTheWindowClosed(t *testing.T) {
 	close(answer)
 	if err := <-told; !errors.Is(err, ErrNotEnded) {
 		t.Fatalf("told %v", err)
+	}
+}
+
+// Notes past the limit are left out, the oldest first.
+func TestNotesLimit(t *testing.T) {
+	notes := []ReleaseNotes{{Version: "v3", Notes: "1234"}, {Version: "v2", Notes: "5678"}, {Version: "v1", Notes: "9"}}
+	for limit, want := range map[int]int{0: 3, 3: 0, 4: 1, 8: 2, 9: 3} {
+		if got := limitNotes(notes, limit); len(got) != want {
+			t.Errorf("%d bytes give %d releases, want %d", limit, len(got), want)
+		}
+	}
+}
+
+// A release the program was told of goes in by itself once the user
+// chooses that, and its wait counts from when it was told.
+func TestAReleaseToldOfGoesInOnceTheUserChoosesThat(t *testing.T) {
+	was := updateEvery
+	updateEvery = 5 * time.Millisecond
+	t.Cleanup(func() { updateEvery = was })
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "studio")
+	if err := os.WriteFile(exe, []byte("one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&manifest{ID: "studio", Version: "v1.0.0", Exe: "studio", Updates: UpdatesNotify}).write(dir); err != nil {
+		t.Fatal(err)
+	}
+	srv := fakeGitHub(t, release{tag: "v2.0.0", files: map[string][]byte{asset("2.0.0"): []byte("two")}})
+	told, placed := make(chan Release, 100), make(chan Release, 100)
+	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return dir, nil },
+		Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: testKey,
+		UpdateFirst: time.Millisecond, UpdateAge: time.Millisecond,
+		Available: func(r Release) { told <- r }, Updated: func(r Release) { placed <- r }}
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); keepUpToDate(ctx, a) }()
+	defer func() { stop(); <-ended }()
+	<-told
+	if _, err := os.Stat(seenPath(exe)); err != nil {
+		t.Errorf("when the release was first seen is not kept: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(told) != 0 || len(placed) != 0 {
+		t.Fatalf("told of %d more times, and %d put in place", len(told), len(placed))
+	}
+	if err := SetUpdates(a, UpdatesInstall); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-placed:
+		if r.Version != "v2.0.0" {
+			t.Fatalf("put %s in place", r.Version)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the release it was told of never went in")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(placed) != 0 {
+		t.Error("it went in again")
 	}
 }

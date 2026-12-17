@@ -159,6 +159,10 @@ type App struct {
 	// SHA256SUMS an update key signs. Each release's signature is fetched
 	// for it. The notes themselves are not signed.
 	SignedNotes bool
+	// NotesLimit, when set, is how many bytes of notes [WhatsNew] and the
+	// windows give at most, from the newest release down. The releases
+	// past it are left out. It counts after SignedNotes.
+	NotesLimit int
 	// NotesLinks is how a link in the releases' notes shows. One opens
 	// only an https address, whatever the notes say.
 	NotesLinks markdown.Links

@@ -243,7 +243,22 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 	}
 	all = slices.DeleteFunc(all, func(c ReleaseNotes) bool { return !within(c.Version) })
 	slices.SortFunc(all, func(x, y ReleaseNotes) int { return compare(y.Version, x.Version) })
-	return signedNotes(ctx, a, all)
+	all, err = signedNotes(ctx, a, all)
+	return limitNotes(all, a.NotesLimit), err
+}
+
+// limitNotes are the newest of notes, newest first, that hold at most
+// limit bytes together, and all of them when it is 0.
+func limitNotes(notes []ReleaseNotes, limit int) []ReleaseNotes {
+	if limit <= 0 {
+		return notes
+	}
+	for i, n := range notes {
+		if limit -= len(n.Notes); limit < 0 {
+			return notes[:i]
+		}
+	}
+	return notes
 }
 
 // notesChecked is how many releases' signatures are fetched at once.
@@ -824,7 +839,10 @@ var (
 // install's update mode says at each look: it puts one in place for the
 // next start, or tells the program of it, once a release.
 func keepUpToDate(ctx context.Context, a App) {
-	told := ""
+	// told is the release the program heard of last, and placed the one
+	// put in place last: one it was told of still goes in by itself once
+	// the user chooses that.
+	told, placed := "", ""
 	wait := updateFirst
 	if a.UpdateFirst > 0 {
 		wait = a.UpdateFirst
@@ -841,7 +859,7 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		r, newer, err := Check(ctx, a)
-		if err != nil || !newer || r.Version == told {
+		if err != nil || !newer || r.Version == placed {
 			continue
 		}
 		if !newerThanInstalled(r, in.Version) || r.Version == skipped(a) {
@@ -850,6 +868,16 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		if in.Updates == UpdatesNotify {
+			if r.Version == told {
+				continue
+			}
+			if a.UpdateAge > 0 {
+				// Its wait counts from now, should the user choose that it
+				// goes in by itself.
+				if _, _, err := ageLeft(ctx, a, in.Exe, r, time.Now()); err != nil {
+					a.logf("install: keeping when this computer first saw %s: %v", r.Version, err)
+				}
+			}
 			told = r.Version
 			a.Available(r)
 			continue
@@ -870,7 +898,7 @@ func keepUpToDate(ctx context.Context, a App) {
 		if err := stagePinned(ctx, a, r, nil, pinned); err != nil {
 			continue
 		}
-		told = r.Version
+		placed = r.Version
 		if a.Updated != nil {
 			a.Updated(r)
 		}
