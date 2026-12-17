@@ -3,11 +3,10 @@ package install
 import "strings"
 
 // UpdateWords are what the windows of an update say: [ShowUpdate]'s,
-// [ShowWhatsNew]'s, and the one that shows the restart. An empty field
-// says the default, which stands beside it. In each, {name} stands for
-// the program's name, {version} for the new release's version and {from}
-// for the one before. The window of the restart belongs to the new copy,
-// so it says the new release's words.
+// [ShowWhatsNew]'s, and the one that shows the restart, but for what that
+// one says of a program slow to end. An empty field says the default,
+// which stands beside it. In each, {name} stands for the program's name,
+// {version} for the new release's version and {from} for the one before.
 type UpdateWords struct {
 	// Window is the window's title, "Update {name}".
 	Window string
@@ -23,9 +22,8 @@ type UpdateWords struct {
 	// Update, Restart and Anyway are the button that takes the update:
 	// "Update Now", "Restart Now", and "Update Anyway" with another copy of
 	// the program running. Later is "Later", Close "Close", and Again "Try
-	// Again". Hide, "Hide", closes the window of a restart, which goes on
-	// without it, and Quit, "Close {name}", asks the program there to end.
-	Update, Restart, Anyway, Later, Close, Again, Hide, Quit string
+	// Again".
+	Update, Restart, Anyway, Later, Close, Again string
 	// OtherCopy says another copy of the program runs, "Another copy of
 	// {name} is running. Close it first, or it goes on running {from}.",
 	// and OtherCopies that {count} do.
@@ -45,14 +43,7 @@ type UpdateWords struct {
 	Working, Failed string
 	// Restarting and RestartingText say the program restarts, "Restarting
 	// {name}…" and "Version {version} opens once {name} has closed.".
-	// Running and RunningText say it is slow to end: "{name} is running",
-	// and "Close it, and this goes on by itself.", or with RestartLimit
-	// set "It is still closing. If it takes much longer, it is ended, and
-	// this goes on by itself.".
-	Restarting, RestartingText, Running, RunningText string
-	// Updated, UpdatedSubtitle and UpdatedText say it is done: "{name} is
-	// up to date", "Version {version}" and "It opens in a moment.".
-	Updated, UpdatedSubtitle, UpdatedText string
+	Restarting, RestartingText string
 	// Version, when set, is how a version is said, given as "v1.3.0". The
 	// default says it without the v.
 	Version func(version string) string
@@ -64,13 +55,12 @@ type UpdateWords struct {
 
 // updateSays are the words of an update's window, each set.
 type updateSays struct {
-	Window, Title, Subtitle, ReadyTitle, ReadyLater, Note             string
-	Update, Restart, Anyway, Later, Close, Again, Hide, Quit          string
-	OtherCopy, OtherCopies                                            string
-	WhatsNewWindow, WhatsNewTitle, WhatsNewSubtitle, WhatsNewVersion  string
-	ReadingNotes, NoNotes, NotesFailed                                string
-	Working, Failed, Restarting, RestartingText, Running, RunningText string
-	Updated, UpdatedSubtitle, UpdatedText                             string
+	Window, Title, Subtitle, ReadyTitle, ReadyLater, Note            string
+	Update, Restart, Anyway, Later, Close, Again                     string
+	OtherCopy, OtherCopies                                           string
+	WhatsNewWindow, WhatsNewTitle, WhatsNewSubtitle, WhatsNewVersion string
+	ReadingNotes, NoNotes, NotesFailed                               string
+	Working, Failed, Restarting, RestartingText                      string
 }
 
 // updateSays are a's words for an update's window, with the defaults.
@@ -81,10 +71,6 @@ func (a *App) updateSays() updateSays {
 			return def
 		}
 		return s
-	}
-	running := "Close it, and this goes on by itself."
-	if a.RestartLimit > 0 {
-		running = "It is still closing. If it takes much longer, it is ended, and this goes on by itself."
 	}
 	return updateSays{
 		Window:           or(w.Window, "Update {name}"),
@@ -99,8 +85,6 @@ func (a *App) updateSays() updateSays {
 		Later:            or(w.Later, "Later"),
 		Close:            or(w.Close, "Close"),
 		Again:            or(w.Again, "Try Again"),
-		Hide:             or(w.Hide, "Hide"),
-		Quit:             or(w.Quit, "Close {name}"),
 		OtherCopy:        or(w.OtherCopy, "Another copy of {name} is running. Close it first, or it goes on running {from}."),
 		OtherCopies:      or(w.OtherCopies, "{count} other copies of {name} are running. Close them first, or they go on running {from}."),
 		WhatsNewWindow:   or(w.WhatsNewWindow, "What's New in {name}"),
@@ -114,11 +98,6 @@ func (a *App) updateSays() updateSays {
 		Failed:           or(w.Failed, "Couldn't update {name}"),
 		Restarting:       or(w.Restarting, "Restarting {name}…"),
 		RestartingText:   or(w.RestartingText, "Version {version} opens once {name} has closed."),
-		Running:          or(w.Running, "{name} is running"),
-		RunningText:      or(w.RunningText, running),
-		Updated:          or(w.Updated, "{name} is up to date"),
-		UpdatedSubtitle:  or(w.UpdatedSubtitle, "Version {version}"),
-		UpdatedText:      or(w.UpdatedText, "It opens in a moment."),
 	}
 }
 

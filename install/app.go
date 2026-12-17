@@ -145,15 +145,6 @@ type App struct {
 	// UpdateFirst, when set, is how soon after it starts the program
 	// first looks for a newer release, in place of a minute.
 	UpdateFirst time.Duration
-	// RestartLimit, when set, is how long the new copy an update starts
-	// waits for the program it replaces to end. Past it, as when that
-	// program hangs, the new copy ends it, as the system's task manager
-	// does, with the copies of itself it started, and goes on only once
-	// they are gone: two never run at once, and where the old one cannot
-	// be ended, the new one goes on waiting. What the program had not yet
-	// saved is lost, so give it longer than it ever takes to end. Unset,
-	// the new copy waits for as long as it takes.
-	RestartLimit time.Duration
 	// SignedNotes leaves the notes of a release out of what [WhatsNew] and
 	// the windows show unless [Check] would take the release: one whose
 	// SHA256SUMS an update key signs. Each release's signature is fetched
@@ -161,7 +152,8 @@ type App struct {
 	SignedNotes bool
 	// NotesLimit, when set, is how many bytes of notes [WhatsNew] and the
 	// windows give at most, from the newest release down. The releases
-	// past it are left out. It counts after SignedNotes.
+	// past it are left out, and the newest is cut when it alone is longer.
+	// It counts after SignedNotes.
 	NotesLimit int
 	// NotesLinks is how a link in the releases' notes shows. One opens
 	// only an https address, whatever the notes say.

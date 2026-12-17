@@ -235,7 +235,8 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 		if !within(r.Version) {
 			return nil, nil
 		}
-		return signedNotes(ctx, a, []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}})
+		one, err := signedNotes(ctx, a, []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}})
+		return limitNotes(one, a.NotesLimit), err
 	}
 	all, err := keptNotes(ctx, cl)
 	if err != nil {
@@ -248,15 +249,21 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 }
 
 // limitNotes are the newest of notes, newest first, that hold at most
-// limit bytes together, and all of them when it is 0.
+// limit bytes together, and all of them when it is 0. The newest is cut
+// to the limit when it alone is longer.
 func limitNotes(notes []ReleaseNotes, limit int) []ReleaseNotes {
 	if limit <= 0 {
 		return notes
 	}
 	for i, n := range notes {
-		if limit -= len(n.Notes); limit < 0 {
-			return notes[:i]
+		if len(n.Notes) > limit {
+			if i > 0 {
+				return notes[:i]
+			}
+			n.Notes = strings.ToValidUTF8(n.Notes[:limit], "")
+			return []ReleaseNotes{n}
 		}
+		limit -= len(n.Notes)
 	}
 	return notes
 }
@@ -825,6 +832,28 @@ func Restart(a App, args ...string) error {
 		return err
 	}
 	return launch(filepath.Join(dir, a.exe()), args)
+}
+
+// launch starts the program at exe with args, on its own, with env added
+// to this program's environment.
+func launch(exe string, args []string, env ...string) error {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return err
+	}
+	return p.Release()
+}
+
+// launchCopy is [launch], and returns what ends the copy it started.
+func launchCopy(exe string, args []string, env ...string) (end func(), err error) {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		_ = p.Kill()
+		_, _ = p.Wait()
+	}, nil
 }
 
 // How soon after it starts an installed program first looks for a newer

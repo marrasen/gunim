@@ -852,9 +852,9 @@ func toolOutput(name string, args ...string) (string, bool) {
 	return string(out), err == nil
 }
 
-// detached is the command that starts the program at exe with args, on
-// its own, with env added to this program's environment.
-func detached(exe string, args []string, env ...string) *exec.Cmd {
+// launchProcess starts the program at exe with args, on its own, with env
+// added to this program's environment.
+func launchProcess(exe string, args []string, env ...string) (*os.Process, error) {
 	// No context: the program started here outlives this one, which is
 	// the whole point of starting it this way.
 	cmd := exec.Command(exe, args...) //nolint:noctx
@@ -862,45 +862,8 @@ func detached(exe string, args []string, env ...string) *exec.Cmd {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	return cmd
-}
-
-// programAt is the file of the program the process pid runs. One moved
-// or replaced while it runs reads as the name it was started under.
-func programAt(pid int) (string, bool) {
-	to, err := os.Readlink(filepath.Join(procDir, strconv.Itoa(pid), "exe"))
-	return strings.TrimSuffix(to, " (deleted)"), err == nil
-}
-
-// childrenOf lists the processes pid started that still run.
-func childrenOf(pid int) []int {
-	entries, err := os.ReadDir(procDir)
-	if err != nil {
-		return nil
+	if err := cmd.Start(); err != nil {
+		return nil, err
 	}
-	var kids []int
-	for _, e := range entries {
-		if kid, err := strconv.Atoi(e.Name()); err == nil && parentOf(kid) == pid {
-			kids = append(kids, kid)
-		}
-	}
-	return kids
-}
-
-// endProcess ends the process pid at once, if still says it is the one
-// meant. It is held by then, so another given its number since is safe.
-func endProcess(pid int, still func() bool) error {
-	fd, err := unix.PidfdOpen(pid, 0)
-	if err != nil {
-		// Gone, or a kernel with no such call.
-		if !still() {
-			return nil
-		}
-		return unix.Kill(pid, unix.SIGKILL)
-	}
-	defer func() { _ = unix.Close(fd) }()
-	if !still() {
-		return nil
-	}
-	return unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0)
+	return cmd.Process, nil
 }

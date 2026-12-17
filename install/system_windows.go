@@ -882,76 +882,36 @@ func runningParents(exe string) (map[int]int, error) {
 		if !strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), filepath.Base(exe)) {
 			continue
 		}
-		if at, ok := programAt(int(e.ProcessID)); ok && samePath(at, exe) {
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.ProcessID)
+		if err != nil {
+			continue
+		}
+		buf := make([]uint16, windows.MAX_LONG_PATH)
+		n := uint32(len(buf))
+		err = windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		_ = windows.CloseHandle(h)
+		if err == nil && samePath(windows.UTF16ToString(buf[:n]), exe) {
 			procs[int(e.ProcessID)] = int(e.ParentProcessID)
 		}
 	}
 	return procs, nil
 }
 
-// detached is the command that starts the program at exe with args, on
-// its own, with env added to this program's environment.
+// launchProcess starts the program at exe with args, on its own, with env
+// added to this program's environment.
 //
 // Detached, it is out of reach of a Ctrl+C in this program's console.
 // It is not put in a new process group: Windows has such a program
 // ignore Ctrl+C, and every program it starts would too, as a terminal's
 // shells.
-func detached(exe string, args []string, env ...string) *exec.Cmd {
+func launchProcess(exe string, args []string, env ...string) (*os.Process, error) {
 	cmd := exec.CommandContext(context.Background(), exe, args...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
-	return cmd
-}
-
-// programAt is the file of the program the process pid runs, where it
-// lies now: one moved aside while it runs reads as its new name.
-func programAt(pid int) (string, bool) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
-	if err != nil {
-		return "", false
+	if err := cmd.Start(); err != nil {
+		return nil, err
 	}
-	defer func() { _ = windows.CloseHandle(h) }()
-	buf := make([]uint16, windows.MAX_LONG_PATH)
-	n := uint32(len(buf))
-	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
-		return "", false
-	}
-	return windows.UTF16ToString(buf[:n]), true
-}
-
-// childrenOf lists the processes pid started that still run.
-func childrenOf(pid int) []int {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = windows.CloseHandle(snap) }()
-	var e windows.ProcessEntry32
-	e.Size = uint32(unsafe.Sizeof(e))
-	var kids []int
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if int(e.ParentProcessID) == pid {
-			kids = append(kids, int(e.ProcessID))
-		}
-	}
-	return kids
-}
-
-// endProcess ends the process pid at once, if still says it is the one
-// meant. It is held by then, so another given its number since is safe.
-func endProcess(pid int, still func() bool) error {
-	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		if !still() {
-			return nil
-		}
-		return err
-	}
-	defer func() { _ = windows.CloseHandle(h) }()
-	if !still() {
-		return nil
-	}
-	return windows.TerminateProcess(h, 1)
+	return cmd.Process, nil
 }

@@ -100,6 +100,8 @@ type scene struct {
 	Checking, Trouble bool
 	// Held is why the program cannot restart into an update now, or "".
 	Held string
+	// Own says the program restarts itself, with no copy waiting for it.
+	Own bool
 	// Words are what an update's window says, and Links how a link in
 	// the notes shows.
 	Words updateSays
@@ -112,7 +114,7 @@ func (sc scene) key() string {
 	if sc.Page != pageUpdate {
 		return sc.Page
 	}
-	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held)
+	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
 }
 
 // What the installer's window sends.
@@ -698,14 +700,8 @@ func buildPage(sc scene) *page {
 	case pageWelcome:
 		welcomePage(p, sc)
 	case pageRunning:
-		title, hide, quit := sc.Name+" is running", "Cancel", "Close "+sc.Name
+		heading(p, sc.Name+" is running", "")
 		line := "Close it, and this goes on by itself."
-		if sc.Updating {
-			// A restart goes on with the window closed.
-			w := sc.Words
-			title, line, hide, quit = sc.say(w.Running), sc.say(w.RunningText), w.Hide, sc.say(w.Quit)
-		}
-		heading(p, title, "")
 		if sc.Running > 1 {
 			line = fmt.Sprintf("%d copies of it are open. Close them, and this goes on by itself.", sc.Running)
 		}
@@ -717,12 +713,12 @@ func buildPage(sc scene) *page {
 		}
 		var buttons []gunim.Node
 		if sc.Quit {
-			q := widget.NewButton(quit)
+			q := widget.NewButton("Close " + sc.Name)
 			q.Kind = widget.ButtonPrimary
 			q.OnClick = widget.Sends(quitThem{})
 			buttons = append(buttons, q)
 		}
-		p.foot = footer(closeButton(hide), buttons...)
+		p.foot = footer(cancel(), buttons...)
 	case pageClosing:
 		heading(p, "Closing "+sc.Name+"…", "")
 		say(p, "This goes on by itself once it has closed.")

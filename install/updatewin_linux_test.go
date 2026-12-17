@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -134,7 +135,7 @@ func TestUpdateWindowUpdatesAndRestarts(t *testing.T) {
 	var quits atomic.Int32
 	w, r := offscreenUpdate(t, a, Update{Release: rel, Quit: func() error { quits.Add(1); return nil }}, pageUpdate)
 	var started []string
-	r.launch = func(exe string, _ []string, env ...string) (*newCopy, error) {
+	r.launch = func(exe string, _ []string, env ...string) (func(), error) {
 		started = append(started, exe+" "+strings.Join(env, " "))
 		return nil, nil
 	}
@@ -179,7 +180,7 @@ func TestUpdateWindowSaysAnotherCopyRuns(t *testing.T) {
 	var asked []string
 	r.others = func(exe string) int { asked = append(asked, exe); return 1 }
 	var started int
-	r.launch = func(string, []string, ...string) (*newCopy, error) { started++; return nil, nil }
+	r.launch = func(string, []string, ...string) (func(), error) { started++; return nil, nil }
 	updateFrames(w, r, 5)
 
 	r.handle(updateNow{})
@@ -210,7 +211,7 @@ func TestUpdateWindowReadyAndNoRestart(t *testing.T) {
 	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return t.TempDir(), nil },
 		Updates: GitHub{Repo: "marrasen/studio", API: "http://127.0.0.1:1"}, UpdateKey: testKey}
 	w, r := offscreenUpdate(t, a, Update{Release: Release{Version: "v2.0.0"}, Ready: true}, pageUpdate)
-	r.launch = func(string, []string, ...string) (*newCopy, error) {
+	r.launch = func(string, []string, ...string) (func(), error) {
 		t.Error("started a copy with no way to end this one")
 		return nil, nil
 	}
@@ -243,6 +244,65 @@ func TestWhatsNewWindow(t *testing.T) {
 	}
 }
 
+// The new copy waits for the program to end, says it is up to date,
+// and closes for the program to start; closed while it waits, it starts
+// nothing.
+func TestRestarterWaitsThenSaysUpToDate(t *testing.T) {
+	updatedFor = 10 * time.Millisecond
+	watchEvery = 5 * time.Millisecond
+	t.Cleanup(func() { updatedFor, watchEvery = 1800*time.Millisecond, 400*time.Millisecond })
+	a := App{Name: "studio", Version: "v2.0.0"}
+	for _, cancelIt := range []bool{false, true} {
+		w := gunimtest.New(t, geom.Sz(640, 600), &gunim.Box{})
+		sc := updateScene(&a, pageRestarting, "", a.Version)
+		c, err := mountStage(w, &a, nil, accentFor(&a), sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gone atomic.Bool
+		r := &restarter{a: a, c: c, sc: sc, events: make(chan func(), 16), alive: func() bool { return !gone.Load() },
+			adopted: make(chan struct{})}
+		ctx, cancel := context.WithCancel(context.Background())
+		r.ctx = ctx
+		r.watch()
+		frames := func(n int) {
+			for range n {
+				for more := true; more; {
+					select {
+					case fn := <-r.events:
+						fn()
+					case ev := <-c.Intents():
+						r.handle(ev.Intent)
+					default:
+						more = false
+					}
+				}
+				w.Frame(time.Second / 60)
+			}
+		}
+		frames(20)
+		if r.sc.Page != pageRestarting {
+			t.Fatalf("waiting, the window is on %q", r.sc.Page)
+		}
+		if cancelIt {
+			r.handle(closed{})
+			gone.Store(true)
+			frames(20)
+			if !r.cancelled || r.finishing {
+				t.Fatalf("closed while waiting: cancelled %v, finishing %v", r.cancelled, r.finishing)
+			}
+			cancel()
+			continue
+		}
+		gone.Store(true)
+		until(t, func() bool { frames(1); return r.sc.Page == pageUpdated })
+		if r.cancelled {
+			t.Fatal("the restart was cancelled")
+		}
+		cancel()
+	}
+}
+
 func TestRestartPID(t *testing.T) {
 	for env, want := range map[string]int{"restart:12": 12, "restart:": 0, "restart:x": 0, "show": 0, "restart:-3": 0} {
 		if pid, ok := restartPID(env); pid != want && ok || ok != (want > 0) {
@@ -261,6 +321,32 @@ func until(t *testing.T, step func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("waited five seconds")
+}
+
+// A second copy started for the same restart leaves it to the first.
+func TestOneCopyWaitsForTheRestart(t *testing.T) {
+	self := filepath.Join(t.TempDir(), "studio")
+	unlock, ok := lockRestart(self)
+	if !ok {
+		t.Fatal("the first copy was turned away")
+	}
+	unlock()
+	// Held by another process that runs, the test's parent.
+	if err := os.WriteFile(self+".restarting", []byte(strconv.Itoa(os.Getppid())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, second := lockRestart(self); second {
+		t.Fatal("a second copy waits too")
+	}
+	// One left by a copy that has ended is taken.
+	if err := os.WriteFile(self+".restarting", []byte("999999999"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok = lockRestart(self)
+	if !ok {
+		t.Fatal("a lock left behind keeps the restart from going on")
+	}
+	unlock()
 }
 
 // A process is known by when it started.
