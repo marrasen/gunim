@@ -352,6 +352,16 @@ func (t *Tree) rowY(key Key) (float32, bool) {
 	return r.y.Value(), true
 }
 
+// depthOf is how deep key's row, showing it, is drawn now: on its way to the item's Depth while it glides there.
+func (t *Tree) depthOf(key Key, it TreeItem) float32 {
+	if l, ok := t.list.live[key]; ok {
+		if r, ok := l.child.(*treeRow); ok && r.laid {
+			return max(r.depth.Value(), 0)
+		}
+	}
+	return float32(it.Depth)
+}
+
 func (t *Tree) activate(key Key, u *gunim.UI) {
 	if t.OnActivate != nil {
 		act(u, t, gunim.CuePress, t.OnActivate, key)
@@ -574,8 +584,10 @@ type treeRow struct {
 	// away dims the row while it is dragged, and hide takes its text out while a field is over it.
 	away, hide rowFade
 	turn       *anim.Float
-	laid       bool
-	click      Clicker
+	// depth is how deep the row is drawn, which glides as its item's Depth changes.
+	depth *anim.Float
+	laid  bool
+	click Clicker
 	// twice says the press held is the second of a double click.
 	twice  bool
 	box    geom.Size
@@ -594,9 +606,9 @@ type treeRow struct {
 
 func newTreeRow(t *Tree, k Key) *treeRow {
 	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), drop: newRowFade(),
-		away: newRowFade(), hide: newRowFade(), turn: anim.NewFloat(0), at: -1}
+		away: newRowFade(), hide: newRowFade(), turn: anim.NewFloat(0), depth: anim.NewFloat(0), at: -1}
 	r.hot.aimed, r.drop.aimed, r.away.aimed, r.hide.aimed = true, true, true, true
-	r.Add(r.hot.Float, r.press.Float, r.drop.Float, r.away.Float, r.hide.Float, r.turn)
+	r.Add(r.hot.Float, r.press.Float, r.drop.Float, r.away.Float, r.hide.Float, r.turn, r.depth)
 	return r
 }
 
@@ -618,17 +630,21 @@ func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
 	return r.keyed, true
 }
 
-// Layout implements [gunim.Node]. The chevron turns toward the branch being open.
+// Layout implements [gunim.Node]. The chevron turns toward the branch being open, and the row glides in or out to its
+// depth.
 func (r *treeRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	it := r.t.item(r.key)
 	open := float32(0)
-	if r.t.item(r.key).Open {
+	if it.Open {
 		open = 1
 	}
 	if !r.laid {
 		r.turn.Jump(open)
+		r.depth.Jump(float32(it.Depth))
 		r.laid = true
 	}
 	r.turn.Animate(open, Settle.Get(f.Theme))
+	r.depth.Animate(float32(it.Depth), Quick.Get(f.Theme))
 	r.away.aim(r.t.carried(r.key), f.Theme)
 	r.hide.aim(r.t.Renaming() == r.key, f.Theme)
 	r.box = c.Constrain(geom.Sz(c.Max.W, TreeRowHeight.Get(f.Theme)))
@@ -657,11 +673,14 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	left := band.Min.X + pad
 	mid := box.H / 2
 	guide := TreeGuide.Get(th)
-	for d := range it.Depth {
-		x := left + float32(d)*indent + chev/2
-		p.RRect(geom.Rc(x, 0, 1, box.H), 0, paint.Solid(guide))
+	depth := max(r.depth.Value(), 0)
+	for d := float32(0); d < depth; d++ {
+		// A line the row is on its way past comes in with it.
+		c := guide
+		c.A = uint8(float32(c.A) * min(depth-d, 1))
+		p.RRect(geom.Rc(left+d*indent+chev/2, 0, 1, box.H), 0, paint.Solid(c))
 	}
-	x := left + float32(it.Depth)*indent
+	x := left + depth*indent
 	ink := Ink.Get(th)
 	if it.Faint {
 		ink = Placeholder.Get(th)

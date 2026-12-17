@@ -167,19 +167,30 @@ func (t *Tree) menu(key Key, at geom.Point, u *gunim.UI) {
 
 // menuKey asks for the menu of the cursor's row, under the row's text, as the Menu key does.
 func (t *Tree) menuKey(u *gunim.UI) {
+	key := Key("")
+	if _, on := t.on(); on {
+		key = t.cursor
+	}
+	t.menu(key, t.MenuSpot(u), u)
+}
+
+// MenuSpot is where a menu of the cursor's row opens from the keyboard, in the tree's space: under the row's text as it
+// is scrolled now, kept inside the tree, or by the tree's top with the cursor on none. The Menu key asks [Tree.OnMenu]
+// there, and an application opens a menu of its own there for a key of its own.
+func (t *Tree) MenuSpot(u *gunim.UI) geom.Point {
 	th := u.Theme()
 	at := geom.Pt(RowInset.Get(th)+TreePadding.Get(th), TreePadding.Get(th))
-	if i, on := t.on(); on {
-		if top, h, ok := t.list.drawnNear(t.cursor, i); ok {
-			at.Y = top + h
-			if b, ok := u.Bounds(t); ok {
-				at.Y = min(max(at.Y, 0), b.Size().H)
-			}
-		}
-		t.menu(t.cursor, at, u)
-		return
+	i, on := t.on()
+	if !on {
+		return at
 	}
-	t.menu("", at, u)
+	if top, h, ok := t.list.drawnNear(t.cursor, i); ok {
+		at.Y = top + h
+		if b, ok := u.Bounds(t); ok {
+			at.Y = min(max(at.Y, 0), b.Size().H)
+		}
+	}
+	return at
 }
 
 // spotAt returns where a drop of data at y down r's row lands, and whether the tree takes it there. Refused

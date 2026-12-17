@@ -254,7 +254,7 @@ func (e *treeEdit) lay(kid gunim.Child, own geom.Size, f gunim.Frame) {
 	band := RowBand(own.W, 0, TreeRowHeight.Get(th), th)
 	it := e.t.item(e.key)
 	least := band.Min.X
-	x := band.Min.X + TreePadding.Get(th) + float32(it.Depth)*TreeIndent.Get(th) + TreeChevron.Get(th) + TreeIconGap.Get(th)/2
+	x := band.Min.X + TreePadding.Get(th) + e.t.depthOf(e.key, it)*TreeIndent.Get(th) + TreeChevron.Get(th) + TreeIconGap.Get(th)/2
 	if it.Icon != nil || it.Branch {
 		x += IconSize.Get(th) + TreeIconGap.Get(th)
 		least = x - TreeIconGap.Get(th)/2
