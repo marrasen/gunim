@@ -116,12 +116,13 @@
 //     restart, waits for the program to end, finishes the update, and
 //     runs. [OpenUpdate] returns the window, to bring it back, and
 //     [Update] has hooks for a program that restarts itself, for when it
-//     is busy, for a failure and for the window closing. [UpdateWords] changes what the windows say,
-//     and SignedNotes and NotesLinks how far they trust the notes.
-//     [UpdatedFrom] says, on the first start of a release that
-//     was put in place by itself, which version it replaced, and
-//     [ShowWhatsNew] shows what changed since. [WhatsNew] is the notes
-//     themselves, from a [Changelog] such as [GitHub].
+//     is busy, for a failure and for the window closing. [UpdateWords]
+//     changes what the windows say, NotesLinks how a link in the notes
+//     shows, and NotesLimit how much of them does. [UpdatedFrom] says,
+//     on the first start of a release that was put in place by itself,
+//     which version it replaced, and [ShowWhatsNew] shows what changed
+//     since. [WhatsNew] is the notes themselves, from a [Changelog]
+//     such as [GitHub].
 //   - Where it was before: Formerly, the places an older version put
 //     it. An install with no record of itself, as an older version's
 //     own installer left it, is taken on as the program starts, with

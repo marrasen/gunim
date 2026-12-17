@@ -170,34 +170,6 @@ func TestQuittingDuringADownload(t *testing.T) {
 	}
 }
 
-// With SignedNotes, the notes of a release no update key signed are left
-// out.
-func TestSignedNotes(t *testing.T) {
-	srv := fakeGitHub(t,
-		release{tag: "v1.2.0", notes: "twelve", files: map[string][]byte{asset("1.2.0"): []byte("c")}},
-		release{tag: "v1.1.0", notes: "eleven", files: map[string][]byte{"elsewhere": []byte("b")}},
-	)
-	a := App{Name: "studio", Version: "v1.0.0", Updates: GitHub{Repo: "marrasen/studio", API: srv.URL}, UpdateKey: testKey, SignedNotes: true}
-	read := func() []string {
-		notes, err := WhatsNew(t.Context(), a, "v1.0.0", "v1.2.0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := make([]string, 0, len(notes))
-		for _, n := range notes {
-			got = append(got, n.Version)
-		}
-		return got
-	}
-	if got := read(); !slices.Equal(got, []string{"v1.2.0"}) {
-		t.Fatalf("the notes are those of %v", got)
-	}
-	a.UpdateKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-	if got := read(); len(got) != 0 {
-		t.Fatalf("signed with another key, the notes are those of %v", got)
-	}
-}
-
 // The App's own words take the place of the defaults, with their names
 // put in, and the log keeps an error as it is.
 func TestUpdateWords(t *testing.T) {

@@ -145,15 +145,9 @@ type App struct {
 	// UpdateFirst, when set, is how soon after it starts the program
 	// first looks for a newer release, in place of a minute.
 	UpdateFirst time.Duration
-	// SignedNotes leaves the notes of a release out of what [WhatsNew] and
-	// the windows show unless [Check] would take the release: one whose
-	// SHA256SUMS an update key signs. Each release's signature is fetched
-	// for it. The notes themselves are not signed.
-	SignedNotes bool
 	// NotesLimit, when set, is how many bytes of notes [WhatsNew] and the
 	// windows give at most, from the newest release down. The releases
 	// past it are left out, and the newest is cut when it alone is longer.
-	// It counts after SignedNotes.
 	NotesLimit int
 	// NotesLinks is how a link in the releases' notes shows. One opens
 	// only an https address, whatever the notes say.
