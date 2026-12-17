@@ -30,10 +30,14 @@ func watchProcess(int) (alive func() bool, stop func()) {
 	return func() bool { return false }, func() {}
 }
 
-func launch(exe string, args []string, env ...string) error {
+func detached(exe string, args []string, env ...string) *exec.Cmd {
 	cmd := exec.Command(exe, args...) //nolint:noctx
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	return cmd.Start()
+	return cmd
 }
+
+func programAt(int) (string, bool)      { return "", false }
+func childrenOf(int) []int              { return nil }
+func endProcess(int, func() bool) error { return ErrUnsupported }

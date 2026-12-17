@@ -114,7 +114,13 @@
 //     changed and Update Now. The release downloads with its progress
 //     shown, and the program restarts into it: its new copy shows the
 //     restart, waits for the program to end, finishes the update, and
-//     runs. [UpdatedFrom] says, on the first start of a release that
+//     runs. Closing the window of the restart only hides it, and
+//     RestartLimit ends a program that hangs rather than wait for it.
+//     [OpenUpdate] returns the window, to bring it back, and
+//     [Update] has hooks for when the program is busy, for a failure and
+//     for the window closing. [UpdateWords] changes what the windows say,
+//     and SignedNotes and NotesLinks how far they trust the notes.
+//     [UpdatedFrom] says, on the first start of a release that
 //     was put in place by itself, which version it replaced, and
 //     [ShowWhatsNew] shows what changed since. [WhatsNew] is the notes
 //     themselves, from a [Changelog] such as [GitHub].

@@ -235,7 +235,7 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 		if !within(r.Version) {
 			return nil, nil
 		}
-		return []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}}, nil
+		return signedNotes(ctx, a, []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}})
 	}
 	all, err := keptNotes(ctx, cl)
 	if err != nil {
@@ -243,7 +243,61 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 	}
 	all = slices.DeleteFunc(all, func(c ReleaseNotes) bool { return !within(c.Version) })
 	slices.SortFunc(all, func(x, y ReleaseNotes) int { return compare(y.Version, x.Version) })
-	return all, nil
+	return signedNotes(ctx, a, all)
+}
+
+// notesChecked is how many releases' signatures are fetched at once.
+const notesChecked = 6
+
+// signedNotes are those of notes whose release is signed, as
+// App.SignedNotes asks, and all of them without it. A signature that
+// cannot be fetched is an error: left out without a word, its release
+// would seem to have changed nothing.
+func signedNotes(ctx context.Context, a App, notes []ReleaseNotes) ([]ReleaseNotes, error) {
+	if !a.SignedNotes || len(notes) == 0 {
+		return notes, nil
+	}
+	keys, err := a.updateKeys()
+	if err != nil {
+		return nil, err
+	}
+	var all []Release
+	if l, ok := a.Updates.(Lister); ok {
+		all, err = l.Releases(ctx)
+	} else {
+		var r Release
+		r, err = a.Updates.Latest(ctx)
+		all = []Release{r}
+	}
+	if err != nil {
+		return nil, err
+	}
+	errs := make([]error, len(notes))
+	slots := make(chan struct{}, notesChecked)
+	var wg sync.WaitGroup
+	for i, n := range notes {
+		at := slices.IndexFunc(all, func(r Release) bool { return r.Version == n.Version })
+		if at < 0 {
+			errs[i] = unsigned("%s has no program here to check", n.Version)
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			errs[i] = checkSigned(ctx, keys, all[at])
+		})
+	}
+	wg.Wait()
+	var out []ReleaseNotes
+	for i, n := range notes {
+		switch {
+		case errs[i] == nil:
+			out = append(out, n)
+		case !errors.Is(errs[i], ErrUnsigned):
+			return nil, fmt.Errorf("check %s: %w", n.Version, errs[i])
+		}
+	}
+	return out, nil
 }
 
 // notesFor is how long the releases' notes are kept once read, so a

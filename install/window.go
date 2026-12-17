@@ -12,6 +12,7 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -97,6 +98,21 @@ type scene struct {
 	// and Trouble that Status tells of a failure.
 	Status            string
 	Checking, Trouble bool
+	// Held is why the program cannot restart into an update now, or "".
+	Held string
+	// Words are what an update's window says, and Links how a link in
+	// the notes shows.
+	Words updateSays
+	Links markdown.Links
+}
+
+// key is the page sc shows, with what its page is built from besides: a
+// page is made again when its key changes.
+func (sc scene) key() string {
+	if sc.Page != pageUpdate {
+		return sc.Page
+	}
+	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held)
 }
 
 // What the installer's window sends.
@@ -607,7 +623,7 @@ func (r *runner) failed(err error) {
 
 // updateStage shows sc: the page it is on, and the icon's part in it.
 func updateStage(st *stage, sc scene, u *gunim.UI) {
-	if st.page == nil || st.page.name != sc.Page {
+	if st.page == nil || st.page.key != sc.key() {
 		was := ""
 		if st.page != nil {
 			was = st.page.name
@@ -616,27 +632,8 @@ func updateStage(st *stage, sc scene, u *gunim.UI) {
 		if (was == pageClosing || was == pageRestarting) && sc.Page != pageClosing && sc.Page != pageRestarting {
 			st.spin(false, u)
 		}
-		switch sc.Page {
-		case pageRunning:
-			if was != "" {
-				st.back(u)
-			}
-		case pageClosing, pageRestarting:
-			st.spin(true, u)
-			st.updateBegun(was, u)
-		case pageWorking:
-			st.work(u)
-			st.updateBegun(was, u)
-		case pageDone, pageUpdated:
-			st.finish(u)
-		case pageRemoved:
-			st.removed(u)
-		case pageFailed:
-			st.fail(u)
-		case pageWelcome, pageRemove, pageUpdate:
-			if was != "" {
-				st.back(u)
-			}
+		if was != sc.Page {
+			st.turn(was, sc.Page, u)
 		}
 	} else {
 		if st.page.notes != nil {
@@ -667,15 +664,48 @@ func updateStage(st *stage, sc scene, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// turn plays the icon's part as the window goes from page was to page to.
+func (st *stage) turn(was, to string, u *gunim.UI) {
+	switch to {
+	case pageRunning:
+		if was != "" {
+			st.back(u)
+		}
+	case pageClosing, pageRestarting:
+		st.spin(true, u)
+		st.updateBegun(was, u)
+	case pageWorking:
+		st.work(u)
+		st.updateBegun(was, u)
+	case pageDone, pageUpdated:
+		st.finish(u)
+	case pageRemoved:
+		st.removed(u)
+	case pageFailed:
+		st.fail(u)
+	case pageWelcome, pageRemove, pageUpdate:
+		if was != "" {
+			st.back(u)
+		}
+	}
+}
+
 // buildPage makes the page sc is on.
 func buildPage(sc scene) *page {
 	p := newPage(sc.Page, 500)
+	p.key = sc.key()
 	switch sc.Page {
 	case pageWelcome:
 		welcomePage(p, sc)
 	case pageRunning:
-		heading(p, sc.Name+" is running", "")
+		title, hide, quit := sc.Name+" is running", "Cancel", "Close "+sc.Name
 		line := "Close it, and this goes on by itself."
+		if sc.Updating {
+			// A restart goes on with the window closed.
+			w := sc.Words
+			title, line, hide, quit = sc.say(w.Running), sc.say(w.RunningText), w.Hide, sc.say(w.Quit)
+		}
+		heading(p, title, "")
 		if sc.Running > 1 {
 			line = fmt.Sprintf("%d copies of it are open. Close them, and this goes on by itself.", sc.Running)
 		}
@@ -687,25 +717,27 @@ func buildPage(sc scene) *page {
 		}
 		var buttons []gunim.Node
 		if sc.Quit {
-			q := widget.NewButton("Close " + sc.Name)
+			q := widget.NewButton(quit)
 			q.Kind = widget.ButtonPrimary
 			q.OnClick = widget.Sends(quitThem{})
 			buttons = append(buttons, q)
 		}
-		p.foot = footer(cancel(), buttons...)
+		p.foot = footer(closeButton(hide), buttons...)
 	case pageClosing:
 		heading(p, "Closing "+sc.Name+"…", "")
 		say(p, "This goes on by itself once it has closed.")
 		p.foot = footer(cancel())
 	case pageWorking:
-		title := "Installing"
+		title := "Installing " + sc.Name
 		switch {
 		case sc.Removing:
-			title = "Removing"
+			title = "Removing " + sc.Name
+		case sc.Updating:
+			title = sc.say(sc.Words.Working)
 		case sc.Mode == Upgrade:
-			title = "Updating"
+			title = "Updating " + sc.Name
 		}
-		heading(p, title+" "+sc.Name, "")
+		heading(p, title, "")
 		step := soft(sc.Step + "…")
 		p.add(8, step)
 		p.step = step
@@ -728,20 +760,20 @@ func buildPage(sc scene) *page {
 		open.OnClick = widget.Sends(opened{})
 		p.foot = footer(closeButton("Close"), open)
 	case pageFailed:
-		title := "Couldn't install " + sc.Name
+		title, shut, retry := "Couldn't install "+sc.Name, "Close", "Try Again"
 		switch {
 		case sc.Removing:
 			title = "Couldn't remove " + sc.Name
 		case sc.Updating:
-			title = "Couldn't update " + sc.Name
+			title, shut, retry = sc.say(sc.Words.Failed), sc.Words.Close, sc.Words.Again
 		}
 		heading(p, title, "")
 		problem := say(p, sc.Problem)
 		problem.Selectable = true
-		again := widget.NewButton("Try Again")
+		again := widget.NewButton(retry)
 		again.Kind = widget.ButtonPrimary
 		again.OnClick = widget.Sends(retried{})
-		p.foot = footer(closeButton("Close"), again)
+		p.foot = footer(closeButton(shut), again)
 	case pageRemove:
 		heading(p, "Remove "+sc.Name+"?", versionLine(sc))
 		say(p, "The program, its shortcuts and the system's entries for it go.")

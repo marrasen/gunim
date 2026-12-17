@@ -93,13 +93,16 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, ext
 
 // parse returns src's blocks. With breaks set, it reads src as a chat does: a single line break in a paragraph
 // breaks the line, where CommonMark would join the lines, and a quote holds only the lines that start with >.
-func parse(src string, breaks bool) []block {
+func parse(src string, breaks bool) []block { return parseLinks(src, breaks, LinksOpen) }
+
+// parseLinks is parse, with the links as links says.
+func parseLinks(src string, breaks bool, links Links) []block {
 	if breaks {
 		src = endQuotes(src)
 	}
 	b := []byte(src)
 	doc := markdown.Parser().Parse(gtext.NewReader(b))
-	p := parser{src: b, breaks: breaks}
+	p := parser{src: b, breaks: breaks, links: links}
 	return p.blocks(doc)
 }
 
@@ -130,6 +133,7 @@ func endQuotes(src string) string {
 type parser struct {
 	src    []byte
 	breaks bool
+	links  Links
 }
 
 // blocks returns the blocks among n's children.
@@ -290,16 +294,14 @@ func (p parser) inlines(n ast.Node, st style, url string) []span {
 				add(s.text, s.style, s.url)
 			}
 		case *ast.Link:
-			for _, s := range p.inlines(c, st, string(c.Destination)) {
-				add(s.text, s.style, s.url)
-			}
+			p.link(p.inlines(c, st, string(c.Destination)), st, string(c.Destination), add)
 		case *ast.AutoLink:
 			u := string(c.URL(p.src))
 			label := string(c.Label(p.src))
 			if c.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(u, "mailto:") {
 				u = "mailto:" + u
 			}
-			add(label, st, u)
+			p.link([]span{{text: label, style: st, url: u}}, st, u, add)
 		case *ast.Image:
 			// A picture shows as the words that describe it.
 			for _, s := range p.inlines(c, st|italic, url) {
@@ -320,6 +322,27 @@ func (p parser) inlines(n ast.Node, st style, url string) []span {
 		}
 	}
 	return out
+}
+
+// link adds a link's spans, to url, as p.links says.
+func (p parser) link(spans []span, st style, url string, add func(text string, st style, url string)) {
+	var b strings.Builder
+	for _, s := range spans {
+		b.WriteString(s.text)
+		if p.links == LinksPlain {
+			s.url = ""
+		}
+		add(s.text, s.style, s.url)
+	}
+	if p.links == LinksOpen || url == "" {
+		return
+	}
+	// An address that is the words already is not said twice.
+	said := b.String()
+	if _, rest, _ := strings.Cut(url, "://"); said == url || said == rest || "mailto:"+said == url {
+		return
+	}
+	add(" ("+url+")", st, "")
 }
 
 // Plain returns src's text without its Markdown: what a reader sees, with each block on a line of its own. It

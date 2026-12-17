@@ -6,19 +6,19 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/marrasen/gunim"
-	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
+	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -50,6 +50,9 @@ const restartPrefix = "restart:"
 // installer's, for the notes.
 const updateHeight = 660
 
+// noteGap is the space between the line by an update's buttons and them.
+var noteGap = theme.Length("install.note.gap", 12)
+
 // Update is a newer release a program offers the user in the
 // installer's window, as [App.Available] and [App.Updated] tell of one.
 type Update struct {
@@ -65,9 +68,45 @@ type Update struct {
 	// once its new copy has started; the new copy waits for it to end,
 	// and says so. It runs on a goroutine of its own, and an error says
 	// the program will not end. Nil, the window offers no restart, and
-	// the release starts the next time the program does.
+	// the release starts the next time the program does, as it does where
+	// Quit fails: then the new copy is ended again.
 	Quit func() error
+	// Busy, when set, says why the program cannot restart now, in words
+	// for the user, as "A disk is being written. Wait until it is done.",
+	// and "" when it can. The window shows them, and offers neither the
+	// update nor the restart meanwhile. It asks again several times a
+	// second, and before the restart, so Busy must be quick.
+	Busy func() string
+	// Failed, when set, hears why the update did not go through, as the
+	// window tells the user: [ErrUnsigned], [ErrMismatch],
+	// [ErrNotStarted], [ErrNotEnded], or what a download failed with.
+	// The user may try again in the window.
+	Failed func(error)
+	// Closed, when set, hears once that the window has closed, however it
+	// did. Both run on a goroutine of the window's, and Failed may still
+	// come after Closed, as when the user closes the window while the
+	// program is asked to end.
+	Closed func()
 }
+
+// ErrNotStarted is what an update fails with when the release it put in
+// place did not start, and ErrNotEnded when the program would not end for
+// it. The program goes on, and the release starts the next time it does.
+var (
+	ErrNotStarted = errors.New("install: the new release did not start")
+	ErrNotEnded   = errors.New("install: the program did not end")
+)
+
+// UpdateWindow is the window of an update, open.
+type UpdateWindow struct{ r *updater }
+
+// ToFront brings the window to the front, as when the user asks for the
+// update again.
+func (w *UpdateWindow) ToFront() { w.r.c.ToFront() }
+
+// Working reports whether the user has taken the update: it downloads, or
+// the program restarts into it. Closing the window stops a download.
+func (w *UpdateWindow) Working() bool { return w.r.taken.Load() }
 
 // ShowUpdate opens the installer's window on app for u, in a's look,
 // and serves it in the background until it closes or ctx ends: what the
@@ -75,8 +114,15 @@ type Update struct {
 // Restart Now for a release in place already. The release downloads
 // with its progress shown, and then the program restarts into it.
 func ShowUpdate(ctx context.Context, app *gunim.App, a App, u Update) error {
+	_, err := OpenUpdate(ctx, app, a, u)
+	return err
+}
+
+// OpenUpdate is [ShowUpdate], and returns the window, for a program that
+// brings it back rather than opening another.
+func OpenUpdate(ctx context.Context, app *gunim.App, a App, u Update) (*UpdateWindow, error) {
 	if err := a.check(); err != nil {
-		return err
+		return nil, err
 	}
 	if !supported {
 		// No installer here to wait for the program to end: the
@@ -85,14 +131,17 @@ func ShowUpdate(ctx context.Context, app *gunim.App, a App, u Update) error {
 	}
 	sc := updateScene(&a, pageUpdate, a.Version, u.Release.Version)
 	sc.Ready, sc.Restart = u.Ready, u.Quit != nil
-	c, err := openStage(app, &a, "Update "+a.Name, updateHeight, sc)
+	if u.Busy != nil && u.Quit != nil {
+		sc.Held = u.Busy()
+	}
+	c, err := openStage(app, &a, sc.say(sc.Words.Window), updateHeight, sc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r := newUpdater(a, c, sc)
 	r.u = u
 	r.start(ctx, a.Version, u.Release.Version)
-	return nil
+	return &UpdateWindow{r: r}, nil
 }
 
 // ShowWhatsNew opens a window on app, in a's look, with what the
@@ -103,7 +152,7 @@ func ShowWhatsNew(ctx context.Context, app *gunim.App, a App, from string) error
 		return err
 	}
 	sc := updateScene(&a, pageNotes, from, a.Version)
-	c, err := openStage(app, &a, "What's New in "+a.Name, updateHeight, sc)
+	c, err := openStage(app, &a, sc.say(sc.Words.WhatsNewWindow), updateHeight, sc)
 	if err != nil {
 		return err
 	}
@@ -160,7 +209,7 @@ func UpdatedFrom() string { return updatedFrom }
 // from to version to.
 func updateScene(a *App, page, from, to string) scene {
 	return scene{
-		Name: a.Name, Version: strings.TrimPrefix(to, "v"), Have: strings.TrimPrefix(from, "v"),
+		Name: a.Name, Version: a.said(to), Have: a.said(from), Words: a.updateSays(), Links: a.NotesLinks,
 		Publisher: a.Publisher, Mode: Upgrade, Page: page, System: runtime.GOOS,
 		Quit: a.Quit != nil, Updating: true, NotesLoading: page == pageUpdate || page == pageNotes,
 	}
@@ -180,16 +229,20 @@ type updater struct {
 	// working says the download runs, stopWork stops it, and leaving
 	// that Close stopped it, and the window closes once it has.
 	working, leaving bool
-	stopWork         context.CancelFunc
+	// taken says the update runs, for [UpdateWindow.Working].
+	taken    atomic.Bool
+	stopWork context.CancelFunc
 	// launch starts the new copy, and pid is this process; a test sets
 	// them.
-	launch func(exe string, args []string, env ...string) error
+	launch func(exe string, args []string, env ...string) (*newCopy, error)
 	// others counts the other copies of the program at exe running; see
 	// otherCopies.
 	others func(exe string) int
 	pid    int
-	// left says the window was left; a test reads it.
+	// left says the window was left; a test reads it. gone closes once
+	// serve has ended.
 	left bool
+	gone chan struct{}
 	// about is how a newer release the page about the program finds is
 	// taken, on that page.
 	about *About
@@ -198,7 +251,7 @@ type updater struct {
 }
 
 func newUpdater(a App, c gunim.Client, sc scene) *updater {
-	return &updater{a: a, c: c, sc: sc, events: make(chan func(), 16), launch: launch, others: otherCopies, pid: os.Getpid(), check: Check}
+	return &updater{a: a, c: c, sc: sc, events: make(chan func(), 16), gone: make(chan struct{}), launch: launchWatched, others: otherCopies, pid: os.Getpid(), check: Check}
 }
 
 // start serves the window, and reads the notes of the releases after
@@ -228,8 +281,23 @@ func (r *updater) send(fn func()) {
 }
 
 func (r *updater) serve() error {
+	if r.u.Closed != nil {
+		defer r.u.Closed()
+	}
+	defer close(r.gone)
+	defer r.taken.Store(false)
+	var look <-chan time.Time
+	if r.u.Busy != nil {
+		t := time.NewTicker(watchEvery)
+		defer t.Stop()
+		look = t.C
+	}
 	for {
 		select {
+		case <-look:
+			if r.sc.Page == pageUpdate {
+				r.held()
+			}
 		case <-r.ctx.Done():
 			r.c.Leave()
 			return r.ctx.Err()
@@ -245,6 +313,19 @@ func (r *updater) serve() error {
 			r.handle(ev.Intent)
 		}
 	}
+}
+
+// held asks whether the program can restart now, shows why not, and
+// reports whether it cannot.
+func (r *updater) held() bool {
+	if r.u.Busy == nil || r.u.Quit == nil {
+		return false
+	}
+	if why := r.u.Busy(); why != r.sc.Held {
+		r.sc.Held = why
+		r.show()
+	}
+	return r.sc.Held != ""
 }
 
 func (r *updater) handle(in gunim.Intent) {
@@ -263,7 +344,7 @@ func (r *updater) handle(in gunim.Intent) {
 		}
 		r.leave()
 	case updateNow:
-		if r.working || r.sc.Page != pageUpdate {
+		if r.working || r.sc.Page != pageUpdate || r.held() {
 			return
 		}
 		// Other copies running would go on as the release before: the
@@ -297,9 +378,10 @@ func (r *updater) readNotes(from, to string) {
 		r.send(func() {
 			r.sc.NotesLoading = false
 			if err != nil {
-				r.sc.NotesErr = err.Error()
+				r.sc.NotesErr = r.a.problem(err)
+				r.note(&r.logged.notes, r.sc.NotesErr, "reading what's new", err)
 			} else {
-				r.sc.Notes = joinNotes(notes)
+				r.sc.Notes = joinNotes(notes, r.a.said)
 			}
 			r.show()
 		})
@@ -318,7 +400,7 @@ func (r *updater) checkNow() {
 			r.sc.Checking = false
 			switch {
 			case err != nil:
-				r.sc.Trouble, r.sc.Status = true, "Couldn't check: "+err.Error()
+				r.sc.Trouble, r.sc.Status = true, "Couldn't check: "+r.a.problem(err)
 			case newer && r.about != nil:
 				r.found(rel)
 				return
@@ -339,7 +421,7 @@ func (r *updater) found(rel Release) {
 		r.u.Quit = nil
 	}
 	r.sc.Page, r.sc.Status = pageUpdate, ""
-	r.sc.Have, r.sc.Version = strings.TrimPrefix(r.a.Version, "v"), strings.TrimPrefix(rel.Version, "v")
+	r.sc.Have, r.sc.Version = r.a.said(r.a.Version), r.a.said(rel.Version)
 	r.sc.Ready, r.sc.Restart = r.u.Ready, r.u.Quit != nil
 	r.sc.NotesLoading, r.sc.Notes, r.sc.NotesErr = true, "", ""
 	r.show()
@@ -369,14 +451,14 @@ func (r *updater) inPlace(rel Release) bool {
 }
 
 // joinNotes is the notes of releases, newest first, as one document,
-// each under its version.
-func joinNotes(notes []ReleaseNotes) string {
+// each under its version, as said says it.
+func joinNotes(notes []ReleaseNotes, said func(string) string) string {
 	var b strings.Builder
 	for i, n := range notes {
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString("## " + strings.TrimPrefix(n.Version, "v") + "\n\n")
+		b.WriteString("## " + said(n.Version) + "\n\n")
 		if body := strings.TrimSpace(n.Notes); body != "" {
 			b.WriteString(body)
 		} else {
@@ -389,6 +471,7 @@ func joinNotes(notes []ReleaseNotes) string {
 // updateNow downloads the release and puts it in place, showing how far
 // it has got, and then restarts into it.
 func (r *updater) updateNow() {
+	r.taken.Store(true)
 	if r.u.Ready {
 		r.restart()
 		return
@@ -419,8 +502,7 @@ func (r *updater) updateNow() {
 			case r.leaving:
 				r.leave()
 			case err != nil:
-				r.sc.Page, r.sc.Problem = pageFailed, err.Error()
-				r.show()
+				r.failed(err)
 			default:
 				r.u.Ready, r.sc.Ready = true, true
 				r.sc.Progress = 1
@@ -445,45 +527,61 @@ func (r *updater) target() string {
 // othersLine says other copies of the program are running, which the
 // update would leave on the release before.
 func othersLine(sc scene) string {
-	have := strings.TrimPrefix(sc.Have, "v")
 	if sc.Others == 1 {
-		return "Another copy of " + sc.Name + " is running. Close it first, or it goes on running " + have + "."
+		return sc.say(sc.Words.OtherCopy)
 	}
-	return strconv.Itoa(sc.Others) + " other copies of " + sc.Name + " are running. Close them first, or they go on running " + have + "."
+	return strings.ReplaceAll(sc.say(sc.Words.OtherCopies), "{count}", strconv.Itoa(sc.Others))
 }
 
 // restart starts the release put in place, which waits for this
-// program to end, and asks the program to end. Without a way to end
-// it, the window says the release starts next time.
+// program to end, and asks the program to end once the release runs.
+// Without a way to end it, the window says the release starts next time;
+// while the program is busy, it waits for the user to ask again.
 func (r *updater) restart() {
-	if r.u.Quit == nil {
+	if r.u.Quit == nil || r.held() {
+		r.taken.Store(false)
 		r.sc.Page = pageUpdate
 		r.show()
 		return
 	}
-	exe := r.u.Exe
-	if exe == "" {
-		dir, err := r.a.dir()
-		if err != nil {
-			r.failed(err)
-			return
-		}
-		exe = filepath.Join(dir, r.a.exe())
-	}
+	exe := r.target()
 	r.sc.Page = pageRestarting
 	r.show()
-	if err := r.launch(exe, os.Args[1:], Env+"="+restartPrefix+strconv.Itoa(r.pid)); err != nil {
-		r.failed(fmt.Errorf("starting %s: %w", r.sc.Version, err))
+	clearRestart(exe)
+	started, err := r.launch(exe, os.Args[1:], Env+"="+restartPrefix+strconv.Itoa(r.pid))
+	if err != nil {
+		r.failed(fmt.Errorf("%w: %w", ErrNotStarted, err))
 		return
 	}
 	quit := r.u.Quit
 	go func() {
-		err := quit()
+		// The program ends only once the release runs and waits for it:
+		// one that cannot start would leave the user with neither.
+		err := started.waits(exe)
+		if err == nil {
+			if err = quit(); err != nil {
+				// Left to wait, it would start the program again whenever
+				// the user next quits it, or end it at RestartLimit.
+				started.stop()
+				err = fmt.Errorf("%w: %w", ErrNotEnded, err)
+			}
+		}
+		select {
+		case <-r.gone:
+			// The user closed the window meanwhile: the program hears all
+			// the same.
+			if err != nil {
+				r.a.logf("update: %v", err)
+				if r.u.Failed != nil {
+					r.u.Failed(err)
+				}
+			}
+			return
+		default:
+		}
 		r.send(func() {
 			if err != nil {
-				// The new copy says the program is still running, and
-				// waits; this window has nothing more to say.
-				r.failed(fmt.Errorf("%s didn't close: %w", r.a.Name, err))
+				r.failed(err)
 				return
 			}
 			r.leave()
@@ -491,9 +589,28 @@ func (r *updater) restart() {
 	}()
 }
 
+// failed shows err, in the program's words, and tells the program.
 func (r *updater) failed(err error) {
-	r.sc.Page, r.sc.Problem = pageFailed, err.Error()
+	r.taken.Store(false)
+	r.sc.Page, r.sc.Problem = pageFailed, r.a.problem(err)
+	r.note(&r.logged.problem, r.sc.Problem, "", err)
 	r.show()
+	if r.u.Failed != nil {
+		r.u.Failed(err)
+	}
+}
+
+// note logs err as it is where the window says it in the program's own
+// words, shown, and keeps show from logging those.
+func (r *updater) note(logged *string, shown, what string, err error) {
+	if shown == err.Error() {
+		return
+	}
+	if what != "" {
+		what += ": "
+	}
+	r.a.logf("update: %s%v", what, err)
+	*logged = shown
 }
 
 // openLink opens the web page at addr, a link in the notes, in the
@@ -503,275 +620,6 @@ func openLink(c gunim.Client, addr string) {
 		return
 	}
 	go func() { _ = c.OpenLink(addr) }()
-}
-
-// restarted is the run of the copy an update started in place of the
-// program running as process pid: it shows the restart in the
-// installer's window until pid has ended, finishes the update, and
-// starts the program as itself. It returns the exit status.
-func restarted(a App, self string, pid int) int {
-	unlock, ok := lockRestart(self)
-	if !ok {
-		// Another copy waits for the program already, as when the user
-		// asked for the restart twice: it starts the program.
-		return 0
-	}
-	defer unlock()
-	alive, done := watchProcess(pid)
-	defer done()
-	dir, err := a.dir()
-	installed := err == nil && samePath(self, filepath.Join(dir, a.exe()))
-	r := &restarter{a: a, self: self, installed: installed, events: make(chan func(), 16),
-		alive: alive, adopted: make(chan struct{})}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	err = gunim.Main(ctx, func(app *gunim.App) error {
-		sc := updateScene(&a, pageRestarting, "", a.Version)
-		sc.NotesLoading = false
-		c, oerr := openStage(app, &a, "Update "+a.Name, 600, sc)
-		if oerr != nil {
-			return oerr
-		}
-		r.c, r.sc = c, sc
-		return r.serve(ctx)
-	})
-	if errors.Is(err, driver.ErrNoDriver) {
-		// No display: the restart goes on without a word.
-		r.quietly(ctx)
-	} else if err != nil && !errors.Is(err, context.Canceled) {
-		a.logf("install: %v", err)
-	}
-	if r.finishing && installed {
-		// The window went while the update was being finished: the
-		// program starts once it is.
-		<-r.adopted
-	}
-	if r.cancelled || ctx.Err() != nil {
-		return 0
-	}
-	var env []string
-	if !installed {
-		// A copy that is not installed runs as it is, with no installer.
-		env = []string{Env + "=skip"}
-	}
-	if err := launch(self, os.Args[1:], env...); err != nil {
-		a.logf("install: starting %s: %v", self, err)
-		return 1
-	}
-	return 0
-}
-
-// restarter is the application half of the window of the copy an
-// update started.
-type restarter struct {
-	a    App
-	self string
-	// installed says self is the installed program, whose update is
-	// finished here.
-	installed bool
-	c         gunim.Client
-	sc        scene
-	ctx       context.Context
-	events    chan func()
-	// finishing says the update is being finished, and cancelled that
-	// the user closed the window before the program ended, so the new
-	// copy does not start.
-	finishing, cancelled bool
-	// alive reports whether the program still runs, and adopted closes
-	// once the update is finished.
-	alive   func() bool
-	adopted chan struct{}
-}
-
-// updatedFor is how long the window says the program is up to date
-// before it closes by itself.
-var updatedFor = 1800 * time.Millisecond
-
-func (r *restarter) show() { _ = r.c.Update("installer", r.sc) }
-
-func (r *restarter) send(fn func()) {
-	select {
-	case r.events <- fn:
-	case <-r.ctx.Done():
-	}
-}
-
-func (r *restarter) running() bool { return r.alive() }
-
-func (r *restarter) serve(ctx context.Context) error {
-	r.ctx = ctx
-	r.watch()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case fn := <-r.events:
-			fn()
-		case ev, ok := <-r.c.Intents():
-			if !ok {
-				return nil
-			}
-			r.handle(ev.Intent)
-		}
-	}
-}
-
-func (r *restarter) handle(in gunim.Intent) {
-	switch in.(type) {
-	case closed:
-		switch r.sc.Page {
-		case pageUpdated:
-			r.c.Leave()
-		case pageWorking:
-			// Half an update is worse than waiting a moment: it closes
-			// once the update is finished.
-		default:
-			r.cancelled = true
-			r.c.Leave()
-		}
-	case quitThem:
-		if r.a.Quit == nil || r.sc.Page != pageRunning {
-			return
-		}
-		r.sc.Page, r.sc.Problem = pageRestarting, ""
-		r.show()
-		go func() {
-			err := r.a.Quit(r.ctx)
-			if err != nil {
-				r.send(func() {
-					if r.sc.Page == pageRestarting {
-						r.sc.Page, r.sc.Problem = pageRunning, "It didn't close: "+err.Error()
-						r.show()
-					}
-				})
-			}
-		}()
-	}
-}
-
-// watch looks for the program to have ended, says so when it is slow
-// to, and finishes the update once it has.
-func (r *restarter) watch() {
-	wait, every := closeWait, watchEvery
-	go func() {
-		t := time.NewTicker(every)
-		defer t.Stop()
-		slow := time.After(wait)
-		for {
-			select {
-			case <-r.ctx.Done():
-				return
-			case <-slow:
-				if r.running() {
-					r.send(func() {
-						if r.sc.Page == pageRestarting {
-							r.sc.Page, r.sc.Running = pageRunning, 1
-							r.show()
-						}
-					})
-				}
-			case <-t.C:
-				if !r.running() {
-					r.send(r.finish)
-					return
-				}
-			}
-		}
-	}()
-}
-
-// finish finishes the update, now the program has ended: the rest of
-// the release's files and its entries, as on its first start.
-func (r *restarter) finish() {
-	if r.finishing || r.cancelled {
-		return
-	}
-	r.finishing = true
-	if !r.installed {
-		r.updated()
-		return
-	}
-	r.sc.Page, r.sc.Step, r.sc.Progress = pageWorking, "Finishing the update", 0
-	r.show()
-	go func() {
-		defer close(r.adopted)
-		// Not stopped with the window: half an update is worse than
-		// waiting for the rest.
-		err := adoptReporting(context.WithoutCancel(r.ctx), r.a, r.self, func(p Progress) {
-			r.send(func() {
-				r.sc.Progress = p.Done
-				r.show()
-			})
-		})
-		if err != nil {
-			// The program is in place, and runs; its next start tries
-			// again.
-			r.a.logf("install: finishing the update to %s: %v", r.a.Version, err)
-		}
-		r.send(r.updated)
-	}()
-}
-
-// updated says the program is up to date, and closes the window after
-// a moment, for the program to start.
-func (r *restarter) updated() {
-	r.sc.Page, r.sc.Progress = pageUpdated, 1
-	r.show()
-	wait := updatedFor
-	go func() {
-		select {
-		case <-time.After(wait):
-			r.send(func() { r.c.Leave() })
-		case <-r.ctx.Done():
-		}
-	}()
-}
-
-// quietly waits for the program to end and finishes the update, with no
-// window to show it in.
-func (r *restarter) quietly(ctx context.Context) {
-	for r.running() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(watchEvery):
-		}
-	}
-	if r.installed {
-		if err := adoptReporting(ctx, r.a, r.self, nil); err != nil {
-			r.a.logf("install: finishing the update to %s: %v", r.a.Version, err)
-		}
-	}
-}
-
-// lockRestart keeps other copies an update starts for the program at
-// self from waiting for it too, and reports false when one does
-// already; unlock lets the next one.
-func lockRestart(self string) (unlock func(), ok bool) {
-	path := self + ".restarting"
-	for range 2 {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, _ = f.WriteString(strconv.Itoa(os.Getpid()))
-			_ = f.Close()
-			return func() { _ = os.Remove(path) }, true
-		}
-		raw, rerr := os.ReadFile(path)
-		if rerr == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid != os.Getpid() {
-				held, done := watchProcess(pid)
-				busy := held()
-				done()
-				if busy {
-					return nil, false
-				}
-			}
-		}
-		// Left by a copy that ended without letting it go.
-		_ = os.Remove(path)
-	}
-	// It cannot be kept: the restart goes on, unguarded.
-	return func() {}, true
 }
 
 // restartPID is the process an update's new copy replaces, from Env's
@@ -815,15 +663,20 @@ func (b *notesBox) set(sc scene) {
 	var in gunim.Node
 	switch {
 	case sc.NotesLoading:
-		in = center(soft("Reading what's new…"))
+		in = center(soft(sc.say(sc.Words.ReadingNotes)))
 	case sc.NotesErr != "":
-		l := soft("Couldn't read what's new: " + sc.NotesErr)
+		l := soft(strings.ReplaceAll(sc.say(sc.Words.NotesFailed), "{problem}", sc.NotesErr))
 		l.Color = failInk
 		in = l
 	case strings.TrimSpace(sc.Notes) == "":
-		in = center(soft("The release says nothing of what changed."))
+		in = center(soft(sc.say(sc.Words.NoNotes)))
 	default:
-		in = widget.NewScroll(markdown.New(sc.Notes))
+		v := markdown.New(sc.Notes)
+		v.Links = sc.Links
+		sv := widget.NewScroll(v)
+		// The bar would lie over the ends of the lines.
+		sv.Gutter = true
+		in = sv
 	}
 	b.card = widget.NewCard(in)
 }
@@ -858,14 +711,15 @@ func (b *notesBox) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids guni
 func updatePage(p *page, sc scene) {
 	switch sc.Page {
 	case pageUpdate:
-		title, sub := "Update "+sc.Name, "From "+sc.Have+" to "+sc.Version
+		w := sc.Words
+		title, sub := w.Title, w.Subtitle
 		if sc.Ready {
-			title = sc.Name + " " + sc.Version + " is ready"
+			title, sub = w.ReadyTitle, ""
 			if !sc.Restart {
-				sub = "It starts the next time " + sc.Name + " does."
+				sub = w.ReadyLater
 			}
 		}
-		heading(p, title, sub)
+		heading(p, sc.say(title), sc.say(sub))
 		if sc.Others > 0 {
 			// Updated, they would go on as the release before.
 			l := say(p, othersLine(sc))
@@ -874,21 +728,39 @@ func updatePage(p *page, sc scene) {
 		p.notes = newNotesBox(sc)
 		p.fill = p.notes
 		p.add(20, p.notes)
-		later := closeButton("Later")
 		if sc.Ready && !sc.Restart {
-			p.foot = footer(nil, closeButton("Close"))
+			p.foot = footer(nil, closeButton(w.Close))
 			break
 		}
-		act := widget.NewButton("Update Now")
+		act := widget.NewButton(w.Update)
 		if sc.Ready {
-			act.Label = "Restart Now"
+			act.Label = w.Restart
 		}
 		if sc.Others > 0 {
-			act.Label = "Update Anyway"
+			act.Label = w.Anyway
 		}
+		act.Label = sc.say(act.Label)
 		act.Kind = widget.ButtonPrimary
+		act.Disabled = sc.Held != ""
 		act.OnClick = widget.Sends(updateNow{})
-		p.foot = footer(later, act)
+		foot := footer(closeButton(w.Later), act)
+		// What the press does, or why it cannot be pressed now, stands by
+		// the buttons.
+		line := sc.Held
+		if line == "" && sc.Restart {
+			line = sc.say(w.Note)
+		}
+		if line != "" {
+			l := soft(line)
+			if sc.Held != "" {
+				l.Color = failInk
+			}
+			col := widget.Column(l, foot)
+			col.Cross = widget.CrossStretch
+			col.Gap = noteGap
+			foot = col
+		}
+		p.foot = foot
 	case pageAbout:
 		heading(p, sc.Name, versionLine(sc))
 		if sc.Description != "" {
@@ -912,23 +784,23 @@ func updatePage(p *page, sc scene) {
 		done.Kind = widget.ButtonPrimary
 		p.foot = footer(status, check, done)
 	case pageNotes:
-		sub := "Version " + sc.Version
+		sub := sc.Words.WhatsNewVersion
 		if sc.Have != "" {
-			sub = "Updated from " + sc.Have + " to " + sc.Version
+			sub = sc.Words.WhatsNewSubtitle
 		}
-		heading(p, "What's new in "+sc.Name, sub)
+		heading(p, sc.say(sc.Words.WhatsNewTitle), sc.say(sub))
 		p.notes = newNotesBox(sc)
 		p.fill = p.notes
 		p.add(20, p.notes)
-		p.foot = footer(nil, closeButton("Close"))
+		p.foot = footer(nil, closeButton(sc.Words.Close))
 	case pageRestarting:
-		heading(p, "Restarting "+sc.Name+"…", "")
-		say(p, "Version "+sc.Version+" opens once "+sc.Name+" has closed.")
-		p.foot = footer(cancel())
+		heading(p, sc.say(sc.Words.Restarting), "")
+		say(p, sc.say(sc.Words.RestartingText))
+		p.foot = footer(closeButton(sc.Words.Hide))
 	case pageUpdated:
 		// It opens by itself in a moment: a button to open it sooner
 		// would only race it.
-		heading(p, sc.Name+" is up to date", "Version "+sc.Version)
-		say(p, "It opens in a moment.")
+		heading(p, sc.say(sc.Words.Updated), sc.say(sc.Words.UpdatedSubtitle))
+		say(p, sc.say(sc.Words.UpdatedText))
 	}
 }
