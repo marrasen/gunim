@@ -286,6 +286,9 @@ glide starts on the next frame; it calls `Drop(th)` while no row is picked, and 
 look, th)` under its rows. A new key glides the band from where it is drawn; the same key keeps the band on its row at
 once as the row moves. Add the glide to the view's group. `Tree` draws its pill so, and `internal/gallery` shows a list
 of the app's own rows built this way. `widget.RowInk` gives the row colours alone.
+A `Tree` edits its rows in place: `OnRename` with `TreeItem.Renames` opens a field over a row on a double click or F2,
+`DragRow` with `AcceptDropAt` and `OnDropAt` drags rows between and onto each other with a line that glides to where a
+drop lands, and `OnMenu` asks for a row's menu.
 A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
 and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, in `nav.mark` and `nav.mark.width`.
 
