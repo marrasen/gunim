@@ -115,3 +115,33 @@ func TestATreeRowKeepsItsTextInside(t *testing.T) {
 		t.Fatal("a long name beside a long detail is not cut short")
 	}
 }
+
+type treeSelected struct{ Key Key }
+
+// With DoubleClick, a click on a row only puts the cursor there and says so, a double click activates the row, and a
+// click on a branch's chevron still opens it.
+func TestADoubleClickTreeActivatesOnTheSecondClick(t *testing.T) {
+	w, tr, run, apply := newTreeStage(t)
+	tr.DoubleClick = true
+	tr.OnSelect = func(k Key, u *gunim.UI) gunim.Intent { return treeSelected{k} }
+	h := TreeRowHeight.Default()
+	click(w, 150, h*2.5) // c
+	run(1)
+	if got := apply(); len(got) != 0 {
+		t.Fatalf("a click on c activated %v", got)
+	}
+	if k, _ := tr.Cursor(); k != "c" {
+		t.Fatalf("a click on c put the cursor on %q", k)
+	}
+	doubleClick(w, 150, h*2.5)
+	run(1)
+	if got := apply(); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("a double click on c activated %v", got)
+	}
+	x := TreePadding.Default() + 4 // a's chevron
+	click(w, x+TreeChevron.Default()/2, h/2)
+	run(1)
+	if got := apply(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("a click on a's chevron activated %v", got)
+	}
+}

@@ -587,3 +587,32 @@ func TestAFitColumnFitsItsText(t *testing.T) {
 		t.Fatal("the fitted column's edge drags")
 	}
 }
+
+// A row with Span sets its first cell across every column, uncut, and shows none of its others.
+func TestASpanningRowRunsAcrossTheColumns(t *testing.T) {
+	heading, other := "a heading wider than the first column", "hidden"
+	g := NewDataGrid(GridColumn{Title: "Name", Width: 80}, GridColumn{Title: "State", Width: 300})
+	g.Row = func(int) (GridRow, bool) {
+		return GridRow{Span: true, Cells: [][]GridSpan{{{Text: heading}}, {{Text: other}}}}, true
+	}
+	g.rows = 1
+	w, _ := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
+	size := GridTextSize.Default()
+	var found bool
+	for _, op := range w.Offscreen().Ops() {
+		o, ok := op.(*paint.TextOp)
+		switch {
+		case !ok:
+		case len(o.Glyphs) == len(Font.Default().Shape(heading, size).Glyphs):
+			found = true
+			if o.FadeTo > o.FadeFrom {
+				t.Errorf("the heading fades from %v to %v, want it whole", o.FadeFrom, o.FadeTo)
+			}
+		case len(o.Glyphs) == len(Font.Default().Shape(other, size).Glyphs):
+			t.Error("the spanning row's second cell is drawn")
+		}
+	}
+	if !found {
+		t.Fatal("the heading is not drawn")
+	}
+}

@@ -116,6 +116,10 @@ type GridRow struct {
 	// Dim draws the whole row at half strength, as for a row about to be
 	// replaced.
 	Dim bool
+	// Span has the row's first cell run across every column, as a heading
+	// over the rows under it. Its other cells are not shown, and the row
+	// does not count toward a Fit column's width.
+	Span bool
 }
 
 // Text returns the row as plain text: its cells' spans joined, with a
@@ -968,7 +972,7 @@ func (g *DataGrid) fit(th *theme.Live) {
 		w := g.title(c, headerLookIn(th)).Advance + sortArrowIn(th) + sortGap
 		measured := false
 		for _, r := range rows {
-			if c >= len(r.row.Cells) {
+			if c >= len(r.row.Cells) || r.row.Span {
 				continue
 			}
 			measured = true
@@ -1183,6 +1187,13 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 	}
 	if row.Rule {
 		p.RRect(geom.Rc(0, y, bodyW, 1), 0, paint.Solid(GridRule.Get(th)))
+	}
+	if row.Span {
+		if len(row.Cells) > 0 && len(g.xs) > 0 {
+			x := g.xs[0][0] - g.left
+			g.paintCell(p, th, key, 0, row.Cells[0], row.Dim, x, y, max(bodyW-x, g.xs[0][1]), size, pad)
+		}
+		return
 	}
 	for c, spans := range row.Cells {
 		if c >= len(g.xs) {
