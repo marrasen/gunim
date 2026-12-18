@@ -546,8 +546,8 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	if cull {
 		v.window = shown.Max.Y - shown.Min.Y
 	}
-	if v.going {
-		f.UI().After(0, v.reachGoal)
+	if u := f.UI(); v.going && u != nil {
+		u.After(0, v.reachGoal)
 	}
 	m0, m1 := within(v.markReach, len(v.marks), func(i int) float32 { return v.marks[i].r.Min.Y }, shown.Min.Y, shown.Max.Y)
 	for _, m := range v.marks[m0:m1] {
@@ -742,8 +742,8 @@ func (v *View) Cursor(pt geom.Point) input.Cursor {
 	return input.CursorText
 }
 
-// Handle implements [gunim.Handler]: a click on a link sends it, or scrolls to the heading it names, the mouse selects, Ctrl+C copies and Ctrl+A
-// selects everything.
+// Handle implements [gunim.Handler]: a click on a link sends it, or scrolls to the heading it names, the mouse
+// selects, Ctrl+C copies and Ctrl+A selects everything.
 func (v *View) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.FocusLost:
