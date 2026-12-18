@@ -833,7 +833,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		if !t.carry.on {
 			t.carry = treeCarry{}
 		}
-		if r.twice && e.Button == input.ButtonPrimary && !(t.DoubleClick && r.onChevron(e.Pos, u)) {
+		if r.twice && e.Button == input.ButtonPrimary && (!t.DoubleClick || !r.onChevron(e.Pos, u)) {
 			r.twice = false
 			if over(e.Pos, r.box) == 0 && !t.Rename(r.key, u) && t.DoubleClick {
 				if i, held := r.place(); held && t.edit == nil {
