@@ -49,7 +49,8 @@ type View struct {
 	Ink theme.Token[color.NRGBA]
 	// Links is how the links show.
 	Links Links
-	// OnLink turns a click on a link into an intent. Unset, the view sends [Link].
+	// OnLink turns a click on a link into an intent. Unset, the view sends [Link]. A link to a heading of the document,
+	// such as #install, scrolls there instead, as [View.ShowHeading] does.
 	OnLink func(url string) gunim.Intent
 	// Group, when set, lets a selection run on from this view into the group's others, and Key names this view
 	// in it.
@@ -64,6 +65,15 @@ type View struct {
 		links  Links
 	}
 	blocks []block
+	// headings are the names of the headings, and tops where each was laid out.
+	headings []string
+	tops     []float32
+	// goal is the heading to scroll to, or -1 for the top, while going is set. window is how much of the view's height
+	// showed when it was last drawn, and drawn whether it has been since it was laid out.
+	goal   int
+	going  bool
+	window float32
+	drawn  bool
 
 	// laidFor is what paras and marks were laid out for.
 	laidFor struct {
@@ -186,6 +196,7 @@ func (v *View) parse() {
 	}
 	v.parsed.src, v.parsed.breaks, v.parsed.links = v.src, v.Breaks, v.Links
 	v.blocks = parseLinks(v.src, v.Breaks, v.Links)
+	v.headings = headingIDs(v.blocks)
 }
 
 // lay lays the document out w wide, unless it already is.
@@ -199,6 +210,7 @@ func (v *View) lay(f gunim.Frame, w float32) {
 	}
 	v.laidFor.width, v.laidFor.size, v.laidFor.scale, v.laidFor.pad, v.laidFor.parsed = w, size, f.Scale, pad, v.parsed
 	v.paras, v.marks, v.plain, v.codes = v.paras[:0], v.marks[:0], v.plain[:0], 0
+	v.tops, v.drawn = v.tops[:0], false
 	l := layout{v: v, th: th, size: size, style: f.TextStyle(size)}
 	h := l.blocks(v.blocks, 0, 0, w)
 	v.size = geom.Sz(w, h)
@@ -282,6 +294,7 @@ func (l layout) block(b block, x, y, w float32) float32 {
 	case paragraph:
 		return l.para(b.spans, x, y, w, l.size, 0, '\n')
 	case heading:
+		l.v.tops = append(l.v.tops, y)
 		scale := map[int]float32{1: 1.45, 2: 1.25, 3: 1.1}[b.level]
 		if scale == 0 {
 			scale = 1
@@ -529,6 +542,13 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	if !cull {
 		shown = geom.Rect{Min: geom.Pt(0, float32(math.Inf(-1))), Max: geom.Pt(0, float32(math.Inf(1)))}
 	}
+	v.window, v.drawn = 0, true
+	if cull {
+		v.window = shown.Max.Y - shown.Min.Y
+	}
+	if v.going {
+		f.UI().After(0, v.reachGoal)
+	}
 	m0, m1 := within(v.markReach, len(v.marks), func(i int) float32 { return v.marks[i].r.Min.Y }, shown.Min.Y, shown.Max.Y)
 	for _, m := range v.marks[m0:m1] {
 		switch m.kind {
@@ -722,7 +742,7 @@ func (v *View) Cursor(pt geom.Point) input.Cursor {
 	return input.CursorText
 }
 
-// Handle implements [gunim.Handler]: a click on a link sends it, the mouse selects, Ctrl+C copies and Ctrl+A
+// Handle implements [gunim.Handler]: a click on a link sends it, or scrolls to the heading it names, the mouse selects, Ctrl+C copies and Ctrl+A
 // selects everything.
 func (v *View) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
@@ -760,6 +780,9 @@ func (v *View) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		if at := v.linkAt(e.Pos); at[0] >= 0 && e.Clicks < 2 && !e.Mods.Has(input.ModShift) {
 			url := v.paras[at[0]].spans[at[1]].url
+			if id, ok := strings.CutPrefix(url, "#"); ok && v.ShowHeading(id, u) {
+				return true
+			}
 			var in gunim.Intent = Link{URL: url}
 			if v.OnLink != nil {
 				in = v.OnLink(url)
