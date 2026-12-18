@@ -588,10 +588,11 @@ func TestAFitColumnFitsItsText(t *testing.T) {
 	}
 }
 
-// A row with Span sets its first cell across every column, uncut, and shows none of its others.
+// A row with Span sets its first cell across every column, uncut, shows none of its others, copies as its first cell,
+// and leaves a Fit column as wide as its other rows.
 func TestASpanningRowRunsAcrossTheColumns(t *testing.T) {
 	heading, other := "a heading wider than the first column", "hidden"
-	g := NewDataGrid(GridColumn{Title: "Name", Width: 80}, GridColumn{Title: "State", Width: 300})
+	g := NewDataGrid(GridColumn{Title: "Name", Width: 80, Fit: true}, GridColumn{Title: "State", Width: 300})
 	g.Row = func(int) (GridRow, bool) {
 		return GridRow{Span: true, Cells: [][]GridSpan{{{Text: heading}}, {{Text: other}}}}, true
 	}
@@ -614,5 +615,11 @@ func TestASpanningRowRunsAcrossTheColumns(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the heading is not drawn")
+	}
+	if row, _ := g.Row(0); row.Text() != heading {
+		t.Errorf("the row copies as %q", row.Text())
+	}
+	if wide := Font.Default().Shape(heading, size).Advance; g.ColumnWidth(0) >= wide {
+		t.Errorf("the fitted column is %v wide, as wide as the heading's %v", g.ColumnWidth(0), wide)
 	}
 }

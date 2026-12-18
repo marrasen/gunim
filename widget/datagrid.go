@@ -123,10 +123,15 @@ type GridRow struct {
 }
 
 // Text returns the row as plain text: its cells' spans joined, with a
-// tab between cells.
+// tab between cells. A Span row's is its first cell's, as that is all it
+// shows.
 func (r GridRow) Text() string {
 	var b strings.Builder
-	for i, cell := range r.Cells {
+	cells := r.Cells
+	if r.Span && len(cells) > 1 {
+		cells = cells[:1]
+	}
+	for i, cell := range cells {
 		if i > 0 {
 			b.WriteByte('\t')
 		}
@@ -1191,7 +1196,7 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 	if row.Span {
 		if len(row.Cells) > 0 && len(g.xs) > 0 {
 			x := g.xs[0][0] - g.left
-			g.paintCell(p, th, key, 0, row.Cells[0], row.Dim, x, y, max(bodyW-x, g.xs[0][1]), size, pad)
+			g.paintCell(p, th, key, 0, row.Cells[0], row.Dim, false, x, y, max(bodyW-x, g.xs[0][1]), size, pad)
 		}
 		return
 	}
@@ -1203,13 +1208,13 @@ func (g *DataGrid) paintContent(p *paint.Painter, th *theme.Live, key int, row G
 		if x > bodyW || x+w < 0 {
 			continue
 		}
-		g.paintCell(p, th, key, c, spans, row.Dim, x, y, w, size, pad)
+		g.paintCell(p, th, key, c, spans, row.Dim, g.Columns[c].End, x, y, w, size, pad)
 	}
 }
 
-// paintCell sets a cell's spans one after another, cutting the last that
-// fits short where it fades out.
-func (g *DataGrid) paintCell(p *paint.Painter, th *theme.Live, i, c int, spans []GridSpan, dim bool,
+// paintCell sets a cell's spans one after another, at its right edge with
+// end, cutting the last that fits short where it fades out.
+func (g *DataGrid) paintCell(p *paint.Painter, th *theme.Live, i, c int, spans []GridSpan, dim, end bool,
 	x, y, w, size, pad float32) {
 	cutShort := func() { g.cuts = append(g.cuts, gridCut{r: geom.Rc(x, y, w, g.rowH), row: i, col: c}) }
 	colFace := faceIn(g.Columns[c].Face, th)
@@ -1229,7 +1234,7 @@ func (g *DataGrid) paintCell(p *paint.Painter, th *theme.Live, i, c int, spans [
 	}
 	pen := x + pad
 	limit := x + w - pad
-	if g.Columns[c].End && total < limit-pen {
+	if end && total < limit-pen {
 		pen = limit - total
 	}
 	for k, s := range spans {

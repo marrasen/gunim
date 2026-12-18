@@ -116,22 +116,26 @@ func TestATreeRowKeepsItsTextInside(t *testing.T) {
 	}
 }
 
-type treeSelected struct{ Key Key }
-
-// With DoubleClick, a click on a row only puts the cursor there and says so, a double click activates the row, and a
-// click on a branch's chevron still opens it.
+// With DoubleClick, a click on a row only puts the cursor there and says so, a double click activates the row, Enter
+// still does, and a click on a branch's chevron still opens it.
 func TestADoubleClickTreeActivatesOnTheSecondClick(t *testing.T) {
 	w, tr, run, apply := newTreeStage(t)
 	tr.DoubleClick = true
-	tr.OnSelect = func(k Key, u *gunim.UI) gunim.Intent { return treeSelected{k} }
+	var selected []Key
+	tr.OnSelect = func(k Key, u *gunim.UI) gunim.Intent { selected = append(selected, k); return nil }
 	h := TreeRowHeight.Default()
 	click(w, 150, h*2.5) // c
 	run(1)
 	if got := apply(); len(got) != 0 {
 		t.Fatalf("a click on c activated %v", got)
 	}
-	if k, _ := tr.Cursor(); k != "c" {
-		t.Fatalf("a click on c put the cursor on %q", k)
+	if k, _ := tr.Cursor(); k != "c" || len(selected) != 1 || selected[0] != "c" {
+		t.Fatalf("a click on c put the cursor on %q and told of %v", k, selected)
+	}
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	run(1)
+	if got := apply(); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("Enter on c activated %v", got)
 	}
 	doubleClick(w, 150, h*2.5)
 	run(1)
