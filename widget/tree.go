@@ -60,6 +60,7 @@ type TreeItem struct {
 	// Faint dims the row, as for a note or a file that cannot be shown.
 	Faint bool
 	// Renames says the row's text can be changed in place, by a double click or F2, where the tree has an OnRename.
+	// With the tree's DoubleClick, a double click opens the row instead, and F2 alone renames it.
 	Renames bool
 	// Face is the text's face, and the theme's [Font] when unset.
 	Face theme.Token[*text.Face]
@@ -73,12 +74,14 @@ type TreeItem struct {
 // turns as it does. The row under the pointer lights. The cursor's row sits on the selection's pill, which slides
 // to it, with the row mark at its left, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
 // ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
-// shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// shut branches, and Enter, Space or a click activates the row; with DoubleClick, a double click does, and a click only
+// moves the cursor. A row cut short shows its whole text in a tooltip.
 // A row that takes a drop rings in the accent while something it takes is dragged over it. With AcceptDropAt, a drop
 // can also land between rows, where a line fades in and glides from place to place. With DragRow, the rows themselves
 // can be dragged, each dimming while it is away.
 //
-// With OnRename, a double click or F2 on a row whose item Renames opens a field over its text, as [Tree.Rename] does:
+// With OnRename, a double click or F2 on a row whose item Renames opens a field over its text, as [Tree.Rename] does,
+// or F2 alone with DoubleClick:
 // Enter or a click elsewhere keeps the name, and Escape leaves it as it was. With OnMenu, a right click, the Menu key
 // or Shift+F10 asks for a row's menu.
 // A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
@@ -88,6 +91,13 @@ type Tree struct {
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
+	// DoubleClick has a click only put the cursor on its row, and a double click activate it, as in a file manager.
+	// A click on a branch's chevron still opens and shuts it, Enter and Space still activate the cursor's row, and
+	// F2 alone renames a row.
+	DoubleClick bool
+	// OnSelect runs on the UI goroutine as the user puts the cursor on another row: by a click, a key, a right click
+	// or a screen reader. SetCursor sends nothing. A non-nil result is sent to the application as the tree's intent.
+	OnSelect func(key Key, u *gunim.UI) gunim.Intent
 	// AcceptDrop says whether the row key takes a drop of data: a value dragged in the application, or
 	// [input.Files] from another program. Nil takes no drop.
 	AcceptDrop func(key Key, data any) bool
@@ -362,6 +372,15 @@ func (t *Tree) depthOf(key Key, it TreeItem) float32 {
 	return float32(it.Depth)
 }
 
+// pick puts the cursor on row i as the user asks, and tells OnSelect when it lands on another row.
+func (t *Tree) pick(i int, u *gunim.UI) {
+	was, on := t.Cursor()
+	t.move(i, u)
+	if now, _ := t.Cursor(); t.OnSelect != nil && (!on || now != was) && len(t.keys) > 0 {
+		act(u, t, gunim.CueSelect, t.OnSelect, now)
+	}
+}
+
 func (t *Tree) activate(key Key, u *gunim.UI) {
 	if t.OnActivate != nil {
 		act(u, t, gunim.CuePress, t.OnActivate, key)
@@ -400,7 +419,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 	case input.FocusGained:
 		t.focused = true
 		if _, ok := t.on(); !ok && e.Keyed && len(t.keys) > 0 {
-			t.move(max(t.at, 0), u)
+			t.pick(max(t.at, 0), u)
 		}
 		u.Invalidate()
 		return true
@@ -447,20 +466,20 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 	switch k {
 	case input.KeyUp:
 		if !on && i >= 0 {
-			t.move(i, u)
+			t.pick(i, u)
 		} else {
-			t.move(i-1, u)
+			t.pick(i-1, u)
 		}
 	case input.KeyDown:
-		t.move(i+1, u)
+		t.pick(i+1, u)
 	case input.KeyPageUp:
-		t.move(i-page, u)
+		t.pick(i-page, u)
 	case input.KeyPageDown:
-		t.move(i+page, u)
+		t.pick(i+page, u)
 	case input.KeyHome:
-		t.move(0, u)
+		t.pick(0, u)
 	case input.KeyEnd:
-		t.move(len(t.keys)-1, u)
+		t.pick(len(t.keys)-1, u)
 	case input.KeyRight:
 		if !on {
 			return false
@@ -469,7 +488,7 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 		case it.Branch && !it.Open:
 			t.activate(t.cursor, u)
 		case it.Branch:
-			t.move(i+1, u)
+			t.pick(i+1, u)
 		}
 	case input.KeyLeft:
 		if !on {
@@ -482,7 +501,7 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 		}
 		for j := i - 1; j >= 0; j-- {
 			if t.item(t.keys[j]).Depth < it.Depth {
-				t.move(j, u)
+				t.pick(j, u)
 				break
 			}
 		}
@@ -799,7 +818,7 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Button == input.ButtonSecondary && t.OnMenu != nil {
 			t.settleRename(u)
 			if i, ok := r.place(); ok && t.edit == nil {
-				t.move(i, u)
+				t.pick(i, u)
 				t.menu(r.key, t.fromRow(r, e.Pos, u), u)
 			}
 			return true
@@ -817,26 +836,50 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		if !t.carry.on {
 			t.carry = treeCarry{}
 		}
-		if r.twice && e.Button == input.ButtonPrimary {
+		if r.twice && e.Button == input.ButtonPrimary && (!t.DoubleClick || !r.onChevron(e.Pos, u)) {
 			r.twice = false
-			if over(e.Pos, r.box) == 0 {
+			switch {
+			case over(e.Pos, r.box) != 0:
+			case t.DoubleClick: // the double click opens, and F2 renames
+				if i, held := r.place(); held && t.edit == nil {
+					t.pick(i, u)
+					t.activate(r.key, u)
+				}
+			default:
 				t.Rename(r.key, u)
 			}
 			return true
 		}
+		r.twice = false
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
 		if r.click.Release(e, over(e.Pos, r.box)) {
 			// A finger leaves the keyboard where it is, so the rename ends here. Its callback may change the rows.
 			t.settleRename(u)
 			if i, held := r.place(); held && t.edit == nil {
-				t.move(i, u)
-				t.activate(r.key, u)
+				t.pick(i, u)
+				if !t.DoubleClick || r.onChevron(e.Pos, u) {
+					t.activate(r.key, u)
+				}
 			}
 		}
 		return true
 	}
 	return false
+}
+
+// onChevron says whether p, in the row's space, is on the row's chevron, or beside it in the room the chevron's
+// row is set in by.
+func (r *treeRow) onChevron(p geom.Point, u *gunim.UI) bool {
+	it := r.t.item(r.key)
+	if !it.Branch {
+		return false
+	}
+	th := u.Theme()
+	band := RowBand(r.box.W, 0, r.box.H, th)
+	x := band.Min.X + TreePadding.Get(th) + max(r.depth.Value(), 0)*TreeIndent.Get(th)
+	gap := TreeIconGap.Get(th) / 2
+	return p.X >= x-gap && p.X < x+TreeChevron.Get(th)+gap
 }
 
 // tipText is the row's whole text when it was cut short.
@@ -885,7 +928,7 @@ func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 	switch req.Action {
 	case access.ActionPress, access.ActionSelect:
 		if i, ok := r.place(); ok {
-			r.t.move(i, u)
+			r.t.pick(i, u)
 		}
 		if req.Action == access.ActionPress {
 			r.t.activate(r.key, u)

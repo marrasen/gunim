@@ -64,9 +64,18 @@ func (g *DataGrid) Access() access.Info {
 			continue
 		}
 		var names []string
-		for c, spans := range row.Cells {
+		cells := row.Cells
+		if row.Span && len(cells) > 1 { // the others are not shown
+			cells = cells[:1]
+		}
+		for c, spans := range cells {
 			if c >= len(g.xs) {
 				break
+			}
+			w := g.xs[c][1]
+			if row.Span && len(g.xs) > 0 {
+				last := g.xs[len(g.xs)-1]
+				w = last[0] + last[1] - g.xs[0][0]
 			}
 			var b strings.Builder
 			for _, s := range spans {
@@ -78,7 +87,7 @@ func (g *DataGrid) Access() access.Info {
 			}
 			part(i, c)
 			r.Parts = append(r.Parts, access.Info{Role: access.RoleCell, Name: text, Key: cellKey(i, c),
-				Bounds: geom.Rc(g.xs[c][0]-g.left, g.rowY(i), g.xs[c][1], g.rowH)})
+				Bounds: geom.Rc(g.xs[c][0]-g.left, g.rowY(i), w, g.rowH)})
 		}
 		r.Name = strings.Join(names, ", ")
 		info.Parts = append(info.Parts, r)

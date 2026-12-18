@@ -58,6 +58,22 @@ func renamesSent(w *gunim.Window) []any {
 	return out
 }
 
+// With DoubleClick, a double click on a row that renames opens it, and F2 alone renames it.
+func TestADoubleClickTreeRenamesByF2Alone(t *testing.T) {
+	w, tr, run := treeNameStage(t)
+	tr.DoubleClick = true
+	doubleClick(w, 60, tr.rowH*1.5)
+	run(1)
+	if got := sent(w); len(got) != 1 || got[0] != (treeActivated{"b"}) || tr.Renaming() != "" {
+		t.Fatalf("the double click sent %v and renames %q, want b opened", got, tr.Renaming())
+	}
+	w.Input(input.KeyPress{Key: input.KeyF2})
+	run(1)
+	if tr.Renaming() != "b" {
+		t.Fatalf("F2 renames %q, want b", tr.Renaming())
+	}
+}
+
 // A double click on a row opens a field over it, which fades in as the row's text fades out under it, and Enter keeps
 // the name typed. The first click still activates the row.
 func TestADoubleClickRenamesATreesRow(t *testing.T) {
