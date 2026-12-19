@@ -98,7 +98,7 @@ func newMsgRow(item Item, jump func(string, *gunim.UI), group *markdown.Group, i
 		r.poll = newPollCard(item.ID, item.Poll)
 		r.preview = newPreviewCard(item.Preview, image, tint)
 		r.file = newFileCard(item.File)
-		r.reactions = newReactionBar(item.ID, item.Reactions, react)
+		r.reactions = newReactionBar(item.ID, opts.reactions(item), react)
 		r.tools = newTools(item.Message, react, opts)
 	}
 	return r
@@ -150,7 +150,7 @@ func (r *msgRow) set(item Item, u *gunim.UI) {
 		r.setBody()
 		r.poll.set(item.Poll, u)
 		r.preview.set(item.Preview, u)
-		r.reactions.set(item.ID, item.Reactions, u)
+		r.reactions.set(item.ID, r.opts.reactions(item), u)
 	}
 	u.Invalidate()
 }

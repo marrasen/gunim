@@ -53,7 +53,8 @@ type Options struct {
 	Tint func(name string) (color.NRGBA, bool)
 
 	// FromStart opens a conversation at its first message rather than its last, for one read from the top, as an
-	// issue and the comments on it, and leaves the keyboard where it is until the application sets another draft.
+	// issue and the comments on it, and keeps it there as messages come. It leaves the keyboard where it is until the
+	// application sets another draft. As the first message shows, [OlderAsked] comes at once.
 	FromStart bool
 	// SendCtrlEnter sends what the message box holds on Ctrl+Enter, and Enter starts a line, where messages run to
 	// paragraphs.
@@ -64,7 +65,7 @@ type Options struct {
 	// WithdrawLabel is what a message's toolbar and menu call withdrawing it, such as "Delete". Empty, they say
 	// "Withdraw".
 	WithdrawLabel string
-	// NoReactions leaves reacting out. Otherwise Reacts, when set, says which emoji the picker offers, as for a
+	// NoReactions leaves reactions out, those a message comes with too. Otherwise Reacts, when set, says which emoji the picker offers, as for a
 	// server that knows only some.
 	NoReactions bool
 	Reacts      func(emoji string) bool
@@ -76,6 +77,14 @@ func (o *Options) withdraw() string {
 		return o.WithdrawLabel
 	}
 	return "Withdraw"
+}
+
+// reactions are the ones that show for it.
+func (o *Options) reactions(it Item) []Reaction {
+	if o.NoReactions {
+		return nil
+	}
+	return it.Reactions
 }
 
 // View is a conversation: its timeline and its message box, and as [Options] say, a header, the members, and the
@@ -279,7 +288,7 @@ func (v *View) newList() *widget.VirtualList {
 	l := widget.NewVirtualList(func(k widget.Key) gunim.Node {
 		return newMsgRow(v.items[k], v.jump, v.group, func(id string) *paint.Image { return v.images[id] }, v.react, v.tint, &v.opts)
 	})
-	l.StickToEnd, l.HoldOnPrepend = true, true
+	l.StickToEnd, l.HoldOnPrepend = !v.opts.FromStart, true
 	l.OnReachStart = func(u *gunim.UI) gunim.Intent { return OlderAsked{} }
 	l.Estimate = 44
 	l.Spacing = TimelineSpacing
@@ -351,7 +360,8 @@ func (v *View) Set(c Conversation, u *gunim.UI) {
 	v.images = c.Images
 	v.strip.set(c.Pending, c.Images, u)
 
-	if c.ID != v.current {
+	opened := c.ID != v.current
+	if opened {
 		// A new conversation gets a new timeline, which opens at its end.
 		v.current = c.ID
 		v.list = v.newList()
@@ -408,7 +418,6 @@ func (v *View) Set(c Conversation, u *gunim.UI) {
 	}
 
 	if c.Draft.Seq != v.draftSeq {
-		opened := v.draftSeq < 0
 		v.draftSeq = c.Draft.Seq
 		v.composer.SetText(c.Draft.Text, u)
 		if !opened || !v.opts.FromStart {

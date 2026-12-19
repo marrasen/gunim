@@ -211,7 +211,7 @@ func (c *emojiCard) filter(q string, u *gunim.UI) {
 	if strings.TrimSpace(q) == "" {
 		var recent []emoji.Emoji
 		for _, r := range c.p.Recent {
-			if e, ok := emoji.Lookup(r); ok && text.EmojiShows(r) {
+			if e, ok := emoji.Lookup(r); ok && text.EmojiShows(r) && (c.p.Takes == nil || c.p.Takes(r)) {
 				recent = append(recent, e)
 			}
 		}

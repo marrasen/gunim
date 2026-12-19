@@ -3201,6 +3201,12 @@ func (u *UI) Send(n Node, v Intent) bool {
 // mapped returns v as the IntentMappers above n, up to the mounted view n is in, have it.
 func (u *UI) mapped(n Node, v Intent) Intent {
 	s := u.index[n]
+	if s != nil && s.node != n {
+		// n is embedded in the node in the tree, which maps what n sends as it would a child's.
+		if m, ok := s.node.(IntentMapper); ok {
+			v = m.MapIntent(v, u)
+		}
+	}
 	for s != nil && s.id == "" && v != nil {
 		if s = s.up(); s == nil {
 			break

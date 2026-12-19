@@ -285,6 +285,10 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		}
 		if a.submits(e) {
+			if e.Repeat {
+				// Held down, the key sends once.
+				return true
+			}
 			send(u, a, a.OnCommit(a.Text(), u))
 			return true
 		}

@@ -455,3 +455,26 @@ func TestAConversationReadFromTheTop(t *testing.T) {
 		t.Fatalf("it sent %v", h.intents)
 	}
 }
+
+// One read from the top stays there as messages come, also when the first come after it opened, and leaves the keyboard
+// where it is for the next conversation too. With NoReactions, those a message has don't show.
+func TestAConversationReadFromTheTopStaysThere(t *testing.T) {
+	h := newHarness(t, Options{FromStart: true, NoReactions: true}, nil)
+	h.msgs = history(60)
+	h.msgs[0].Reactions = []Reaction{{Emoji: party, Count: 1}}
+	h.publish()
+	n, ok := h.v.list.Row("m0")
+	if !ok || h.v.list.AtEnd() {
+		t.Fatal("it went to the end as the messages came")
+	}
+	if row, is := n.(*msgRow); !is || len(row.reactions.chips) != 0 {
+		t.Fatal("a reaction shows")
+	}
+	h.c.ID, h.c.Draft.Seq = "c2", 7
+	h.publish()
+	h.do(func(u *gunim.UI) {
+		if u.HasFocus(h.v.composer) {
+			t.Error("the message box took the keyboard as the second conversation opened")
+		}
+	})
+}
