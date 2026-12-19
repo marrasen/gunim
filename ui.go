@@ -4297,9 +4297,13 @@ func (u *UI) settle(s *state, inherited Presence, f Frame) bool {
 		p = Exiting
 	}
 	settled := true
+	holder, holds := s.node.(LeaveHolder)
 	for _, k := range s.kids {
 		if !u.settle(k, p, f) {
 			settled = false
+		}
+		if holds && k.presence == Exiting && k.settled && holder.HoldsLeaving(k.node) {
+			k.settled, settled = false, false
 		}
 	}
 	if l, ok := s.node.(LoneLeaver); ok && p == Exiting && s.presence != Exiting && l.LeavesAlone() {
