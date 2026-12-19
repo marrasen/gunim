@@ -45,10 +45,24 @@ const File = "running.json"
 // and the folder it was started in. Take says whether the one running
 // took it: one on its way out does not, and the copy handing it over
 // then runs as the one.
+//
+// Answer takes it as Take(true) does, and gives a copy that handed it
+// over with [Ask] a text back, as of what came of it; one that used
+// [Hand] gets none. It returns once the text is sent, or cannot be, so
+// the one running may end right after it. One of the two is called,
+// once, for each handover.
 type Handover struct {
-	Args []string   `json:"args"`
-	Dir  string     `json:"dir"`
-	Take func(bool) `json:"-"`
+	Args   []string     `json:"args"`
+	Dir    string       `json:"dir"`
+	Take   func(bool)   `json:"-"`
+	Answer func(string) `json:"-"`
+}
+
+// handing is a Handover as it is sent. Ask says the copy handing it over
+// waits for a text after the "ok".
+type handing struct {
+	Handover
+	Ask bool `json:"ask,omitempty"`
 }
 
 // running is what the file says. Started is when the process numbered
@@ -72,7 +86,9 @@ type running struct {
 //     of the second nonce under the token, "<64 hex>", and the
 //     Handover as JSON.
 //  4. The one running checks that HMAC, reads the Handover, and
-//     answers "ok" once it has taken it.
+//     answers "ok" once it has taken it. Where the Handover says
+//     "ask", the text of its answer follows, as a line of JSON. A copy
+//     running from before there were answers leaves that line out.
 //
 // Each HMAC is SHA-256 over a label of its own and the nonce, so what
 // one side proves cannot be replayed as the other's proof. A copy
@@ -131,73 +147,99 @@ const handTime = 3 * time.Second
 // and the caller runs as the one then too. A handover whose encoding is
 // longer than maxLine is not sent, and Hand returns an error.
 func Hand(dir string, h Handover) (bool, error) {
+	_, taken, err := handOver(dir, handing{Handover: h})
+	return taken, err
+}
+
+// Ask is [Hand], and returns the text the one running answers with: what
+// it gave [Handover.Answer]. It is "" where the one running took the
+// handover and gave no text, as one does that runs a version of the
+// program from before it answered, and that may have taken the command
+// line for something else.
+func Ask(dir string, h Handover) (answer string, taken bool, err error) {
+	return handOver(dir, handing{Handover: h, Ask: true})
+}
+
+// handOver hands h over, and reads the answer where h asks for one.
+func handOver(dir string, h handing) (answer string, taken bool, err error) {
 	raw, err := os.ReadFile(filepath.Join(dir, File))
 	if err != nil {
-		return false, nil
+		return "", false, nil
 	}
 	var r running
 	if json.Unmarshal(raw, &r) != nil || r.Addr == "" || !alive(r.PID) {
 		// Left by a copy that ended without taking it with it: whatever
 		// listens on that port now is not the program.
-		return false, nil
+		return "", false, nil
 	}
 	if r.Started != 0 {
 		if now := started(r.PID); now != 0 && now != r.Started {
 			// The copy that wrote the file ended, and the system gave its
 			// number to another process.
-			return false, nil
+			return "", false, nil
 		}
 	}
 	msg, err := json.Marshal(h)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if proofSize+len(msg)+1 > maxLine {
-		return false, fmt.Errorf("the command line is %d bytes encoded, more than the %d a handover carries", len(msg)+1, maxLine-proofSize)
+		return "", false, fmt.Errorf("the command line is %d bytes encoded, more than the %d a handover carries", len(msg)+1, maxLine-proofSize)
 	}
 	ours, err := newNonce()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	d := net.Dialer{Timeout: handTime}
 	conn, err := d.DialContext(context.Background(), "tcp", r.Addr)
 	if err != nil {
 		// Gone without taking the file with it.
-		return false, nil
+		return "", false, nil
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(handTime))
 	if _, err := conn.Write([]byte(helloStart + hex.EncodeToString(ours) + helloEnd)); err != nil {
-		return false, nil
+		return "", false, nil
 	}
-	// Only the two short lines are read back: whatever answers has no
+	// Only the two short lines are read back, and the answer asked for:
+	// whatever answers has no
 	// way to make this copy hold more. The one running answers the hello
 	// at once, so what is silent for proveTime is not it, and this copy
 	// runs as the one without waiting the whole handTime.
-	in := bufio.NewReader(io.LimitReader(conn, int64(answerSize+len("ok\n"))))
+	most := answerSize + len("ok\n")
+	if h.Ask {
+		most += maxAnswer
+	}
+	in := bufio.NewReader(io.LimitReader(conn, int64(most)))
 	_ = conn.SetReadDeadline(time.Now().Add(min(proveTime, handTime)))
-	answer, err := in.ReadString('\n')
+	proof, err := in.ReadString('\n')
 	_ = conn.SetReadDeadline(time.Now().Add(handTime))
-	theirs, proven := checkAnswer(answer, r.Token, ours)
+	theirs, proven := checkAnswer(proof, r.Token, ours)
 	if !proven {
 		// A copy running from before the proof drops the hello, and
 		// whatever else listens on the port cannot prove the token: the
 		// command line goes to neither.
 		if err != nil {
-			return false, fmt.Errorf("what listens at %s did not prove it is the copy running: %w", r.Addr, err)
+			return "", false, fmt.Errorf("what listens at %s did not prove it is the copy running: %w", r.Addr, err)
 		}
-		return false, fmt.Errorf("what listens at %s did not prove it is the copy running: it answered %q", r.Addr, answer)
+		return "", false, fmt.Errorf("what listens at %s did not prove it is the copy running: it answered %q", r.Addr, proof)
 	}
 	letToFront(r.PID)
 	out := slices.Concat(mac(r.Token, handingMark, theirs), []byte("\n"), msg, []byte("\n"))
 	if _, err := conn.Write(out); err != nil {
-		return false, nil
+		return "", false, nil
 	}
 	line, err := in.ReadString('\n')
 	if err != nil || line != "ok\n" {
-		return false, fmt.Errorf("the copy already running did not take the command line: %q", line)
+		return "", false, fmt.Errorf("the copy already running did not take the command line: %q", line)
 	}
-	return true, nil
+	if h.Ask {
+		// Taken all the same where no text comes.
+		if line, err := in.ReadBytes('\n'); err == nil {
+			_ = json.Unmarshal(line, &answer)
+		}
+	}
+	return answer, true, nil
 }
 
 // checkAnswer reports whether answer proves the token for the nonce
@@ -222,6 +264,10 @@ func checkAnswer(answer, token string, ours []byte) ([]byte, bool) {
 // newline included. Linux's default 2 MiB of arguments fits in it even
 // with every byte escaped to six, as JSON does with &, < and >.
 const maxLine = 16 << 20
+
+// maxAnswer is the longest line an answer's text goes in, newline
+// included. A longer text is not sent.
+const maxAnswer = 64 << 10
 
 // maxProving is how many connections the one running keeps while they
 // have not proved the token: a new one closes the oldest.
@@ -264,9 +310,9 @@ func (p *proving) done(conn net.Conn) {
 }
 
 // Listen makes this the copy running for dir, and sends what later
-// ones hand it on the channel, each to be answered with Take, until
-// stop is called or ctx ends. stop takes the file away, unless another
-// has written it since, before it returns.
+// ones hand it on the channel, each to be answered with Take or Answer,
+// until stop is called or ctx ends. stop takes the file away, unless
+// another has written it since, before it returns.
 func Listen(ctx context.Context, dir string) (handovers <-chan Handover, stop func(), err error) {
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
@@ -413,13 +459,24 @@ func serve(
 	if err != nil {
 		return
 	}
-	var h Handover
-	if json.Unmarshal(line, &h) != nil {
+	var asked handing
+	if json.Unmarshal(line, &asked) != nil {
 		return
 	}
+	h := asked.Handover
 	// Answered once the one running has taken it, or not: never before.
 	taken := make(chan bool, 1)
 	h.Take = func(ok bool) { taken <- ok }
+	text, sent := "", make(chan struct{})
+	defer func() {
+		_ = conn.Close()
+		close(sent)
+	}()
+	h.Answer = func(s string) {
+		text = s
+		taken <- true
+		<-sent
+	}
 	select {
 	case out <- h:
 	case <-ctx.Done():
@@ -427,9 +484,16 @@ func serve(
 	}
 	select {
 	case ok := <-taken:
-		if ok {
-			_, _ = conn.Write([]byte("ok\n"))
+		if !ok {
+			return
 		}
+		reply := []byte("ok\n")
+		if asked.Ask && text != "" {
+			if line, err := json.Marshal(text); err == nil && len(line) < maxAnswer {
+				reply = append(append(reply, line...), '\n')
+			}
+		}
+		_, _ = conn.Write(reply)
 	case <-ctx.Done():
 	}
 }

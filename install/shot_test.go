@@ -93,6 +93,7 @@ func TestShots(t *testing.T) {
 		shot("11-removed", 2200*time.Millisecond)
 		r.events <- func() {
 			r.s.Mode, r.sc.Mode, r.sc.Removing, r.sc.Quit = Upgrade, Upgrade, false, true
+			r.s.App.Reopen = true
 			r.s.App.Quit = func(context.Context) error { return nil }
 			r.running = func() []int { return []int{1} }
 			r.handle(ctx, started{})
@@ -100,6 +101,8 @@ func TestShots(t *testing.T) {
 		shot("12-running", 900*time.Millisecond)
 		do(quitThem{})
 		shot("13-closing", 900*time.Millisecond)
+		r.events <- func() { r.running = func() []int { return nil } }
+		shot("14-reopening", 3800*time.Millisecond)
 		r.c.Close()
 		return nil
 	})

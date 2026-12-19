@@ -466,3 +466,95 @@ func attach(w *gunim.Window, s *Session, img *paint.Image, accent color.NRGBA) (
 	}
 	return &runner{s: s, c: c, sc: sc, events: make(chan func(), 16)}, nil
 }
+
+// An install over a program that ran starts the new one by itself, with
+// the app's own words on the way; one over a program that did not run,
+// and an uninstall, leave that to the user.
+func TestReopensTheProgramItClosed(t *testing.T) {
+	fastWatch(t)
+	was := reopenAfter
+	reopenAfter = 10 * time.Millisecond
+	t.Cleanup(func() { reopenAfter = was })
+	var open atomic.Bool
+	busy := errors.New("a copy is being written")
+	a := testApp()
+	a.Reopen = true
+	a.Words.Running = "Quit {name}: {count} of it."
+	a.Words.NotClosed = func(err error) string { return "Not yet: " + err.Error() }
+	a.Quit = func(context.Context) error {
+		if busy != nil {
+			return busy
+		}
+		open.Store(false)
+		return nil
+	}
+	start := func(running bool) *offscreen {
+		open.Store(running)
+		o := openOffscreen(t, installedOnce(t, a))
+		o.r.running = func() []int {
+			if open.Load() {
+				return []int{42}
+			}
+			return nil
+		}
+		o.r.handle(t.Context(), started{})
+		return o
+	}
+
+	o := start(true)
+	o.until(pageRunning)
+	if sc := o.r.sc; sc.RunningWords != a.Words.Running {
+		t.Errorf("the running page says %q", sc.RunningWords)
+	}
+	o.r.handle(t.Context(), quitThem{})
+	o.until(pageRunning)
+	if o.r.sc.Problem != "Not yet: a copy is being written" {
+		t.Errorf("the refusal is said as %q", o.r.sc.Problem)
+	}
+	busy = nil
+	o.r.handle(t.Context(), quitThem{})
+	o.until(pageDone)
+	for deadline := time.Now().Add(10 * time.Second); !o.r.left && time.Now().Before(deadline); {
+		o.frames(1)
+		time.Sleep(time.Millisecond)
+	}
+	if !o.r.left || o.r.s.next != nextOpen {
+		t.Errorf("after the install, the window left %v, next %v", o.r.left, o.r.s.next)
+	}
+
+	o = start(false)
+	o.until(pageDone)
+	time.Sleep(5 * reopenAfter)
+	o.frames(5)
+	if o.r.left || o.r.sc.Reopen || o.r.s.next == nextOpen {
+		t.Error("a program that did not run was started by itself")
+	}
+}
+
+// Closing the window while it says the program starts opens the program
+// all the same.
+func TestClosingTheLastPageStillReopens(t *testing.T) {
+	fastWatch(t)
+	a := testApp()
+	a.Reopen = true
+	var open atomic.Bool
+	open.Store(true)
+	o := openOffscreen(t, installedOnce(t, a))
+	o.r.running = func() []int {
+		if open.Load() {
+			return []int{42}
+		}
+		return nil
+	}
+	was := reopenAfter
+	reopenAfter = time.Hour
+	t.Cleanup(func() { reopenAfter = was })
+	o.r.handle(t.Context(), started{})
+	o.until(pageRunning)
+	open.Store(false)
+	o.until(pageDone)
+	o.r.handle(t.Context(), closed{})
+	if !o.r.left || o.r.s.next != nextOpen {
+		t.Errorf("closed, the window left %v, next %v", o.r.left, o.r.s.next)
+	}
+}

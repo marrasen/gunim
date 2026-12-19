@@ -450,6 +450,9 @@ Windows into `%LOCALAPPDATA%\Programs` with a Start menu shortcut and
 an entry under Installed apps, on Linux into `~/.local/share` with a
 desktop file, its icon and a link in `~/.local/bin`. A newer copy
 updates the one installed, and one already installed offers to open it.
+A program that runs meanwhile has to close first: with `Quit` the
+installer has a button that asks it to, and with `Reopen` it starts the
+new version by itself afterwards.
 
 Installed, the program starts as itself. If the user chose to keep it
 up to date, it looks for a newer release on GitHub now and then, checks
@@ -471,7 +474,9 @@ program's own driving the same `install.Session`.
 
 Package `single` keeps one copy of a program running: a copy started
 while another runs hands its command line to that one, which opens a
-window for it, and ends. An update's window says when other copies are
+window for it, and ends. With `Ask`, the one running answers with a
+text, as an installer needs that asks it to quit and hears why it can't.
+An update's window says when other copies are
 running, which would go on as the release before, and lets the user
 close them first.
 

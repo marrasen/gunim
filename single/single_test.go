@@ -432,3 +432,61 @@ func TestAFileLeftBehindIsNotBelieved(t *testing.T) {
 		t.Fatal("a handover went to whatever holds the port of a copy that ended")
 	}
 }
+
+// A copy that asks hears the text the one running answers with, and one
+// that only hands its command line over is told it was taken.
+func TestAnAnswerReachesTheCopyThatAsks(t *testing.T) {
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	want := "busy\nwith \"two\" things"
+	go func() {
+		for h := range in {
+			h.Answer(want)
+		}
+	}()
+	if got, taken, err := Ask(dir, Handover{Args: []string{"-quit"}}); got != want || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+	if taken, err := Hand(dir, Handover{Args: []string{"-quit"}}); !taken || err != nil {
+		t.Errorf("handing over got %v, %v", taken, err)
+	}
+}
+
+// One that takes the handover with no text, as a version from before
+// there were answers does, answers "", at once.
+func TestAskingOneThatGivesNoAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if got, taken, err := Ask(dir, Handover{}); got != "" || taken || err != nil {
+		t.Errorf("with none running, asking got %q, %v, %v", got, taken, err)
+	}
+	startOne(t, dir, true)
+	start := time.Now()
+	if got, taken, err := Ask(dir, Handover{}); got != "" || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+	if took := time.Since(start); took > handTime/2 {
+		t.Errorf("no answer took %v to notice", took)
+	}
+}
+
+// The one running may end right after its answer: it is sent by then.
+func TestAnAnswerIsSentBeforeTheOneRunningEnds(t *testing.T) {
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	go func() {
+		h := <-in
+		h.Answer("going")
+		stop()
+	}()
+	if got, taken, err := Ask(dir, Handover{}); got != "going" || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+}

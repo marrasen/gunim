@@ -123,3 +123,25 @@ func (a *App) problem(err error) string {
 func (sc scene) say(s string) string {
 	return strings.NewReplacer("{name}", sc.Name, "{version}", sc.Version, "{from}", sc.Have).Replace(s)
 }
+
+// notClosed logs err, which shown says in the program's own words, and
+// keeps log from logging those.
+func (l *logged) notClosed(logf func(string, ...any), shown string, err error) {
+	if err == nil || strings.Contains(shown, err.Error()) {
+		return
+	}
+	logf("install: closing the program: %v", err)
+	l.problem = shown
+}
+
+// notClosed says that the program asked to close did not, as [App.Quit]
+// returned err, or nil.
+func (a *App) notClosed(err error) string {
+	switch {
+	case a.Words.NotClosed != nil:
+		return a.Words.NotClosed(err)
+	case err != nil:
+		return "It didn't close: " + err.Error()
+	}
+	return "It didn't close."
+}

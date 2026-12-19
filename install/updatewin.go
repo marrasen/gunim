@@ -783,7 +783,10 @@ func (r *restarter) handle(in gunim.Intent) {
 			if err != nil {
 				r.send(func() {
 					if r.sc.Page == pageRestarting {
-						r.sc.Page, r.sc.Problem = pageRunning, "It didn't close: "+err.Error()
+						r.sc.Page, r.sc.Problem = pageRunning, r.a.notClosed(err)
+						if !strings.Contains(r.sc.Problem, err.Error()) {
+							r.a.logf("install: closing the program: %v", err)
+						}
 						r.show()
 					}
 				})

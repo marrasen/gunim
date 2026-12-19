@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,6 +78,10 @@ type scene struct {
 	Running    int
 	// DoneWords and RemovedWords are what to say at the end.
 	DoneWords, RemovedWords, Welcome string
+	// RunningWords say the running copies have to be closed, or are "".
+	RunningWords string
+	// Reopen says the installed program starts by itself.
+	Reopen bool
 	// System is the system's name in Go, for saying where the program
 	// is found.
 	System string
@@ -270,6 +275,7 @@ func firstScene(s *Session) scene {
 		Where: s.Dir, Mode: s.Mode, Page: pageWelcome, Offers: s.Offers, System: runtime.GOOS,
 		Data: len(a.Data) > 0, Quit: a.Quit != nil,
 		DoneWords: a.Words.Done, RemovedWords: a.Words.Removed, Welcome: a.Words.Welcome,
+		RunningWords: a.Words.Running,
 	}
 	if s.Have != nil {
 		sc.Have = strings.TrimPrefix(s.Have.Version, "v")
@@ -308,6 +314,8 @@ type runner struct {
 	// attempt counts the asks to the copies running to end, so a late
 	// answer to an earlier one says nothing of the one now.
 	attempt int
+	// ran says a copy of the program ran when the work was asked for.
+	ran bool
 	// running lists the copies of the program running; a test sets it.
 	running func() []int
 	// ctx is serve's, which the looks end with.
@@ -431,6 +439,10 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 		r.s.RunHere()
 		r.leave()
 	case closed:
+		if r.sc.Reopen {
+			// The program starts a moment sooner.
+			r.s.Open()
+		}
 		r.leave()
 	case retried:
 		r.sc.Page, r.sc.Problem = pageWelcome, ""
@@ -468,10 +480,8 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 					return
 				}
 				r.quitting = false
-				r.sc.Page, r.sc.Problem = pageRunning, "It didn't close."
-				if err != nil {
-					r.sc.Problem = "It didn't close: " + err.Error()
-				}
+				r.sc.Page, r.sc.Problem = pageRunning, r.s.App.notClosed(err)
+				r.logged.notClosed(r.s.App.logf, r.sc.Problem, err)
 				r.show()
 			})
 		}()
@@ -540,7 +550,7 @@ func (r *runner) whenFree() {
 			if r.sc.Page != pageClosing {
 				r.sc.Page = pageRunning
 			}
-			r.sc.Running = n
+			r.sc.Running, r.ran = n, true
 			r.show()
 			r.watch()
 			return
@@ -610,12 +620,38 @@ func (r *runner) work(do func(context.Context, func(Progress)) error, done strin
 				r.failed(err)
 			default:
 				r.sc.Page, r.sc.Progress = done, 1
+				r.sc.Reopen = done == pageDone && r.ran && r.s.App.Reopen
 				r.show()
+				if r.sc.Reopen {
+					r.reopen()
+				}
 			}
 			r.leaving = false
 		})
 	}()
 }
+
+// reopen starts the installed program by itself, once the window has
+// said so for a moment.
+func (r *runner) reopen() {
+	wait := reopenAfter
+	go func() {
+		select {
+		case <-time.After(wait):
+			r.send(func() {
+				if !r.left {
+					r.s.Open()
+					r.leave()
+				}
+			})
+		case <-r.ctx.Done():
+		}
+	}()
+}
+
+// reopenAfter is how long the window says the program is installed
+// before it closes and the program starts by itself.
+var reopenAfter = 1800 * time.Millisecond
 
 // failed shows err.
 func (r *runner) failed(err error) {
@@ -705,6 +741,9 @@ func buildPage(sc scene) *page {
 		if sc.Running > 1 {
 			line = fmt.Sprintf("%d copies of it are open. Close them, and this goes on by itself.", sc.Running)
 		}
+		if sc.RunningWords != "" {
+			line = strings.NewReplacer("{name}", sc.Name, "{count}", strconv.Itoa(sc.Running)).Replace(sc.RunningWords)
+		}
 		say(p, line)
 		if sc.Problem != "" {
 			problem := soft(sc.Problem)
@@ -746,6 +785,10 @@ func buildPage(sc scene) *page {
 			}
 		}
 		heading(p, done, "")
+		if sc.Reopen {
+			say(p, sc.Name+" starts now.")
+			break
+		}
 		where := "Find it among your applications."
 		if sc.System == "windows" {
 			where = "Find it in the Start menu."

@@ -198,6 +198,12 @@ type App struct {
 	// end, as before an uninstall. Without it the installer asks the
 	// user to close them.
 	Quit func(ctx context.Context) error
+	// Reopen has the installer start the program by itself once it is
+	// installed over a copy that ran when the install was asked for: it
+	// says so for a moment, closes, and starts the program as Open does.
+	// Without it, or where none ran, the user opens the program from the
+	// installer's last page.
+	Reopen bool
 
 	// Look is how the installer's window looks.
 	Look Look
@@ -393,6 +399,17 @@ type Words struct {
 	Done string
 	// Removed is said once the program is uninstalled.
 	Removed string
+	// Running says, under "<Name> is running", that the program has to be
+	// closed before the work goes on, as with how the user closes it. In
+	// it, {name} stands for the program's name, and {count} for how many
+	// copies run. "Close it, and this goes on by itself." by default, in
+	// words of its own for more than one copy.
+	Running string
+	// NotClosed, when set, says that the program asked to close did not:
+	// err is what [App.Quit] returned, or nil where it returned none and
+	// the program still runs a while later. "It didn't close: " and err's
+	// text by default. The log gets err either way.
+	NotClosed func(err error) string
 	// Update are what the windows of an update say.
 	Update UpdateWords
 }
