@@ -440,6 +440,12 @@ func TestAConversationReadFromTheTop(t *testing.T) {
 	if _, ok := h.v.list.Row("m0"); !ok || h.v.list.AtEnd() {
 		t.Fatal("it did not open at the first message")
 	}
+	h.do(func(u *gunim.UI) {
+		if u.HasFocus(h.v.composer) {
+			t.Error("the message box took the keyboard as the conversation opened")
+		}
+		h.v.Focus(u)
+	})
 	h.intents = nil
 	h.w.Input(input.TextInput{Text: "Hej"})
 	h.w.Input(input.KeyPress{Key: input.KeyEnter})

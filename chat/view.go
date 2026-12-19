@@ -53,7 +53,7 @@ type Options struct {
 	Tint func(name string) (color.NRGBA, bool)
 
 	// FromStart opens a conversation at its first message rather than its last, for one read from the top, as an
-	// issue and the comments on it.
+	// issue and the comments on it, and leaves the keyboard where it is until the application sets another draft.
 	FromStart bool
 	// SendCtrlEnter sends what the message box holds on Ctrl+Enter, and Enter starts a line, where messages run to
 	// paragraphs.
@@ -408,9 +408,12 @@ func (v *View) Set(c Conversation, u *gunim.UI) {
 	}
 
 	if c.Draft.Seq != v.draftSeq {
+		opened := v.draftSeq < 0
 		v.draftSeq = c.Draft.Seq
 		v.composer.SetText(c.Draft.Text, u)
-		u.Focus(v.composer)
+		if !opened || !v.opts.FromStart {
+			u.Focus(v.composer)
+		}
 	}
 }
 
