@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -14,8 +13,10 @@ import (
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/syntax"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
@@ -42,8 +43,28 @@ const (
 
 // View shows a Markdown document wrapped to its width. The reader selects its text with the mouse, across
 // paragraphs, and copies it with Ctrl+C; a double click selects a word and a triple click a paragraph.
+//
+// A <details> is shut until the reader clicks its summary, or presses Space or Enter on it, and then glides open on
+// [widget.FoldMotion], with what follows it gliding along.
+//
+// A preview of a file such as a README sets Density, and Highlight for colours in its code:
+//
+//	v := markdown.New(src)
+//	v.Density = markdown.Document
+//	v.Highlight = syntax.ForLang
 type View struct {
-	// Breaks makes a single line break in a paragraph break the line, as it does in a chat.
+	// Density is how much room the document gets: [Compact], for a message or a note among widgets, or [Document].
+	Density Density
+	// Highlight returns the highlighter for the language a block of code names, as [syntax.ForLang] does, or nil for
+	// one it has none for. The code takes a code editor's colours. Unset, code is one colour. Set it before the view is
+	// first laid out, or call [View.Refresh].
+	Highlight func(lang string) syntax.Highlighter
+	// Image returns the picture at an address in the document, or nil for one the program doesn't have, or doesn't have
+	// yet: then the view shows the words for it on a chip. The view never fetches anything. It asks again whenever it
+	// lays the document out; call [View.Refresh] once a picture has come.
+	Image func(src string) *paint.Image
+	// Breaks shows the text as a person typed it, as a chat does: a single line break in a paragraph breaks the line,
+	// and tags and names of emoji stay as they are written.
 	Breaks bool
 	// Ink colours the text, and the theme's [widget.Ink] when unset.
 	Ink theme.Token[color.NRGBA]
@@ -59,33 +80,30 @@ type View struct {
 
 	src string
 	// parsed is the source and the breaks the blocks come from.
-	parsed struct {
-		src    string
-		breaks bool
-		links  Links
-	}
+	parsed parsedAs
 	blocks []block
-	// headings are the names of the headings, and tops where each was laid out.
+	// headings are the names of the headings, and tops where each was laid out, in the fold topFolds says.
 	headings []string
 	tops     []float32
-	// goal is the heading to scroll to, or -1 for the top, while going is set. window is how much of the view's height
-	// showed when it was last drawn, and drawn whether it has been since it was laid out.
-	goal   int
-	going  bool
-	window float32
-	drawn  bool
+	topFolds []*fold
+	// goal is the heading to scroll to, or -1 for the top, or with goalAnchor one of the anchors, while going is set.
+	// window is how much of the view's height showed when it was last drawn, and drawn whether it has been since it was
+	// laid out.
+	goal       int
+	goalAnchor string
+	going      bool
+	window     float32
+	drawn      bool
 
 	// laidFor is what paras and marks were laid out for.
 	laidFor struct {
-		// scale is the device's pixels to a logical pixel, and pad inline code's padding.
-		width, size, scale float32
-		pad                geom.Insets
-		parsed             struct {
-			src    string
-			breaks bool
-			links  Links
-		}
+		width  float32
+		m      metrics
+		asked  int
+		parsed parsedAs
 	}
+	// asked counts the calls to Refresh.
+	asked int
 	// laidFrom tells when the fonts change what they were laid out as.
 	laidFrom text.Stamp
 	paras    []laidPara
@@ -93,13 +111,32 @@ type View struct {
 	// reach and markReach are the lowest any paragraph and any mark reaches, up to each one. Paragraphs come top
 	// first, and marks are sorted so, which with these finds those that reach a band of the view by binary search.
 	reach, markReach []float32
-	size             geom.Size
+	// size is the view's size as it is drawn, and full how tall it is with every part open.
+	size geom.Size
+	full float32
 	// plain is the text of the paragraphs, one after another with a line break between two.
 	plain []rune
 
-	// scrolls holds how far each code block is scrolled sideways, in order; codes counts them while laying out.
+	// panes are the parts that scroll sideways where they are wider than the view, blocks of code and tables, and
+	// scrolls how far each is scrolled.
+	panes   []pane
 	scrolls []float32
-	codes   int
+	// rows counts the rows of the tables.
+	rows int
+	// lit is each block of code's text in colours, once it was laid out, and pics the pictures asked for in this layout.
+	lit  [][]span
+	pics map[string]*paint.Image
+
+	// folds are the parts that open and shut, in order, roots those in no other, and known all the text has, by key.
+	folds, roots []*fold
+	known        map[string]*fold
+	// bands say where each stretch of the layout is drawn; see flow. moved says the folds moved in the last step, and
+	// grew by how much that changed the view's height.
+	bands []band
+	moved bool
+	grew  float32
+	// anchors are where the footnotes and the places that name them were laid out.
+	anchors map[string]place
 
 	caret, anchor int
 	held          bool
@@ -110,48 +147,92 @@ type View struct {
 	hover [2]int
 }
 
+// parsedAs is what the blocks come from.
+type parsedAs struct {
+	src    string
+	breaks bool
+	links  Links
+}
+
+// place is a height in the layout, in a fold or none.
+type place struct {
+	y    float32
+	fold *fold
+}
+
+// pane is a part as wide as clip whose content is over wider, and scrolls sideways by as much.
+type pane struct {
+	clip geom.Rect
+	over float32
+	// bar is how far under clip its scroll bar may reach, inset how far from its sides the bar stays, and fold the part
+	// that opens it is in.
+	bar, inset float32
+	fold       *fold
+}
+
 // laidPara is a paragraph laid out: where it sits, its lines, the spans its pieces come from, and where its text
 // starts in the view's.
 type laidPara struct {
 	at    geom.Point
 	p     text.SpanParagraph
 	spans []span
-	// code marks a code block's text, whose fill is the block's. Its lines do not wrap: the block scrolls
-	// sideways, to scrolls[scroll] of at most over, and shows its text within clip.
-	code    bool
-	scroll  int
-	over    float32
-	clip    geom.Rect
+	// top and bottom are where the paragraph starts and ends, or the table's row it is a cell of, which row counts
+	// from 1.
+	top, bottom float32
+	row         int
+	// pane is the part it scrolls with, counted from 1, and fold the part that opens it is in.
+	pane int
+	fold *fold
+	// quiet sets it in the quieter ink, and alert in an alert's colour.
+	quiet   bool
+	alert   alert
 	base, n int
 }
 
-// shift returns how far a paragraph's text sits left of where it was laid out, as its code block scrolls.
-func (v *View) shift(lp laidPara) float32 {
-	if !lp.code || lp.scroll >= len(v.scrolls) {
+// scrolled returns how far a pane is scrolled, by its number from 1.
+func (v *View) scrolled(pane int) float32 {
+	if pane == 0 || pane > len(v.scrolls) {
 		return 0
 	}
-	return v.scrolls[lp.scroll]
+	return v.scrolls[pane-1]
+}
+
+// over returns how much wider than the view the content of a pane is.
+func (v *View) over(pane int) float32 {
+	if pane == 0 {
+		return 0
+	}
+	return v.panes[pane-1].over
 }
 
 // mark is what a view draws besides its text.
 type mark struct {
-	kind markKind
-	r    geom.Rect
-	run  text.Run
-	done bool
+	kind  markKind
+	r     geom.Rect
+	run   text.Run
+	icon  *icon.Icon
+	alert alert
+	done  bool
+	quiet bool
+	pane  int
+	fold  *fold
 }
 
 type markKind uint8
 
 const (
 	codeBox markKind = iota
+	tableHead
 	quoteBar
-	bullet
+	disc
+	circle
+	square
 	number
 	checkBox
 	ruleLine
-	tableHead
-	tableBox
+	headRule
+	tableLine
+	alertIcon
 )
 
 // New returns a view of the Markdown src.
@@ -186,15 +267,57 @@ func (v *View) SelectedText() string {
 		return v.Group.text()
 	}
 	start, end := v.Selection()
-	return string(v.plain[start:end])
+	return v.textIn(start, end)
+}
+
+// textIn returns the runes start to end of the view's text as they are copied: without what is in a part that is shut,
+// and without pictures.
+func (v *View) textIn(start, end int) string {
+	if len(v.folds) == 0 {
+		return strings.ReplaceAll(string(v.plain[start:end]), string(pictureRune), "")
+	}
+	var b strings.Builder
+	from := sort.Search(len(v.paras), func(i int) bool { return v.paras[i].base+v.paras[i].n >= start })
+	for _, lp := range v.paras[from:] {
+		if lp.base > end {
+			break
+		}
+		if lp.fold.hidden() {
+			continue
+		}
+		// What comes before the paragraph parts it from the one before.
+		a := max(start, lp.base)
+		if b.Len() > 0 || start < lp.base {
+			a = max(start, lp.base-1)
+		}
+		b.WriteString(string(v.plain[a:min(end, lp.base+lp.n)]))
+	}
+	return strings.ReplaceAll(b.String(), string(pictureRune), "")
+}
+
+// pictureRune stands in the view's text for a picture.
+const pictureRune = '\uFFFC'
+
+// Refresh lays the document out anew, asking Image for its pictures and Highlight for its highlighters again. Call it
+// as a picture arrives.
+func (v *View) Refresh(u *gunim.UI) {
+	v.asked++
+	v.lit = nil
+	u.Invalidate()
+}
+
+// LineHeight returns how tall a line of the view's text is in f, for a part drawn beside its first one.
+func (v *View) LineHeight(f gunim.Frame) float32 {
+	m := metricsOf(v.Density, f.Theme, f.Scale)
+	return m.height(m.size, m.line)
 }
 
 // parse parses the source, unless it already is.
 func (v *View) parse() {
-	if v.parsed.src == v.src && v.parsed.breaks == v.Breaks && v.parsed.links == v.Links && v.blocks != nil {
+	if v.parsed == (parsedAs{v.src, v.Breaks, v.Links}) && v.blocks != nil {
 		return
 	}
-	v.parsed.src, v.parsed.breaks, v.parsed.links = v.src, v.Breaks, v.Links
+	v.parsed, v.lit = parsedAs{v.src, v.Breaks, v.Links}, nil
 	v.blocks = parseLinks(v.src, v.Breaks, v.Links)
 	v.headings = headingIDs(v.blocks)
 }
@@ -202,26 +325,31 @@ func (v *View) parse() {
 // lay lays the document out w wide, unless it already is.
 func (v *View) lay(f gunim.Frame, w float32) {
 	v.parse()
-	th := f.Theme
-	size, pad := widget.TextSize.Get(th), widget.InlineCodePadding.Get(th)
-	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.size == size && v.laidFor.scale == f.Scale &&
-		v.laidFor.pad == pad && v.laidFor.parsed == v.parsed && v.paras != nil {
+	m := metricsOf(v.Density, f.Theme, f.Scale)
+	if !v.laidFrom.Moved() && v.laidFor.width == w && v.laidFor.m == m && v.laidFor.asked == v.asked &&
+		v.laidFor.parsed == v.parsed && v.paras != nil {
 		return
 	}
-	v.laidFor.width, v.laidFor.size, v.laidFor.scale, v.laidFor.pad, v.laidFor.parsed = w, size, f.Scale, pad, v.parsed
-	v.paras, v.marks, v.plain, v.codes = v.paras[:0], v.marks[:0], v.plain[:0], 0
-	v.tops, v.drawn = v.tops[:0], false
-	l := layout{v: v, th: th, size: size, style: f.TextStyle(size)}
-	h := l.blocks(v.blocks, 0, 0, w)
-	v.size = geom.Sz(w, h)
-	v.scrolls = v.scrolls[:min(len(v.scrolls), v.codes)]
-	for len(v.scrolls) < v.codes {
+	v.laidFor.width, v.laidFor.m, v.laidFor.asked, v.laidFor.parsed = w, m, v.asked, v.parsed
+	v.paras, v.marks, v.plain, v.panes = v.paras[:0], v.marks[:0], v.plain[:0], v.panes[:0]
+	v.tops, v.topFolds, v.drawn = v.tops[:0], v.topFolds[:0], false
+	v.folds, v.roots, v.rows = v.folds[:0], v.roots[:0], 0
+	v.anchors, v.pics = map[string]place{}, map[string]*paint.Image{}
+	l := layout{v: v, th: f.Theme, m: m, style: f.TextStyle(m.size), align: alignNone}
+	v.full = l.blocks(v.blocks, 0, 0, w, false)
+	v.size.W = w
+	for key, fd := range v.known {
+		if !slices.Contains(v.folds, fd) {
+			delete(v.known, key)
+		}
+	}
+	v.flow()
+	v.scrolls = v.scrolls[:min(len(v.scrolls), len(v.panes))]
+	for len(v.scrolls) < len(v.panes) {
 		v.scrolls = append(v.scrolls, 0)
 	}
-	for _, lp := range v.paras {
-		if lp.code {
-			v.scrolls[lp.scroll] = min(v.scrolls[lp.scroll], lp.over)
-		}
+	for i, p := range v.panes {
+		v.scrolls[i] = min(v.scrolls[i], p.over)
 	}
 	if v.paras == nil {
 		v.paras = []laidPara{}
@@ -229,7 +357,7 @@ func (v *View) lay(f gunim.Frame, w float32) {
 	// A quote's bar or a table's box comes after what it holds: sorted by their tops, marks are found as paragraphs
 	// are. Their order among themselves stays, for those drawn over each other.
 	slices.SortStableFunc(v.marks, func(a, b mark) int { return cmp.Compare(a.r.Min.Y, b.r.Min.Y) })
-	v.reach = reachOf(v.reach, len(v.paras), func(i int) float32 { return v.paras[i].at.Y + v.paras[i].p.Size.H })
+	v.reach = reachOf(v.reach, len(v.paras), func(i int) float32 { return v.paras[i].bottom })
 	v.markReach = reachOf(v.markReach, len(v.marks), func(i int) float32 { return v.marks[i].r.Max.Y })
 }
 
@@ -253,12 +381,12 @@ func within(reach []float32, n int, top func(i int) float32, y0, y1 float32) (fr
 	return from, to
 }
 
-// parasIn returns the run of paragraphs that may reach the band from y0 to y1.
+// parasIn returns the run of paragraphs that may reach the band of the layout from y0 to y1.
 func (v *View) parasIn(y0, y1 float32) (from, to int) {
-	return within(v.reach, len(v.paras), func(i int) float32 { return v.paras[i].at.Y }, y0, y1)
+	return within(v.reach, len(v.paras), func(i int) float32 { return v.paras[i].top }, y0, y1)
 }
 
-// linesIn returns the run of lp's lines that reach the band from y0 to y1, in the view's space.
+// linesIn returns the run of lp's lines that reach the band from y0 to y1, in the space lp.at is in.
 func linesIn(lp laidPara, y0, y1 float32) []text.SpanLine {
 	ls := lp.p.Lines
 	from := sort.Search(len(ls), func(i int) bool { return lp.at.Y+ls[i].Top+ls[i].Height >= y0 })
@@ -266,273 +394,34 @@ func linesIn(lp laidPara, y0, y1 float32) []text.SpanLine {
 	return ls[from:to]
 }
 
-// layout lays a view's blocks out.
-type layout struct {
-	v    *View
-	th   *theme.Live
-	size float32
-	// style is the style the paragraphs are set in, at the frame's scale.
-	style text.Style
-}
-
-// gap is the room between blocks.
-func (l layout) gap() float32 { return l.size * 0.6 }
-
-// blocks lays bs out from y, between x and x+w, and returns where they end.
-func (l layout) blocks(bs []block, x, y, w float32) float32 {
-	for i, b := range bs {
-		if i > 0 {
-			y += l.gap()
-		}
-		y = l.block(b, x, y, w)
-	}
-	return y
-}
-
-func (l layout) block(b block, x, y, w float32) float32 {
-	switch b.kind {
-	case paragraph:
-		return l.para(b.spans, x, y, w, l.size, 0, '\n')
-	case heading:
-		l.v.tops = append(l.v.tops, y)
-		scale := map[int]float32{1: 1.45, 2: 1.25, 3: 1.1}[b.level]
-		if scale == 0 {
-			scale = 1
-		}
-		return l.para(b.spans, x, y, w, l.size*scale, bold, '\n')
-	case code:
-		pad := l.size * 0.6
-		end := l.para([]span{{text: b.text, style: mono | fenced}}, x+pad, y+pad, 0, l.size, 0, '\n')
-		box := geom.Rc(x, y, w, end-y+pad)
-		lp := &l.v.paras[len(l.v.paras)-1]
-		lp.code, lp.scroll, lp.clip = true, l.v.codes, box.Inset(geom.Insets{Left: pad / 2, Right: pad / 2})
-		lp.over = max(0, lp.p.Size.W-(w-2*pad))
-		l.v.codes++
-		l.v.marks = append(l.v.marks, mark{kind: codeBox, r: box})
-		return end + pad
-	case table:
-		return l.table(b, x, y, w)
-	case quote:
-		indent := l.size
-		end := l.blocks(b.kids, x+indent, y, w-indent)
-		l.v.marks = append(l.v.marks, mark{kind: quoteBar, r: geom.Rc(x+2, y, 3, end-y)})
-		return end
-	case list:
-		return l.list(b, x, y, w)
-	case rule:
-		l.v.marks = append(l.v.marks, mark{kind: ruleLine, r: geom.Rc(x, y+l.size*0.4, w, 1)})
-		return y + l.size*0.8
-	}
-	return y
-}
-
-// list lays a list out, with each item's bullet, number or box beside its first line.
-func (l layout) list(b block, x, y, w float32) float32 {
-	indent := l.size * 1.6
-	for i, it := range b.items {
-		if i > 0 {
-			y += l.size * 0.25
-		}
-		first := len(l.v.paras)
-		end := l.blocks(it.blocks, x+indent, y, w-indent)
-		line := l.size * 1.3
-		if first < len(l.v.paras) && len(l.v.paras[first].p.Lines) > 0 {
-			line = l.v.paras[first].p.Lines[0].Height
-		}
-		mid := y + line/2
-		switch {
-		case it.task != noTask:
-			s := l.size
-			l.v.marks = append(l.v.marks, mark{kind: checkBox, r: geom.Rc(x+indent-s-6, mid-s/2, s, s), done: it.task == doneTask})
-		case b.ordered:
-			run := widget.Font.Get(l.th).Shape(strconv.Itoa(b.start+i)+".", l.size)
-			l.v.marks = append(l.v.marks, mark{kind: number, r: geom.Rc(x+indent-6-run.Advance, mid-run.Height()/2, run.Advance, run.Height()), run: run})
-		default:
-			d := l.size * 0.36
-			l.v.marks = append(l.v.marks, mark{kind: bullet, r: geom.Rc(x+indent-8-d, mid-d/2, d, d)})
-		}
-		y = max(end, y+line)
-	}
-	return y
-}
-
-// table lays a table out: each column as wide as its widest cell, narrowed where the table would run wider than w,
-// the header bold on a fill, and lines between the rows and the columns.
-func (l layout) table(b block, x, y, w float32) float32 {
-	pad := l.size * 0.5
-	cols := len(b.aligns)
-	for _, row := range b.rows {
-		cols = max(cols, len(row))
-	}
-	if cols == 0 {
-		return y
-	}
-	widths := make([]float32, cols)
-	for r, row := range b.rows {
-		for c, cell := range row {
-			_, ts := l.spans(cell, l.size, header(r))
-			widths[c] = max(widths[c], text.LayoutSpans(ts, l.style, 0).Size.W+2*pad)
-		}
-	}
-	widths = fitColumns(widths, w, 4*pad)
-	var total float32
-	for _, cw := range widths {
-		total += cw
-	}
-	top := y
-	for r, row := range b.rows {
-		rowTop, bottom := y, y+l.size
-		cx := x
-		for c := range cols {
-			var cell []span
-			if c < len(row) {
-				cell = row[c]
-			}
-			sep := '\t'
-			if c == 0 {
-				sep = '\n'
-			}
-			inner := widths[c] - 2*pad
-			bottom = max(bottom, l.para(cell, cx+pad, rowTop+pad, inner, l.size, header(r), sep))
-			lp := &l.v.paras[len(l.v.paras)-1]
-			if c < len(b.aligns) {
-				switch b.aligns[c] {
-				case alignCenter:
-					lp.at.X += (inner - lp.p.Size.W) / 2
-				case alignEnd:
-					lp.at.X += inner - lp.p.Size.W
-				case alignStart:
-				}
-			}
-			cx += widths[c]
-		}
-		y = bottom + pad
-		if r == 0 {
-			l.v.marks = append(l.v.marks, mark{kind: tableHead, r: geom.Rc(x, rowTop, total, y-rowTop)})
-		} else {
-			l.v.marks = append(l.v.marks, mark{kind: ruleLine, r: geom.Rc(x, rowTop, total, 1)})
-		}
-	}
-	cx := x
-	for _, cw := range widths[:cols-1] {
-		cx += cw
-		l.v.marks = append(l.v.marks, mark{kind: ruleLine, r: geom.Rc(cx, top, 1, y-top)})
-	}
-	l.v.marks = append(l.v.marks, mark{kind: tableBox, r: geom.Rc(x, top, total, y-top)})
-	return y
-}
-
-// header returns the style a table's row r adds to its cells: bold for the header.
-func header(r int) style {
-	if r == 0 {
-		return bold
-	}
-	return 0
-}
-
-// fitColumns narrows the widest of widths, as little as it can, so they add up to no more than w, and none to
-// less than least.
-func fitColumns(widths []float32, w, least float32) []float32 {
-	var total, widest float32
-	for _, cw := range widths {
-		total += cw
-		widest = max(widest, cw)
-	}
-	if total <= w {
-		return widths
-	}
-	// Find the cap on a column's width that brings the total to w.
-	lo, hi := float32(0), widest
-	for range 30 {
-		mid := (lo + hi) / 2
-		var sum float32
-		for _, cw := range widths {
-			sum += min(cw, mid)
-		}
-		if sum > w {
-			hi = mid
-		} else {
-			lo = mid
-		}
-	}
-	out := make([]float32, len(widths))
-	for i, cw := range widths {
-		out[i] = max(min(cw, lo), least)
-	}
-	return out
-}
-
-// spans returns spans with extra style on top of each one's own, and the text spans that set them in size.
-func (l layout) spans(spans []span, size float32, extra style) ([]span, []text.Span) {
-	laid := make([]span, len(spans))
-	ts := make([]text.Span, len(spans))
-	for i, s := range spans {
-		s.style |= extra
-		laid[i] = s
-		ts[i] = text.Span{Text: s.text, Face: faceFor(s.style).Get(l.th), Size: size}
-		if s.style&mono != 0 {
-			ts[i].Size = size * widget.InlineCodeScale.Get(l.th)
-		}
-		if s.style&(mono|fenced) == mono {
-			// Inline code sits on a chip, kept on one line.
-			ts[i].Pad, ts[i].NoWrap = widget.InlineCodePadding.Get(l.th), true
-		}
-	}
-	return laid, ts
-}
-
-// para lays spans out as a paragraph at x, y, w wide, or unwrapped for a w of 0, in size and with extra style on
-// top of each span's own. In the view's text, sep comes before it: a line break, or a tab between table cells.
-func (l layout) para(spans []span, x, y, w, size float32, extra style, sep rune) float32 {
-	laid, ts := l.spans(spans, size, extra)
-	p := text.LayoutSpans(ts, l.style, w)
-	v := l.v
-	base := len(v.plain)
-	if len(v.paras) > 0 {
-		base++
-		v.plain = append(v.plain, sep)
-	}
-	n := 0
-	for _, s := range spans {
-		rs := []rune(s.text)
-		v.plain = append(v.plain, rs...)
-		n += len(rs)
-	}
-	v.paras = append(v.paras, laidPara{at: geom.Pt(x, y), p: p, spans: laid, base: base, n: n})
-	return y + p.Size.H
-}
-
-// faceFor returns the face a style sets text in.
-func faceFor(st style) theme.Token[*text.Face] {
-	switch {
-	case st&mono != 0:
-		return widget.MonoFont
-	case st&bold != 0 && st&italic != 0:
-		return widget.BoldItalicFont
-	case st&bold != 0:
-		return widget.BoldFont
-	case st&italic != 0:
-		return widget.ItalicFont
-	}
-	return widget.Font
-}
-
 // Layout implements [gunim.Node].
-func (v *View) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (v *View) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	v.lay(f, c.Max.W)
+	v.placeToggles(f, kids)
 	return c.Constrain(v.size)
 }
 
+// ink is the view's ink in th, or with quiet the one for quotes and footnotes.
+func (v *View) ink(th *theme.Live, quiet bool) color.NRGBA {
+	switch {
+	case v.Ink.Key() != "" && quiet:
+		c := v.Ink.Get(th)
+		c.A = uint8(float32(c.A) * 0.75)
+		return c
+	case v.Ink.Key() != "":
+		return v.Ink.Get(th)
+	case quiet:
+		return QuietInk.GetOr(th, widget.CaptionInk.Get(th))
+	}
+	return widget.Ink.Get(th)
+}
+
 // Paint implements [gunim.Node].
-func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
 	v.lay(f, box.W)
 	if v.Group != nil {
 		v.Group.drawn(v, f.Number(), p.Transform().Apply(geom.Point{}))
-	}
-	ink := widget.Ink.Get(th)
-	if v.Ink.Key() != "" {
-		ink = v.Ink.Get(th)
 	}
 	// What the clips around the view let through, in its own space: a
 	// paragraph, line or mark outside it is not drawn, as a long document
@@ -549,174 +438,325 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Chi
 	if u := f.UI(); v.going && u != nil {
 		u.After(0, v.reachGoal)
 	}
-	m0, m1 := within(v.markReach, len(v.marks), func(i int) float32 { return v.marks[i].r.Min.Y }, shown.Min.Y, shown.Max.Y)
+	// The same band in the layout, where the folds shut are open.
+	y0, y1 := v.laidAt(shown.Min.Y), v.laidAt(shown.Max.Y)
+	s := scene{v: v, p: p, th: th, shown: shown}
+	m0, m1 := within(v.markReach, len(v.marks), func(i int) float32 { return v.marks[i].r.Min.Y }, y0, y1)
 	for _, m := range v.marks[m0:m1] {
-		switch m.kind {
-		case codeBox:
-			p.RRect(m.r, 6, paint.Solid(widget.CodeFill.Get(th)))
-		case tableHead:
-			p.RRect(m.r, 0, paint.Solid(widget.CodeFill.Get(th)))
-		default:
-			// Every other mark is drawn with the text itself.
+		if m.kind <= tableHead && s.enter(m.fold, m.pane) {
+			s.mark(m)
 		}
 	}
 	start, end := v.Selection()
 	sel := widget.Selection.Get(th)
-	from, to := v.parasIn(shown.Min.Y, shown.Max.Y)
+	from, to := v.parasIn(y0, y1)
 	for i := from; i < to; i++ {
 		lp := v.paras[i]
-		if r := (geom.Rect{Min: lp.at, Max: lp.at.Add(lp.p.Size.Point())}); r.Max.Y < shown.Min.Y || r.Min.Y > shown.Max.Y {
+		if !s.enter(lp.fold, lp.pane) {
 			continue
 		}
-		func() {
-			if lp.code {
-				defer p.Layer(paint.LayerOpts{Bounds: lp.clip, Opacity: 1, Clip: true})()
-				lp.at.X -= v.shift(lp)
+		lp.at.Y += v.offset(lp.top)
+		if lp.at.Y+lp.p.Size.H < shown.Min.Y || lp.at.Y > shown.Max.Y {
+			continue
+		}
+		lp.at.X -= v.scrolled(lp.pane)
+		if start != end && end >= lp.base && start <= lp.base+lp.n {
+			shape := widget.NewSelectionShape(p, th, sel)
+			lp.p.Select(start-lp.base, end-lp.base, func(r geom.Rect) { shape.Line(r.Add(lp.at)) })
+			shape.Done()
+		}
+		for _, l := range linesIn(lp, shown.Min.Y, shown.Max.Y) {
+			s.fills(lp, l.Pieces)
+			for _, pc := range l.Pieces {
+				s.piece(lp, i, l, pc)
 			}
-			if start != end && end >= lp.base && start <= lp.base+lp.n {
-				shape := widget.NewSelectionShape(p, th, sel)
-				lp.p.Select(start-lp.base, end-lp.base, func(r geom.Rect) { shape.Line(r.Add(lp.at)) })
-				shape.Done()
-			}
-			for _, l := range linesIn(lp, shown.Min.Y, shown.Max.Y) {
-				if !lp.code {
-					v.paintCodeFills(p, th, lp, l.Pieces)
-				}
-				for _, pc := range l.Pieces {
-					v.paintPiece(p, th, lp, i, pc, ink)
-				}
-			}
-		}()
-		if lp.over > 0 {
-			v.paintScrollBar(p, th, lp)
 		}
 	}
 	for _, m := range v.marks[m0:m1] {
-		v.paintMark(p, th, m, ink)
+		if m.kind > tableHead && s.enter(m.fold, m.pane) {
+			s.mark(m)
+		}
 	}
+	s.leave()
+	for i, pn := range v.panes {
+		if pn.over > 0 {
+			s.scrollBar(i + 1)
+		}
+	}
+	for _, fd := range v.folds {
+		if fd.parent.hidden() {
+			continue
+		}
+		if s.enter(fd.parent, 0) {
+			kids.Of(fd.toggle).Paint(p)
+		}
+	}
+	s.leave()
 }
 
-// paintScrollBar draws a thin bar along the bottom of a code block that scrolls sideways, showing how far it is.
-func (v *View) paintScrollBar(p *paint.Painter, th *theme.Live, lp laidPara) {
-	track := geom.Rc(lp.clip.Min.X, lp.clip.Max.Y-5, lp.clip.Size().W, 3)
-	content := lp.clip.Size().W + lp.over
-	w := max(track.Size().W*track.Size().W/content, 24)
-	x := track.Min.X + (track.Size().W-w)*v.shift(lp)/lp.over
-	p.RRect(geom.Rc(x, track.Min.Y, w, track.Size().H), 1.5, paint.Solid(widget.QuoteBar.Get(th)))
+// scene draws a view's parts, inside the clips of the fold and the pane each is in.
+type scene struct {
+	v     *View
+	p     *paint.Painter
+	th    *theme.Live
+	shown geom.Rect
+	// fold and pane are those entered, and undo leaves them.
+	fold *fold
+	pane int
+	undo []func()
 }
 
-// paintCodeFills draws the fill behind the inline code on a line of pieces, one for each run of pieces of a code span.
-func (v *View) paintCodeFills(p *paint.Painter, th *theme.Live, lp laidPara, pieces []text.Piece) {
+// leave leaves the fold and the pane entered.
+func (s *scene) leave() {
+	for i := len(s.undo) - 1; i >= 0; i-- {
+		s.undo[i]()
+	}
+	s.undo, s.fold, s.pane = s.undo[:0], nil, 0
+}
+
+// enter clips what follows to a fold on its way, which fades too, and to a pane wider than the view. It reports whether
+// anything in the fold shows.
+func (s *scene) enter(f *fold, pane int) bool {
+	if f.hidden() {
+		return false
+	}
+	if pane > 0 && s.v.panes[pane-1].over <= 0 {
+		pane = 0
+	}
+	if f == s.fold && pane == s.pane {
+		return true
+	}
+	s.leave()
+	s.fold, s.pane = f, pane
+	for o := f; o != nil; o = o.parent {
+		t := o.part()
+		if t > 0.999 {
+			continue
+		}
+		top := s.v.drawnAt(o.top)
+		r := geom.Rc(0, top, s.v.size.W, s.v.drawnAt(o.bottom)-top)
+		s.undo = append(s.undo, s.p.Layer(paint.LayerOpts{Bounds: r, Opacity: t * t, Clip: true}))
+	}
+	if pane > 0 {
+		r := s.v.panes[pane-1].clip
+		r = r.Add(geom.Pt(0, s.v.offset(r.Min.Y)))
+		s.undo = append(s.undo, s.p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true}))
+	}
+	return true
+}
+
+// scrollBar draws a thin bar along the bottom of a pane that scrolls sideways, showing how far it is.
+func (s *scene) scrollBar(n int) {
+	pn := s.v.panes[n-1]
+	y := s.v.drawnAt(pn.clip.Max.Y)
+	if pn.fold.hidden() || y < s.shown.Min.Y || y-pn.clip.Size().H > s.shown.Max.Y || !s.enter(pn.fold, 0) {
+		return
+	}
+	track := geom.Rc(pn.clip.Min.X+pn.inset, y+pn.bar-5, pn.clip.Size().W-2*pn.inset, 3)
+	w := max(track.Size().W*pn.clip.Size().W/(pn.clip.Size().W+pn.over), 24)
+	x := track.Min.X + (track.Size().W-w)*s.v.scrolled(n)/pn.over
+	s.p.RRect(geom.Rc(x, track.Min.Y, w, track.Size().H), 1.5, paint.Solid(widget.QuoteBar.Get(s.th)))
+}
+
+// fills draws what lies behind the words on a line of pieces, one for each run of pieces of a span: the chip behind
+// inline code, a key's cap, a mark, and the chip round the words of a picture.
+func (s *scene) fills(lp laidPara, pieces []text.Piece) {
+	const filled = mono | key | marked
+	m := s.v.laidFor.m
 	for i := 0; i < len(pieces); {
 		pc := pieces[i]
 		j := i + 1
 		for j < len(pieces) && pieces[j].Span == pc.Span {
 			j++
 		}
-		if lp.spans[pc.Span].style&mono != 0 {
-			last := pieces[j-1]
-			x0, x1 := pc.At.X-pc.Lead+lp.at.X, last.At.X+last.Run.Advance+last.Trail+lp.at.X
-			widget.CodeChip(p, th, geom.Rc(x0, pc.At.Y+lp.at.Y, x1-x0, pc.Run.Height()))
-		}
+		last := pieces[j-1]
 		i = j
+		sp := lp.spans[pc.Span]
+		alt := sp.pic != nil && sp.img == nil
+		if !alt && (sp.style&filled == 0 || sp.style&fenced != 0) {
+			continue
+		}
+		x0, x1 := pc.At.X-pc.Lead+lp.at.X, last.At.X+last.Run.Advance+last.Trail+lp.at.X
+		r := geom.Rc(x0, pc.At.Y+lp.at.Y, x1-x0, pc.Run.Height())
+		if sp.style&marked != 0 {
+			s.p.RRect(r, 2, paint.Solid(MarkFill.Get(s.th)))
+		}
+		if grow := m.reach*pc.Run.Size - m.chip.Top; grow > 0 {
+			r.Min.Y -= grow
+			r.Max.Y += grow
+		}
+		switch {
+		case sp.style&key != 0:
+			s.keyCap(r)
+		case alt:
+			edge := widget.QuoteBar.Get(s.th)
+			s.p.DrawRRect(paint.RRectOp{Rect: r, Radius: widget.InlineCodeRadius.Get(s.th),
+				Inset: [2]paint.Shadow{{Spread: 1, Color: edge}}})
+			if pc.Lead > 0 {
+				size := pc.Run.Size
+				at := geom.Rc(x0+size*0.45, r.Center().Y-size/2, size, size)
+				widget.PaintIcon(s.p, s.th, icon.Image, at, s.v.ink(s.th, true))
+			}
+		case sp.style&mono != 0:
+			widget.CodeChip(s.p, s.th, r)
+		}
 	}
 }
 
-// paintPiece draws one piece of paragraph i's text.
-func (v *View) paintPiece(p *paint.Painter, th *theme.Live, lp laidPara, i int, pc text.Piece, ink color.NRGBA) {
-	s := lp.spans[pc.Span]
+// keyCap draws a key on a keyboard in r: a chip with an edge, thicker at its foot.
+func (s *scene) keyCap(r geom.Rect) {
+	edge := widget.QuoteBar.Get(s.th)
+	s.p.DrawRRect(paint.RRectOp{Rect: r, Radius: widget.InlineCodeRadius.Get(s.th), Fill: paint.Solid(widget.CodeFill.Get(s.th)),
+		Inset: [2]paint.Shadow{{Spread: 1, Color: edge}, {Offset: geom.Pt(0, -2), Color: edge}}})
+}
+
+// piece draws one piece of the text of paragraph i, on line l.
+func (s *scene) piece(lp laidPara, i int, l text.SpanLine, pc text.Piece) {
+	p, th := s.p, s.th
+	sp := lp.spans[pc.Span]
 	at := pc.At.Add(lp.at)
-	box := geom.Rc(at.X, at.Y, pc.Run.Advance, pc.Run.Height())
-	c := ink
-	hot := s.url != "" && v.hover == [2]int{i, pc.Span}
-	if s.url != "" {
+	c := s.v.ink(th, lp.quiet)
+	hot := sp.url != "" && s.v.hover == [2]int{i, pc.Span}
+	switch {
+	case lp.alert != noAlert:
+		// Closer to the ink than its bar is, so it reads on a light background too.
+		c = mix(lp.alert.color(th), widget.Ink.Get(th), 0.25)
+	case sp.url != "":
 		c = widget.LinkColor(th, false, anim.OnOff(hot), 0)
+	case sp.tok != syntax.Plain:
+		c = widget.SyntaxInk(sp.tok).Get(th)
+	case sp.pic != nil:
+		c = s.v.ink(th, true)
+	}
+	if sp.img != nil {
+		r := geom.Rc(at.X, lp.at.Y+l.Top+(l.Height-sp.size.H)/2, sp.size.W, sp.size.H)
+		p.Image(sp.img, r, paint.ImageOpts{Opacity: 1})
+		return
 	}
 	pc.Run.Paint(p, at, c)
-	if s.style&strike != 0 {
-		p.RRect(geom.Rc(box.Min.X, at.Y+pc.Run.Ascent*0.62, box.Size().W, 1), 0, paint.Solid(c))
+	w := pc.Run.Advance
+	// A line under or through words stops where they do, short of the space the text breaks at.
+	first := l.Pieces[0]
+	w = min(w, first.At.X-first.Lead+l.Width-pc.At.X)
+	if sp.style&strike != 0 {
+		p.RRect(geom.Rc(at.X, at.Y+pc.Run.Ascent*0.62, w, 1), 0, paint.Solid(c))
+	}
+	if sp.style&under != 0 {
+		widget.LinkUnderline(p, th, at.X, at.Y+pc.Run.Ascent, w, c, 1)
 	}
 	if hot {
-		widget.LinkUnderline(p, th, box.Min.X, at.Y+pc.Run.Ascent, box.Size().W, c, widget.LinkUnderlineAlpha.Get(th))
+		widget.LinkUnderline(p, th, at.X, at.Y+pc.Run.Ascent, w, c, widget.LinkUnderlineAlpha.Get(th))
 	}
 }
 
-// paintMark draws what goes beside the text: bullets, numbers, boxes, the bars beside quotes and rules.
-func (v *View) paintMark(p *paint.Painter, th *theme.Live, m mark, ink color.NRGBA) {
+// mark draws what goes beside or behind the text: the fill of a block of code and of a table's rows, bullets, numbers,
+// boxes, the bars beside quotes, and lines.
+func (s *scene) mark(m mark) {
+	p, th := s.p, s.th
+	off := s.v.offset(m.r.Min.Y)
+	end := s.v.drawnAt(m.r.Max.Y)
+	m.r = m.r.Add(geom.Pt(-s.v.scrolled(m.pane), off))
+	if m.kind == quoteBar || m.kind == codeBox {
+		// A bar beside a part that is shut ends where the part does.
+		m.r.Max.Y = end
+	}
+	ink := s.v.ink(th, m.quiet)
 	switch m.kind {
+	case codeBox:
+		p.RRect(m.r, s.v.laidFor.m.codeRadius, paint.Solid(widget.CodeFill.Get(th)))
+	case tableHead:
+		c := widget.CodeFill.Get(th)
+		if s.v.laidFor.m.doc {
+			c.A /= 2
+			c = TableStripe.GetOr(th, c)
+		}
+		p.RRect(m.r, 0, paint.Solid(c))
 	case quoteBar:
-		p.RRect(m.r, 1.5, paint.Solid(widget.QuoteBar.Get(th)))
-	case ruleLine:
+		c := widget.QuoteBar.Get(th)
+		if m.alert != noAlert {
+			c = m.alert.color(th)
+		}
+		p.RRect(m.r, 1.5, paint.Solid(c))
+	case ruleLine, tableLine:
 		p.RRect(m.r, 0, paint.Solid(widget.QuoteBar.Get(th)))
-	case tableBox:
-		p.RRectStroke(m.r, 4, paint.Fill{}, paint.Stroke{Width: 1, Color: widget.QuoteBar.Get(th)})
-	case bullet:
+	case headRule:
+		p.RRect(m.r, 0, paint.Solid(HeadingRule.GetOr(th, widget.DividerInk.Get(th))))
+	case disc:
 		p.RRect(m.r, m.r.Size().W/2, paint.Solid(ink))
+	case circle:
+		p.RRectStroke(m.r.Inset(geom.Uniform(0.5)), m.r.Size().W/2, paint.Fill{}, paint.Stroke{Width: 1, Color: ink})
+	case square:
+		p.RRect(m.r, 0, paint.Solid(ink))
 	case number:
 		m.run.Paint(p, m.r.Min, ink)
+	case alertIcon:
+		widget.PaintIcon(p, th, m.icon, m.r, m.alert.color(th))
 	case checkBox:
 		radius := m.r.Size().W * 0.25
 		if !m.done {
-			p.RRectStroke(m.r.Inset(geom.Uniform(0.75)), radius, paint.Fill{}, paint.Stroke{Width: 1.5, Color: widget.FieldBorder.Get(th)})
+			p.RRectStroke(m.r.Inset(geom.Uniform(0.75)), radius, paint.Fill{}, paint.Stroke{Width: 1.5, Color: s.v.ink(th, true)})
 			return
 		}
 		p.RRect(m.r, radius, paint.Solid(widget.Accent.Get(th)))
 		tick := widget.BoldFont.Get(th).Shape("✓", m.r.Size().H*0.85)
 		c := m.r.Center()
 		tick.Paint(p, geom.Pt(c.X-tick.Advance/2, c.Y-tick.Height()/2), widget.ButtonStrongInk.Get(th))
-	case codeBox, tableHead:
 	}
+}
+
+// mix returns a taken t of the way to b, t from 0 to 1.
+func mix(a, b color.NRGBA, t float32) color.NRGBA {
+	at := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*t + 0.5) }
+	return color.NRGBA{R: at(a.R, b.R), G: at(a.G, b.G), B: at(a.B, b.B), A: at(a.A, b.A)}
 }
 
 // index returns the rune of the view's text a caret put at pt sits before.
 func (v *View) index(pt geom.Point) int {
+	pt.Y = v.laidAt(pt.Y)
 	// The first paragraph that ends below pt: pt is in it, or above it.
 	i := sort.Search(len(v.paras), func(i int) bool { return v.reach[i] > pt.Y })
 	if i == len(v.paras) {
 		return len(v.plain)
 	}
 	lp := v.paras[i]
-	if pt.Y < lp.at.Y {
+	if pt.Y < lp.top {
 		return lp.base
 	}
 	// A table's cells sit side by side: the caret goes in the cell pt is over.
-	if next, ok := v.cellRight(i, pt); ok {
-		return next
-	}
-	return lp.base + lp.p.Index(pt.Sub(lp.at).Add(geom.Pt(v.shift(lp), 0)))
-}
-
-// cellRight returns where a caret at pt goes when pt is right of paragraph i, a table cell, over a later cell of
-// its row: one of the paragraphs after it at the same height.
-func (v *View) cellRight(i int, pt geom.Point) (int, bool) {
-	lp := v.paras[i]
-	best, found := laidPara{}, false
-	for _, q := range v.paras[i+1:] {
-		if q.at.Y != lp.at.Y {
-			break
-		}
-		if pt.X >= q.at.X && (!found || q.at.X > best.at.X) {
-			best, found = q, true
+	if lp.row > 0 {
+		for _, q := range v.paras[i+1:] {
+			if q.row != lp.row {
+				break
+			}
+			if pt.X+v.scrolled(q.pane) >= q.at.X {
+				lp = q
+			}
 		}
 	}
-	if !found {
-		return 0, false
-	}
-	return best.base + best.p.Index(pt.Sub(best.at)), true
+	return lp.base + lp.p.Index(pt.Sub(lp.at).Add(geom.Pt(v.scrolled(lp.pane), 0)))
 }
 
 // linkAt returns the link under pt, as a paragraph and a span, or -1s.
 func (v *View) linkAt(pt geom.Point) [2]int {
+	pt.Y = v.laidAt(pt.Y)
 	from, to := v.parasIn(pt.Y, pt.Y)
 	for i := from; i < to; i++ {
 		lp := v.paras[i]
+		if lp.pane > 0 && v.over(lp.pane) > 0 && !v.panes[lp.pane-1].clip.Contains(pt) || lp.fold.hidden() {
+			continue
+		}
 		for _, l := range linesIn(lp, pt.Y, pt.Y) {
 			for _, pc := range l.Pieces {
-				if lp.spans[pc.Span].url == "" {
+				sp := lp.spans[pc.Span]
+				if sp.url == "" {
 					continue
 				}
-				at := pc.At.Add(lp.at).Sub(geom.Pt(v.shift(lp), 0))
-				if geom.Rc(at.X, at.Y, pc.Run.Advance, pc.Run.Height()).Contains(pt) {
+				at := pc.At.Add(lp.at).Sub(geom.Pt(v.scrolled(lp.pane), 0))
+				r := geom.Rc(at.X, at.Y, pc.Run.Advance, pc.Run.Height())
+				if sp.pic != nil {
+					r = geom.Rc(at.X-pc.Lead, lp.at.Y+l.Top, pc.Lead+pc.Run.Advance+pc.Trail, l.Height)
+				}
+				if r.Contains(pt) {
 					return [2]int{i, pc.Span}
 				}
 			}
@@ -780,7 +820,7 @@ func (v *View) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		if at := v.linkAt(e.Pos); at[0] >= 0 && e.Clicks < 2 && !e.Mods.Has(input.ModShift) {
 			url := v.paras[at[0]].spans[at[1]].url
-			if id, ok := strings.CutPrefix(url, "#"); ok && v.ShowHeading(id, u) {
+			if v.follow(url, u) {
 				return true
 			}
 			var in gunim.Intent = Link{URL: url}
@@ -837,7 +877,7 @@ func (v *View) Handle(e input.Event, u *gunim.UI) bool {
 	return true
 }
 
-// scrollCode scrolls the code block under the pointer sideways, for a sideways scroll or Shift with the wheel,
+// scrollCode scrolls the code block or the table under the pointer sideways, for a sideways scroll or Shift with the wheel,
 // and reports false when there is none or it is at its end, for whatever scrolls outside.
 func (v *View) scrollCode(e input.Scroll, u *gunim.UI) bool {
 	dx := e.Delta.X
@@ -847,16 +887,16 @@ func (v *View) scrollCode(e input.Scroll, u *gunim.UI) bool {
 	if dx == 0 {
 		return false
 	}
-	for _, lp := range v.paras {
-		if !lp.code || lp.over <= 0 || !lp.clip.Contains(e.Pos) {
+	at := geom.Pt(e.Pos.X, v.laidAt(e.Pos.Y))
+	for i, p := range v.panes {
+		if p.over <= 0 || !p.clip.Contains(at) || p.fold.hidden() {
 			continue
 		}
-		at := &v.scrolls[lp.scroll]
-		to := max(0, min(*at-dx, lp.over))
-		if to == *at {
+		to := max(0, min(v.scrolls[i]-dx, p.over))
+		if to == v.scrolls[i] {
 			return false
 		}
-		*at = to
+		v.scrolls[i] = to
 		u.Invalidate()
 		return true
 	}
@@ -889,7 +929,15 @@ func lineAround(rs []rune, i int) (start, end int) {
 	return start, end
 }
 
-// Access implements [gunim.Accessible]: the text, without its Markdown, read as a label.
+// Access implements [gunim.Accessible]: the text, without its Markdown, read as a label. The parts that open read as
+// buttons of their own, and what is in one that is shut reads as it opens.
 func (v *View) Access() access.Info {
-	return access.Info{Role: access.RoleLabel, Name: strings.TrimSpace(Plain(v.src))}
+	v.parse()
+	words := plainOf(v.blocks, func(b block) bool {
+		if f := v.known[b.key]; f != nil {
+			return f.open
+		}
+		return b.open
+	})
+	return access.Info{Role: access.RoleLabel, Name: strings.TrimSpace(words)}
 }

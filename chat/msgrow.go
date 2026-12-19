@@ -268,7 +268,7 @@ func (r *msgRow) lay(f gunim.Frame, w float32) {
 	}
 	r.bodyAt = y
 	// The body's first line, as the markdown view steps it.
-	line := regular.LineStep(f.TextStyle(size))
+	line := r.body.LineHeight(f)
 	r.statusBox = geom.Rect{}
 	if status := statusText(m); status != "" {
 		if m.Continued {

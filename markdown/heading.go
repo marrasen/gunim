@@ -87,26 +87,52 @@ func (v *View) ShowHeading(id string, u *gunim.UI) bool {
 	if !ok {
 		return false
 	}
-	v.goal, v.going = at, true
+	v.goal, v.goalAnchor = at, ""
+	v.goThere(u)
+	return true
+}
+
+// follow scrolls to where a link in the document leads, and reports whether it leads to a place in it.
+func (v *View) follow(to string, u *gunim.UI) bool {
+	if _, ok := v.anchors[to]; ok {
+		v.goalAnchor = to
+		v.goThere(u)
+		return true
+	}
+	id, ok := strings.CutPrefix(to, "#")
+	return ok && v.ShowHeading(id, u)
+}
+
+// goThere scrolls to the goal, now or once it is laid out and drawn.
+func (v *View) goThere(u *gunim.UI) {
+	v.going = true
 	if v.paras != nil && v.laidFor.parsed == v.parsed && v.drawn {
 		v.reachGoal(u)
 	} else if u != nil {
 		u.Invalidate()
 	}
-	return true
 }
 
-// reachGoal scrolls to the heading asked for, which was laid out and drawn in the last frame.
+// reachGoal scrolls to the heading or the footnote asked for, which was laid out and drawn in the last frame.
 func (v *View) reachGoal(u *gunim.UI) {
 	if !v.going || u == nil {
 		return
 	}
-	v.going = false
-	var y float32
-	if v.goal >= 0 && v.goal < len(v.tops) {
-		y = v.tops[v.goal]
+	var at place
+	if v.goalAnchor != "" {
+		at = v.anchors[v.goalAnchor]
+	} else if v.goal >= 0 && v.goal < len(v.tops) {
+		at = place{v.tops[v.goal], v.topFolds[v.goal]}
 	}
+	if at.fold.shut() {
+		// It is in a part that is shut: once that is open and drawn so, there is somewhere to scroll.
+		v.unfold(at.fold)
+		v.drawn = false
+		u.Invalidate()
+		return
+	}
+	v.going = false
 	// As tall as the view less the room a scroll keeps around what it brings into view, so it ends at the top.
 	const room = 8
-	u.RevealRect(v, geom.Rc(0, y, 1, max(1, v.window-2*room)))
+	u.RevealRect(v, geom.Rc(0, v.drawnAt(at.y), 1, max(1, v.window-2*room)))
 }
