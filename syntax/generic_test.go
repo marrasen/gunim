@@ -75,3 +75,16 @@ func TestEveryHighlighterCopesWithAnything(t *testing.T) {
 		}
 	}
 }
+
+func TestForLangKnowsTheNamesAfterAFence(t *testing.T) {
+	for _, name := range []string{"go", "Python", "c++", "{.sh}", "js {1,3}", "typescript title=a.ts", "dockerfile"} {
+		if ForLang(name) == nil {
+			t.Errorf("no highlighter for %q", name)
+		}
+	}
+	for _, name := range []string{"", "nonesuch"} {
+		if ForLang(name) != nil {
+			t.Errorf("a highlighter for %q", name)
+		}
+	}
+}

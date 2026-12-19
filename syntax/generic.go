@@ -754,3 +754,33 @@ func Dockerfile(src string) []Token {
 	}
 	return s.out
 }
+
+// langNames are names of languages, as a Markdown document gives them after a code block's fence, whose files end in
+// something else.
+var langNames = map[string]string{
+	"golang": "go", "javascript": "js", "node": "js", "typescript": "ts", "python": "py", "python3": "py", "ruby": "rb",
+	"rust": "rs", "kotlin": "kt", "csharp": "cs", "c#": "cs", "c++": "cpp", "objective-c": "m", "objectivec": "m",
+	"perl": "pl", "shell": "sh", "console": "sh", "shellsession": "sh", "sh-session": "sh", "powershell": "ps1",
+	"pwsh": "ps1", "batch": "bat", "batchfile": "bat", "dosbatch": "bat", "terraform": "tf", "protobuf": "proto",
+	"make": "mk", "docker": "dockerfile",
+}
+
+// ForLang returns the highlighter for a language by the name a Markdown document gives it after a code block's fence,
+// such as go, python or c++, or nil for one it does not know. A name with more after it, as "go title=x" or
+// "js{1,3}", is read by its first word.
+func ForLang(name string) Highlighter {
+	name = strings.ToLower(strings.TrimLeft(name, " {."))
+	if i := strings.IndexAny(name, " \t,{}:"); i >= 0 {
+		name = name[:i]
+	}
+	if name == "" {
+		return nil
+	}
+	if to, ok := langNames[name]; ok {
+		name = to
+	}
+	if h := ForName("x." + name); h != nil {
+		return h
+	}
+	return ForName(name)
+}
