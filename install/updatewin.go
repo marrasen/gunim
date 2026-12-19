@@ -226,7 +226,8 @@ func updateScene(a *App, page, from, to string) scene {
 	return scene{
 		Name: a.Name, Version: a.said(to), Have: a.said(from), Words: a.updateSays(), Links: a.NotesLinks,
 		Publisher: a.Publisher, Mode: Upgrade, Page: page, System: runtime.GOOS,
-		Quit: a.Quit != nil, Updating: true, NotesLoading: page == pageUpdate || page == pageNotes,
+		Quit: a.Quit != nil, RunningWords: a.Words.Running, OwnProblem: a.Words.NotClosed != nil,
+		Updating: true, NotesLoading: page == pageUpdate || page == pageNotes,
 	}
 }
 

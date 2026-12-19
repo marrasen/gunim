@@ -407,8 +407,9 @@ type Words struct {
 	Running string
 	// NotClosed, when set, says that the program asked to close did not:
 	// err is what [App.Quit] returned, or nil where it returned none and
-	// the program still runs a while later. "It didn't close: " and err's
-	// text by default. The log gets err either way.
+	// the program still runs a while later. It stands in place of Running's
+	// words, so it says what to do next too. By default, "It didn't close: "
+	// and err's text stand under them. The log gets err either way.
 	NotClosed func(err error) string
 	// Update are what the windows of an update say.
 	Update UpdateWords

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image/color"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/widget"
 )
 
 // offscreen runs the installer's window on s offscreen, its work's
@@ -511,6 +513,9 @@ func TestReopensTheProgramItClosed(t *testing.T) {
 	if o.r.sc.Problem != "Not yet: a copy is being written" {
 		t.Errorf("the refusal is said as %q", o.r.sc.Problem)
 	}
+	if got, want := o.labels(), []string{"Studio Deluxe is running", "Not yet: a copy is being written"}; !slices.Equal(got, want) {
+		t.Errorf("after the refusal the window says %q, not %q", got, want)
+	}
 	busy = nil
 	o.r.handle(t.Context(), quitThem{})
 	o.until(pageDone)
@@ -557,4 +562,50 @@ func TestClosingTheLastPageStillReopens(t *testing.T) {
 	if !o.r.left || o.r.s.next != nextOpen {
 		t.Errorf("closed, the window left %v, next %v", o.r.left, o.r.s.next)
 	}
+}
+
+// A program that refuses to close at once has its reason shown, also
+// where the window has drawn nothing of the page between.
+func TestShowsARefusalThatComesAtOnce(t *testing.T) {
+	fastWatch(t)
+	a := testApp()
+	a.Quit = func(context.Context) error { return errors.New("a copy is being written") }
+	o := openOffscreen(t, installedOnce(t, a))
+	o.r.running = func() []int { return []int{42} }
+	o.r.handle(t.Context(), started{})
+	o.until(pageRunning)
+	o.r.handle(t.Context(), quitThem{})
+	for o.r.quitting {
+		(<-o.r.events)()
+	}
+	o.frames(60)
+	if got := o.labels(); !slices.Contains(got, "It didn't close: a copy is being written") {
+		t.Errorf("the window does not say why the program stays, only %q", got)
+	}
+}
+
+// pageLook asks for the stage the window shows, for a test to read.
+type pageLook struct{ see func(*stage) }
+
+// labels are the texts on the page the window shows.
+func (o *offscreen) labels() []string {
+	o.t.Helper()
+	var said []string
+	seen := false
+	gunim.RegisterPatch(o.w, "gunim.install", func(st *stage, l pageLook, _ *gunim.UI) { l.see(st) })
+	if err := o.r.c.Patch("installer", pageLook{see: func(st *stage) {
+		seen = true
+		for _, n := range st.page.items {
+			if l, ok := n.(*widget.Label); ok {
+				said = append(said, l.Text)
+			}
+		}
+	}}); err != nil {
+		o.t.Fatal(err)
+	}
+	o.frames(1)
+	if !seen {
+		o.t.Fatal("the window shows no stage")
+	}
+	return said
 }

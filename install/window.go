@@ -80,6 +80,9 @@ type scene struct {
 	DoneWords, RemovedWords, Welcome string
 	// RunningWords say the running copies have to be closed, or are "".
 	RunningWords string
+	// OwnProblem says Problem is in the program's own words where the
+	// copies running did not close, and stands in place of RunningWords.
+	OwnProblem bool
 	// Reopen says the installed program starts by itself.
 	Reopen bool
 	// System is the system's name in Go, for saying where the program
@@ -116,10 +119,15 @@ type scene struct {
 // key is the page sc shows, with what its page is built from besides: a
 // page is made again when its key changes.
 func (sc scene) key() string {
-	if sc.Page != pageUpdate {
-		return sc.Page
+	switch sc.Page {
+	case pageUpdate:
+		return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	case pageRunning:
+		// A program that refuses to close at once comes back to this page
+		// before the window has shown the one between.
+		return fmt.Sprint(sc.Page, sc.Running, sc.Problem)
 	}
-	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	return sc.Page
 }
 
 // What the installer's window sends.
@@ -275,7 +283,7 @@ func firstScene(s *Session) scene {
 		Where: s.Dir, Mode: s.Mode, Page: pageWelcome, Offers: s.Offers, System: runtime.GOOS,
 		Data: len(a.Data) > 0, Quit: a.Quit != nil,
 		DoneWords: a.Words.Done, RemovedWords: a.Words.Removed, Welcome: a.Words.Welcome,
-		RunningWords: a.Words.Running,
+		RunningWords: a.Words.Running, OwnProblem: a.Words.NotClosed != nil,
 	}
 	if s.Have != nil {
 		sc.Have = strings.TrimPrefix(s.Have.Version, "v")
@@ -744,8 +752,13 @@ func buildPage(sc scene) *page {
 		if sc.RunningWords != "" {
 			line = strings.NewReplacer("{name}", sc.Name, "{count}", strconv.Itoa(sc.Running)).Replace(sc.RunningWords)
 		}
-		say(p, line)
-		if sc.Problem != "" {
+		switch {
+		case sc.Problem == "":
+			say(p, line)
+		case sc.OwnProblem:
+			say(p, sc.Problem).Color = failInk
+		default:
+			say(p, line)
 			problem := soft(sc.Problem)
 			problem.Color = failInk
 			p.add(8, problem)
