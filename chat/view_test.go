@@ -470,6 +470,16 @@ func TestAConversationReadFromTheTopStaysThere(t *testing.T) {
 	if row, is := n.(*msgRow); !is || len(row.reactions.chips) != 0 {
 		t.Fatal("a reaction shows")
 	}
+	// The user's own message shows whole, though.
+	h.msgs = append(h.msgs, Message{ID: "mine", Author: "Marcus", Mine: true, Body: "One\n\ntwo\n\nthree", At: now})
+	h.publish()
+	h.frames(120)
+	h.do(func(u *gunim.UI) {
+		box, _ := u.Bounds(h.v.list)
+		if top, height, ok := h.v.list.RowRect("mine"); !ok || height < 60 || top+height > box.Size().H+1 {
+			t.Errorf("the message sent is at %v, %v tall, in a view of %v", top, height, box.Size().H)
+		}
+	})
 	h.c.ID, h.c.Draft.Seq = "c2", 7
 	h.publish()
 	h.do(func(u *gunim.UI) {
