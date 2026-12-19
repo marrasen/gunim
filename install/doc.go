@@ -99,7 +99,8 @@
 //   - What it registers with no offer: Schemes, the kinds of link the
 //     program opens, as kakel:// links.
 //   - What it does: the hooks Installed, Uninstalling and Quit, and
-//     Data, the folders an uninstall offers to take too.
+//     Data, the folders an uninstall offers to take too; and Reopen,
+//     which starts the program again after an install that closed it.
 //   - How it keeps up to date: Updates, any [Source]; UpdateMode, the
 //     mode until the user chooses, which [SetUpdates] changes, as an
 //     Updates setting does: put a new release in place by itself, tell

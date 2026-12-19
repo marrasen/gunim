@@ -25,6 +25,7 @@ func removeFiles([]string, string) error         { return ErrUnsupported }
 func removeWhenEnded(string)                     {}
 func freeSpace(string) (int64, error)            { return 0, ErrUnsupported }
 func running(string) ([]int, error)              { return nil, ErrUnsupported }
+func elevated() bool                             { return false }
 func runningParents(string) (map[int]int, error) { return nil, ErrUnsupported }
 func watchProcess(int) (alive func() bool, stop func()) {
 	return func() bool { return false }, func() {}

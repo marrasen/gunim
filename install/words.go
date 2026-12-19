@@ -135,13 +135,38 @@ func (l *logged) notClosed(logf func(string, ...any), shown string, err error) {
 }
 
 // notClosed says that the program asked to close did not, as [App.Quit]
-// returned err, or nil.
-func (a *App) notClosed(err error) string {
-	switch {
-	case a.Words.NotClosed != nil:
-		return a.Words.NotClosed(err)
-	case err != nil:
-		return "It didn't close: " + err.Error()
+// returned err, or nil. own says the words are the program's own, and
+// not the default's.
+func (a *App) notClosed(err error) (shown string, own bool) {
+	if a.Words.NotClosed != nil {
+		if s := a.Words.NotClosed(err); s != "" {
+			return s, true
+		}
 	}
-	return "It didn't close."
+	if err != nil {
+		return "It didn't close: " + err.Error(), false
+	}
+	return "It didn't close.", false
+}
+
+// reasonLines is how many lines of a reason fit over the buttons, and
+// reasonWidth about how many characters go in one.
+const (
+	reasonLines = 10
+	reasonWidth = 60
+)
+
+// cutReason is s, cut where it would run under the buttons.
+func cutReason(s string) string {
+	line, col := 0, 0
+	for i, c := range s {
+		if c == '\n' || col == reasonWidth {
+			line, col = line+1, 0
+		}
+		if line == reasonLines {
+			return strings.TrimSpace(s[:i]) + "…"
+		}
+		col++
+	}
+	return s
 }

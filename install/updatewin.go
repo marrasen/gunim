@@ -226,7 +226,7 @@ func updateScene(a *App, page, from, to string) scene {
 	return scene{
 		Name: a.Name, Version: a.said(to), Have: a.said(from), Words: a.updateSays(), Links: a.NotesLinks,
 		Publisher: a.Publisher, Mode: Upgrade, Page: page, System: runtime.GOOS,
-		Quit: a.Quit != nil, RunningWords: a.Words.Running, OwnProblem: a.Words.NotClosed != nil,
+		Quit: a.Quit != nil, RunningWords: a.Words.Running,
 		Updating: true, NotesLoading: page == pageUpdate || page == pageNotes,
 	}
 }
@@ -721,6 +721,10 @@ type restarter struct {
 	// the user closed the window before the program ended, so the new
 	// copy does not start.
 	finishing, cancelled bool
+	// stopQuit gives up an ask to the program to end, and asks counts
+	// them, so a late answer to an earlier one says nothing of the one now.
+	stopQuit context.CancelFunc
+	asks     int
 	// alive reports whether the program still runs, and adopted closes
 	// once the update is finished.
 	alive   func() bool
@@ -771,6 +775,9 @@ func (r *restarter) handle(in gunim.Intent) {
 			// once the update is finished.
 		default:
 			r.cancelled = true
+			if r.stopQuit != nil {
+				r.stopQuit()
+			}
 			r.c.Leave()
 		}
 	case quitThem:
@@ -779,19 +786,28 @@ func (r *restarter) handle(in gunim.Intent) {
 		}
 		r.sc.Page, r.sc.Problem = pageRestarting, ""
 		r.show()
+		r.asks++
+		ask := r.asks
+		ctx, stop := context.WithTimeout(r.ctx, quitLimit)
+		r.stopQuit = stop
+		wait := closeWait
 		go func() {
-			err := r.a.Quit(r.ctx)
-			if err != nil {
-				r.send(func() {
-					if r.sc.Page == pageRestarting {
-						r.sc.Page, r.sc.Problem = pageRunning, r.a.notClosed(err)
-						if !strings.Contains(r.sc.Problem, err.Error()) {
-							r.a.logf("install: closing the program: %v", err)
-						}
-						r.show()
-					}
-				})
+			defer stop()
+			err, waited := askToQuit(ctx, r.a.Quit, wait)
+			if !waited {
+				return
 			}
+			r.send(func() {
+				if r.sc.Page != pageRestarting || r.asks != ask || err == nil && !r.running() {
+					return
+				}
+				r.sc.Page, r.sc.Running = pageRunning, 1
+				r.sc.Problem, r.sc.OwnProblem = r.a.notClosed(err)
+				if err != nil && !strings.Contains(r.sc.Problem, err.Error()) {
+					r.a.logf("install: closing the program: %v", err)
+				}
+				r.show()
+			})
 		}()
 	}
 }

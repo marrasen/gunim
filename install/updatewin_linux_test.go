@@ -492,3 +492,38 @@ func TestNotesAreKeptAWhile(t *testing.T) {
 		t.Fatalf("kept past their time, the notes were read %d times, %v", reads, err)
 	}
 }
+
+// A program that says it ends and stays is said to run still, each time
+// the user asks.
+func TestRestarterSaysTheProgramStays(t *testing.T) {
+	fastWatch(t)
+	closeWait = 10 * time.Millisecond
+	a := App{Name: "studio", Version: "v2.0.0", Quit: func(context.Context) error { return nil }}
+	said := 0
+	a.Words.NotClosed = func(error) string { said++; return "It stays." }
+	w := gunimtest.New(t, geom.Sz(640, 600), &gunim.Box{})
+	sc := updateScene(&a, pageRestarting, "", a.Version)
+	c, err := mountStage(w, &a, nil, accentFor(&a), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &restarter{a: a, c: c, sc: sc, events: make(chan func(), 16), alive: func() bool { return true },
+		adopted: make(chan struct{}), ctx: t.Context()}
+	r.watch()
+	stays := func() bool {
+		select {
+		case fn := <-r.events:
+			fn()
+		case <-time.After(time.Millisecond):
+		}
+		return r.sc.Page == pageRunning
+	}
+	until(t, stays)
+	for n := 1; n <= 2; n++ {
+		r.handle(quitThem{})
+		until(t, stays)
+		if said != n || r.sc.Problem != "It stays." {
+			t.Fatalf("after ask %d, NotClosed was called %d times, and the window says %q", n, said, r.sc.Problem)
+		}
+	}
+}
