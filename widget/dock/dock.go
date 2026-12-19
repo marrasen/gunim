@@ -1155,6 +1155,7 @@ func (d *Dock) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		top := g.top.Min.Y <= 0
 		g.bar.Caption, g.bar.Plus, g.bar.Locked = d.Caption && top, d.Plus, d.Locked
 		g.bar.Plain = d.TopPlain && top
+		g.bar.TabMenu, g.bar.CloseKey = d.TabMenu, d.CloseKey
 		g.bar.reserve, g.bar.lead = 0, 0
 		if top && g.top.Max.X >= size.W {
 			g.bar.reserve = d.Corner
