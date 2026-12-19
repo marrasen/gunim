@@ -295,7 +295,7 @@ func newFrame(id int, tabs bool) *frame {
 	f := &frame{d: dock.NewDock(id), controls: widget.NewWindowControls(), tabs: tabs}
 	f.d.Content = func(item string) gunim.Node { return newCard(item) }
 	f.d.Face = face
-	f.d.Plus, f.d.Keys = true, true
+	f.d.Plus, f.d.Keys, f.d.TabMenu = true, true, true
 	if tabs {
 		f.d.TitleBar = true
 		f.d.TopBar().Caption = true
