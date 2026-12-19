@@ -246,7 +246,7 @@ func (p *powerShell) dollar(i int) int {
 	case n == '(':
 		e, closed := p.match(i + 1)
 		p.add(i, i+2, Operator)
-		(&powerShell{source: p.source, typeEnd: -1}).run(i+2, e)
+		p.nested(func() { (&powerShell{source: p.source, typeEnd: -1}).run(i+2, e) })
 		if closed {
 			p.add(e, e+1, Operator)
 			e++
@@ -348,7 +348,7 @@ func (p *powerShell) typeName(i int) int {
 			// An attribute: its arguments name things, and run nothing.
 			p.add(i+1, j, Type)
 			e, closed := p.match(j)
-			(&powerShell{source: p.source, args: true, typeEnd: -1}).run(j+1, e)
+			p.nested(func() { (&powerShell{source: p.source, args: true, typeEnd: -1}).run(j+1, e) })
 			if closed {
 				e++
 			}

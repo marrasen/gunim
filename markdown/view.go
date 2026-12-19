@@ -130,6 +130,8 @@ type View struct {
 	// folds are the parts that open and shut, in order, roots those in no other, and known all the text has, by key.
 	folds, roots []*fold
 	known        map[string]*fold
+	// toggles finds a frame's children by the toggle each is.
+	toggles map[*toggle]gunim.Child
 	// bands say where each stretch of the layout is drawn; see flow. moved says the folds moved in the last step, and
 	// grew by how much that changed the view's height.
 	bands []band
@@ -180,6 +182,8 @@ type laidPara struct {
 	// from 1.
 	top, bottom float32
 	row         int
+	// left is where a table's cell starts, to the left of text set in its middle.
+	left float32
 	// pane is the part it scrolls with, counted from 1, and fold the part that opens it is in.
 	pane int
 	fold *fold
@@ -483,12 +487,14 @@ func (v *View) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			s.scrollBar(i + 1)
 		}
 	}
-	for _, fd := range v.folds {
-		if fd.parent.hidden() {
+	for k := range kids.All {
+		t, ok := k.Node().(*toggle)
+		if !ok || v.known[t.fold.key] != t.fold || t.fold.parent.hidden() {
 			continue
 		}
-		if s.enter(fd.parent, 0) {
-			kids.Of(fd.toggle).Paint(p)
+		y := v.drawnAt(t.fold.row.Min.Y)
+		if y <= shown.Max.Y && y+t.fold.row.Size().H >= shown.Min.Y && s.enter(t.fold.parent, 0) {
+			k.Paint(p)
 		}
 	}
 	s.leave()
@@ -728,7 +734,7 @@ func (v *View) index(pt geom.Point) int {
 			if q.row != lp.row {
 				break
 			}
-			if pt.X+v.scrolled(q.pane) >= q.at.X {
+			if pt.X+v.scrolled(q.pane) >= q.left {
 				lp = q
 			}
 		}

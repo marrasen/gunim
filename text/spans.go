@@ -191,7 +191,7 @@ func unitsOf(spans []Span) []unit {
 	var units []unit
 	if len(all) > 0 {
 		var seg segmenter.Segmenter
-		seg.Init(all)
+		seg.Init(breakText(all))
 		lines := seg.LineIterator()
 		start := 0
 		for lines.Next() {

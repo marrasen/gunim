@@ -156,22 +156,28 @@ const (
 	small
 )
 
-// markdown parses with GitHub's extensions: strikethrough, task lists, bare addresses as links, tables and footnotes.
-var markdown = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, extension.TaskList, extension.Linkify,
-	extension.Table, extension.Footnote))
+// typed parses what a person types in a chat, with GitHub's extensions: strikethrough, task lists, bare addresses as
+// links and tables. markdown parses a document, which has footnotes too.
+var (
+	typed = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, extension.TaskList, extension.Linkify,
+		extension.Table))
+	markdown = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, extension.TaskList, extension.Linkify,
+		extension.Table, extension.Footnote))
+)
 
 // parse returns src's blocks. With breaks set, it reads src as a chat does, as a person typed it: a single line break
 // in a paragraph breaks the line, where CommonMark would join the lines, a quote holds only the lines that start with
-// >, and a tag or an emoji's name shows as it is written.
+// >, and a tag, a backslash, an entity, a footnote or an emoji's name shows as it is written.
 func parse(src string, breaks bool) []block { return parseLinks(src, breaks, LinksOpen) }
 
 // parseLinks is parse, with the links as links says.
 func parseLinks(src string, breaks bool, links Links) []block {
+	with := markdown
 	if breaks {
-		src = endQuotes(src)
+		src, with = endQuotes(src), typed
 	}
 	b := []byte(src)
-	doc := markdown.Parser().Parse(gtext.NewReader(b))
+	doc := with.Parser().Parse(gtext.NewReader(b))
 	p := parser{src: b, breaks: breaks, links: links}
 	out := p.blocks(doc)
 	nameParts(out, map[string]int{})
@@ -410,7 +416,7 @@ func (p parser) inlines(n ast.Node, st style, url string) []span {
 		switch c := c.(type) {
 		case *ast.Text:
 			s := string(c.Segment.Value(p.src))
-			if st&mono == 0 && !c.IsRaw() {
+			if st&mono == 0 && !c.IsRaw() && !p.breaks {
 				s = unescape(s)
 			}
 			r.add(s, r.st, r.url)
@@ -495,9 +501,12 @@ func unescape(s string) string {
 			b.WriteByte(s[i])
 		case s[i] == '&':
 			if j := strings.IndexByte(s[i:], ';'); j > 0 && j < 40 {
-				b.WriteString(html.UnescapeString(s[i : i+j+1]))
-				i += j
-				continue
+				// Only a whole name is read: html takes the start of one it doesn't know, as &not in &notify;.
+				if c := html.UnescapeString(s[i : i+j+1]); c == ";" || !strings.HasSuffix(c, ";") {
+					b.WriteString(c)
+					i += j
+					continue
+				}
 			}
 			b.WriteByte(s[i])
 		default:

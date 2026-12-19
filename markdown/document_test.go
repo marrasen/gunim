@@ -109,6 +109,16 @@ func TestAPartOpensGraduallyAndHidesItsTextTillThen(t *testing.T) {
 	if !v.folds[0].open {
 		t.Fatal("a link to a heading in a part that is shut leaves it shut")
 	}
+	// One on its way is opened whole too, as where the heading ends up isn't known before.
+	click(centre(v, 0))
+	run(120)
+	click(centre(v, 0))
+	run(3)
+	v.ShowHeading("inside", nil)
+	run(3)
+	if v.folds[0].part() != 1 {
+		t.Fatalf("a link to a heading in a part that glides open leaves it %v open", v.folds[0].part())
+	}
 }
 
 // The example's handbook uses everything the package knows. It lays out and paints at any width, with pictures and

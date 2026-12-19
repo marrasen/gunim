@@ -262,7 +262,7 @@ func (b *bash) word(i int) int {
 				if b.at(i, b.end) == '(' {
 					// An array: words, none of them a command.
 					e, closed := b.match(i, '(', ')')
-					(&bash{source: b.source, args: true}).run(i+1, e)
+					b.nested(func() { (&bash{source: b.source, args: true}).run(i+1, e) })
 					if closed {
 						e++
 					}
@@ -451,7 +451,7 @@ func (b *bash) dollar(i int, inQuotes bool) int {
 			inner = e
 		}
 		b.add(i, i+3, Operator)
-		b.arith(i+3, inner)
+		b.nested(func() { b.arith(i+3, inner) })
 		if closed {
 			b.add(inner, e+1, Operator)
 			e++
@@ -507,7 +507,7 @@ func (b *bash) inside(i, body int, open, shut rune) int {
 		e, closed = b.match(body-1, open, shut)
 	}
 	b.add(i, body, Operator)
-	(&bash{source: b.source}).run(body, e)
+	b.nested(func() { (&bash{source: b.source}).run(body, e) })
 	if closed {
 		b.add(e, e+1, Operator)
 		return e + 1

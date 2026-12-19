@@ -485,6 +485,7 @@ func (l layout) tableRow(b block, row [][]span, r int, widths []float32, x, y, t
 		l.align = at
 		top := y + 1 + padY
 		end := l.para(cell, cx+padX, top, cw-2*padX, l.m.size, l.m.line, header(r), sep)
+		l.v.paras[len(l.v.paras)-1].left = cx
 		inner = max(inner, end-top)
 		cx += cw
 	}

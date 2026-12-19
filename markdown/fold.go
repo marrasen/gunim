@@ -55,6 +55,16 @@ func (f *fold) shut() bool {
 	return false
 }
 
+// moves reports whether the fold or one round it shows less than all it holds: it is shut, or gliding.
+func (f *fold) moves() bool {
+	for ; f != nil; f = f.parent {
+		if !f.open || f.part() < 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // height is how tall what the fold holds is, as the folds in it show.
 func (f *fold) height() float32 {
 	h := f.bottom - f.top
@@ -195,14 +205,27 @@ func (v *View) placeToggles(f gunim.Frame, kids gunim.Children) {
 	if f.UI() == nil {
 		return
 	}
+	if len(v.folds) == 0 && kids.Len() == 0 {
+		return
+	}
+	// One pass finds them all, as looking each up takes longer the more there are.
+	if v.toggles == nil {
+		v.toggles = map[*toggle]gunim.Child{}
+	}
+	clear(v.toggles)
 	for k := range kids.All {
-		if t, ok := k.Node().(*toggle); ok && v.known[t.fold.key] != t.fold {
+		t, ok := k.Node().(*toggle)
+		switch {
+		case !ok:
+		case v.known[t.fold.key] != t.fold:
 			kids.Drop(t)
+		default:
+			v.toggles[t] = k
 		}
 	}
 	for _, fd := range v.folds {
-		k := kids.Of(fd.toggle)
-		if k.Node() == nil {
+		k, ok := v.toggles[fd.toggle]
+		if !ok {
 			k = kids.Build(fd.toggle)
 		}
 		size := fd.row.Size()

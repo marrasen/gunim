@@ -36,6 +36,7 @@ func headingID(words string) string {
 func headingIDs(bs []block) []string {
 	var out []string
 	used := map[string]bool{}
+	next := map[string]int{} // the number to try for the next heading with a name, so many alike take no longer
 	var walk func(bs []block)
 	walk = func(bs []block) {
 		for _, b := range bs {
@@ -46,8 +47,9 @@ func headingIDs(bs []block) []string {
 				}
 				first := headingID(words.String())
 				id := first
-				for n := 1; used[id]; n++ {
-					id = first + "-" + strconv.Itoa(n)
+				for used[id] {
+					next[first]++
+					id = first + "-" + strconv.Itoa(next[first])
 				}
 				used[id] = true
 				out = append(out, id)
@@ -124,8 +126,8 @@ func (v *View) reachGoal(u *gunim.UI) {
 	} else if v.goal >= 0 && v.goal < len(v.tops) {
 		at = place{v.tops[v.goal], v.topFolds[v.goal]}
 	}
-	if at.fold.shut() {
-		// It is in a part that is shut: once that is open and drawn so, there is somewhere to scroll.
+	if at.fold.moves() {
+		// It is in a part that is shut, or on its way: once that is open and drawn so, there is somewhere to scroll.
 		v.unfold(at.fold)
 		v.drawn = false
 		u.Invalidate()

@@ -242,22 +242,22 @@ func (r *run) tag(t htmlToken) {
 	}
 }
 
-// close closes the last open tag called name, and those opened in it.
+// close closes the last open tag called name, after those opened in it.
 func (r *run) close(name string) {
-	for i := len(r.open) - 1; i >= 0; i-- {
-		o := r.open[i]
-		if o.name != name {
-			continue
-		}
-		r.open = r.open[:i]
+	i := len(r.open) - 1
+	for i >= 0 && r.open[i].name != name {
+		i--
+	}
+	for i >= 0 && len(r.open) > i {
+		o := r.open[len(r.open)-1]
+		r.open = r.open[:len(r.open)-1]
 		url := r.url
 		r.st, r.url = o.st, o.url
-		if name == "a" && url != o.url {
+		if o.name == "a" && url != o.url {
 			in := append([]span(nil), r.out[o.at:]...)
 			r.out = r.out[:o.at]
 			r.link(in, url)
 		}
-		return
 	}
 }
 
@@ -471,7 +471,7 @@ func (b *builder) tag(t htmlToken) {
 			b.close()
 		}
 		_, open := t.attrs["open"]
-		f := &frame{tag: t.name, open: open, start: 1}
+		f := &frame{tag: t.name, align: alignNone, open: open, start: 1}
 		if n, err := strconv.Atoi(t.attrs["start"]); err == nil {
 			f.start = n
 		}
