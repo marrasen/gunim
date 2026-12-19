@@ -190,7 +190,7 @@ func (a *TextArea) completionKey(k input.KeyPress, u *gunim.UI) bool {
 	if c == nil || c.popup == nil || !c.popup.Open() || len(a.preedit) > 0 {
 		return false
 	}
-	plain := k.Mods&(input.ModShift|input.ModControl|input.ModAlt) == 0
+	plain := k.Mods&(input.ModShift|input.ModControl|input.ModAlt|input.ModSuper) == 0
 	switch k.Key {
 	case input.KeyUp, input.KeyDown:
 		c.menu.Key(k, u)

@@ -60,3 +60,21 @@ func fade(c color.NRGBA, t float32) color.NRGBA {
 	c.A = uint8(float32(c.A) * max(0, min(t, 1)))
 	return c
 }
+
+// Light sets the chat's colours for a light theme, to add to one, as widget.Light().With(chat.Light...).
+var Light = []theme.Entry{
+	theme.Set(RailFill, color.NRGBA{R: 0xe2, G: 0xe5, B: 0xeb, A: 0xff}),
+	theme.Set(SidebarFill, color.NRGBA{R: 0xee, G: 0xf0, B: 0xf4, A: 0xff}),
+	theme.Set(SidebarHot, color.NRGBA{A: 0x0a}),
+	theme.Set(SidebarOn, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x24}),
+	theme.Set(PaneFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
+	theme.Set(RowHot, color.NRGBA{A: 0x08}),
+	theme.Set(QuoteFill, color.NRGBA{A: 0x0a}),
+	theme.Set(Faint, color.NRGBA{R: 0x5c, G: 0x63, B: 0x70, A: 0xff}),
+	theme.Set(ErrorInk, color.NRGBA{R: 0xb4, G: 0x23, B: 0x18, A: 0xff}),
+	theme.Set(WarnFill, color.NRGBA{R: 0xfb, G: 0xe8, B: 0xb8, A: 0xff}),
+	theme.Set(ActiveInk, color.NRGBA{R: 0x1f, G: 0x8a, B: 0x4c, A: 0xff}),
+	theme.Set(BadgeFill, color.NRGBA{R: 0xc9, G: 0x35, B: 0x35, A: 0xff}),
+	theme.Set(ChipFillOff, color.NRGBA{A: 0x0c}),
+	theme.Set(ChipFillOn, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0x24}),
+}

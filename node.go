@@ -424,6 +424,15 @@ type KeyKeeper interface {
 	KeepsKey(e input.KeyPress, u *UI) bool
 }
 
+// An IntentMapper is a node that intents from the nodes in it pass on their way to the application, the nearest first
+// and up to the mounted view. MapIntent returns the intent to send on: the same one, another in its place, or nil to
+// send none. So a screen that holds a view made elsewhere, as one of several conversations, says which one an intent of
+// the view's is about, or answers it in the window. An intent the mapper itself sends does not pass it.
+type IntentMapper interface {
+	Node
+	MapIntent(v Intent, u *UI) Intent
+}
+
 // A CursorShaper is a node that names the pointer's shape over it, such
 // as a text field's I-beam or a divider's resize arrows. The engine asks
 // the node the pointer is over, and the nodes around it in turn, and

@@ -403,7 +403,7 @@ func TestTintColoursThePeopleTheHostKnows(t *testing.T) {
 	if got["Sara"] != sara || got["Ola"] != AvatarTint("Ola") {
 		t.Fatalf("the suggestions are in %v", got)
 	}
-	r := newMsgRow(Item{Key: "m1", Message: Message{ID: "m1", Author: "Sara", Body: "Hej"}}, nil, nil, nil, nil, v.tint)
+	r := newMsgRow(Item{Key: "m1", Message: Message{ID: "m1", Author: "Sara", Body: "Hej"}}, nil, nil, nil, nil, v.tint, &v.opts)
 	if tintOf(r.tint, "Sara") != sara || tintOf(r.tint, "Ola") != AvatarTint("Ola") || tintOf(nil, "Sara") != AvatarTint("Sara") {
 		t.Fatal("a row colours people other than the host says")
 	}
@@ -431,4 +431,50 @@ func TestAOneLineGroupedMessageKeepsItsHeight(t *testing.T) {
 			t.Errorf("%s's message toolbar is %T, sized by %v, want chat.tool.size", who, r.tools, b.ButtonSize.Key())
 		}
 	}
+}
+
+// A conversation read from the top opens at its first message, sends on Ctrl+Enter only, and calls withdrawing what its
+// options do.
+func TestAConversationReadFromTheTop(t *testing.T) {
+	h := newHarness(t, Options{FromStart: true, SendCtrlEnter: true, NoReactions: true, WithdrawLabel: "Delete"}, history(60))
+	if _, ok := h.v.list.Row("m0"); !ok || h.v.list.AtEnd() {
+		t.Fatal("it did not open at the first message")
+	}
+	h.do(func(u *gunim.UI) {
+		if u.HasFocus(h.v.composer) {
+			t.Error("the message box took the keyboard as the conversation opened")
+		}
+		h.v.Focus(u)
+	})
+	h.intents = nil
+	h.w.Input(input.TextInput{Text: "Hej"})
+	h.w.Input(input.KeyPress{Key: input.KeyEnter})
+	h.w.Input(input.KeyPress{Key: input.KeyEnter, Mods: input.ModControl})
+	h.frames(2)
+	if !slices.Contains(h.intents, gunim.Intent(Submitted{Text: "Hej\n"})) || slices.Contains(h.intents, gunim.Intent(Submitted{Text: "Hej"})) {
+		t.Fatalf("it sent %v", h.intents)
+	}
+}
+
+// One read from the top stays there as messages come, also when the first come after it opened, and leaves the keyboard
+// where it is for the next conversation too. With NoReactions, those a message has don't show.
+func TestAConversationReadFromTheTopStaysThere(t *testing.T) {
+	h := newHarness(t, Options{FromStart: true, NoReactions: true}, nil)
+	h.msgs = history(60)
+	h.msgs[0].Reactions = []Reaction{{Emoji: party, Count: 1}}
+	h.publish()
+	n, ok := h.v.list.Row("m0")
+	if !ok || h.v.list.AtEnd() {
+		t.Fatal("it went to the end as the messages came")
+	}
+	if row, is := n.(*msgRow); !is || len(row.reactions.chips) != 0 {
+		t.Fatal("a reaction shows")
+	}
+	h.c.ID, h.c.Draft.Seq = "c2", 7
+	h.publish()
+	h.do(func(u *gunim.UI) {
+		if u.HasFocus(h.v.composer) {
+			t.Error("the message box took the keyboard as the second conversation opened")
+		}
+	})
 }
