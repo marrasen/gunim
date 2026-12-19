@@ -161,19 +161,22 @@ Bonbon Sudoku, a sudoku of candies made for a phone, started here as
 `example/sudoku`, to see how far the animation goes. It is now an app of
 Skalarit AB's, on its way to Google Play.
 
-Four smaller examples show one thing each. `example/widgets` is a
+Five smaller examples show one thing each. `example/widgets` is a
 gallery of the widgets, with a dark and a light theme to switch
 between. `example/controls` has popups, pictures that fly to fill the
 window, a list of a hundred thousand items, rows to put in order by
 dragging, and a second window to drag pictures to. `example/paragraph`
 springs a column of English, Hebrew and Arabic between narrow and wide,
-wrapping it again every frame. `example/tray` puts an icon in the tray
-and opens a flyout beside it on a click.
+wrapping it again every frame. `example/markdown` shows a Markdown file
+as a document: the one named, or a handbook that uses all the `markdown`
+package knows. `example/tray` puts an icon in the tray and opens a
+flyout beside it on a click.
 
 ```sh
 CGO_ENABLED=0 go run ./example/widgets
 CGO_ENABLED=0 go run ./example/controls
 CGO_ENABLED=0 go run ./example/paragraph
+CGO_ENABLED=0 go run ./example/markdown README.md
 CGO_ENABLED=0 go run ./example/tray
 ```
 
@@ -1181,7 +1184,7 @@ path data.
 | `gunim/shape` | Vector art: SVG path data filled or stroked as a mask, and SVG files read into figures |
 | `gunim/geom` | float32 points, sizes, rectangles, and 3D vectors and matrices |
 | `gunim/syntax` | Splits source code into tokens to colour; `syntax.Go` reads Go with `go/scanner`, and `Bash`, `PowerShell` and `Batch` read what is typed at bash, PowerShell and the Command Prompt |
-| `gunim/markdown` | Shows Markdown as gunim text that the reader can select and copy |
+| `gunim/markdown` | Shows Markdown as gunim text that the reader can select and copy: compact for a message or a note, or with the look of GitHub's documents, with tables, alerts, footnotes, parts that open, and code in colours |
 | `gunim/match` | Finds a typed query in lines of text, ranked as a command palette ranks them |
 | `gunim/emoji` | The emoji in a picker's groups, with their names for searching |
 | `gunim/input` | Pointer, keyboard and focus events, keys, buttons, modifiers, and the compass's heading |

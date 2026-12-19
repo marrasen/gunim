@@ -412,8 +412,8 @@ func TestTintColoursThePeopleTheHostKnows(t *testing.T) {
 	}
 }
 
-// A message of one line that shares the heading of the one before it stays 29 px tall, as it was before toolbars
-// took a size of their own: the toolbar over it keeps to chat.tool.size, and fits inside the row.
+// A message of one line that shares the heading of the one before it is 32 px tall, a line of text and 6 px
+// over and under it: the toolbar over it keeps to chat.tool.size, and fits inside the row.
 func TestAOneLineGroupedMessageKeepsItsHeight(t *testing.T) {
 	h := newHarness(t, Options{}, history(20))
 	for _, who := range []string{"Marcus", "Anna Berg"} {
@@ -424,8 +424,8 @@ func TestAOneLineGroupedMessageKeepsItsHeight(t *testing.T) {
 		if !r.item.Continued {
 			t.Fatalf("%s's second message has a heading of its own", who)
 		}
-		if r.height != 29 {
-			t.Errorf("%s's one-line grouped message is %v tall, want 29", who, r.height)
+		if r.height != 32 {
+			t.Errorf("%s's one-line grouped message is %v tall, want 32", who, r.height)
 		}
 		if b, ok := r.tools.(*widget.Toolbar); !ok || b.ButtonSize.Key() != ToolSize.Key() {
 			t.Errorf("%s's message toolbar is %T, sized by %v, want chat.tool.size", who, r.tools, b.ButtonSize.Key())

@@ -541,7 +541,7 @@ func (f *Face) shapeUncached(s string, st Style) (run Run, gen uint64) {
 	mu.Lock()
 	defer mu.Unlock()
 	gen = generation.Load()
-	lines, _ := f.wrapLocked(runes, o, 0, shaping.WrapConfig{Direction: direction(runes)})
+	lines, _ := f.wrapLocked(runes, o, 0, shaping.WrapConfig{Direction: direction(runes), DisableTrailingWhitespaceTrim: true})
 	if len(lines) == 0 {
 		return f.emptyRun(st.Size), gen
 	}

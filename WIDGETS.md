@@ -339,12 +339,30 @@ every widget. `Face.LineStep` gives the step for a part drawn beside a line. A t
 out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
-`text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
+`text.LayoutSpans` rounds its lines the same way, so `RichText` steps as a `Label` does. Markdown is for reading at length,
+so it sets taller lines of its own: `View.LineHeight` gives the step for a part drawn beside its first one.
 
 **Code and selections in text.** Inline code sits on a chip: `RichSpan.Code` in `RichText`, and code in markdown. The
 chip is one `CodeChip` for each line the code sits on, with `text.code.*` tokens; its padding takes room beside the
 code and none above or below it. A selection over lines is drawn by `SelectionShape`: rounded at its two ends and
 square where it runs on, and ending with a wrapped line's letters.
+
+**Markdown.** `markdown.View` has two densities. `Compact`, the zero value, suits a message or a note among widgets.
+A preview of a file, such as a README, sets
+
+```go
+doc := markdown.New(source)
+doc.Density = markdown.Document
+doc.Highlight = syntax.ForLang
+doc.Image = func(src string) *paint.Image { … } // optional; the view fetches nothing itself
+```
+
+and sits in a `Scroll` with a `Pad` round it. `Document` follows the measures of GitHub's pages. They are tokens in
+`markdown/theme.go`, in ems of `TextSize`, so a document grows with the user's text; its colours follow the package
+widget's until a theme sets `markdown.*`. `Image` answers with nil while a picture is on its way, and its words show on
+a chip; call `Refresh` when it has come. A new kind of block gives its room in `over` and `under`, which collapse as
+CSS's margins do, and a mark or a fill is painted in `scene`. To judge a change, run `example/markdown`, whose handbook
+has every feature, beside the same file on GitHub.
 
 ## Motion
 

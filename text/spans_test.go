@@ -1,6 +1,7 @@
 package text
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -202,5 +203,25 @@ func TestSelectCoversEachLineOnce(t *testing.T) {
 	}
 	if boxes[0].Min.Y != p.Lines[0].Top || boxes[2].Min.Y != p.Lines[2].Top {
 		t.Fatalf("boxes %v are not on the lines", boxes)
+	}
+}
+
+func TestASpaceAfterAnEmojiKeepsItsWidthInSpans(t *testing.T) {
+	f := Default()
+	words := "⚠ and"
+	got := LayoutSpans([]Span{{Text: words, Face: f, Size: 16}}, Style{Size: 16}, 0).Size.W
+	if want := f.Shape(words, 16).Advance; math.Abs(float64(got-want)) > 0.1 {
+		t.Errorf("%q is %v wide in spans, and %v in one run", words, got, want)
+	}
+}
+
+func TestMinWidthIsTheWidestWordsOrTheWholeOfWhatStaysTogether(t *testing.T) {
+	f := Default()
+	w := func(s string) float32 { return f.Shape(s, 16).Advance }
+	if got, want := MinWidth([]Span{{Text: "a few considerable words", Face: f, Size: 16}}), w("considerable"); math.Abs(float64(got-want)) > 0.5 {
+		t.Errorf("MinWidth = %v, want the longest word's %v", got, want)
+	}
+	if got, want := MinWidth([]Span{{Text: "kept on one line", Face: f, Size: 16, NoWrap: true}}), w("kept on one line"); math.Abs(float64(got-want)) > 0.5 {
+		t.Errorf("MinWidth = %v for a span kept whole, want %v", got, want)
 	}
 }
