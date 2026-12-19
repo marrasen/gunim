@@ -92,36 +92,7 @@ type unit struct {
 // span's ascent and descent rounded so. st's Align places the lines, and
 // the rest of st is not used.
 func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
-	var all []rune
-	var owner []int
-	for i, s := range spans {
-		if s.Box > 0 {
-			all = append(all, boxRune)
-			owner = append(owner, i)
-			continue
-		}
-		for _, r := range s.Text {
-			all = append(all, r)
-			owner = append(owner, i)
-		}
-	}
-	var units []unit
-	if len(all) > 0 {
-		var seg segmenter.Segmenter
-		seg.Init(all)
-		lines := seg.LineIterator()
-		start := 0
-		for lines.Next() {
-			l := lines.Line()
-			end := l.Offset + len(l.Text)
-			// A break inside a span kept on one line joins the units on either side of it.
-			if !l.IsMandatoryBreak && end < len(all) && owner[end-1] == owner[end] && spans[owner[end]].NoWrap {
-				continue
-			}
-			units = append(units, makeUnit(spans, all, owner, start, end, l.IsMandatoryBreak))
-			start = end
-		}
-	}
+	units := unitsOf(spans)
 
 	var out SpanParagraph
 	var line []Piece
@@ -189,6 +160,52 @@ func LayoutSpans(spans []Span, st Style, width float32) SpanParagraph {
 		}
 	}
 	return out
+}
+
+// MinWidth returns the least width [LayoutSpans] sets spans in without breaking within a word or a span kept on one
+// line: the width of the widest stretch between two places a line may break, as CSS's min-content. A table's column is
+// narrowed no further.
+func MinWidth(spans []Span) float32 {
+	var w float32
+	for _, u := range unitsOf(spans) {
+		w = max(w, u.ink)
+	}
+	return w
+}
+
+// unitsOf shapes spans in units, cut where a line may break.
+func unitsOf(spans []Span) []unit {
+	var all []rune
+	var owner []int
+	for i, s := range spans {
+		if s.Box > 0 {
+			all = append(all, boxRune)
+			owner = append(owner, i)
+			continue
+		}
+		for _, r := range s.Text {
+			all = append(all, r)
+			owner = append(owner, i)
+		}
+	}
+	var units []unit
+	if len(all) > 0 {
+		var seg segmenter.Segmenter
+		seg.Init(all)
+		lines := seg.LineIterator()
+		start := 0
+		for lines.Next() {
+			l := lines.Line()
+			end := l.Offset + len(l.Text)
+			// A break inside a span kept on one line joins the units on either side of it.
+			if !l.IsMandatoryBreak && end < len(all) && owner[end-1] == owner[end] && spans[owner[end]].NoWrap {
+				continue
+			}
+			units = append(units, makeUnit(spans, all, owner, start, end, l.IsMandatoryBreak))
+			start = end
+		}
+	}
+	return units
 }
 
 // makeUnit shapes the runes of all from start up to end, one piece for each
