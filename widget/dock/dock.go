@@ -1,6 +1,7 @@
 package dock
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -157,6 +158,12 @@ type Dock struct {
 	// groups' tabs in front, to know which side a new one comes from.
 	showing map[string]*fadeIn
 	fronts  map[string]string
+	// going are the views on their way out, fading where they stood, by
+	// the view, as its item may be closed. The views coming in wait until
+	// they have faded to faint, and then come in on slide.
+	going map[gunim.Node]*goingView
+	slide anim.Spring
+	faint float32
 	// shares are the splits' shares as they glide.
 	shares map[string]*anim.Float
 	// splits are the splits as the last sync saw them, and closing the
@@ -180,10 +187,32 @@ type Dock struct {
 }
 
 // fadeIn is how far an item's view has come in, and from which side.
+// While waits is set, it stays out until those going have all but gone.
 type fadeIn struct {
-	on   *anim.Float
-	from float32
+	on    *anim.Float
+	from  float32
+	waits bool
 }
+
+// goingView is a view on its way out: how far it still shows, the side it
+// goes to, and where it stands. lastInk is how solid it was when last
+// asked, to tell whether it still rises.
+type goingView struct {
+	on      *anim.Float
+	to      float32
+	at      geom.Rect
+	lastInk float32
+}
+
+// ink is how solid the view is drawn. It fades a little sooner than it
+// moves, so the next is not kept waiting on its last faint frames.
+func (g *goingView) ink() float32 {
+	t := min(max(g.on.Value(), 0), 1)
+	return t * float32(math.Sqrt(float64(t)))
+}
+
+// viewSlide is how far a view slides as it comes and goes.
+const viewSlide = 24
 
 // splitWas is a split as the dock last saw it: which way it splits,
 // its sides' nodes, and the items each side held.
@@ -256,7 +285,7 @@ const restoreSize float32 = 24
 // NewDock returns a dock showing window win of the layouts it is given.
 func NewDock(win int) *Dock {
 	d := &Dock{win: win, items: map[string]geom.Rect{}, finals: map[string]geom.Rect{}, restoreLit: anim.NewFloat(0), free: anim.NewFloat(1), bars: map[string]*Bar{}, nodes: map[string]gunim.Node{},
-		itemOf: map[gunim.Node]string{}, mounted: map[gunim.Node]bool{}, showing: map[string]*fadeIn{}, fronts: map[string]string{},
+		itemOf: map[gunim.Node]string{}, mounted: map[gunim.Node]bool{}, showing: map[string]*fadeIn{}, going: map[gunim.Node]*goingView{}, slide: Slide.Default(), faint: widget.PageHandover.Default(), fronts: map[string]string{},
 		shares: map[string]*anim.Float{}, splits: map[string]splitWas{}, closing: map[string]*closingSide{}, drop: anim.NewRect(geom.Rect{}), dropLit: anim.NewFloat(0)}
 	d.Add(d.drop, d.dropLit, d.restoreLit, d.free)
 	return d
@@ -626,9 +655,13 @@ func (d *Dock) sync(u *gunim.UI) {
 	if u != nil {
 		th = u.Theme()
 	}
-	slide := Slide.Default()
+	slide, turn := Slide.Default(), widget.PageTurn.Default()
 	if th != nil {
-		slide = Slide.Get(th)
+		slide, turn = Slide.Get(th), widget.PageTurn.Get(th)
+	}
+	d.slide, d.faint = slide, widget.PageHandover.Default()
+	if th != nil {
+		d.faint = widget.PageHandover.Get(th)
 	}
 	w := d.l.Window(d.win)
 	var root *Node
@@ -640,7 +673,7 @@ func (d *Dock) sync(u *gunim.UI) {
 	shown := root.shown(nil)
 	keep := map[string]bool{}
 	splits := map[string]splitWas{}
-	from := map[string]float32{}
+	from, to := map[string]float32{}, map[string]float32{}
 	var walk func(n *Node, top bool)
 	walk = func(n *Node, top bool) {
 		switch n.Kind {
@@ -672,6 +705,16 @@ func (d *Dock) sync(u *gunim.UI) {
 						from[it] = -1
 					case j > i:
 						from[it] = 1
+					}
+				}
+				if i >= 0 {
+					// The one going makes way to the other side.
+					side := float32(1)
+					if j > i {
+						side = -1
+					}
+					for _, it := range n.Kids[i].shown(nil) {
+						to[it] = side
 					}
 				}
 			}
@@ -732,18 +775,39 @@ func (d *Dock) sync(u *gunim.UI) {
 		d.top.group = ""
 		d.top.set(nil, "", false, u)
 	}
+	if !moving {
+		clear(d.going)
+	}
+	for it, f := range was {
+		n := d.nodes[it]
+		if !moving || n == nil || !d.mounted[n] || slices.Contains(shown, it) {
+			continue
+		}
+		g := &goingView{on: f.on, to: to[it], at: d.items[it], lastInk: -1}
+		if f.waits || f.on.Active() {
+			// Still coming in, it goes back the way it came.
+			g.to = f.from
+		}
+		g.on.Animate(0, turn)
+		d.going[n] = g
+	}
 	for _, it := range shown {
 		f := was[it]
-		if f == nil {
+		switch {
+		case f != nil:
+		case !moving:
 			f = &fadeIn{on: anim.NewFloat(1)}
-			if moving {
-				f.on.Jump(0)
-				f.on.Animate(1, slide)
-				f.from = from[it]
+		default:
+			f = &fadeIn{on: anim.NewFloat(0), from: from[it], waits: true}
+			if n := d.nodes[it]; n != nil && d.going[n] != nil {
+				// Asked for again on its way out, it turns where it is.
+				f.on, f.from = d.going[n].on, d.going[n].to
+				delete(d.going, n)
 			}
 		}
 		d.showing[it] = f
 	}
+	d.letIn()
 	d.closeSplits(splits, moving, slide)
 	for id := range d.bars {
 		if !keep[id] {
@@ -768,6 +832,39 @@ func (d *Dock) sync(u *gunim.UI) {
 	}
 	d.marks(u)
 	u.Invalidate()
+}
+
+// letIn starts the views waiting to come in, once those going have faded
+// to [widget.PageHandover], so the words of the two never show over each
+// other. One that turned as it was coming in may rise a little before it
+// falls, and is out of the way only once it falls. letIn reports whether
+// any view starts.
+func (d *Dock) letIn() (started bool) {
+	ok := true
+	for _, g := range d.going {
+		ink := g.ink()
+		if g.on.Active() && (ink > d.faint || ink >= g.lastInk) {
+			ok = false
+		}
+		g.lastInk = ink
+	}
+	if !ok {
+		return false
+	}
+	for _, f := range d.showing {
+		if f.waits {
+			f.waits, started = false, true
+			f.on.Animate(1, d.slide)
+		}
+	}
+	return started
+}
+
+// HoldsLeaving implements [gunim.LeaveHolder]: a view stays until it has
+// faded out.
+func (d *Dock) HoldsLeaving(n gunim.Node) bool {
+	g := d.going[n]
+	return g != nil && g.on.Active()
 }
 
 // closeSplits notes the splits gone since the last sync, now splits:
@@ -1175,6 +1272,14 @@ func (d *Dock) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		}
 		wants = append(wants, want{d.restore, d.restoreAt})
 	}
+	for _, w := range wants {
+		delete(d.going, w.n)
+	}
+	for n := range d.going {
+		if k := kids.Of(n); k.Node() == nil {
+			delete(d.going, n)
+		}
+	}
 	got := map[gunim.Node]bool{}
 	clear(d.mounted)
 	for k := range kids.All {
@@ -1219,6 +1324,14 @@ func (d *Dock) Step(dt time.Duration) bool {
 			moving = true
 		}
 	}
+	for _, g := range d.going {
+		if g.on.Step(dt) {
+			moving = true
+		}
+	}
+	if d.letIn() {
+		moving = true
+	}
 	for _, s := range d.shares {
 		if s.Step(dt) {
 			moving = true
@@ -1234,12 +1347,23 @@ func (d *Dock) Step(dt time.Duration) bool {
 	return moving
 }
 
-// Paint implements [gunim.Node]: the views, each fading in as it comes,
-// then the bars, the dividers, and where a tab dragged would land.
+// Paint implements [gunim.Node]: the views, those going first, each fading
+// as it comes and goes, then the bars, the dividers, and where a tab dragged would land.
 func (d *Dock) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
+	view := func(k gunim.Child, r geom.Rect, ink, off float32) {
+		defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: ink, Clip: true})()
+		defer p.Push(paint.Translate(geom.Pt(off*viewSlide, 0)))()
+		k.Paint(p)
+	}
 	for k := range kids.All {
-		if _, bar := k.Node().(*Bar); bar || k.Node() == gunim.Node(d.restore) {
+		// One faded out may stay on for what moves inside it, unseen.
+		if g := d.going[k.Node()]; g != nil && g.on.Active() && g.ink() > 0 {
+			view(k, g.at, g.ink(), g.to*(1-min(max(g.on.Value(), 0), 1)))
+		}
+	}
+	for k := range kids.All {
+		if _, bar := k.Node().(*Bar); bar || k.Node() == gunim.Node(d.restore) || d.going[k.Node()] != nil {
 			continue
 		}
 		it := d.itemOf[k.Node()]
@@ -1249,12 +1373,7 @@ func (d *Dock) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 			continue
 		}
 		on := min(max(fade.on.Value(), 0), 1)
-		r := d.items[it]
-		func() {
-			defer p.Layer(paint.LayerOpts{Bounds: r, Opacity: on, Clip: true})()
-			defer p.Push(paint.Translate(geom.Pt(fade.from*24*(1-on), 0)))()
-			k.Paint(p)
-		}()
+		view(k, d.items[it], on, fade.from*(1-on))
 	}
 	for k := range kids.All {
 		if _, bar := k.Node().(*Bar); bar {

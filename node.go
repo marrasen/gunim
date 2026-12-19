@@ -236,6 +236,19 @@ type LoneLeaver interface {
 	LeavesAlone() bool
 }
 
+// A LeaveHolder is a node that animates its children out itself, as a
+// dock fades out the view of a tab behind another. A child of it on its
+// way out stays, laid out and painted by the holder and out of reach of
+// input, while HoldsLeaving reports true of it. The holder must end that
+// in a while, and ask for frames until it has.
+//
+// It suits a node whose children are not its own to wrap in a
+// [Transitioner], as the application inserts them in it too.
+type LeaveHolder interface {
+	Node
+	HoldsLeaving(child Node) bool
+}
+
 // A Focusable is a node keyboard focus can move to: by a click, which
 // focuses the nearest Focusable at or above the node hit, and by Tab,
 // which visits them in the order they are painted. Focusable reports

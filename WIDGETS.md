@@ -381,6 +381,10 @@ Everything moves; nothing jumps once the user can see it.
   `Add` for each sample after it. A `Fill` on every tick steps the curve and never slides it.
 - **Arriving and leaving.** Implement `gunim.Transitioner` to animate in on `Entering` and out on `Exiting`; the
   engine keeps the node until it reports settled.
+- **A part stands still as the whole leaves.** A part that animates out only when it is itself taken away, as a
+  `List`'s row, implements `gunim.LoneLeaver`. Otherwise a page waits for every row to shrink before it goes. A
+  container whose children are not its own to wrap, as a `Dock`, fades them out itself and keeps them meanwhile with
+  `gunim.LeaveHolder`.
 - **Children can leave.** A child can remove itself, as a dialog does. Once it has left, the rest move up a place, and
   `Children.At` past the end gives an empty child. A widget with fixed slots, as a `Drawer`'s main view and panel,
   finds each child by its node with `Children.Of(n)`.

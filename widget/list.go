@@ -1193,6 +1193,11 @@ func (r *row) Transition(p gunim.Presence, f gunim.Frame) bool {
 	return !r.fade.Active() && !r.height.Active()
 }
 
+// LeavesAlone implements [gunim.LoneLeaver]: a row shrinks and fades out
+// only as it leaves its list. With what holds the list leaving, as a page
+// or a tab, it stands still, and holds nothing up.
+func (r *row) LeavesAlone() bool { return true }
+
 // Layout implements [gunim.Node].
 func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	kid := kids.At(0)
