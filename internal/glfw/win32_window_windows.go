@@ -2039,10 +2039,10 @@ func (w *Window) platformMaximizeWindow() error {
 }
 
 func (w *Window) platformShowWindow() {
-	_ShowWindow(w.platform.handle, _SW_SHOWNA)
-	if w.platform.owner != 0 {
-		_ = w.raiseToOwner()
+	if w.platform.owner != 0 && w.showAtOwner() == nil {
+		return
 	}
+	_ShowWindow(w.platform.handle, _SW_SHOWNA)
 }
 
 func (w *Window) platformHideWindow() {

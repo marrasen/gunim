@@ -29,6 +29,16 @@ func (w *Window) SetOwner(owner *Window) error {
 	return w.raiseToOwner()
 }
 
+// showAtOwner shows the window just above its owner, and leaves the owner where it stands. ShowWindow would put the
+// window on top of every other, and bring the owner up with it, from behind the windows in front of it.
+func (w *Window) showAtOwner() error {
+	if err := w.raiseToOwner(); err != nil {
+		return err
+	}
+	return _SetWindowPos(w.platform.handle, 0, 0, 0, 0, 0,
+		_SWP_SHOWWINDOW|_SWP_NOACTIVATE|_SWP_NOMOVE|_SWP_NOSIZE|_SWP_NOZORDER|_SWP_NOOWNERZORDER)
+}
+
 // raiseToOwner puts the window just above its owner, below the window in front of the owner.
 func (w *Window) raiseToOwner() error {
 	after := _GetWindow(w.platform.owner, _GW_HWNDPREV)
