@@ -53,8 +53,9 @@ type Options struct {
 	Tint func(name string) (color.NRGBA, bool)
 
 	// FromStart opens a conversation at its first message rather than its last, for one read from the top, as an
-	// issue and the comments on it, and keeps it there as messages come. It leaves the keyboard where it is until the
-	// application sets another draft. As the first message shows, [OlderAsked] comes at once.
+	// issue and the comments on it, and keeps it there as messages come, until the user sends one. It leaves the
+	// keyboard where it is until the application sets another draft. As the first message shows, [OlderAsked] comes at
+	// once.
 	FromStart bool
 	// SendCtrlEnter sends what the message box holds on Ctrl+Enter, and Enter starts a line, where messages run to
 	// paragraphs.
@@ -412,6 +413,8 @@ func (v *View) Set(c Conversation, u *gunim.UI) {
 	if n := len(keys); n > 0 && keys[n-1] != v.last {
 		// The user's own message brings the timeline back to its end.
 		if v.last != "" && c.Items[n-1].Mine {
+			// A timeline read from the top follows its end from here, or the message would come in below the view.
+			v.list.StickToEnd = true
 			v.list.ScrollToEnd(widget.Quick.Get(u.Theme()))
 		}
 		v.last = keys[n-1]
