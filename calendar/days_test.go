@@ -286,3 +286,24 @@ func TestAClickActsOnceAsThePrimaryButtonLetsGo(t *testing.T) {
 		t.Fatalf("a double click on free time sent %v, want one new event", got)
 	}
 }
+
+func TestWithNothingToMakeEventsFreeTimeTakesNoPress(t *testing.T) {
+	d := newWeek()
+	d.OnCreate = nil
+	w, run, sent := stage(t, d)
+	free := point(d, 3, 13*time.Hour)
+	drag(w, run, free, point(d, 3, 15*time.Hour))
+	if got := sent(); len(got) != 0 || d.ghostIn.Value() != 0 {
+		t.Fatalf("drawing on a grid with no OnCreate sent %v and shows an event at %v, want neither", got, d.ghostIn.Value())
+	}
+	if c := d.Cursor(free); c != input.CursorArrow {
+		t.Fatalf("the pointer over free time is %v, want an arrow", c)
+	}
+}
+
+func TestAnEventThatIsAMomentSaysOneTime(t *testing.T) {
+	at := monday.Add(14*time.Hour + 5*time.Minute)
+	if got := eventTip(Event{Title: "Merged", Start: at, End: at.Add(30 * time.Second)}); got != "Merged · 14:05" {
+		t.Fatalf("the tip says %q", got)
+	}
+}
