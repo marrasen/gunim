@@ -116,10 +116,15 @@ type scene struct {
 // key is the page sc shows, with what its page is built from besides: a
 // page is made again when its key changes.
 func (sc scene) key() string {
-	if sc.Page != pageUpdate {
-		return sc.Page
+	switch sc.Page {
+	case pageUpdate:
+		return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	case pageRunning:
+		// A program that refuses to close at once comes back to this page
+		// before the window has shown the one between.
+		return fmt.Sprint(sc.Page, sc.Running, sc.Problem)
 	}
-	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	return sc.Page
 }
 
 // What the installer's window sends.

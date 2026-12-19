@@ -7,12 +7,14 @@ import (
 	"errors"
 	"image/color"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/paint"
@@ -556,5 +558,29 @@ func TestClosingTheLastPageStillReopens(t *testing.T) {
 	o.r.handle(t.Context(), closed{})
 	if !o.r.left || o.r.s.next != nextOpen {
 		t.Errorf("closed, the window left %v, next %v", o.r.left, o.r.s.next)
+	}
+}
+
+// A program that refuses to close at once has its reason shown, also
+// where the window has drawn nothing of the page between.
+func TestShowsARefusalThatComesAtOnce(t *testing.T) {
+	fastWatch(t)
+	a := testApp()
+	a.Quit = func(context.Context) error { return errors.New("a copy is being written") }
+	o := openOffscreen(t, installedOnce(t, a))
+	o.r.running = func() []int { return []int{42} }
+	o.r.handle(t.Context(), started{})
+	o.until(pageRunning)
+	o.r.handle(t.Context(), quitThem{})
+	for o.r.quitting {
+		(<-o.r.events)()
+	}
+	o.frames(60)
+	var says func(n *access.Node) bool
+	says = func(n *access.Node) bool {
+		return strings.Contains(n.Name+n.Value, "a copy is being written") || slices.ContainsFunc(n.Children, says)
+	}
+	if !says(o.w.Access().Root) {
+		t.Error("the window does not say why the program stays")
 	}
 }
