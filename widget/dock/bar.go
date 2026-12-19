@@ -29,6 +29,9 @@ type Face struct {
 	More string
 	// Icon is drawn before the title; nil draws none.
 	Icon *icon.Icon
+	// IconInk is the token of the icon's colour, nil for the title's. A
+	// tab behind shows it fainter.
+	IconInk *theme.Token[color.NRGBA]
 	// Closable gives the tab a ×, shown on the tab in front and the one
 	// under the pointer, and lets the middle button close it.
 	Closable bool
@@ -333,6 +336,8 @@ const (
 	tabCross     = 16
 	tabPlus      = 30
 	captionLeast = 64
+	// tabIconFaint is how strong a tinted icon is in a tab behind.
+	tabIconFaint = 0.7
 	// slop is how far a tab pressed goes before it lifts off the bar.
 	slop = 6
 	// springHold is how long a drag is held over a tab before the tab
@@ -848,6 +853,14 @@ func (b *Bar) paintTab(p *paint.Painter, th *theme.Live, t tab, title, more text
 	if l.lifted {
 		c.A /= 3
 	}
+	ic := c
+	if t.IconInk != nil {
+		ic = t.IconInk.Get(th)
+		ic.A = uint8(float32(ic.A) * (tabIconFaint + (1-tabIconFaint)*min(max(l.lit, 0), 1)))
+		if l.lifted {
+			ic.A /= 3
+		}
+	}
 	pad, tabIcon := TabPadding.Get(th), TabIcon.Get(th)
 	mid := r.Min.Y + r.Size().H/2
 	x := r.Min.X + pad
@@ -860,7 +873,7 @@ func (b *Bar) paintTab(p *paint.Painter, th *theme.Live, t tab, title, more text
 			// Too narrow for its title: its icon alone, in the middle.
 			if r.Size().W >= tabIcon+4 {
 				at := geom.Rc(r.Center().X-tabIcon/2, mid-tabIcon/2, tabIcon, tabIcon)
-				widget.PaintIcon(p, th, t.Icon, at, c)
+				widget.PaintIcon(p, th, t.Icon, at, ic)
 				if badge > 0 {
 					dot := TabBadgeDot.Get(th)
 					l.badge.paint(p, th, at.Max.X+dot/4, at.Min.Y+dot/4, dot, r.Size().H, faded)
@@ -868,7 +881,7 @@ func (b *Bar) paintTab(p *paint.Painter, th *theme.Live, t tab, title, more text
 			}
 			return
 		}
-		widget.PaintIcon(p, th, t.Icon, geom.Rc(x, mid-tabIcon/2, tabIcon, tabIcon), c)
+		widget.PaintIcon(p, th, t.Icon, geom.Rc(x, mid-tabIcon/2, tabIcon, tabIcon), ic)
 		x += tabIcon + 6
 	}
 	stop := r.Max.X - pad
@@ -1351,7 +1364,11 @@ func (t *tabPicture) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 	mid := box.H / 2
 	x := pad
 	if t.face.Icon != nil {
-		widget.PaintIcon(p, th, t.face.Icon, geom.Rc(x, mid-tabIcon/2, tabIcon, tabIcon), ink)
+		c := ink
+		if t.face.IconInk != nil {
+			c = t.face.IconInk.Get(th)
+		}
+		widget.PaintIcon(p, th, t.face.Icon, geom.Rc(x, mid-tabIcon/2, tabIcon, tabIcon), c)
 		x += tabIcon + 6
 	}
 	stop := box.W - pad
