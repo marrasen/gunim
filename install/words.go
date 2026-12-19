@@ -123,3 +123,50 @@ func (a *App) problem(err error) string {
 func (sc scene) say(s string) string {
 	return strings.NewReplacer("{name}", sc.Name, "{version}", sc.Version, "{from}", sc.Have).Replace(s)
 }
+
+// notClosed logs err, which shown says in the program's own words, and
+// keeps log from logging those.
+func (l *logged) notClosed(logf func(string, ...any), shown string, err error) {
+	if err == nil || strings.Contains(shown, err.Error()) {
+		return
+	}
+	logf("install: closing the program: %v", err)
+	l.problem = shown
+}
+
+// notClosed says that the program asked to close did not, as [App.Quit]
+// returned err, or nil. own says the words are the program's own, and
+// not the default's.
+func (a *App) notClosed(err error) (shown string, own bool) {
+	if a.Words.NotClosed != nil {
+		if s := a.Words.NotClosed(err); s != "" {
+			return s, true
+		}
+	}
+	if err != nil {
+		return "It didn't close: " + err.Error(), false
+	}
+	return "It didn't close.", false
+}
+
+// reasonLines is how many lines of a reason fit over the buttons, and
+// reasonWidth about how many characters go in one.
+const (
+	reasonLines = 10
+	reasonWidth = 60
+)
+
+// cutReason is s, cut where it would run under the buttons.
+func cutReason(s string) string {
+	line, col := 0, 0
+	for i, c := range s {
+		if c == '\n' || col == reasonWidth {
+			line, col = line+1, 0
+		}
+		if line == reasonLines {
+			return strings.TrimSpace(s[:i]) + "…"
+		}
+		col++
+	}
+	return s
+}

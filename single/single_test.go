@@ -2,8 +2,10 @@ package single
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -430,5 +432,158 @@ func TestAFileLeftBehindIsNotBelieved(t *testing.T) {
 	}
 	if ok, _ := Hand(dir, Handover{Args: []string{"-e", "secret"}}); ok {
 		t.Fatal("a handover went to whatever holds the port of a copy that ended")
+	}
+}
+
+// A copy that asks hears the text the one running answers with, and one
+// that only hands its command line over is told it was taken.
+func TestAnAnswerReachesTheCopyThatAsks(t *testing.T) {
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	want := "busy\nwith \"two\" things"
+	heard := make(chan bool, 2)
+	go func() {
+		for h := range in {
+			heard <- h.Answer(want)
+		}
+	}()
+	if got, taken, err := Ask(t.Context(), dir, Handover{Args: []string{"-quit"}}); got != want || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+	if taken, err := Hand(dir, Handover{Args: []string{"-quit"}}); !taken || err != nil {
+		t.Errorf("handing over got %v, %v", taken, err)
+	}
+	if asked, handed := <-heard, <-heard; !asked || handed {
+		t.Errorf("the one running is told the text arrived: %v where asked, %v where not", asked, handed)
+	}
+}
+
+// One that takes the handover with no text, as a version from before
+// there were answers does, answers "", at once.
+func TestAskingOneThatGivesNoAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if got, taken, err := Ask(t.Context(), dir, Handover{}); got != "" || taken || err != nil {
+		t.Errorf("with none running, asking got %q, %v, %v", got, taken, err)
+	}
+	startOne(t, dir, true)
+	start := time.Now()
+	if got, taken, err := Ask(t.Context(), dir, Handover{}); got != "" || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+	if took := time.Since(start); took > handTime/2 {
+		t.Errorf("no answer took %v to notice", took)
+	}
+}
+
+// The one running may end right after its answer: it is sent by then.
+func TestAnAnswerIsSentBeforeTheOneRunningEnds(t *testing.T) {
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	go func() {
+		h := <-in
+		h.Answer("going")
+		stop()
+	}()
+	if got, taken, err := Ask(t.Context(), dir, Handover{}); got != "going" || !taken || err != nil {
+		t.Errorf("asking got %q, %v, %v", got, taken, err)
+	}
+}
+
+// asking sets askTime for one test.
+func asking(t *testing.T, d time.Duration) {
+	was := askTime
+	askTime = d
+	t.Cleanup(func() { askTime = was })
+}
+
+// A request whose copy gave up is not received later, by one that was
+// busy meanwhile, whether its time ran out or its user left.
+func TestARequestEndsWithTheCopyThatAsked(t *testing.T) {
+	asking(t, 50*time.Millisecond)
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if _, taken, err := Ask(t.Context(), dir, Handover{Args: []string{"-quit"}}); taken || err == nil {
+		t.Errorf("asking one that is busy got %v, %v", taken, err)
+	}
+	askTime = AskTime
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, taken, err := Ask(ctx, dir, Handover{Args: []string{"-quit"}}); taken || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("asking until the user left got %v, %v", taken, err)
+	}
+	// Time for the one running to see both connections close.
+	time.Sleep(time.Second)
+	select {
+	case h := <-in:
+		t.Errorf("the one running received %q after the copy gave up", h.Args)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// One that received the request in time and answers too late is told so,
+// and one that takes a while in which the copy still waits is heard.
+func TestAnAnswerSaysWhetherItArrived(t *testing.T) {
+	dir := t.TempDir()
+	in, stop, err := Listen(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	ctx, cancel := context.WithCancel(t.Context())
+	asked := make(chan struct{})
+	go func() {
+		defer close(asked)
+		_, _, _ = Ask(ctx, dir, Handover{})
+	}()
+	h := <-in
+	cancel()
+	<-asked
+	if h.Answer("going") {
+		t.Error("an answer to a copy that had given up is said to have arrived")
+	}
+
+	late := make(chan bool, 1)
+	go func() {
+		h := <-in
+		time.Sleep(handTime + 500*time.Millisecond)
+		late <- h.Answer("after a short write")
+	}()
+	if got, taken, err := Ask(t.Context(), dir, Handover{}); got != "after a short write" || !taken || err != nil {
+		t.Errorf("a slow answer came as %q, %v, %v", got, taken, err)
+	}
+	if !<-late {
+		t.Error("a slow answer that arrived is said not to have")
+	}
+}
+
+// A text too long is cut where a character ends, not dropped.
+func TestALongAnswerIsCut(t *testing.T) {
+	for _, s := range []string{strings.Repeat("a", maxAnswer), strings.Repeat("<", 11000), strings.Repeat("å", maxAnswer), strings.Repeat("\"", maxAnswer)} {
+		line := answerLine(s)
+		var got string
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(line) > maxAnswer || len(line) < maxAnswer-6 || !strings.HasPrefix(s, got) {
+			t.Errorf("%.3q…: a line of %d bytes, with %d of %d", s, len(line), len(got), len(s))
+		}
+	}
+	for _, s := range []string{"", "short", strings.Repeat("a", maxAnswer-3)} {
+		var got string
+		if err := json.Unmarshal(answerLine(s), &got); err != nil || got != s {
+			t.Errorf("%.5q came as %.5q, %v", s, got, err)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,6 +78,15 @@ type scene struct {
 	Running    int
 	// DoneWords and RemovedWords are what to say at the end.
 	DoneWords, RemovedWords, Welcome string
+	// RunningWords say the running copies have to be closed, or are "".
+	RunningWords string
+	// OwnProblem says Problem is in the program's own words where the
+	// copies running did not close, and stands in place of RunningWords.
+	OwnProblem bool
+	// StartsWords say the program starts by itself, or are "".
+	StartsWords string
+	// Reopen says the installed program starts by itself.
+	Reopen bool
 	// System is the system's name in Go, for saying where the program
 	// is found.
 	System string
@@ -111,10 +121,15 @@ type scene struct {
 // key is the page sc shows, with what its page is built from besides: a
 // page is made again when its key changes.
 func (sc scene) key() string {
-	if sc.Page != pageUpdate {
-		return sc.Page
+	switch sc.Page {
+	case pageUpdate:
+		return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	case pageRunning:
+		// A program that refuses to close at once comes back to this page
+		// before the window has shown the one between.
+		return fmt.Sprint(sc.Page, sc.Running, sc.Problem)
 	}
-	return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	return sc.Page
 }
 
 // What the installer's window sends.
@@ -270,6 +285,7 @@ func firstScene(s *Session) scene {
 		Where: s.Dir, Mode: s.Mode, Page: pageWelcome, Offers: s.Offers, System: runtime.GOOS,
 		Data: len(a.Data) > 0, Quit: a.Quit != nil,
 		DoneWords: a.Words.Done, RemovedWords: a.Words.Removed, Welcome: a.Words.Welcome,
+		RunningWords: a.Words.Running, StartsWords: a.Words.Starts,
 	}
 	if s.Have != nil {
 		sc.Have = strings.TrimPrefix(s.Have.Version, "v")
@@ -308,6 +324,10 @@ type runner struct {
 	// attempt counts the asks to the copies running to end, so a late
 	// answer to an earlier one says nothing of the one now.
 	attempt int
+	// stopQuit gives up the last ask to them.
+	stopQuit context.CancelFunc
+	// ran says a copy of the program ran when the work was asked for.
+	ran bool
 	// running lists the copies of the program running; a test sets it.
 	running func() []int
 	// ctx is serve's, which the looks end with.
@@ -431,6 +451,15 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 		r.s.RunHere()
 		r.leave()
 	case closed:
+		if r.stopQuit != nil {
+			// Nothing is to close after the user left.
+			r.stopQuit()
+		}
+		if r.sc.Reopen {
+			// The program starts a moment sooner.
+			r.openAgain()
+			return
+		}
 		r.leave()
 	case retried:
 		r.sc.Page, r.sc.Problem = pageWelcome, ""
@@ -450,16 +479,13 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 		r.show()
 		r.watch()
 		wait := closeWait
+		ctx, stop := context.WithTimeout(ctx, quitLimit)
+		r.stopQuit = stop
 		go func() {
-			err := quit(ctx)
-			if err == nil {
-				// The watch goes on as soon as they have gone; past this,
-				// they are not going by themselves.
-				select {
-				case <-time.After(wait):
-				case <-ctx.Done():
-					return
-				}
+			defer stop()
+			err, waited := askToQuit(ctx, quit, wait)
+			if !waited {
+				return
 			}
 			r.send(func() {
 				if r.sc.Page != pageClosing || r.attempt != attempt {
@@ -468,15 +494,40 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 					return
 				}
 				r.quitting = false
-				r.sc.Page, r.sc.Problem = pageRunning, "It didn't close."
-				if err != nil {
-					r.sc.Problem = "It didn't close: " + err.Error()
-				}
+				r.sc.Page, r.sc.Problem = pageRunning, ""
+				r.sc.Problem, r.sc.OwnProblem = r.s.App.notClosed(err)
+				r.logged.notClosed(r.s.App.logf, r.sc.Problem, err)
 				r.show()
 			})
 		}()
 	}
 }
+
+// askToQuit asks the copies running to end with quit, and returns what
+// it said once they should have gone: at once where it returned an
+// error, wait after it returned none, and when ctx ran out of time where
+// it never returned. waited is false where the user left meanwhile.
+func askToQuit(ctx context.Context, quit func(context.Context) error, wait time.Duration) (err error, waited bool) {
+	said := make(chan error, 1)
+	go func() { said <- quit(ctx) }()
+	select {
+	case err = <-said:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err == nil {
+		// The watch goes on as soon as they have gone; past this, they are
+		// not going by themselves.
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+	}
+	return err, !errors.Is(ctx.Err(), context.Canceled)
+}
+
+// quitLimit is how long App.Quit gets to return.
+var quitLimit = 2 * time.Minute
 
 // closeWait is how long the copies asked to end are given to go before
 // the installer says they did not.
@@ -540,7 +591,7 @@ func (r *runner) whenFree() {
 			if r.sc.Page != pageClosing {
 				r.sc.Page = pageRunning
 			}
-			r.sc.Running = n
+			r.sc.Running, r.ran = n, true
 			r.show()
 			r.watch()
 			return
@@ -610,12 +661,50 @@ func (r *runner) work(do func(context.Context, func(Progress)) error, done strin
 				r.failed(err)
 			default:
 				r.sc.Page, r.sc.Progress = done, 1
+				r.sc.Reopen = done == pageDone && r.ran && r.s.App.Reopen && !isElevated()
 				r.show()
+				if r.sc.Reopen {
+					r.reopen()
+				}
 			}
 			r.leaving = false
 		})
 	}()
 }
+
+// isElevated reports whether the installer has an administrator's
+// rights, which a program it starts gets too; a test sets it.
+var isElevated = elevated
+
+// openAgain closes the window, and has the program start, unless a copy
+// runs already, as one the user or another installer started meanwhile.
+func (r *runner) openAgain() {
+	if len(r.runningNow()) == 0 {
+		r.s.Open()
+	}
+	r.leave()
+}
+
+// reopen starts the installed program by itself, once the window has
+// said so for a moment.
+func (r *runner) reopen() {
+	wait := reopenAfter
+	go func() {
+		select {
+		case <-time.After(wait):
+			r.send(func() {
+				if !r.left {
+					r.openAgain()
+				}
+			})
+		case <-r.ctx.Done():
+		}
+	}()
+}
+
+// reopenAfter is how long the window says the program is installed
+// before it closes and the program starts by itself.
+var reopenAfter = 1800 * time.Millisecond
 
 // failed shows err.
 func (r *runner) failed(err error) {
@@ -705,9 +794,17 @@ func buildPage(sc scene) *page {
 		if sc.Running > 1 {
 			line = fmt.Sprintf("%d copies of it are open. Close them, and this goes on by itself.", sc.Running)
 		}
-		say(p, line)
-		if sc.Problem != "" {
-			problem := soft(sc.Problem)
+		if sc.RunningWords != "" {
+			line = strings.NewReplacer("{name}", sc.Name, "{count}", strconv.Itoa(sc.Running)).Replace(sc.RunningWords)
+		}
+		switch {
+		case sc.Problem == "":
+			say(p, line)
+		case sc.OwnProblem:
+			say(p, cutReason(sc.Problem)).Color = failInk
+		default:
+			say(p, line)
+			problem := soft(cutReason(sc.Problem))
 			problem.Color = failInk
 			p.add(8, problem)
 		}
@@ -746,6 +843,14 @@ func buildPage(sc scene) *page {
 			}
 		}
 		heading(p, done, "")
+		if sc.Reopen {
+			line := sc.StartsWords
+			if line == "" {
+				line = "{name} starts now."
+			}
+			say(p, sc.say(line))
+			break
+		}
 		where := "Find it among your applications."
 		if sc.System == "windows" {
 			where = "Find it in the Start menu."

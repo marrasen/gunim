@@ -867,3 +867,6 @@ func launchProcess(exe string, args []string, env ...string) (*os.Process, error
 	}
 	return cmd.Process, nil
 }
+
+// elevated reports whether the program runs as root.
+func elevated() bool { return os.Geteuid() == 0 }

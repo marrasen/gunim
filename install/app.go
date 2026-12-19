@@ -197,7 +197,25 @@ type App struct {
 	// Quit, when set, asks the copies of the program still running to
 	// end, as before an uninstall. Without it the installer asks the
 	// user to close them.
+	//
+	// It returns nil once they are closing, or why they stay. They are
+	// given 15 seconds to end after it returns. ctx ends when the user
+	// closes the window, and after two minutes, when the installer says
+	// the program didn't close and waits no longer. A program that gets
+	// the request after that should stay: the user was told it does.
+	// Package single's Ask and Answer see to that.
 	Quit func(ctx context.Context) error
+	// Reopen has the installer start the program by itself once it is
+	// installed over a copy that ran when the install was asked for: it
+	// says so for a moment, closes, and starts the program as Open does,
+	// unless a copy runs again by then. Without it, or where none ran, the
+	// user opens the program from the installer's last page.
+	//
+	// An installer run as administrator, or as root, starts nothing by
+	// itself, as the program would get those rights: it shows the last
+	// page as without Reopen. Nor does "program -install", or an
+	// installer with a Window of the program's own.
+	Reopen bool
 
 	// Look is how the installer's window looks.
 	Look Look
@@ -393,6 +411,29 @@ type Words struct {
 	Done string
 	// Removed is said once the program is uninstalled.
 	Removed string
+	// Running says, under "<Name> is running", that the program has to be
+	// closed before the work goes on, as with how the user closes it. In
+	// it, {name} stands for the program's name, and {count} for how many
+	// copies run. "Close it, and this goes on by itself." by default, in
+	// words of its own for more than one copy.
+	Running string
+	// NotClosed, when set, says that the program asked to close did not:
+	// err is what [App.Quit] returned, or nil where it returned none and
+	// the program still runs a while later. It stands in place of Running's
+	// words, so it says what to do next too. By default, "It didn't close: "
+	// and err's text stand under them, as they do where it returns "". A
+	// text of more than about ten lines is cut. The log gets err either way.
+	//
+	//	NotClosed: func(err error) string {
+	//		if err == nil {
+	//			return "Studio is still running. Quit it from its menu."
+	//		}
+	//		return "Studio is busy: " + err.Error() + " Try again later."
+	//	}
+	NotClosed func(err error) string
+	// Starts says, under Done, that the program starts by itself, as with
+	// [App.Reopen]. "{name} starts now." by default.
+	Starts string
 	// Update are what the windows of an update say.
 	Update UpdateWords
 }

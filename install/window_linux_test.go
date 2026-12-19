@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image/color"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/widget"
 )
 
 // offscreen runs the installer's window on s offscreen, its work's
@@ -465,4 +467,260 @@ func attach(w *gunim.Window, s *Session, img *paint.Image, accent color.NRGBA) (
 		return nil, err
 	}
 	return &runner{s: s, c: c, sc: sc, events: make(chan func(), 16)}, nil
+}
+
+// An install over a program that ran starts the new one by itself, with
+// the app's own words on the way; one over a program that did not run,
+// and an uninstall, leave that to the user.
+func TestReopensTheProgramItClosed(t *testing.T) {
+	fastWatch(t)
+	was := reopenAfter
+	reopenAfter = 10 * time.Millisecond
+	t.Cleanup(func() { reopenAfter = was })
+	// Long, as the program here goes as soon as it is asked.
+	closeWait = 10 * time.Second
+	plainRights(t)
+	var open atomic.Bool
+	busy := errors.New("a copy is being written")
+	a := testApp()
+	a.Reopen = true
+	a.Words.Running = "Quit {name}: {count} of it."
+	a.Words.NotClosed = func(err error) string {
+		if err == nil {
+			return "Still there."
+		}
+		return "Not yet: " + err.Error()
+	}
+	a.Quit = func(context.Context) error {
+		if busy != nil {
+			return busy
+		}
+		open.Store(false)
+		return nil
+	}
+	start := func(running bool) *offscreen {
+		open.Store(running)
+		o := openOffscreen(t, installedOnce(t, a))
+		o.r.running = func() []int {
+			if open.Load() {
+				return []int{42}
+			}
+			return nil
+		}
+		o.r.handle(t.Context(), started{})
+		return o
+	}
+
+	o := start(true)
+	o.until(pageRunning)
+	if sc := o.r.sc; sc.RunningWords != a.Words.Running {
+		t.Errorf("the running page says %q", sc.RunningWords)
+	}
+	o.r.handle(t.Context(), quitThem{})
+	o.until(pageRunning)
+	if o.r.sc.Problem != "Not yet: a copy is being written" {
+		t.Errorf("the refusal is said as %q", o.r.sc.Problem)
+	}
+	if got, want := o.labels(), []string{"Studio Deluxe is running", "Not yet: a copy is being written"}; !slices.Equal(got, want) {
+		t.Errorf("after the refusal the window says %q, not %q", got, want)
+	}
+	busy = nil
+	o.r.handle(t.Context(), quitThem{})
+	o.until(pageDone)
+	for deadline := time.Now().Add(10 * time.Second); !o.r.left && time.Now().Before(deadline); {
+		o.frames(1)
+		time.Sleep(time.Millisecond)
+	}
+	if !o.r.left || o.r.s.next != nextOpen {
+		t.Errorf("after the install, the window left %v, next %v", o.r.left, o.r.s.next)
+	}
+
+	o = start(false)
+	o.until(pageDone)
+	time.Sleep(5 * reopenAfter)
+	o.frames(5)
+	if o.r.left || o.r.sc.Reopen || o.r.s.next == nextOpen {
+		t.Error("a program that did not run was started by itself")
+	}
+}
+
+// Closing the window while it says the program starts opens the program
+// all the same.
+func TestClosingTheLastPageStillReopens(t *testing.T) {
+	fastWatch(t)
+	plainRights(t)
+	a := testApp()
+	a.Reopen = true
+	var open atomic.Bool
+	open.Store(true)
+	o := openOffscreen(t, installedOnce(t, a))
+	o.r.running = func() []int {
+		if open.Load() {
+			return []int{42}
+		}
+		return nil
+	}
+	was := reopenAfter
+	reopenAfter = time.Hour
+	t.Cleanup(func() { reopenAfter = was })
+	o.r.handle(t.Context(), started{})
+	o.until(pageRunning)
+	open.Store(false)
+	o.until(pageDone)
+	o.r.handle(t.Context(), closed{})
+	if !o.r.left || o.r.s.next != nextOpen {
+		t.Errorf("closed, the window left %v, next %v", o.r.left, o.r.s.next)
+	}
+}
+
+// A program that refuses to close at once has its reason shown, also
+// where the window has drawn nothing of the page between.
+func TestShowsARefusalThatComesAtOnce(t *testing.T) {
+	fastWatch(t)
+	a := testApp()
+	a.Quit = func(context.Context) error { return errors.New("a copy is being written") }
+	o := openOffscreen(t, installedOnce(t, a))
+	o.r.running = func() []int { return []int{42} }
+	o.r.handle(t.Context(), started{})
+	o.until(pageRunning)
+	o.r.handle(t.Context(), quitThem{})
+	for o.r.quitting {
+		(<-o.r.events)()
+	}
+	o.frames(60)
+	if got := o.labels(); !slices.Contains(got, "It didn't close: a copy is being written") {
+		t.Errorf("the window does not say why the program stays, only %q", got)
+	}
+}
+
+// pageLook asks for the stage the window shows, for a test to read.
+type pageLook struct{ see func(*stage) }
+
+// labels are the texts on the page the window shows.
+func (o *offscreen) labels() []string {
+	o.t.Helper()
+	var said []string
+	seen := false
+	gunim.RegisterPatch(o.w, "gunim.install", func(st *stage, l pageLook, _ *gunim.UI) { l.see(st) })
+	if err := o.r.c.Patch("installer", pageLook{see: func(st *stage) {
+		seen = true
+		for _, n := range st.page.items {
+			if l, ok := n.(*widget.Label); ok {
+				said = append(said, l.Text)
+			}
+		}
+	}}); err != nil {
+		o.t.Fatal(err)
+	}
+	o.frames(1)
+	if !seen {
+		o.t.Fatal("the window shows no stage")
+	}
+	return said
+}
+
+// plainRights has the installer run with a user's rights for one test,
+// also where the tests run as root.
+func plainRights(t *testing.T) {
+	was := isElevated
+	isElevated = func() bool { return false }
+	t.Cleanup(func() { isElevated = was })
+}
+
+// The program does not start by itself where a copy runs again already,
+// or where it would get an administrator's rights.
+func TestReopenStartsNothingItShouldNot(t *testing.T) {
+	fastWatch(t)
+	plainRights(t)
+	was := reopenAfter
+	reopenAfter = time.Hour
+	t.Cleanup(func() { reopenAfter = was })
+	a := testApp()
+	a.Reopen = true
+	a.Words.Starts = "{name} comes back."
+	for _, admin := range []bool{false, true} {
+		isElevated = func() bool { return admin }
+		var open atomic.Bool
+		open.Store(true)
+		o := openOffscreen(t, installedOnce(t, a))
+		o.r.running = func() []int {
+			if open.Load() {
+				return []int{42}
+			}
+			return nil
+		}
+		o.r.handle(t.Context(), started{})
+		o.until(pageRunning)
+		open.Store(false)
+		o.until(pageDone)
+		if o.r.sc.Reopen == admin {
+			t.Errorf("as administrator %v, the program starts by itself: %v", admin, o.r.sc.Reopen)
+		}
+		if got := slices.Contains(o.labels(), "Studio Deluxe comes back."); got == admin {
+			t.Errorf("as administrator %v, the window says it starts: %v", admin, got)
+		}
+		open.Store(true)
+		o.r.handle(t.Context(), closed{})
+		if !o.r.left || o.r.s.next == nextOpen {
+			t.Errorf("as administrator %v, with a copy running, the window left %v, next %v", admin, o.r.left, o.r.s.next)
+		}
+	}
+}
+
+// A Quit that never returns is given up, and one under way ends as the
+// user closes the window.
+func TestAQuitHasAnEnd(t *testing.T) {
+	fastWatch(t)
+	was := quitLimit
+	t.Cleanup(func() { quitLimit = was })
+	for _, leave := range []bool{false, true} {
+		quitLimit = 20 * time.Millisecond
+		if leave {
+			quitLimit = time.Hour
+		}
+		asked, ended := make(chan struct{}), make(chan struct{})
+		a := testApp()
+		a.Words.NotClosed = func(error) string { return "" }
+		a.Quit = func(ctx context.Context) error {
+			close(asked)
+			<-ctx.Done()
+			close(ended)
+			if !leave {
+				select {} // faulty: it hears of the end, and stays
+			}
+			return ctx.Err()
+		}
+		o := openOffscreen(t, installedOnce(t, a))
+		o.r.running = func() []int { return []int{42} }
+		o.r.handle(t.Context(), started{})
+		o.until(pageRunning)
+		o.r.handle(t.Context(), quitThem{})
+		<-asked
+		if leave {
+			o.r.handle(t.Context(), closed{})
+		} else {
+			o.until(pageRunning)
+			if got := o.labels(); !slices.Contains(got, "It didn't close: context deadline exceeded") {
+				t.Errorf("after a Quit that hangs, the window says %q", got)
+			}
+		}
+		select {
+		case <-ended:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("closed %v, Quit's context did not end", leave)
+		}
+	}
+}
+
+// A reason too long for the page is cut.
+func TestALongReasonIsCut(t *testing.T) {
+	if s := "Short, and\nin two lines."; cutReason(s) != s {
+		t.Errorf("a short reason became %q", cutReason(s))
+	}
+	if got := cutReason(strings.Repeat("ord ", 1000)); len(got) > reasonLines*reasonWidth+len("…") || !strings.HasSuffix(got, "ord…") {
+		t.Errorf("a long reason became %d bytes: %q", len(got), got)
+	}
+	if got := cutReason(strings.Repeat("line\n", 30)); strings.Count(got, "\n") != reasonLines-1 {
+		t.Errorf("a reason of many lines became %q", got)
+	}
 }

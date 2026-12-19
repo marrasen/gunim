@@ -915,3 +915,7 @@ func launchProcess(exe string, args []string, env ...string) (*os.Process, error
 	}
 	return cmd.Process, nil
 }
+
+// elevated reports whether the program runs with an administrator's
+// rights, which the programs it starts get too.
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
