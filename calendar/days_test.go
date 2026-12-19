@@ -303,7 +303,7 @@ func TestWithNothingToMakeEventsFreeTimeTakesNoPress(t *testing.T) {
 
 func TestAnEventThatIsAMomentSaysOneTime(t *testing.T) {
 	at := monday.Add(14*time.Hour + 5*time.Minute)
-	if got := eventTip(Event{Title: "Merged", Start: at, End: at}); got != "Merged · 14:05" {
+	if got := eventTip(Event{Title: "Merged", Start: at, End: at.Add(30 * time.Second)}); got != "Merged · 14:05" {
 		t.Fatalf("the tip says %q", got)
 	}
 }

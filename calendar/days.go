@@ -1186,13 +1186,13 @@ func (d *Days) tipText(pt geom.Point, th *theme.Live) string {
 	return eventTip(ev)
 }
 
-// eventTimes writes when e starts and ends, or the one time of an event that is a moment.
+// eventTimes writes when e starts and ends, or the one time of an event over within the minute.
 func eventTimes(e Event) string {
-	s := clock(e.Start.Hour(), e.Start.Minute())
-	if e.End.After(e.Start) {
-		s += "–" + clock(e.End.Hour(), e.End.Minute())
+	from, to := clock(e.Start.Hour(), e.Start.Minute()), clock(e.End.Hour(), e.End.Minute())
+	if !e.End.After(e.Start) || from == to && e.End.Sub(e.Start) < time.Hour {
+		return from
 	}
-	return s
+	return from + "–" + to
 }
 
 // eventTip is the tooltip for e: its title, its time and its place.
