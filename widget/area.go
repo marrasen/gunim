@@ -35,6 +35,9 @@ type TextArea struct {
 	OnChange func(text string, u *gunim.UI) gunim.Intent
 	// OnCommit, when set, runs when Enter is pressed, and Shift+Enter starts a line instead.
 	OnCommit func(text string, u *gunim.UI) gunim.Intent
+	// CommitCtrl has OnCommit wait for Ctrl+Enter, or Cmd+Enter, and Enter start a line, as for a text of several
+	// paragraphs, where an Enter by habit should not send half of it.
+	CommitCtrl bool
 	// OnPasteImage, when set, runs with a picture pasted with Ctrl+V, as PNG. Without a picture on the clipboard,
 	// Ctrl+V pastes text.
 	OnPasteImage func(png []byte, u *gunim.UI) gunim.Intent
@@ -306,7 +309,13 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 // submits reports whether k is an Enter that runs OnCommit.
 func (a *TextArea) submits(k input.KeyPress) bool {
 	enter := k.Key == input.KeyEnter || k.Key == input.KeyKPEnter
-	return enter && a.OnCommit != nil && !k.Mods.Has(input.ModShift) && len(a.preedit) == 0
+	if !enter || a.OnCommit == nil || len(a.preedit) > 0 {
+		return false
+	}
+	if a.CommitCtrl {
+		return k.Mods.Has(input.ModControl) || k.Mods.Has(input.ModSuper)
+	}
+	return !k.Mods.Has(input.ModShift)
 }
 
 // origin returns where the paragraph's top-left sits in the area.

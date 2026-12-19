@@ -57,6 +57,7 @@ type msgRow struct {
 	// react opens the emoji picker for a message, and menu is the menu of
 	// what to do with this one, while it is open.
 	react    func(opener gunim.Node, id string, u *gunim.UI)
+	opts     *Options
 	menu     *gunim.Popup
 	menuList *widget.Menu
 	hover    *anim.Float
@@ -78,13 +79,13 @@ type msgRow struct {
 }
 
 func newMsgRow(item Item, jump func(string, *gunim.UI), group *markdown.Group, image func(id string) *paint.Image,
-	react func(opener gunim.Node, id string, u *gunim.UI), tint func(string) color.NRGBA,
+	react func(opener gunim.Node, id string, u *gunim.UI), tint func(string) color.NRGBA, opts *Options,
 ) *msgRow {
-	r := &msgRow{item: item, jump: jump, react: react, tint: tint, hover: anim.NewFloat(0), flash: anim.NewFloat(0)}
+	r := &msgRow{item: item, jump: jump, react: react, tint: tint, opts: opts, hover: anim.NewFloat(0), flash: anim.NewFloat(0)}
 	r.Add(r.hover, r.flash)
 	if !item.heading() {
 		r.body = markdown.New("")
-		r.body.Breaks = true
+		r.body.Breaks = !opts.JoinLines
 		r.body.Group, r.body.Key = group, item.Key
 		r.setBody()
 		for _, p := range item.Pictures {
@@ -98,7 +99,7 @@ func newMsgRow(item Item, jump func(string, *gunim.UI), group *markdown.Group, i
 		r.preview = newPreviewCard(item.Preview, image, tint)
 		r.file = newFileCard(item.File)
 		r.reactions = newReactionBar(item.ID, item.Reactions, react)
-		r.tools = newTools(item.Message, react)
+		r.tools = newTools(item.Message, react, opts)
 	}
 	return r
 }
@@ -115,7 +116,7 @@ func (r *msgRow) setBody() {
 }
 
 // newTools makes a message's toolbar: react and reply, and for the user's own messages edit and withdraw.
-func newTools(m Message, react func(opener gunim.Node, id string, u *gunim.UI)) gunim.Node {
+func newTools(m Message, react func(opener gunim.Node, id string, u *gunim.UI), opts *Options) gunim.Node {
 	button := func(ic *icon.Icon, tip string, on gunim.Intent) gunim.Node {
 		b := widget.NewIconButton(ic, tip)
 		b.IconSize, b.KeepFocus = ToolIcon, true
@@ -129,10 +130,13 @@ func newTools(m Message, react func(opener gunim.Node, id string, u *gunim.UI)) 
 		return nil
 	}
 	buttons := []gunim.Node{smile, button(icon.Reply, "Reply", ReplyAsked{ID: m.ID})}
+	if opts.NoReactions {
+		buttons = buttons[1:]
+	}
 	if m.Mine {
 		buttons = append(buttons,
 			button(icon.Pencil, "Edit", EditAsked{ID: m.ID}),
-			button(icon.Trash2, "Withdraw", WithdrawAsked{ID: m.ID}))
+			button(icon.Trash2, opts.withdraw(), WithdrawAsked{ID: m.ID}))
 	}
 	bar := widget.NewToolbar(buttons...)
 	bar.ButtonSize = ToolSize
@@ -459,9 +463,13 @@ func (r *msgRow) Handle(e input.Event, u *gunim.UI) bool {
 func (r *msgRow) openMenu(at geom.Point, u *gunim.UI) {
 	r.closeMenu(u)
 	m := r.item.Message
+	withdraw := r.opts.withdraw()
 	items := []widget.MenuItem{{Label: "React", Icon: icon.SmilePlus}, {Label: "Reply", Icon: icon.Reply}}
+	if r.opts.NoReactions {
+		items = items[1:]
+	}
 	if m.Mine {
-		items = append(items, widget.MenuItem{Label: "Edit", Icon: icon.Pencil}, widget.MenuItem{Label: "Withdraw", Icon: icon.Trash2})
+		items = append(items, widget.MenuItem{Label: "Edit", Icon: icon.Pencil}, widget.MenuItem{Label: withdraw, Icon: icon.Trash2})
 	}
 	menu := widget.NewMenu(items)
 	menu.OnPick = func(i int, u *gunim.UI) gunim.Intent {
@@ -473,7 +481,7 @@ func (r *msgRow) openMenu(at geom.Point, u *gunim.UI) {
 			u.Send(r, ReplyAsked{ID: m.ID})
 		case "Edit":
 			u.Send(r, EditAsked{ID: m.ID})
-		case "Withdraw":
+		case withdraw:
 			u.Send(r, WithdrawAsked{ID: m.ID})
 		}
 		return nil

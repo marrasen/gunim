@@ -3180,6 +3180,9 @@ func (u *UI) Unchanged() {
 // filled in with the ID of the nearest mounted view above n, which is
 // how the application knows which of three open dialogs answered.
 //
+// Each [IntentMapper] between n and that view may change the intent on
+// its way, or keep it from going.
+//
 // Send returns at once. It reports whether n was in the tree: a node
 // that has left, as one a timer or a late update still names, sends
 // with no ID, and in an offscreen window counts as a [Stray]. A nil n
@@ -3189,8 +3192,24 @@ func (u *UI) Send(n Node, v Intent) bool {
 	if !ok && n != nil {
 		u.stray("Send", n)
 	}
-	u.post(Envelope{From: u.idOf(n), Intent: v, Mods: u.mods})
+	if v = u.mapped(n, v); v != nil {
+		u.post(Envelope{From: u.idOf(n), Intent: v, Mods: u.mods})
+	}
 	return ok || n == nil
+}
+
+// mapped returns v as the IntentMappers above n, up to the mounted view n is in, have it.
+func (u *UI) mapped(n Node, v Intent) Intent {
+	s := u.index[n]
+	for s != nil && s.id == "" && v != nil {
+		if s = s.up(); s == nil {
+			break
+		}
+		if m, ok := s.node.(IntentMapper); ok {
+			v = m.MapIntent(v, u)
+		}
+	}
+	return v
 }
 
 // report sends a gunim-generated intent.

@@ -44,6 +44,8 @@ type EmojiPicker struct {
 	// Recent holds the emoji picked last, the latest first, which show in a group of their own at the top. The
 	// picker keeps it; an application may set it from what it saved, to keep it from one run to the next.
 	Recent []string
+	// Takes, when set, leaves out the emoji it reports false for, as for a server that knows only some.
+	Takes func(emoji string) bool
 
 	popup *gunim.Popup
 	card  *emojiCard
@@ -99,6 +101,15 @@ func (e *EmojiPicker) pick(s string, u *gunim.UI) {
 	e.Recent = e.Recent[:min(len(e.Recent), maxRecent)]
 	e.shut(u)
 	act(u, e.opener, gunim.CuePress, e.OnPick, s)
+}
+
+// shown returns the emoji of es that the system's fonts draw and the picker takes.
+func (e *EmojiPicker) shown(es []emoji.Emoji) []emoji.Emoji {
+	out := emojiShown(es)
+	if e.Takes == nil {
+		return out
+	}
+	return slices.DeleteFunc(out, func(m emoji.Emoji) bool { return !e.Takes(m.Text) })
 }
 
 // emojiShown returns the emoji of es that the system's fonts draw.
@@ -211,7 +222,7 @@ func (c *emojiCard) filter(q string, u *gunim.UI) {
 			rowsOf("r:", recent)
 		}
 		for gi, g := range emoji.Groups() {
-			shown := emojiShown(g.Emoji)
+			shown := c.p.shown(g.Emoji)
 			if len(shown) == 0 {
 				continue
 			}
@@ -224,7 +235,7 @@ func (c *emojiCard) filter(q string, u *gunim.UI) {
 			rowsOf("g:"+strconv.Itoa(gi)+":", shown)
 		}
 	} else {
-		found := emojiShown(emoji.Search(q))
+		found := c.p.shown(emoji.Search(q))
 		if len(found) > 0 {
 			c.first = found[0]
 		}

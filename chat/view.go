@@ -51,6 +51,31 @@ type Options struct {
 	// suggestions, and the bar of a link card from a site of that name. Where it is nil, or reports false, the
 	// colour is [AvatarTint]'s, picked by the name.
 	Tint func(name string) (color.NRGBA, bool)
+
+	// FromStart opens a conversation at its first message rather than its last, for one read from the top, as an
+	// issue and the comments on it.
+	FromStart bool
+	// SendCtrlEnter sends what the message box holds on Ctrl+Enter, and Enter starts a line, where messages run to
+	// paragraphs.
+	SendCtrlEnter bool
+	// JoinLines shows a single line break in a message as a space, as Markdown documents do, where a chat breaks
+	// the line.
+	JoinLines bool
+	// WithdrawLabel is what a message's toolbar and menu call withdrawing it, such as "Delete". Empty, they say
+	// "Withdraw".
+	WithdrawLabel string
+	// NoReactions leaves reacting out. Otherwise Reacts, when set, says which emoji the picker offers, as for a
+	// server that knows only some.
+	NoReactions bool
+	Reacts      func(emoji string) bool
+}
+
+// withdraw is what withdrawing a message is called.
+func (o *Options) withdraw() string {
+	if o.WithdrawLabel != "" {
+		return o.WithdrawLabel
+	}
+	return "Withdraw"
 }
 
 // View is a conversation: its timeline and its message box, and as [Options] say, a header, the members, and the
@@ -116,6 +141,8 @@ func NewView(o Options) *View {
 	v.composer.Placeholders = o.Hints
 	v.composer.Triggers, v.composer.CompleteAbove = "@:"+o.Triggers, true
 	v.composer.Complete = v.complete
+	v.composer.CommitCtrl = o.SendCtrlEnter
+	v.picker.Takes = o.Reacts
 	v.composer.OnCommit = func(s string, u *gunim.UI) gunim.Intent { return Submitted{Text: s} }
 	v.composer.OnChange = func(s string, u *gunim.UI) gunim.Intent { return Drafted{Text: s} }
 	v.composer.OnPasteImage = func(png []byte, u *gunim.UI) gunim.Intent { return ImagePasted{PNG: png} }
@@ -250,7 +277,7 @@ func (v *View) newList() *widget.VirtualList {
 		return ""
 	})
 	l := widget.NewVirtualList(func(k widget.Key) gunim.Node {
-		return newMsgRow(v.items[k], v.jump, v.group, func(id string) *paint.Image { return v.images[id] }, v.react, v.tint)
+		return newMsgRow(v.items[k], v.jump, v.group, func(id string) *paint.Image { return v.images[id] }, v.react, v.tint, &v.opts)
 	})
 	l.StickToEnd, l.HoldOnPrepend = true, true
 	l.OnReachStart = func(u *gunim.UI) gunim.Intent { return OlderAsked{} }
@@ -334,6 +361,9 @@ func (v *View) Set(c Conversation, u *gunim.UI) {
 				v.list.OpenAt(widget.Key(it.Key))
 				break
 			}
+		}
+		if v.opts.FromStart && len(c.Items) > 0 && c.Unread == 0 {
+			v.list.OpenAt(widget.Key(c.Items[0].Key))
 		}
 		v.catchUp.set(v.list, c.Unread, u)
 		v.timeline.swap(newFader(v.list), u)
