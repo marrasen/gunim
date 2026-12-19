@@ -382,17 +382,29 @@ func (b *builder) html(src string) {
 		case t.kind == htmlText:
 			b.text(t.raw)
 		case t.kind == htmlStart && hiddenTags[t.name]:
-			if i := strings.Index(strings.ToLower(src), "</"+t.name); i >= 0 {
-				src = src[i:]
-			} else {
-				src = ""
-			}
+			src = fromEnd(src, t.name)
 		default:
 			b.tag(t)
 		}
 	}
 	if !b.summary {
 		b.flush()
+	}
+}
+
+// fromEnd returns src from the end tag called name on, or nothing where there is none. It reads no further than that tag,
+// so a document of many such tags takes no longer than its length.
+func fromEnd(src, name string) string {
+	for {
+		i := strings.Index(src, "</")
+		if i < 0 {
+			return ""
+		}
+		src = src[i:]
+		if len(src) >= 2+len(name) && strings.EqualFold(src[2:2+len(name)], name) {
+			return src
+		}
+		src = src[2:]
 	}
 }
 
