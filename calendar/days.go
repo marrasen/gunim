@@ -54,7 +54,7 @@ type Days struct {
 	OnDay func(day time.Time, u *gunim.UI) gunim.Intent
 	// OnCreate runs with a span drawn out on free time and its box in the grid's space, to make an event there.
 	// Returning an intent lets the drawn event fade; returning nil keeps it until [Days.ClearGhost], for a callback
-	// that asks for a title beside it.
+	// that asks for a title beside it. Without it nothing is drawn out, as for a grid that only shows what has been.
 	OnCreate func(start, end time.Time, allDay bool, box geom.Rect, u *gunim.UI) gunim.Intent
 	// OnChange runs with an event moved, or made longer or shorter.
 	OnChange func(id string, start, end time.Time, u *gunim.UI) gunim.Intent
@@ -1023,7 +1023,7 @@ func (d *Days) paintSprite(p *paint.Painter, f gunim.Frame, s *sprite) {
 		t.Paint(p, geom.Pt(r.Min.X+9, r.Center().Y-t.Size.H/2), ink)
 		return
 	}
-	times := clock(e.Start.Hour(), e.Start.Minute()) + "–" + clock(e.End.Hour(), e.End.Minute())
+	times := eventTimes(e)
 	line := d.paragraph(f, "Ag", w, 1, false, size).Size.H
 	if r.Size().H < 2*line+4 {
 		// Title and times on one line.
@@ -1186,11 +1186,20 @@ func (d *Days) tipText(pt geom.Point, th *theme.Live) string {
 	return eventTip(ev)
 }
 
+// eventTimes writes when e starts and ends, or the one time of an event that is a moment.
+func eventTimes(e Event) string {
+	s := clock(e.Start.Hour(), e.Start.Minute())
+	if e.End.After(e.Start) {
+		s += "–" + clock(e.End.Hour(), e.End.Minute())
+	}
+	return s
+}
+
 // eventTip is the tooltip for e: its title, its time and its place.
 func eventTip(e Event) string {
 	s := e.Title
 	if !e.long() {
-		s += " · " + clock(e.Start.Hour(), e.Start.Minute()) + "–" + clock(e.End.Hour(), e.End.Minute())
+		s += " · " + eventTimes(e)
 	}
 	if e.Location != "" {
 		s += " · " + e.Location
@@ -1342,7 +1351,7 @@ func (d *Days) press(e input.PointerDown, th *theme.Live, u *gunim.UI) {
 			allDay: ev.long(), grab: d.timeAt(d.dayAt(pt.X), pt.Y).Sub(ev.Start)}
 		return
 	}
-	if e.Clicks > 1 || (d.Busy != nil && d.Busy()) {
+	if e.Clicks > 1 || d.OnCreate == nil || (d.Busy != nil && d.Busy()) {
 		return
 	}
 	i := d.dayAt(pt.X)
@@ -1541,6 +1550,9 @@ func (d *Days) Cursor(pt geom.Point) input.Cursor {
 			return input.CursorResizeV
 		}
 		return input.CursorHand
+	}
+	if d.OnCreate == nil {
+		return input.CursorArrow
 	}
 	return input.CursorCrosshair
 }
