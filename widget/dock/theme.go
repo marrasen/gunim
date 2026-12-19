@@ -82,6 +82,13 @@ var (
 	// RestoreTip is the tooltip on the button that puts the panes back
 	// where one fills the window.
 	RestoreTip = theme.Choice("dock.restore.tip", "Restore the panes")
+	// CloseTab, CloseOthers, CloseLeft, CloseRight and CloseAll are the
+	// lines of a tab's menu, with TabMenu.
+	CloseTab    = theme.Choice("dock.menu.close", "Close")
+	CloseOthers = theme.Choice("dock.menu.others", "Close others")
+	CloseLeft   = theme.Choice("dock.menu.left", "Close to the left")
+	CloseRight  = theme.Choice("dock.menu.right", "Close to the right")
+	CloseAll    = theme.Choice("dock.menu.all", "Close all")
 	// ShareLeast is the least share of a split's room either side keeps,
 	// as a divider is dragged and as the layout sets it. Dragged, a
 	// side keeps this share or the 48 pixels a pane needs, whichever is

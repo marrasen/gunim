@@ -107,6 +107,13 @@ type Dock struct {
 	// button, with the bar and where its + is in the bar's space, to open
 	// a menu of what a new tab can hold.
 	OnPlusMenu func(b *Bar, at geom.Rect, u *gunim.UI) gunim.Intent
+	// TabMenu opens a menu as a tab is clicked with the second button, to
+	// close the tab, the others of its bar, those to its left or right,
+	// or all of them. The dock asks for a Close for each that is
+	// Closable. CloseKey is the shortcut the menu shows beside Close,
+	// where the application has one, as "Ctrl+W".
+	TabMenu  bool
+	CloseKey string
 	// Takes says the bars take data other than a tab dragged over them,
 	// landing between the tabs; OnDrop runs with it, the bar's group and
 	// where, as it is let go there.
@@ -710,10 +717,12 @@ func (d *Dock) sync(u *gunim.UI) {
 	}
 	for _, b := range d.bars {
 		b.Plus, b.Locked = d.Plus, d.Locked
+		b.TabMenu, b.CloseKey = d.TabMenu, d.CloseKey
 	}
 	if d.top != nil {
 		// The title bar's: on the title bar's own fill.
 		d.top.Plus, d.top.Plain, d.top.Locked = d.Plus, true, d.Locked
+		d.top.TabMenu, d.top.CloseKey = d.TabMenu, d.CloseKey
 	}
 	if root != nil {
 		walk(root, true)

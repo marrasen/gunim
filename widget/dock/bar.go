@@ -103,6 +103,13 @@ type Bar struct {
 	// button, with where the + is in the bar's space, to open a menu of
 	// what a new tab can hold.
 	OnPlusMenu func(at geom.Rect, u *gunim.UI) gunim.Intent
+	// TabMenu opens a menu as a tab is clicked with the second button, to
+	// close the tab, the others, those to its left or right, or all of
+	// them: a Close for each that is Closable. CloseKey is the shortcut
+	// the menu shows beside Close, where the application has one. A dock
+	// sets both on its bars from its own.
+	TabMenu  bool
+	CloseKey string
 	// Takes says the bar takes data other than a tab dragged over it,
 	// landing between the tabs; OnDrop runs with it, and where, as it is
 	// let go there.
@@ -180,6 +187,9 @@ type Bar struct {
 	// window, until the tabs change; keptHere is a tab dropped back where
 	// it stood, which is none.
 	dropped, keptHere string
+	// menu is the menu of the tab menuOn.
+	menu   *widget.ContextMenu
+	menuOn string
 }
 
 // A Tab is a tab on a bar on its own: the node it stands for, by its
@@ -334,6 +344,7 @@ func makeBar(d *Dock, group string, win int) *Bar {
 	b := &Bar{d: d, group: group, Win: win, hot: -1, pressed: -1, landing: -1,
 		moves: map[string]*tabMove{}, badges: map[string]*tabBadge{}, arriving: map[string]bool{}, lit: anim.NewFloat(1), mark: anim.NewFloat(0), free: anim.NewFloat(1)}
 	b.Add(b.lit, b.mark, b.free)
+	b.menu = b.newTabMenu()
 	if d != nil {
 		b.OnPlusMenu = func(at geom.Rect, u *gunim.UI) gunim.Intent {
 			if d.OnPlusMenu != nil {
@@ -351,6 +362,9 @@ func makeBar(d *Dock, group string, win int) *Bar {
 	}
 	return b
 }
+
+// Children implements [gunim.Composite].
+func (b *Bar) Children() []gunim.Node { return []gunim.Node{b.menu} }
 
 // GroupID returns the ID of the group the bar shows.
 func (b *Bar) GroupID() string { return b.group }
@@ -673,8 +687,9 @@ func (b *Bar) tipOf(pos geom.Point) string {
 // Layout implements [gunim.Node]: the tabs side by side, as wide as
 // their titles within bounds, narrower all alike when the room runs
 // short, then the +.
-func (b *Bar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+func (b *Bar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
+	kids.At(0).Layout(gunim.Tight(geom.Size{}))
 	b.shape(th)
 	b.follow(th)
 	b.showBadges(th)
@@ -745,8 +760,9 @@ func (b *Bar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.
 }
 
 // Paint implements [gunim.Node].
-func (b *Bar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
+func (b *Bar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
+	kids.At(0).Paint(p)
 	if !b.Plain {
 		// A bar in a title bar draws on the title bar's own fill.
 		p.RRect(geom.Rect{Max: box.Point()}, BarRadius.Get(th), paint.Solid(BarFill.Get(th)))
@@ -1039,6 +1055,8 @@ func (b *Bar) Handle(e input.Event, u *gunim.UI) bool {
 			return true
 		case e.Button == input.ButtonSecondary && i == len(b.tabs) && b.OnPlusMenu != nil:
 			send(u, b, b.OnPlusMenu(b.plusBox, u))
+			return true
+		case e.Button == input.ButtonSecondary && b.openTabMenu(i, e.Pos, u):
 			return true
 		case e.Button != input.ButtonPrimary:
 			return false
