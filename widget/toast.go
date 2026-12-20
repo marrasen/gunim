@@ -371,8 +371,10 @@ func (k ToastKind) drawsOn() bool { return k != ToastWarning && k != ToastError 
 // stack it stands: the card stays, its words roll over to the new ones,
 // it glides to their height, and the toasts over it glide to make room.
 //
-// It takes the size of its stack, so the window behind it keeps its
-// clicks: place it in a corner, as the last child of a window's root.
+// It takes the size of its stack, and the pointer only where a toast
+// stands, so the window behind it keeps its clicks: where one is on its way
+// out, between two, and beside a narrow one. Place it in a corner, as the
+// last child of a window's root.
 //
 // The stack keeps within the height it is given. Toasts with no room
 // fade out, and a card over the stack counts them, as "+3 more": a
@@ -387,6 +389,9 @@ type Toasts struct {
 	// many of the newest a click on it has paged past.
 	more *toastMore
 	skip int
+	// width is the stack's width at its last layout: the cards stand at its
+	// right edge.
+	width float32
 	// shadows keeps the cards' shadows where the theme leaves [ToastShadows].
 	shadows shadowsKept
 }
@@ -580,7 +585,24 @@ func (t *Toasts) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	if c.Max.H > 0 {
 		height = min(height, c.Max.H)
 	}
+	t.width = w
 	return geom.Sz(w, max(height, 0))
+}
+
+// Covers implements [gunim.Shaped]: the toasts that stand, and the card that
+// counts the rest. One leaving, or fading out for want of room, lets the
+// pointer through to what is under it.
+func (t *Toasts) Covers(p geom.Point) bool {
+	for _, c := range t.cards {
+		y := c.y.Value()
+		if c.shown.Target() == 1 && c.placed && p.X >= t.width-c.size.W && p.X < t.width && p.Y >= y && p.Y < y+c.size.H {
+			return true
+		}
+	}
+	if m := t.more; m != nil && m.in.Target() == 1 {
+		return p.X >= t.width-m.size.W && p.X < t.width && p.Y >= 0 && p.Y < m.size.H
+	}
+	return false
 }
 
 // fit returns the toasts shown, from and to in t.cards: the newest past
