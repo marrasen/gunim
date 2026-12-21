@@ -390,6 +390,8 @@ func newWindow(title string, w, h int, e *editor, parent uintptr) (*window, erro
 	}
 	win.hwnd = hwnd
 	windowsByHandle[hwnd] = win
+	// The plugin makes its windows in this one next.
+	startGuards()
 	return win, nil
 }
 

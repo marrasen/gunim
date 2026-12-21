@@ -88,7 +88,8 @@ func checkCrashed(t *testing.T, p *Plugin, owner string, hwnd uintptr, runs int6
 
 // runProcSentCase has a plugin's window procedure crash on a message sent to it from another thread, which on Windows
 // comes by a call back from the kernel within GetMessage. The window is one for ANSI, guarded as it is made, and keeps
-// getting its messages for ANSI; the plugin then puts a procedure of its own over the guard, which gets a guard too.
+// getting its messages for ANSI. The plugin puts a procedure of its own over the guard, which is left alone, and then
+// takes it away again, as ATL's UnsubclassWindow does once it finds its own procedure on top.
 func runProcSentCase(t *testing.T) {
 	if err := installGuard(); err != nil {
 		t.Fatal(err)
@@ -101,25 +102,26 @@ func runProcSentCase(t *testing.T) {
 	ownFn(second, owner)
 	var child uintptr
 	var made error
-	var guardedFirst, ansi, guardedSecond bool
+	var guardedFirst, ansi, leftAlone bool
 	onUI(func() {
 		if child, made = ansiChild("GuardedViewA", first, win.hwnd); made != nil {
 			return
 		}
-		raw, _, _ := getWindowLongPtrA.Call(child, gwlpWndProc)
-		guardedFirst = guarded[raw] == first
+		guard, _, _ := getWindowLongPtrA.Call(child, gwlpWndProc)
+		guardedFirst = guarded[guard] == first
 		u, _, _ := isWindowUnicode.Call(child)
 		ansi = u == 0
 		_, _, _ = setWindowLongPtrA.Call(child, gwlpWndProc, second)
 		guardAll()
-		raw, _, _ = getWindowLongPtrA.Call(child, gwlpWndProc)
-		guardedSecond = guarded[raw] == second && windowProc(child) == second
+		raw, _, _ := getWindowLongPtrA.Call(child, gwlpWndProc)
+		leftAlone = raw == second
+		_, _, _ = setWindowLongPtrA.Call(child, gwlpWndProc, guard)
 	})
 	if made != nil {
 		t.Fatal(made)
 	}
-	if !guardedFirst || !ansi || !guardedSecond {
-		t.Fatalf("guarded as made: %v, for ANSI still: %v, guarded again: %v", guardedFirst, ansi, guardedSecond)
+	if !guardedFirst || !ansi || !leftAlone {
+		t.Fatalf("guarded as made: %v, for ANSI still: %v, the plugin's own left alone: %v", guardedFirst, ansi, leftAlone)
 	}
 	runs := quietRuns.Load()
 	// From this thread, not the plugins'.
@@ -169,6 +171,44 @@ func runProcPostedCase(t *testing.T) {
 	fmt.Println("lived")
 }
 
+// runLateGuardCase starts the plugins' thread before the wrapper is made, as a host does, whose first plugin's module
+// loads on the thread: the windows of an editor made after are still guarded as they are made. A procedure that crashes
+// on WM_CREATE, sent within CreateWindowEx, is caught, and the window is made.
+func runLateGuardCase(t *testing.T) {
+	onUI(func() {})
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	const wmCreate = 0x0001
+	proc := procCode(t, wmCreate, defWindowProcA.Addr())
+	const owner = `C:\fake\Late.vst3`
+	p, win := fakeEditor(t, owner, proc)
+	runs := quietRuns.Load()
+	// A window that doesn't crash has its guard at once, before any look over the editor: the hook's.
+	calm := procCode(t, wmApp+9, defWindowProcA.Addr())
+	ownFn(calm, owner)
+	var child uintptr
+	var made error
+	var hooked bool
+	onUI(func() {
+		var first uintptr
+		if first, made = ansiChild("CalmViewA", calm, win.hwnd); made != nil {
+			return
+		}
+		raw, _, _ := getWindowLongPtrA.Call(first, gwlpWndProc)
+		hooked = guarded[raw] == calm
+		child, made = ansiChild("LateViewA", proc, win.hwnd)
+	})
+	if made != nil {
+		t.Fatalf("a window wasn't made: %v", made)
+	}
+	if !hooked {
+		t.Fatal("a window made in an editor wasn't guarded as it was made")
+	}
+	checkCrashed(t, p, owner, child, runs)
+	fmt.Println("lived")
+}
+
 // runActCtxCase has a plugin make a frame of the thread's activation context active, and crash: the frame active before
 // the call is active after it.
 func runActCtxCase(t *testing.T) {
@@ -196,7 +236,11 @@ func runActCtxCase(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if s, _, _ := syscall.SyscallN(native(t, stackOf)); s == 0 {
-		fmt.Println("lived: this thread has no activation context stack")
+		// Windows gives every thread one. Wine may not.
+		if _, err := windows.GetProcAddress(windows.Handle(windows.NewLazySystemDLL("ntdll.dll").Handle()), "wine_get_version"); err != nil {
+			t.Fatal("this thread has no activation context stack")
+		}
+		fmt.Println("lived: this thread has no activation context stack, under Wine")
 		return
 	}
 	before, _, _ := syscall.SyscallN(active)

@@ -1,6 +1,7 @@
 package vst3
 
 import (
+	"log"
 	"syscall"
 	"unsafe"
 
@@ -17,9 +18,13 @@ import (
 //     procedure, not for each window, so a plugin that puts its own procedure over a guard, and calls the guard from it
 //     as the one before, as ATL and other subclassing do, reaches the procedure the guard was made for. Windows the
 //     plugin makes on the plugins' thread inside its editor, or owned by a window in it, get their guard as they are
-//     made, by a hook of the thread's (WH_CBT), before their first message, as MFC subclasses its windows. Every
-//     100 ms the thread looks the editors' windows over again, and guards a window whose procedure the plugin changed
-//     since, and any it missed.
+//     made, by a hook of the thread's (WH_CBT), before their first message, as MFC subclasses its windows. The hook is
+//     set as the thread starts, or, where no plugin was loaded yet then, as the first editor's window is made. Every
+//     100 ms the thread looks the editors' windows over again, and guards any window the hook missed: never one guarded
+//     before, so a procedure the plugin puts over a guard stays on top. ATL's and WTL's UnsubclassWindow compare the
+//     window's procedure with their own, and a guard over theirs would have them free what the window still calls.
+//     Windows of the system's classes in an editor, and dialogs owned by one, are guarded too: a fault in one, as in a
+//     shell extension inside a file dialog the plugin opened, is the plugin's.
 //   - DispatchMessage runs through the wrapper, for a message posted to a window not guarded yet, and a timer's
 //     callback.
 //
@@ -30,9 +35,9 @@ import (
 // These stay crashes:
 //   - a window of the plugin's made on another thread, or not inside its editor nor owned by a window in it, as a
 //     window of a library's helper thread: its procedure gets no guard;
-//   - a fault in a window's first messages where the plugin changes its procedure as it is made and then faults, before
-//     the thread looks it over again, if the message was sent: posted, DispatchMessage catches it;
-//   - more than maxGuards procedures: the ones after get no guard.
+//   - a fault in a procedure the plugin puts over a guard, which is left alone, if the message was sent: posted,
+//     DispatchMessage catches it, and a fault in the procedures below it reaches the guard;
+//   - more than maxGuards procedures: the ones after get no guard, as the log says once.
 //
 // A window procedure called from within a call into the plugin, as SendMessage from it or a window it makes, is caught
 // at the window procedure, as calls within calls are: the plugin's call then goes on, with its module dead, and comes back
@@ -71,6 +76,8 @@ var (
 	// cbtHook is the thread's hook, and guardTicks counts the ticks to the next look.
 	cbtHook    uintptr
 	guardTicks int
+	// guardsFull says maxGuards guards are made, and the log said so.
+	guardsFull bool
 	// scanning is the editor's window whose windows are being looked over.
 	scanning *window
 )
@@ -102,10 +109,11 @@ func peek(at uintptr) uintptr {
 	return *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&at)))
 }
 
-// startGuards has the windows plugins make on this thread guarded as they are made. It runs on the plugins' thread as
-// it starts.
+// startGuards has the windows plugins make on this thread guarded as they are made. It runs on the plugins' thread, as
+// it starts and as an editor's window is made: the wrapper is made as the first plugin's module loads, after the thread
+// started.
 func startGuards() {
-	if wrapper.Load() == 0 {
+	if cbtHook != 0 || wrapper.Load() == 0 {
 		return
 	}
 	cbtHook, _, _ = setWindowsHookEx.Call(whCBT, cbtCallback, 0, uintptr(windows.GetCurrentThreadId()))
@@ -130,18 +138,16 @@ func guardTick() {
 	guardAll()
 }
 
-// guardAll guards every window in an editor that has no guard: one the plugin gave a procedure of its own after its
-// guard, or one the hook missed. It forgets the windows destroyed.
+// guardAll guards every window in an editor that the hook missed. It forgets the windows destroyed.
 func guardAll() {
 	if wrapper.Load() == 0 {
 		return
 	}
-	for hwnd, ed := range guardedWins {
+	startGuards()
+	for hwnd := range guardedWins {
 		if r, _, _ := isWindowProc.Call(hwnd); r == 0 {
 			delete(guardedWins, hwnd)
-			continue
 		}
-		guardWindow(hwnd, ed)
 	}
 	for _, w := range windowsByHandle {
 		if !editorGone(w) {
@@ -169,11 +175,11 @@ func editorOf(hwnd uintptr) *window {
 	return nil
 }
 
-// guardWindow gives hwnd, a window in the editor's window ed or owned by one, a guard as its procedure, where it has
-// none: not one with gunim's procedure, of another thread, of a plugin gone, nor one quieted. The editor's window itself
-// has gunim's, unless the plugin gave it one of its own.
+// guardWindow gives hwnd, a window in the editor's window ed or owned by one, a guard as its procedure, where it never
+// had one: not one with gunim's procedure, of another thread, of a plugin gone, nor one quieted. The editor's window
+// itself has gunim's, unless the plugin gave it one of its own.
 func guardWindow(hwnd uintptr, ed *window) {
-	if ed == nil || hwnd == 0 || hwnd == msgWindow || editorGone(ed) {
+	if ed == nil || hwnd == 0 || hwnd == msgWindow || guardedWins[hwnd] != nil || editorGone(ed) {
 		return
 	}
 	if tid, _, _ := getWindowThread.Call(hwnd, 0); uint32(tid) != uiThread.Load() {
@@ -221,6 +227,10 @@ func guardOf(proc uintptr) uintptr {
 		return g
 	}
 	if len(guards) >= maxGuards {
+		if !guardsFull {
+			guardsFull = true
+			log.Printf("vst3: %d window procedures of plugins are guarded, the most there can be: a crash in another ends the program", maxGuards)
+		}
 		return 0
 	}
 	g := syscall.NewCallback(func(hwnd, m, wParam, lParam uintptr) uintptr {
@@ -299,12 +309,11 @@ func dispatch(m *msg) {
 }
 
 // noteProcCrash notes a crash in the window procedure proc, a fault at the address at with the exception's code, of a
-// window in the editor's window ed, or in none for nil. The editor's plugin crashed, and its module did.
+// window in the editor's window ed, or in none for nil. The module noted is the procedure's, where one is known to hold
+// it, else the editor's plugin's (crashFn); the editor's plugin is gone where its module is the one noted, as a plugin
+// whose module crashed is, and not otherwise, so the crash listed and the plugin gone always agree.
 func noteProcCrash(ed *window, proc, at uintptr, code uint32) {
 	owner := ownerOf(ed)
-	if ed != nil && ed.e != nil && ed.e.p != nil {
-		ed.e.p.crashed.Store(true)
-	}
 	was := uiOwner.Load()
 	if owner != "" {
 		setUIOwner(owner)
