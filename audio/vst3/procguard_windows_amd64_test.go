@@ -179,7 +179,6 @@ func runLateGuardCase(t *testing.T) {
 	if err := installGuard(); err != nil {
 		t.Fatal(err)
 	}
-	const wmCreate = 0x0001
 	proc := procCode(t, wmCreate, defWindowProcA.Addr())
 	const owner = `C:\fake\Late.vst3`
 	p, win := fakeEditor(t, owner, proc)
@@ -205,6 +204,63 @@ func runLateGuardCase(t *testing.T) {
 	if !hooked {
 		t.Fatal("a window made in an editor wasn't guarded as it was made")
 	}
+	checkCrashed(t, p, owner, child, runs)
+	fmt.Println("lived")
+}
+
+// replacingCode is a window procedure that, on WM_NCCREATE, puts next in its own place for good, as ATL's class
+// procedure does, and hands every other message to the system's default procedure for ANSI.
+func replacingCode(t *testing.T, next uintptr) uintptr {
+	t.Helper()
+	set, defA := setWindowLongPtrA.Addr(), defWindowProcA.Addr()
+	return withTable(t, cat(
+		[]byte{0x48, 0x83, 0xEC, 0x28},       // sub rsp,0x28
+		[]byte{0x81, 0xFA}, le32(wmNCCreate), // cmp edx,WM_NCCREATE
+		[]byte{0x75, 0x27}, // jne def
+		[]byte{0x48, 0xC7, 0xC2, 0xFC, 0xFF, 0xFF, 0xFF}, // mov rdx,GWLP_WNDPROC
+		[]byte{0x49, 0xB8}, imm64(uint64(next)), // mov r8,next
+		[]byte{0x48, 0xB8}, imm64(uint64(set)), // mov rax,SetWindowLongPtrA
+		[]byte{0xFF, 0xD0},                                          // call rax
+		[]byte{0xB8, 1, 0, 0, 0},                                    // mov eax,1
+		[]byte{0x48, 0x83, 0xC4, 0x28, 0xC3},                        // add rsp,0x28; ret
+		[]byte{0x48, 0x83, 0xC4, 0x28},                              // def: add rsp,0x28
+		[]byte{0x48, 0xB8}, imm64(uint64(defA)), []byte{0xFF, 0xE0}, // mov rax,def; jmp rax
+	), []byte{1, 4, 1, 0, 4, 4<<4 | 2, 0, 0})
+}
+
+// runMadeCase has a window's class procedure put the window's own in its place as it is made, dropping the guard, as
+// ATL's CWindowImpl does: the window's own gets a guard at once, and a crash in it on a message sent from another
+// thread is caught.
+func runMadeCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	const crash = wmApp + 5
+	own := procCode(t, crash, defWindowProcA.Addr())
+	start := replacingCode(t, own)
+	const owner = `C:\fake\Made.vst3`
+	p, win := fakeEditor(t, owner, start)
+	ownFn(own, owner)
+	var child uintptr
+	var made error
+	var guardedOwn bool
+	onUI(func() {
+		if child, made = ansiChild("MadeViewA", start, win.hwnd); made != nil {
+			return
+		}
+		raw, _, _ := getWindowLongPtrA.Call(child, gwlpWndProc)
+		guardedOwn = guarded[raw] == own
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	if !guardedOwn {
+		t.Fatal("the procedure the window put in place of its guard as it was made has no guard")
+	}
+	runs := quietRuns.Load()
+	runtime.LockOSThread()
+	_, _, _ = sendMessage.Call(child, crash, 0, 0)
+	runtime.UnlockOSThread()
 	checkCrashed(t, p, owner, child, runs)
 	fmt.Println("lived")
 }

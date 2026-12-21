@@ -23,6 +23,11 @@ import (
 //     100 ms the thread looks the editors' windows over again, and guards any window the hook missed: never one guarded
 //     before, so a procedure the plugin puts over a guard stays on top. ATL's and WTL's UnsubclassWindow compare the
 //     window's procedure with their own, and a guard over theirs would have them free what the window still calls.
+//     The one change let through is one a window's own procedure makes as the window is made, in WM_NCCREATE or
+//     WM_CREATE, and that drops the guard: ATL's CWindowImpl, whose class procedure puts the window's own in its place
+//     on the first message and calls DefWindowProc after it, and MFC where its hook came before gunim's. The new
+//     procedure gets a guard at once, as the window would otherwise have none for good. A window made that way is no
+//     one's subclass, so nothing compares its procedure later.
 //     Windows of the system's classes in an editor, and dialogs owned by one, are guarded too: a fault in one, as in a
 //     shell extension inside a file dialog the plugin opened, is the plugin's.
 //   - DispatchMessage runs through the wrapper, for a message posted to a window not guarded yet, and a timer's
@@ -59,6 +64,8 @@ var (
 )
 
 const (
+	wmCreate      = 0x0001
+	wmNCCreate    = 0x0081
 	wmNCDestroy   = 0x0082
 	whCBT         = 5
 	hcbtCreateWnd = 3
@@ -71,11 +78,15 @@ var (
 	// guards are the guards made, by the procedure each calls; guarded is the procedure of each guard.
 	guards  = map[uintptr]uintptr{}
 	guarded = map[uintptr]uintptr{}
-	// guardedWins are the windows given a guard, each with the editor's window it is in or owned by.
+	// guardedWins are the windows given a guard, each with the editor's window it is in or owned by. A window is
+	// forgotten as its guard gets WM_NCDESTROY, or else, where the guard was dropped, as the look after it finds it
+	// destroyed (IsWindow).
 	guardedWins = map[uintptr]*window{}
 	// cbtHook is the thread's hook, and guardTicks counts the ticks to the next look.
 	cbtHook    uintptr
 	guardTicks int
+	// hookFailed says setting the hook failed, and the log said so.
+	hookFailed bool
 	// guardsFull says maxGuards guards are made, and the log said so.
 	guardsFull bool
 	// scanning is the editor's window whose windows are being looked over.
@@ -116,7 +127,12 @@ func startGuards() {
 	if cbtHook != 0 || wrapper.Load() == 0 {
 		return
 	}
-	cbtHook, _, _ = setWindowsHookEx.Call(whCBT, cbtCallback, 0, uintptr(windows.GetCurrentThreadId()))
+	h, _, err := setWindowsHookEx.Call(whCBT, cbtCallback, 0, uintptr(windows.GetCurrentThreadId()))
+	cbtHook = h
+	if h == 0 && !hookFailed {
+		hookFailed = true
+		log.Printf("vst3: the windows of plugins' editors are guarded only every 100 ms, as setting the hook failed: %v", err)
+	}
 }
 
 // stopGuards takes the hook away, as the plugins' thread ends.
@@ -265,10 +281,29 @@ func callGuarded(proc, hwnd, m, wParam, lParam uintptr) uintptr {
 		noteProcCrash(ed, proc, r2, uint32(e))
 		return defaultAnswer(hwnd, m, wParam, lParam)
 	}
-	if m == wmNCDestroy {
+	switch m {
+	case wmNCDestroy:
 		delete(guardedWins, hwnd)
+	case wmNCCreate, wmCreate:
+		if ed != nil {
+			guardMade(hwnd, ed, proc)
+		}
 	}
 	return r1
+}
+
+// guardMade guards hwnd again where its procedure proc, as the window was made, put another in place of its guard and
+// dropped the guard, as ATL's CWindowImpl does.
+func guardMade(hwnd uintptr, ed *window, proc uintptr) {
+	get := getWindowLongPtr
+	if u, _, _ := isWindowUnicode.Call(hwnd); u == 0 {
+		get = getWindowLongPtrA
+	}
+	if now, _, _ := get.Call(hwnd, gwlpWndProc); now == guards[proc] || guarded[now] != 0 {
+		return
+	}
+	delete(guardedWins, hwnd)
+	guardWindow(hwnd, ed)
 }
 
 // defaultAnswer is the system's answer to a message for hwnd, in the characters its procedure takes.
