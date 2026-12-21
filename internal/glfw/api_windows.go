@@ -214,6 +214,8 @@ const (
 	_VK_SUBTRACT                                               = 0x6D
 	_WAIT_FAILED                                               = 0xffffffff
 	_WHEEL_DELTA                                               = 120
+	_SB_LINELEFT                                               = 0
+	_SB_LINERIGHT                                              = 1
 	_WGL_ACCUM_BITS_ARB                                        = 0x201D
 	_WGL_ACCELERATION_ARB                                      = 0x2003
 	_WGL_ACCUM_ALPHA_BITS_ARB                                  = 0x2021
@@ -295,6 +297,7 @@ const (
 	_WM_EXITSIZEMOVE                                           = 0x0232
 	_WM_GETDPISCALEDSIZE                                       = 0x02e4
 	_WM_GETMINMAXINFO                                          = 0x0024
+	_WM_HSCROLL                                                = 0x0114
 	_WM_INPUT                                                  = 0x00ff
 	_WM_INPUTLANGCHANGE                                        = 0x0051
 	_WM_KEYDOWN                                                = _WM_KEYFIRST

@@ -1115,7 +1115,24 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		// This message is only sent on Windows Vista and later
 		// NOTE: The X-axis is inverted for consistency with macOS and X11
 		window.inputScroll(float64(-(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA), 0)
-		return 0
+		// gunim change: TRUE, not the 0 the documentation asks for. Some
+		// mouse and touchpad drivers read 0 as a window that can't scroll
+		// sideways, and after the first message send WM_HSCROLL instead,
+		// so a swipe sideways moved a bit and stopped.
+		return 1
+
+	case _WM_HSCROLL:
+		// gunim change: a driver that sends lines sideways in place of
+		// the wheel, as above. A window has no scroll bar of its own, so
+		// every WM_HSCROLL here is one of those.
+		switch _LOWORD(uint32(wParam)) {
+		case _SB_LINELEFT:
+			window.inputScroll(1, 0)
+			return 0
+		case _SB_LINERIGHT:
+			window.inputScroll(-1, 0)
+			return 0
+		}
 
 	case _WM_ENTERSIZEMOVE, _WM_ENTERMENULOOP:
 		if window.platform.frameAction {
