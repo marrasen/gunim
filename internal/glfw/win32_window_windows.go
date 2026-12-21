@@ -600,6 +600,13 @@ func (w *Window) maximizeWindowManually() error {
 	return nil
 }
 
+// wheelNotches is how far a WM_MOUSEWHEEL or WM_MOUSEHWHEEL turned the wheel, in notches. A touchpad sends a
+// small fraction of a notch at a time, so the division is in floating point: in whole numbers it would drop every
+// turn of less than a notch.
+func wheelNotches(wParam _WPARAM) float64 {
+	return float64(int16(_HIWORD(uint32(wParam)))) / _WHEEL_DELTA
+}
+
 func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) uintptr /*_LRESULT*/ {
 	window := handleToWindow[hWnd]
 	if window == nil {
@@ -1108,13 +1115,13 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		return 0
 
 	case _WM_MOUSEWHEEL:
-		window.inputScroll(0, float64(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA)
+		window.inputScroll(0, wheelNotches(wParam))
 		return 0
 
 	case _WM_MOUSEHWHEEL:
 		// This message is only sent on Windows Vista and later
 		// NOTE: The X-axis is inverted for consistency with macOS and X11
-		window.inputScroll(float64(-(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA), 0)
+		window.inputScroll(-wheelNotches(wParam), 0)
 		return 0
 
 	case _WM_ENTERSIZEMOVE, _WM_ENTERMENULOOP:
