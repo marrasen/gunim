@@ -279,4 +279,4 @@ func runPlugins() {
 }
 
 // quietDead does nothing here: a plugin's crash ends the program.
-func quietDead() {}
+func quietDead(*window) {}

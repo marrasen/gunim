@@ -192,10 +192,10 @@ func (w *window) place(px, py int) {
 	w.view.Send(selSetHidden, false)
 }
 
-// hide hides a child.
 // handFocusBack does nothing here: a hidden view gives up being the first responder.
 func (w *window) handFocusBack() {}
 
+// hide hides a child.
 func (w *window) hide() { w.view.Send(selSetHidden, true) }
 
 func (w *window) destroy() {
@@ -242,4 +242,4 @@ func (w *window) scale() float64 {
 }
 
 // quietDead does nothing here: a plugin's crash ends the program.
-func quietDead() {}
+func quietDead(*window) {}

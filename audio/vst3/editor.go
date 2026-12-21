@@ -352,7 +352,7 @@ func (p *Plugin) CloseEditor() {
 func (p *Plugin) HideEditor() {
 	onUI(func() {
 		if p.ed != nil {
-			quietDead()
+			quietDead(p.ed.win)
 			p.ed.win.handFocusBack()
 			p.ed.win.hide()
 		}

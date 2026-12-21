@@ -1,6 +1,7 @@
 package vst3
 
 import (
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -147,6 +148,9 @@ func uiRun(ready chan struct{}) {
 	}
 }
 
+// deadDropped counts the messages deadTarget dropped, for the tests to wait on.
+var deadDropped atomic.Int64
+
 // deadTarget reports whether dispatching m would run the code of a module that crashed: its window's procedure, or,
 // for a WM_TIMER, the callback in its lParam. Such a message is dropped: a WM_PAINT is marked painted, or it would come
 // again at once, and a timer stops. A message the system sends, rather than posts, isn't dispatched here: quietDead
@@ -163,6 +167,7 @@ func deadTarget(m *msg) bool {
 	if !dead {
 		return false
 	}
+	deadDropped.Add(1)
 	switch m.message {
 	case wmPaint:
 		_, _, _ = validateRect.Call(m.hwnd, 0)
@@ -185,12 +190,18 @@ func windowProc(hwnd uintptr) uintptr {
 
 // quietDead points every window of the plugins' thread whose procedure is a crashed module's, and every window inside
 // one, at the system's default procedure: from then on no message, sent or posted, runs that module's code, as hiding
-// its editor or moving the keyboard from it sends some. It runs on the plugins' thread.
-func quietDead() {
+// its editor or moving the keyboard from it sends some. The editor's window w, and the windows in it, are quieted too:
+// an editor in the host's window is a child of a window of another thread, which the thread's own windows don't list.
+// It runs on the plugins' thread.
+func quietDead(w *window) {
 	if !anyDead() {
 		return
 	}
 	_, _, _ = enumThreadWins.Call(uintptr(windows.GetCurrentThreadId()), quietTopCallback, 0)
+	if w != nil && w.hwnd != 0 {
+		quietWindow(w.hwnd)
+		_, _, _ = enumChildWins.Call(w.hwnd, quietChildCallback, 0)
+	}
 }
 
 var (
