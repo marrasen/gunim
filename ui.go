@@ -1062,8 +1062,8 @@ func (c Client) Hide() error {
 }
 
 // Show shows a window [Client.Hide] hid, or brings back one [Client.LeaveHidden] took away, fading in as it grows to
-// its own size. It returns [errors.ErrUnsupported] where the window can't be hidden, after bringing a window that
-// left hidden back in. Like Hide, it waits for the window's thread.
+// its own size. A window faded out by [Client.Fade] fades back in too. It returns [errors.ErrUnsupported] where the
+// window can't be hidden, after bringing a window that left hidden back in. It may return before the window shows.
 func (c Client) Show() error {
 	r, ok := c.w.dw.(driver.Recycler)
 	err := errors.ErrUnsupported
@@ -2492,9 +2492,11 @@ type UI struct {
 	faded, fadeFrom float32
 	fadeAt          time.Time
 	away            bool
-	// fadeShrinks says the window shrinks as it fades, as [Client.LeaveHidden] asked, until it is back in whole, and
-	// hideAway that it is hidden once it has gone whole.
-	fadeShrinks, hideAway bool
+	// fadeShrinks says the window shrinks as it fades, as [Client.LeaveHidden] asked, until it is back in whole,
+	// from shrinkFrom of the fade's square, where the fade stood as it began. hideAway says it is hidden once it has
+	// gone whole, and hidAway that it was, and is shown again as it fades in.
+	fadeShrinks, hideAway, hidAway bool
+	shrinkFrom                     float32
 	// spare holds popup windows hidden to open again, and spared counts
 	// the ones made ahead of time.
 	spare  []spareWindow
@@ -4040,9 +4042,10 @@ func (u *UI) fading(now time.Time, f Frame, size geom.Size) (fp framePaint, left
 	shrink := gone
 	if k := u.fadeBy(now); k > 0 {
 		gone = max(gone, k*k)
-		if u.fadeShrinks {
-			// Leaving hidden: it shrinks as leaving does, and grows back as it comes in.
-			shrink = max(shrink, k*k)
+		if u.fadeShrinks && u.shrinkFrom < 1 {
+			// Leaving hidden: it shrinks as leaving does, from where the fade stood as it began, and grows back as it
+			// comes in.
+			shrink = max(shrink, (k*k-u.shrinkFrom)/(1-u.shrinkFrom))
 		}
 	}
 	// The window's background shows where the tree paints nothing, such
@@ -4181,15 +4184,32 @@ func (u *UI) startLeaving() {
 // startLeavingHidden starts the window leaving to be hidden: see [Client.LeaveHidden].
 func (u *UI) startLeavingHidden() {
 	u.setFade(true)
-	u.fadeShrinks, u.hideAway = true, true
+	if !u.fadeShrinks {
+		// The shrink starts where the fade stands, so a window already fading doesn't jump to a smaller size.
+		u.fadeShrinks, u.shrinkFrom = true, u.faded*u.faded
+	}
+	u.hideAway = true
+	if u.away {
+		// Gone whole already, by Fade: hidden now.
+		u.hideNow()
+	}
+}
+
+// hideNow hides a window that has gone whole, as [Client.LeaveHidden] asked.
+func (u *UI) hideNow() {
+	u.hideAway = false
+	if r, ok := u.w.dw.(driver.Recycler); ok {
+		// A window that can't be hidden is still off the screen, cloaked: an error here leaves it so.
+		_ = r.Hide()
+		u.hidAway = true
+	}
 }
 
 // setFade starts the window fading out, or back in: see [Client.Fade].
 func (u *UI) setFade(out bool) {
-	if out {
-		// Faded out by Fade, the window fades where it stands, and stays shown.
-		u.fadeShrinks, u.hideAway = false, false
-	}
+	// Faded by Fade, the window stays shown. Its shrink, if it was leaving hidden, eases back as it comes in, rather
+	// than jumping to its own size.
+	u.hideAway = false
 	if out == u.fadeOut {
 		return
 	}
@@ -4198,6 +4218,14 @@ func (u *UI) setFade(out bool) {
 	if out {
 		u.closeAllPopups()
 		return
+	}
+	if u.hidAway {
+		// Shown again here, on the window's own goroutine, after the Hide that took it away: a Show asked for as it
+		// went may have come before that Hide.
+		u.hidAway = false
+		if r, ok := u.w.dw.(driver.Recycler); ok {
+			_ = r.Show()
+		}
 	}
 	if u.away {
 		// On the screen again, as it was last drawn: gone whole.
@@ -4246,11 +4274,7 @@ func (u *UI) fadedAway() {
 		c.SetCloaked(true)
 	}
 	if u.hideAway {
-		u.hideAway = false
-		if r, ok := u.w.dw.(driver.Recycler); ok {
-			// A window that can't be hidden is still off the screen, cloaked: an error here leaves it so.
-			_ = r.Hide()
-		}
+		u.hideNow()
 	}
 }
 
