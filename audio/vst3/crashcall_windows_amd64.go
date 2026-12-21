@@ -326,6 +326,7 @@ func ownFn(fn uintptr, owner string) {
 			}
 		}
 		deadSpans.Store(&list)
+		quietSoon()
 		if !slices.ContainsFunc(crashList, func(c Crash) bool { return c.Module == owner }) {
 			crashList = append(crashList, Crash{Module: owner})
 		}
@@ -346,6 +347,12 @@ func isSystem(path string) bool {
 		return false
 	}
 	return len(path) > len(dir) && strings.EqualFold(path[:len(dir)], dir)
+}
+
+// anyDead reports whether any module has crashed.
+func anyDead() bool {
+	l := deadSpans.Load()
+	return l != nil && len(*l) > 0
 }
 
 // moduleDead reports whether fn is in a module that crashed.
@@ -456,6 +463,7 @@ func noteCrash(fn, at uintptr, code uint32) {
 		list = append(list, span{lo, hi})
 	}
 	deadSpans.Store(&list)
+	quietSoon()
 	if len(owners) == 0 {
 		if isSystem(path) {
 			path = ""

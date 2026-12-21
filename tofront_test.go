@@ -19,3 +19,15 @@ func TestToFront(t *testing.T) {
 		t.Fatalf("the window was brought to the front %d times, want 2", got)
 	}
 }
+
+// A window hidden through its client comes back through it.
+func TestHideAndShow(t *testing.T) {
+	w := NewOffscreen(geom.Sz(100, 100), nil)
+	defer w.Close()
+	if err := w.Client().Hide(); err != nil || !w.Offscreen().Hidden() {
+		t.Fatalf("Hide: %v, hidden %v", err, w.Offscreen().Hidden())
+	}
+	if err := w.Client().Show(); err != nil || w.Offscreen().Hidden() {
+		t.Fatalf("Show: %v, hidden %v", err, w.Offscreen().Hidden())
+	}
+}

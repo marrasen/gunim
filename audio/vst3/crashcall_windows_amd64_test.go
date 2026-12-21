@@ -357,6 +357,10 @@ func runCrashCase(t *testing.T, name string) {
 		runSharedAfterCase(t)
 	case "setstate":
 		runSetStateCase(t)
+	case "deadwindow":
+		runDeadWindowCase(t, false)
+	case "deadchild":
+		runDeadWindowCase(t, true)
 	case "shared":
 		runSharedCase(t)
 	case "reused":
@@ -471,7 +475,7 @@ func TestEndNow(t *testing.T) {
 // A plugin's crash during a call into it comes back as a call that failed, in each way a plugin can get there.
 func TestCrashesInACall(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy"} {
+	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy", "deadwindow", "deadchild"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Past the helper's own limit, for a helper that can't end itself: the kill needs no lock of the helper's.
@@ -493,6 +497,149 @@ func TestCrashesInACall(t *testing.T) {
 			}
 		})
 	}
+}
+
+// runDeadWindowCase: once a module crashes, no message the plugins' thread has runs its code. The crash has the
+// windows quieted at once, before the pointer moving over one could have the system send it a message: the view's
+// window, whose procedure is the module's, and a window of the editor's whose procedure is in another module, as a Qt or
+// ATL one's is. A window given the module's procedure after that is quieted as a message comes for it, and a timer that
+// would run the module stops. HideEditor then hides the editor, with the keyboard in it, and returns, as no message
+// reaches the module's code on the way. With embedded, the editor stands in a host's window of another thread, as in a
+// host's own window: the thread's windows don't list it.
+func runDeadWindowCase(t *testing.T, embedded bool) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	var host uintptr
+	if embedded {
+		host = hostWindow(t)
+	}
+	at := native(t, faultCode)
+	p := &Plugin{}
+	e := &editor{p: p}
+	var win *window
+	var child, other uintptr
+	var made error
+	onUI(func() {
+		win, made = newWindow("Dead", 200, 150, e, host)
+		if made != nil {
+			return
+		}
+		e.win = win
+		const wsVisible = 0x10000000
+		child, _, made = createWindowEx.Call(0, uintptr(unsafe.Pointer(editorClass)), 0, wsChild|wsVisible, 0, 0, 100, 100, win.hwnd, 0, instance, 0)
+		if child == 0 {
+			return
+		}
+		static, _ := windows.UTF16PtrFromString("STATIC")
+		other, _, made = createWindowEx.Call(0, uintptr(unsafe.Pointer(static)), 0, wsChild|wsVisible, 100, 0, 100, 100, win.hwnd, 0, 0, 0)
+		if other == 0 {
+			return
+		}
+		made = nil
+		if embedded {
+			win.place(0, 0)
+		} else {
+			win.show()
+		}
+		_, _, _ = setFocus.Call(child)
+		p.ed = e
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	// The view's window has the module's procedure before it crashes. The plugins' thread waits for the crash
+	// meanwhile, so it hands that window no message while its code would still run.
+	swapped, crashed := make(chan struct{}), make(chan struct{})
+	uiWork <- func() {
+		_, _, _ = setWindowLongPtr.Call(child, gwlpWndProc, at)
+		close(swapped)
+		<-crashed
+	}
+	wake()
+	<-swapped
+	runs := quietRuns.Load()
+	r := callN(at, nil)
+	p.crashed.Store(true)
+	close(crashed)
+	if r != crashedResult || !moduleDead(at) {
+		t.Fatalf("the module didn't crash: %#x", r)
+	}
+	waitFor(t, func() bool { return quietRuns.Load() > runs }, "the windows weren't quieted as the module crashed")
+	var viewProc, otherProc uintptr
+	onUI(func() {
+		// As the system sends it to the window under the pointer.
+		const wmNCHitTest = 0x0084
+		_, _, _ = user32.NewProc("SendMessageW").Call(child, wmNCHitTest, 0, 0)
+		viewProc, otherProc = windowProc(child), windowProc(other)
+	})
+	if viewProc != defWindowProc.Addr() || otherProc != defWindowProc.Addr() {
+		t.Fatalf("the windows still have the procedures %#x and %#x", viewProc, otherProc)
+	}
+	timers := deadTimers.Load()
+	onUI(func() {
+		// The module's procedure again, with a timer of the window's own, and a timer that calls the module.
+		_, _, _ = setWindowLongPtr.Call(child, gwlpWndProc, at)
+		_, _, _ = setTimer.Call(child, 7, 1, 0)
+		_, _, _ = setTimer.Call(0, 0, 1, at)
+		_, _, _ = postMessage.Call(child, wmApp+1, 0, 0)
+	})
+	// The first message for the window quiets it, and both timers stop: the thread's, whose callback is the module's,
+	// and the window's, which has nothing to run once its window is quiet.
+	waitFor(t, func() bool {
+		var proc uintptr
+		onUI(func() { proc = windowProc(child) })
+		return proc == defWindowProc.Addr() && deadTimers.Load()-timers >= 2
+	}, "the window wasn't quieted, or a timer didn't stop")
+	p.HideEditor()
+	var visible uintptr
+	onUI(func() {
+		visible, _, _ = user32.NewProc("IsWindowVisible").Call(win.hwnd)
+	})
+	if visible != 0 {
+		t.Fatal("the editor still shows")
+	}
+	fmt.Println("lived")
+}
+
+// waitFor waits up to 10 s for ok, running the plugins' thread's work meanwhile, and fails with what otherwise.
+func waitFor(t *testing.T, ok func() bool, otherwise string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !ok(); {
+		if time.Now().After(end) {
+			t.Fatal(otherwise)
+		}
+		onUI(func() {})
+	}
+}
+
+// hostWindow is a host's top-level window, on a thread of its own that runs its messages until the process ends.
+func hostWindow(t *testing.T) uintptr {
+	t.Helper()
+	made := make(chan uintptr)
+	go func() {
+		runtime.LockOSThread()
+		cls, _ := windows.UTF16PtrFromString("STATIC")
+		const wsOverlappedWindow, wsVisible = 0x00CF0000, 0x10000000
+		hwnd, _, _ := createWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), 0, wsOverlappedWindow|wsVisible, 0, 0, 300, 200, 0, 0, 0, 0)
+		made <- hwnd
+		if hwnd == 0 {
+			return
+		}
+		var m msg
+		for {
+			if r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
+				return
+			}
+			_, _, _ = translateMessage.Call(uintptr(unsafe.Pointer(&m)))
+			_, _, _ = dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}()
+	hwnd := <-made
+	if hwnd == 0 {
+		t.Fatal("couldn't make the host's window")
+	}
+	return hwnd
 }
 
 // startedFake is a plugin of a fake, started.
