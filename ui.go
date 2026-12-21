@@ -758,6 +758,8 @@ type Window struct {
 	// out, or back in, and stay open; see Client.Fade.
 	leave chan struct{}
 	fade  chan bool
+	// leaveHidden asks the window to leave as leave does, and then hide and stay open; see Client.LeaveHidden.
+	leaveHidden chan struct{}
 	// placeFile is where the window's place is kept as it closes; see
 	// [WindowOptions.PlaceFile].
 	placeFile string
@@ -883,15 +885,16 @@ func newWindow(dw driver.Window, root Node) *Window {
 			}
 			return ow, nil
 		},
-		popupIn:  make(chan popupEvent, 16),
-		shots:    make(chan shotRequest),
-		leave:    make(chan struct{}, 1),
-		fade:     make(chan bool, 1),
-		injected: make(chan input.Event),
-		accesses: make(chan chan *access.Tree),
-		dragIn:   make(chan dragMsg, 64),
-		steps:    make(chan heldStep),
-		blends:   true,
+		popupIn:     make(chan popupEvent, 16),
+		shots:       make(chan shotRequest),
+		leave:       make(chan struct{}, 1),
+		leaveHidden: make(chan struct{}, 1),
+		fade:        make(chan bool, 1),
+		injected:    make(chan input.Event),
+		accesses:    make(chan chan *access.Tree),
+		dragIn:      make(chan dragMsg, 64),
+		steps:       make(chan heldStep),
+		blends:      true,
 	}
 	rootState := &state{node: root, presence: Present, id: Root}
 	w.ui = &UI{
@@ -1058,13 +1061,17 @@ func (c Client) Hide() error {
 	return errors.ErrUnsupported
 }
 
-// Show shows a window [Client.Hide] hid. It returns [errors.ErrUnsupported] where the window can't be hidden. Like
-// Hide, it waits for the window's thread.
+// Show shows a window [Client.Hide] hid, or brings back one [Client.LeaveHidden] took away, fading in as it grows to
+// its own size. A window faded out by [Client.Fade] fades back in too. It returns [errors.ErrUnsupported] where the
+// window can't be hidden, after bringing a window that left hidden back in. It may return before the window shows.
 func (c Client) Show() error {
-	if r, ok := c.w.dw.(driver.Recycler); ok {
-		return r.Show()
+	r, ok := c.w.dw.(driver.Recycler)
+	err := errors.ErrUnsupported
+	if ok {
+		err = r.Show()
 	}
-	return errors.ErrUnsupported
+	c.Fade(false)
+	return err
 }
 
 // Leave closes the window the way an application quitting does: its
@@ -1075,6 +1082,18 @@ func (c Client) Show() error {
 func (c Client) Leave() {
 	select {
 	case c.w.leave <- struct{}{}:
+	default:
+	}
+}
+
+// LeaveHidden takes the window away as [Client.Leave] does, shrinking a little and fading over [LeaveTime], and then,
+// instead of closing it, hides it and keeps it open, with what it holds: for a window whose content must not go, such
+// as one holding the editor of a plugin that crashed, which closing would run. [Client.Show] brings it back, fading in
+// as it grows to its own size. Where the window can't be hidden it stays faded out and off the screen, as with
+// [Client.Fade]. Input is ignored meanwhile, and popups close at once. It may be called from any goroutine.
+func (c Client) LeaveHidden() {
+	select {
+	case c.w.leaveHidden <- struct{}{}:
 	default:
 	}
 }
@@ -1639,6 +1658,9 @@ func (w *Window) frameAt(now time.Time, delta time.Duration) {
 		case <-w.leave:
 			w.ui.paintOwed()
 			w.ui.startLeaving()
+		case <-w.leaveHidden:
+			w.ui.paintOwed()
+			w.ui.startLeavingHidden()
 		case out := <-w.fade:
 			w.ui.paintOwed()
 			w.ui.setFade(out)
@@ -2060,6 +2082,8 @@ func (w *Window) wait() bool {
 		w.ui.shoot(req)
 	case <-w.leave:
 		w.ui.startLeaving()
+	case <-w.leaveHidden:
+		w.ui.startLeavingHidden()
 	case out := <-w.fade:
 		w.ui.setFade(out)
 	case ev := <-w.injected:
@@ -2468,6 +2492,11 @@ type UI struct {
 	faded, fadeFrom float32
 	fadeAt          time.Time
 	away            bool
+	// fadeShrinks says the window shrinks as it fades, as [Client.LeaveHidden] asked, until it is back in whole,
+	// from shrinkFrom of the fade's square, where the fade stood as it began. hideAway says it is hidden once it has
+	// gone whole, and hidAway that it was, and is shown again as it fades in.
+	fadeShrinks, hideAway, hidAway bool
+	shrinkFrom                     float32
 	// spare holds popup windows hidden to open again, and spared counts
 	// the ones made ahead of time.
 	spare  []spareWindow
@@ -4013,6 +4042,11 @@ func (u *UI) fading(now time.Time, f Frame, size geom.Size) (fp framePaint, left
 	shrink := gone
 	if k := u.fadeBy(now); k > 0 {
 		gone = max(gone, k*k)
+		if u.fadeShrinks && u.shrinkFrom < 1 {
+			// Leaving hidden: it shrinks as leaving does, from where the fade stood as it began, and grows back as it
+			// comes in.
+			shrink = max(shrink, (k*k-u.shrinkFrom)/(1-u.shrinkFrom))
+		}
 	}
 	// The window's background shows where the tree paints nothing, such
 	// as the gap beside a split's handle. Where the window can show what
@@ -4147,8 +4181,36 @@ func (u *UI) startLeaving() {
 	u.closeAllPopups()
 }
 
+// startLeavingHidden starts the window leaving to be hidden: see [Client.LeaveHidden].
+func (u *UI) startLeavingHidden() {
+	u.setFade(true)
+	if !u.fadeShrinks || u.shrinkFrom >= 1 || u.faded*u.faded <= u.shrinkFrom {
+		// The shrink starts where the fade stands, so a window already fading doesn't jump to a smaller size.
+		// While it hasn't shrunk at all, the start moves to where the fade stands now.
+		u.fadeShrinks, u.shrinkFrom = true, u.faded*u.faded
+	}
+	u.hideAway = true
+	if u.away {
+		// Gone whole already, by Fade: hidden now.
+		u.hideNow()
+	}
+}
+
+// hideNow hides a window that has gone whole, as [Client.LeaveHidden] asked.
+func (u *UI) hideNow() {
+	u.hideAway = false
+	if r, ok := u.w.dw.(driver.Recycler); ok {
+		// A window that can't be hidden is still off the screen, cloaked: an error here leaves it so.
+		_ = r.Hide()
+		u.hidAway = true
+	}
+}
+
 // setFade starts the window fading out, or back in: see [Client.Fade].
 func (u *UI) setFade(out bool) {
+	// Faded by Fade, the window stays shown. Its shrink, if it was leaving hidden, eases back as it comes in, rather
+	// than jumping to its own size.
+	u.hideAway = false
 	if out == u.fadeOut {
 		return
 	}
@@ -4157,6 +4219,14 @@ func (u *UI) setFade(out bool) {
 	if out {
 		u.closeAllPopups()
 		return
+	}
+	if u.hidAway {
+		// Shown again here, on the window's own goroutine, after the Hide that took it away: a Show asked for as it
+		// went may have come before that Hide.
+		u.hidAway = false
+		if r, ok := u.w.dw.(driver.Recycler); ok {
+			_ = r.Show()
+		}
 	}
 	if u.away {
 		// On the screen again, as it was last drawn: gone whole.
@@ -4186,6 +4256,9 @@ func (u *UI) fadeBy(now time.Time) float32 {
 		u.faded = min(u.fadeFrom+step, 1)
 	} else {
 		u.faded = max(u.fadeFrom-step, 0)
+		if u.faded == 0 {
+			u.fadeShrinks = false
+		}
 	}
 	u.animating = true
 	return u.faded
@@ -4200,6 +4273,9 @@ func (u *UI) fadedAway() {
 	u.away = true
 	if c, ok := u.w.dw.(driver.Cloaker); ok {
 		c.SetCloaked(true)
+	}
+	if u.hideAway {
+		u.hideNow()
 	}
 }
 

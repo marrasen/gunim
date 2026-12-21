@@ -234,3 +234,113 @@ func TestAWindowShownLateArrivesFromTheStart(t *testing.T) {
 		t.Fatalf("shown late, the second frame starts with %#v, want it barely in", d.Ops()[0])
 	}
 }
+
+// A window that leaves hidden shrinks and fades as one leaving does, and is then hidden, staying open. Shown again,
+// it grows back to its own size as it fades in.
+func TestAWindowLeavesHiddenAndComesBack(t *testing.T) {
+	w, _, _ := newStage(t, paint.Identity)
+	c := w.Client()
+	c.LeaveHidden()
+	w.Frame(time.Second / 60)
+	w.Frame(LeaveTime / 2)
+	l, ok := w.Offscreen().Ops()[0].(*paint.LayerOp)
+	if !ok || l.Opts.Opacity <= 0 || l.Opts.Opacity >= 1 || l.Transform.A >= 1 {
+		t.Fatalf("halfway out, the frame starts with %#v", w.Offscreen().Ops()[0])
+	}
+	if w.Offscreen().Hidden() {
+		t.Fatal("halfway out, the window is hidden")
+	}
+	w.Frame(LeaveTime)
+	if !w.Offscreen().Hidden() || !w.Offscreen().Cloaked() {
+		t.Fatalf("gone, the window is hidden %v and cloaked %v", w.Offscreen().Hidden(), w.Offscreen().Cloaked())
+	}
+	select {
+	case <-w.done:
+		t.Fatal("gone, the window closed")
+	default:
+	}
+
+	if err := c.Show(); err != nil {
+		t.Fatal(err)
+	}
+	w.Frame(time.Second / 60)
+	w.Frame(LeaveTime / 2)
+	if w.Offscreen().Hidden() || w.Offscreen().Cloaked() {
+		t.Fatal("shown again, the window is still off the screen")
+	}
+	l, ok = w.Offscreen().Ops()[0].(*paint.LayerOp)
+	if !ok || l.Opts.Opacity <= 0 || l.Opts.Opacity >= 1 || l.Transform.A >= 1 {
+		t.Fatalf("halfway in, the frame starts with %#v", w.Offscreen().Ops()[0])
+	}
+	w.Frame(LeaveTime)
+	if w.ui.faded != 0 || w.ui.fadeShrinks {
+		t.Fatalf("back in, the window is faded %v, shrinking %v", w.ui.faded, w.ui.fadeShrinks)
+	}
+}
+
+// Shown just as it goes, before the window is hidden, a window that left hidden still comes back on the screen.
+func TestAWindowShownAsItLeavesHiddenComesBack(t *testing.T) {
+	w, _, _ := newStage(t, paint.Identity)
+	c := w.Client()
+	c.LeaveHidden()
+	w.Frame(time.Second / 60)
+	w.Frame(LeaveTime - time.Millisecond)
+	// Show's own call reaches the driver, and the frame that hides the window runs, before its fade in is read, as
+	// they may when Show is called from another goroutine.
+	if err := w.Offscreen().Show(); err != nil {
+		t.Fatal(err)
+	}
+	w.Frame(LeaveTime)
+	c.Fade(false)
+	w.Frame(time.Second / 60)
+	w.Frame(LeaveTime)
+	if w.Offscreen().Hidden() || w.Offscreen().Cloaked() || w.ui.faded != 0 {
+		t.Fatalf("shown as it went, the window is hidden %v, cloaked %v, faded %v", w.Offscreen().Hidden(), w.Offscreen().Cloaked(), w.ui.faded)
+	}
+}
+
+// A window already faded out by Fade is hidden at once when it is asked to leave hidden.
+func TestAFadedWindowLeavesHiddenAtOnce(t *testing.T) {
+	w, _, _ := newStage(t, paint.Identity)
+	c := w.Client()
+	c.Fade(true)
+	w.Frame(time.Second / 60)
+	w.Frame(LeaveTime)
+	c.LeaveHidden()
+	w.Frame(time.Second / 60)
+	if !w.Offscreen().Hidden() {
+		t.Fatal("faded and asked to leave hidden, the window isn't hidden")
+	}
+}
+
+// A window that turns from fading to leaving hidden, or back, keeps its size where it is: it never jumps.
+func TestAWindowTurningBetweenFadeAndLeaveHiddenKeepsItsSize(t *testing.T) {
+	scale := func(w *Window) float32 {
+		l, ok := w.Offscreen().Ops()[0].(*paint.LayerOp)
+		if !ok {
+			t.Fatalf("the frame starts with %#v", w.Offscreen().Ops()[0])
+		}
+		return l.Transform.A
+	}
+	for _, first := range []bool{true, false} {
+		w, _, _ := newStage(t, paint.Identity)
+		c := w.Client()
+		if first {
+			c.LeaveHidden()
+		} else {
+			c.Fade(true)
+		}
+		w.Frame(time.Second / 60)
+		w.Frame(LeaveTime * 3 / 4)
+		was := scale(w)
+		if first {
+			c.Fade(true)
+		} else {
+			c.LeaveHidden()
+		}
+		w.Frame(time.Millisecond)
+		if got := scale(w); got-was > 0.005 || was-got > 0.005 {
+			t.Fatalf("turned at scale %v, the window is drawn at %v", was, got)
+		}
+	}
+}
