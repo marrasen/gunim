@@ -1461,6 +1461,13 @@ func (r *Renderer) flush() {
 		r.Stats.FlushTime += time.Since(t0)
 	}
 	r.verts = r.verts[:0]
+	if r.tex != 0 {
+		// A target's texture left bound while a later batch draws into it is a feedback loop, which GL leaves
+		// undefined: Mesa's D3D12 driver, as under WSL, then draws garbage into it.
+		g.ActiveTexture(glTexture1)
+		g.BindTexture(gl.TEXTURE_2D, 0)
+		g.ActiveTexture(gl.TEXTURE0)
+	}
 	r.tex = 0
 }
 
@@ -1988,6 +1995,8 @@ func (r *Renderer) fitSize(t *target, w, h int) bool {
 	g.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
 	g.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
 	g.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, int32(t.w), int32(t.h), gl.RGBA, gl.UNSIGNED_BYTE, nil)
+	// Bound, it would be read as it is drawn into (flush).
+	g.BindTexture(gl.TEXTURE_2D, 0)
 	g.ActiveTexture(gl.TEXTURE0)
 	g.BindFramebuffer(gl.FRAMEBUFFER, t.fbo)
 	g.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0)
