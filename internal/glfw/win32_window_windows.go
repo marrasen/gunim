@@ -623,10 +623,8 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 				// We need WM_GETDPISCALEDSIZE from V2 to keep the client
 				// area static when the non-client area is scaled
 				if wndconfig != nil && wndconfig.scaleToMonitor {
-					if err := _EnableNonClientDpiScaling(hWnd); err != nil {
-						_glfw.errors = append(_glfw.errors, err)
-						return 0
-					}
+					// As GLFW does, the window opens where this fails, with its frame unscaled: Wine has no such call.
+					_ = _EnableNonClientDpiScaling(hWnd)
 				}
 			}
 
