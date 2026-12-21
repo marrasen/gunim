@@ -97,6 +97,8 @@ func TestZoomKeysAreOffUnlessAsked(t *testing.T) {
 	}
 }
 
+// A touchpad's swipe that counts no notches, as Windows hands it through DirectManipulation, turns the wheel by its
+// distance, and adds up with notches.
 func TestTheWheelZoomsByWholeNotches(t *testing.T) {
 	w, _ := newZoomWindow(t)
 	wheel := func(y float32) {
@@ -106,7 +108,8 @@ func TestTheWheelZoomsByWholeNotches(t *testing.T) {
 	if w.ui.Zoom() != 1 {
 		t.Fatalf("half a notch zoomed to %v", w.ui.Zoom())
 	}
-	wheel(0.5)
+	w.ui.handlePlatform(input.Scroll{Pos: geom.Pt(10, 10), Delta: geom.Pt(0, input.NotchDelta/2), Mods: input.ModControl,
+		Time: time.Now()})
 	if w.ui.Zoom() != 1.1 {
 		t.Fatalf("a whole notch up zoomed to %v, want 1.1", w.ui.Zoom())
 	}

@@ -474,7 +474,7 @@ func (g *TileGrid) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.Scroll:
 		if e.Mods.Has(input.ModControl) && g.OnZoom != nil {
-			send(u, g, g.OnZoom(e.Notches.Y, u))
+			send(u, g, g.OnZoom(e.Turns().Y, u))
 			return true
 		}
 		return g.handle(e, u)

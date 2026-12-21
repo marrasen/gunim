@@ -38,7 +38,7 @@ const (
 	doubleClickSlop = 4
 	// scrollLine is how far one notch of a wheel scrolls, in logical
 	// pixels.
-	scrollLine = 40
+	scrollLine = input.NotchDelta
 	// resizeWait is the longest a resize waits for a frame at its new
 	// size.
 	resizeWait = 100 * time.Millisecond
