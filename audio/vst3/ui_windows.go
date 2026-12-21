@@ -85,6 +85,7 @@ func wndProc(hwnd, m, wParam, lParam uintptr) uintptr {
 			return 0
 		case wmTimer:
 			runTickers()
+			guardTick()
 			return 0
 		case wmQuiet:
 			quietDead()
@@ -133,6 +134,7 @@ func uiRun(ready chan struct{}) {
 	const hwndMessage = ^uintptr(2) // HWND_MESSAGE, -3
 	msgWindow, _, _ = createWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, instance, 0)
 	_, _, _ = setTimer.Call(msgWindow, 1, uintptr(tickEvery.Milliseconds()), 0)
+	startGuards()
 	close(ready)
 	var m msg
 	for {
@@ -145,7 +147,7 @@ func uiRun(ready chan struct{}) {
 			continue
 		}
 		_, _, _ = translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-		_, _, _ = dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+		dispatch(&m)
 	}
 }
 
@@ -192,15 +194,16 @@ var (
 	getWindowLongPtrA = user32.NewProc("GetWindowLongPtrA")
 )
 
-// windowProc is the procedure of window hwnd. A window made for ANSI is read for ANSI: read for Unicode, it gives a
-// handle that CallWindowProc knows, not the procedure.
+// windowProc is the procedure of window hwnd: where it is a guard, the procedure the guard calls (procguard_windows_amd64.go).
+// A window made for ANSI is read for ANSI: read for Unicode, it gives a handle that CallWindowProc knows, not the
+// procedure.
 func windowProc(hwnd uintptr) uintptr {
 	get := getWindowLongPtr
 	if u, _, _ := isWindowUnicode.Call(hwnd); u == 0 {
 		get = getWindowLongPtrA
 	}
 	proc, _, _ := get.Call(hwnd, gwlpWndProc)
-	return proc
+	return unguarded(proc)
 }
 
 // procDead reports whether the procedure of window hwnd is a crashed module's.
@@ -297,6 +300,7 @@ func quietWindow(hwnd uintptr, always bool) {
 // quitUI ends the thread, run on it: its window goes, with its timer,
 // and its loop ends.
 func quitUI() {
+	stopGuards()
 	_, _, _ = destroyWindow.Call(msgWindow)
 	msgWindow = 0
 	_, _, _ = postQuitMessage.Call(0)
@@ -386,6 +390,8 @@ func newWindow(title string, w, h int, e *editor, parent uintptr) (*window, erro
 	}
 	win.hwnd = hwnd
 	windowsByHandle[hwnd] = win
+	// The plugin makes its windows in this one next.
+	startGuards()
 	return win, nil
 }
 
