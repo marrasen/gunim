@@ -1746,8 +1746,8 @@ func (w *Window) platformDestroyWindow() error {
 	if w.platform.handle != 0 {
 		if !microsoftgdk.IsXbox() {
 			// An error 'invalid window handle' can occur without any specific reasons (#2551).
-			// As there is nothing to do, just ignore this error. A window destroyed already, as one owned by a
-			// window destroyed before it, is one too, whatever the error: Wine says access denied for it.
+			// As there is nothing to do, just ignore this error. A window already destroyed, such as one destroyed
+			// with its owner, is ignored too, whatever the error: Wine says access denied for it.
 			if err := _DestroyWindow(w.platform.handle); err != nil && !errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) && _IsWindow(w.platform.handle) {
 				return err
 			}
