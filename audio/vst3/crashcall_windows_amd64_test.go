@@ -365,6 +365,8 @@ func runCrashCase(t *testing.T, name string) {
 		runLateGuardCase(t)
 	case "made":
 		runMadeCase(t)
+	case "madetop":
+		runMadeTopCase(t)
 	case "actctx":
 		runActCtxCase(t)
 	case "deadwindow":
@@ -485,7 +487,7 @@ func TestEndNow(t *testing.T) {
 // A plugin's crash during a call into it comes back as a call that failed, in each way a plugin can get there.
 func TestCrashesInACall(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy", "deadwindow", "deadchild", "procsent", "procposted", "lateguard", "made", "actctx"} {
+	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy", "deadwindow", "deadchild", "procsent", "procposted", "lateguard", "made", "madetop", "actctx"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Past the helper's own limit, for a helper that can't end itself: the kill needs no lock of the helper's.

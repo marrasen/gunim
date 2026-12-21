@@ -221,8 +221,8 @@ func replacingCode(t *testing.T, next uintptr) uintptr {
 	t.Helper()
 	set, defA := setWindowLongPtrA.Addr(), defWindowProcA.Addr()
 	return withTable(t, cat(
-		[]byte{0x48, 0x83, 0xEC, 0x28},       // sub rsp,0x28
-		[]byte{0x81, 0xFA}, le32(wmNCCreate), // cmp edx,WM_NCCREATE
+		[]byte{0x48, 0x83, 0xEC, 0x28},   // sub rsp,0x28
+		[]byte{0x81, 0xFA}, le32(0x0081), // cmp edx,WM_NCCREATE
 		[]byte{0x75, 0x27}, // jne def
 		[]byte{0x48, 0xC7, 0xC2, 0xFC, 0xFF, 0xFF, 0xFF}, // mov rdx,GWLP_WNDPROC
 		[]byte{0x49, 0xB8}, imm64(uint64(next)), // mov r8,next
@@ -269,6 +269,73 @@ func runMadeCase(t *testing.T) {
 	_, _, _ = sendMessage.Call(child, crash, 0, 0)
 	runtime.UnlockOSThread()
 	checkCrashed(t, p, owner, child, runs)
+	fmt.Println("lived")
+}
+
+// swappingCode is a window procedure that, on whatever message comes first, puts next in its own place for good and hands
+// it the message, as ATL's StartWindowProc does.
+func swappingCode(t *testing.T, next uintptr) uintptr {
+	t.Helper()
+	set := setWindowLongPtrA.Addr()
+	return withTable(t, cat(
+		[]byte{0x51, 0x52, 0x41, 0x50, 0x41, 0x51},       // push rcx; push rdx; push r8; push r9
+		[]byte{0x48, 0x83, 0xEC, 0x28},                   // sub rsp,0x28
+		[]byte{0x48, 0xC7, 0xC2, 0xFC, 0xFF, 0xFF, 0xFF}, // mov rdx,GWLP_WNDPROC
+		[]byte{0x49, 0xB8}, imm64(uint64(next)),          // mov r8,next
+		[]byte{0x48, 0xB8}, imm64(uint64(set)), // mov rax,SetWindowLongPtrA
+		[]byte{0xFF, 0xD0},                                          // call rax
+		[]byte{0x48, 0x83, 0xC4, 0x28},                              // add rsp,0x28
+		[]byte{0x41, 0x59, 0x41, 0x58, 0x5A, 0x59},                  // pop r9; pop r8; pop rdx; pop rcx
+		[]byte{0x48, 0xB8}, imm64(uint64(next)), []byte{0xFF, 0xE0}, // mov rax,next; jmp rax
+	), []byte{1, 10, 5, 0, 10, 4<<4 | 2, 6, 9 << 4, 4, 8 << 4, 2, 2 << 4, 1, 1 << 4, 0, 0})
+}
+
+// runMadeTopCase has a top-level window owned by an editor, overlapped with a frame to size by, whose first message is
+// WM_GETMINMAXINFO, put the window's own
+// procedure in place of its class procedure and guard on that message, as ATL's does: the window's own gets a guard at
+// once, and a crash in it on a message sent from another thread is caught.
+func runMadeTopCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	const crash = wmApp + 5
+	own := procCode(t, crash, defWindowProcA.Addr())
+	start := swappingCode(t, own)
+	const owner = `C:\fake\MadeTop.vst3`
+	p, win := fakeEditor(t, owner, start)
+	ownFn(own, owner)
+	var top uintptr
+	var made error
+	var guardedOwn bool
+	onUI(func() {
+		cls := []byte("MadeTopA\x00")
+		wc := wndClassEx{proc: start, instance: instance, className: (*uint16)(unsafe.Pointer(&cls[0]))}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		if r, _, err := registerClassExA.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+			made = err
+			return
+		}
+		// Overlapped, with a frame to size by: the system asks its sizes first (WM_GETMINMAXINFO).
+		top, _, made = createWindowExA.Call(0, uintptr(unsafe.Pointer(&cls[0])), 0, wsCaption|wsThickFrame, 0, 0, 100, 100, win.hwnd, 0, instance, 0)
+		runtime.KeepAlive(cls)
+		if top == 0 {
+			return
+		}
+		made = nil
+		raw, _, _ := getWindowLongPtrA.Call(top, gwlpWndProc)
+		guardedOwn = guarded[raw] == own
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	if !guardedOwn {
+		t.Fatal("the procedure the top-level window put in place of its guard as it was made has no guard")
+	}
+	runs := quietRuns.Load()
+	runtime.LockOSThread()
+	_, _, _ = sendMessage.Call(top, crash, 0, 0)
+	runtime.UnlockOSThread()
+	checkCrashed(t, p, owner, top, runs)
 	fmt.Println("lived")
 }
 

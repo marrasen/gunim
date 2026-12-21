@@ -23,10 +23,11 @@ import (
 //     100 ms the thread looks the editors' windows over again, and guards any window the hook missed: never one guarded
 //     before, so a procedure the plugin puts over a guard stays on top. ATL's and WTL's UnsubclassWindow compare the
 //     window's procedure with their own, and a guard over theirs would have them free what the window still calls.
-//     The one change let through is one a window's own procedure makes as the window is made, in WM_NCCREATE or
-//     WM_CREATE, and that drops the guard: ATL's CWindowImpl, whose class procedure puts the window's own in its place
-//     on the first message and calls DefWindowProc after it, and MFC where its hook came before gunim's. The new
-//     procedure gets a guard at once, as the window would otherwise have none for good. A window made that way is no
+//     The one change let through is any a window's procedure makes while the hook's window is being made, from the hook
+//     until WM_CREATE has been answered: the new procedure gets a guard at once, whether it dropped the guard or kept
+//     it below. ATL's CWindowImpl needs it, whose class procedure puts the window's own in its place on the first
+//     message, WM_GETMINMAXINFO for a top-level window, WM_NCCREATE for a child, and drops what was there; and MFC where
+//     its hook came before gunim's. Such a window would otherwise have no guard for good. A window made that way is no
 //     one's subclass, so nothing compares its procedure later.
 //     Windows of the system's classes in an editor, and dialogs owned by one, are guarded too: a fault in one, as in a
 //     shell extension inside a file dialog the plugin opened, is the plugin's.
@@ -65,7 +66,6 @@ var (
 
 const (
 	wmCreate      = 0x0001
-	wmNCCreate    = 0x0081
 	wmNCDestroy   = 0x0082
 	whCBT         = 5
 	hcbtCreateWnd = 3
@@ -87,6 +87,8 @@ var (
 	guardTicks int
 	// hookFailed says setting the hook failed, and the log said so.
 	hookFailed bool
+	// making are the windows the hook guarded whose WM_CREATE hasn't been answered yet.
+	making = map[uintptr]bool{}
 	// guardsFull says maxGuards guards are made, and the log said so.
 	guardsFull bool
 	// scanning is the editor's window whose windows are being looked over.
@@ -103,6 +105,9 @@ func init() {
 			if parent := peek(peek(lParam) + 24); parent != 0 {
 				if ed := editorOf(parent); ed != nil {
 					guardWindow(wParam, ed)
+					if guardedWins[wParam] != nil {
+						making[wParam] = true
+					}
 				}
 			}
 		}
@@ -163,6 +168,11 @@ func guardAll() {
 	for hwnd := range guardedWins {
 		if r, _, _ := isWindowProc.Call(hwnd); r == 0 {
 			delete(guardedWins, hwnd)
+		}
+	}
+	for hwnd := range making {
+		if r, _, _ := isWindowProc.Call(hwnd); r == 0 {
+			delete(making, hwnd)
 		}
 	}
 	for _, w := range windowsByHandle {
@@ -281,19 +291,24 @@ func callGuarded(proc, hwnd, m, wParam, lParam uintptr) uintptr {
 		noteProcCrash(ed, proc, r2, uint32(e))
 		return defaultAnswer(hwnd, m, wParam, lParam)
 	}
-	switch m {
-	case wmNCDestroy:
+	if m == wmNCDestroy {
 		delete(guardedWins, hwnd)
-	case wmNCCreate, wmCreate:
+		delete(making, hwnd)
+		return r1
+	}
+	if making[hwnd] {
 		if ed != nil {
 			guardMade(hwnd, ed, proc)
+		}
+		if m == wmCreate {
+			delete(making, hwnd)
 		}
 	}
 	return r1
 }
 
-// guardMade guards hwnd again where its procedure proc, as the window was made, put another in place of its guard and
-// dropped the guard, as ATL's CWindowImpl does.
+// guardMade guards hwnd again where its procedure proc, as the window is being made, put any other in place of its
+// guard, whether it dropped the guard, as ATL's CWindowImpl does, or kept it below.
 func guardMade(hwnd uintptr, ed *window, proc uintptr) {
 	get := getWindowLongPtr
 	if u, _, _ := isWindowUnicode.Call(hwnd); u == 0 {
