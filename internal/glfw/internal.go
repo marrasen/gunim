@@ -215,6 +215,8 @@ type Window struct {
 		cursorPos   CursorPosCallback
 		cursorEnter CursorEnterCallback
 		scroll      ScrollCallback
+		pan         PanCallback
+		pinch       PinchCallback
 		key         KeyCallback
 		character   CharCallback
 		charmods    CharModsCallback

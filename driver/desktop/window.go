@@ -1334,6 +1334,25 @@ func (w *Window) install() {
 			Time:    time.Now(),
 		})
 	})
+	// A touchpad's swipe, where the system tells it apart from a wheel,
+	// as Windows does through DirectManipulation: on both axes at once,
+	// by the distance the fingers went, with no notches.
+	_, _ = gw.SetPanCallback(func(gw *glfw.Window, dx, dy float64, coasting bool) {
+		w.mods = modsOf(gw.HeldModifiers())
+		w.in.Push(input.Scroll{Pos: w.cursor, Delta: w.logical(dx, dy), Mods: w.mods, Fling: coasting, Time: time.Now()})
+	})
+	_, _ = gw.SetPinchCallback(func(gw *glfw.Window, scale float64, phase glfw.PinchPhase) {
+		var p input.PinchPhase
+		switch phase {
+		case glfw.PinchStart:
+			p = input.PinchStart
+		case glfw.PinchMove:
+			p = input.PinchMove
+		default:
+			p = input.PinchEnd
+		}
+		w.in.Push(input.Pinch{Pos: w.cursor, Scale: float32(scale), Phase: p, Time: time.Now()})
+	})
 	_, _ = gw.SetKeyCallback(func(gw *glfw.Window, k glfw.Key, scancode int, action glfw.Action, mods glfw.ModifierKey) {
 		w.mods = modsOf(modsAfter(k, action, mods))
 		now := time.Now()

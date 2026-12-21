@@ -80,6 +80,38 @@ func (w *Window) inputScroll(xoffset, yoffset float64) {
 	}
 }
 
+// PanCallback is a gunim change: a touchpad's swipe, in the window's pixels on both axes at once, as the content
+// moves with it. coasting says the fingers have lifted and the swipe coasts on.
+type PanCallback func(w *Window, dx, dy float64, coasting bool)
+
+// PinchCallback is a gunim change: a touchpad's pinch. scale is how much the fingers spread since the last call, 1
+// at the start and the end.
+type PinchCallback func(w *Window, scale float64, phase PinchPhase)
+
+// inputPan is a gunim change: see [PanCallback].
+func (w *Window) inputPan(dx, dy float64, coasting bool) {
+	if w.callbacks.pan != nil {
+		w.callbacks.pan(w, dx, dy, coasting)
+	}
+}
+
+// PinchPhase is a gunim change: where a touchpad's pinch is.
+type PinchPhase int
+
+// The phases of a pinch.
+const (
+	PinchStart PinchPhase = iota
+	PinchMove
+	PinchEnd
+)
+
+// inputPinch is a gunim change: see [PinchCallback].
+func (w *Window) inputPinch(scale float64, phase PinchPhase) {
+	if w.callbacks.pinch != nil {
+		w.callbacks.pinch(w, scale, phase)
+	}
+}
+
 func (w *Window) inputMouseClick(button MouseButton, action Action, mods ModifierKey) {
 	if button < 0 || button > MouseButtonLast {
 		return
@@ -541,6 +573,29 @@ func (w *Window) SetScrollCallback(cbfun ScrollCallback) (ScrollCallback, error)
 	}
 	old := w.callbacks.scroll
 	w.callbacks.scroll = cbfun
+	return old, nil
+}
+
+// SetPanCallback is a gunim change: it sets the callback for a touchpad's swipe where the system tells it apart
+// from a wheel, which is on Windows through DirectManipulation. Such a swipe comes to it in place of the scroll
+// callback.
+func (w *Window) SetPanCallback(cbfun PanCallback) (PanCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.pan
+	w.callbacks.pan = cbfun
+	return old, nil
+}
+
+// SetPinchCallback is a gunim change: it sets the callback for a touchpad's pinch, where a swipe goes to the pan
+// callback.
+func (w *Window) SetPinchCallback(cbfun PinchCallback) (PinchCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.pinch
+	w.callbacks.pinch = cbfun
 	return old, nil
 }
 
