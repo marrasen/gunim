@@ -4184,8 +4184,9 @@ func (u *UI) startLeaving() {
 // startLeavingHidden starts the window leaving to be hidden: see [Client.LeaveHidden].
 func (u *UI) startLeavingHidden() {
 	u.setFade(true)
-	if !u.fadeShrinks {
+	if !u.fadeShrinks || u.shrinkFrom >= 1 || u.faded*u.faded <= u.shrinkFrom {
 		// The shrink starts where the fade stands, so a window already fading doesn't jump to a smaller size.
+		// While it hasn't shrunk at all, the start moves to where the fade stands now.
 		u.fadeShrinks, u.shrinkFrom = true, u.faded*u.faded
 	}
 	u.hideAway = true
