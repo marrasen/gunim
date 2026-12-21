@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -79,11 +80,16 @@ func checkCrashed(t *testing.T, p *Plugin, owner string, hwnd uintptr, runs int6
 	if len(cs) != 1 || cs[0].Module != owner || cs[0].Code != 0xC0000005 {
 		t.Fatalf("crashes: %+v", cs)
 	}
-	waitFor(t, func() bool {
-		var proc uintptr
+	var proc uintptr
+	for end := time.Now().Add(10 * time.Second); ; {
 		onUI(func() { proc = windowProc(hwnd) })
-		return quietRuns.Load() > runs && proc == defWindowProc.Addr()
-	}, "the window wasn't quieted")
+		if quietRuns.Load() > runs && proc == defWindowProc.Addr() {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the window wasn't quieted: quietDead ran %d times since the crash, the window's procedure is %#x", quietRuns.Load()-runs, proc)
+		}
+	}
 }
 
 // runProcSentCase has a plugin's window procedure crash on a message sent to it from another thread, which on Windows
@@ -141,6 +147,8 @@ func runProcPostedCase(t *testing.T) {
 	proc := procCode(t, wmTimer, defWindowProc.Addr())
 	const owner = `C:\fake\Posted.vst3`
 	p, _ := fakeEditor(t, owner, proc)
+	// Before the timer is set: its crash, and the quieting after it, may be over before onUI returns.
+	runs := quietRuns.Load()
 	var top uintptr
 	var made error
 	onUI(func() {
@@ -165,7 +173,6 @@ func runProcPostedCase(t *testing.T) {
 	if made != nil {
 		t.Fatal(made)
 	}
-	runs := quietRuns.Load()
 	waitFor(t, func() bool { return len(Crashes()) > 0 }, "the timer didn't crash")
 	checkCrashed(t, p, owner, top, runs)
 	fmt.Println("lived")
