@@ -623,10 +623,8 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 				// We need WM_GETDPISCALEDSIZE from V2 to keep the client
 				// area static when the non-client area is scaled
 				if wndconfig != nil && wndconfig.scaleToMonitor {
-					if err := _EnableNonClientDpiScaling(hWnd); err != nil {
-						_glfw.errors = append(_glfw.errors, err)
-						return 0
-					}
+					// As GLFW does, the window opens where this fails, with its frame unscaled: Wine has no such call.
+					_ = _EnableNonClientDpiScaling(hWnd)
 				}
 			}
 
@@ -1746,8 +1744,9 @@ func (w *Window) platformDestroyWindow() error {
 	if w.platform.handle != 0 {
 		if !microsoftgdk.IsXbox() {
 			// An error 'invalid window handle' can occur without any specific reasons (#2551).
-			// As there is nothing to do, just ignore this error.
-			if err := _DestroyWindow(w.platform.handle); err != nil && !errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) {
+			// As there is nothing to do, just ignore this error. A window already destroyed, such as one destroyed
+			// with its owner, is ignored too, whatever the error: Wine says access denied for it.
+			if err := _DestroyWindow(w.platform.handle); err != nil && !errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) && _IsWindow(w.platform.handle) {
 				return err
 			}
 		}

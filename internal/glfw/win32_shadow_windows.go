@@ -348,7 +348,9 @@ func (s *drawnShadow) destroy() error {
 		if h == 0 {
 			continue
 		}
-		if err := _DestroyWindow(h); err != nil && first == nil {
+		// The shadow's windows are owned by the window, so they are destroyed with its owner: one destroyed already
+		// is no failure, whatever DestroyWindow says.
+		if err := _DestroyWindow(h); err != nil && first == nil && _IsWindow(h) {
 			first = err
 		}
 	}
