@@ -57,13 +57,13 @@ const (
 	dmStatusReady   = 5
 
 	// dmConfiguration is what the viewport follows: a swipe on both
-	// axes, with coasting, kept to an axis while it starts close to
-	// one, as Windows does elsewhere, and a pinch.
+	// axes, with coasting, and a pinch. It has no rails: a swipe that
+	// starts along an axis may turn off it, as on a plane that scrolls
+	// both ways it must.
 	dmConfiguration = 0x1 | // INTERACTION
 		0x2 | 0x4 | // TRANSLATION_X, TRANSLATION_Y
 		0x10 | // SCALING
-		0x20 | // TRANSLATION_INERTIA
-		0x100 | 0x200 // RAILS_X, RAILS_Y
+		0x20 // TRANSLATION_INERTIA
 	dmManualUpdate = 0x2
 
 	clsctxInprocServer      = 0x1
@@ -145,7 +145,9 @@ type dmGesture struct {
 
 // dmMove is what a transform taken in did.
 type dmMove struct {
-	dx, dy float32 // how far a swipe moved
+	// dx and dy are how far a swipe moved, or a pinch's fingers went
+	// together.
+	dx, dy float32
 	// pinchStart says a pinch starts, before scale.
 	pinchStart bool
 	// scale is how much a pinch spread since the last, or 0 for none.
@@ -156,8 +158,10 @@ func newDMGesture() dmGesture { return dmGesture{scale: 1} }
 
 // content takes in the content's transform, a 2D matrix as
 // DirectManipulation gives it: scale in m[0] and m[3], offset in m[4]
-// and m[5].
-func (g *dmGesture) content(m [dmContentTransformCount]float32) dmMove {
+// and m[5]. A pinch zooms about cx, cy, the pointer, which stands
+// still on a touchpad: what the content moves past that zoom is the
+// fingers going together.
+func (g *dmGesture) content(m [dmContentTransformCount]float32, cx, cy float32) dmMove {
 	scale, x, y := m[0], m[4], m[5]
 	if scale <= 0 {
 		return dmMove{}
@@ -166,10 +170,13 @@ func (g *dmGesture) content(m [dmContentTransformCount]float32) dmMove {
 	if !g.pinching && !nearOne(scale/g.scale) {
 		g.pinching, mv.pinchStart = true, true
 	}
+	mv.dx, mv.dy = x-g.x, y-g.y
 	if g.pinching {
-		mv.scale = scale / g.scale
-	} else {
-		mv.dx, mv.dy = x-g.x, y-g.y
+		k := scale / g.scale
+		mv.scale = k
+		// The point under the pointer goes from cx, cy to there zoomed
+		// by k; the rest of the move is the fingers'.
+		mv.dx, mv.dy = x-cx+k*(cx-g.x), y-cy+k*(cy-g.y)
 	}
 	g.x, g.y, g.scale = x, y, scale
 	return mv
@@ -431,7 +438,7 @@ func (d *dmanip) statusChanged(current, previous int32) {
 	}
 	end := d.gesture.status(current, previous)
 	if end.pinch {
-		d.window.inputPinch(1, PinchEnd)
+		d.window.inputPinch(1, 0, 0, PinchEnd)
 	}
 	if end.reset {
 		comCall(d.view, viewportZoomToRect, floatArg(0), floatArg(0), floatArg(float32(d.w)), floatArg(float32(d.h)), 0)
@@ -447,14 +454,18 @@ func (d *dmanip) contentUpdated(content uintptr) {
 	if comCall(content, contentGetContentTransform, uintptr(unsafe.Pointer(&m[0])), dmContentTransformCount) < 0 {
 		return
 	}
-	mv := d.gesture.content(m)
+	var cx, cy float32
+	if p, err := _GetCursorPos(); err == nil && _ScreenToClient(d.window.platform.handle, &p) == nil {
+		cx, cy = float32(p.x), float32(p.y)
+	}
+	mv := d.gesture.content(m, cx, cy)
 	dmLog("content %v: %+v, coasting %v", m, mv, d.gesture.coasting)
 	switch {
 	case mv.pinchStart:
-		d.window.inputPinch(1, PinchStart)
-		d.window.inputPinch(float64(mv.scale), PinchMove)
+		d.window.inputPinch(1, 0, 0, PinchStart)
+		d.window.inputPinch(float64(mv.scale), float64(mv.dx), float64(mv.dy), PinchMove)
 	case mv.scale != 0:
-		d.window.inputPinch(float64(mv.scale), PinchMove)
+		d.window.inputPinch(float64(mv.scale), float64(mv.dx), float64(mv.dy), PinchMove)
 	case mv.dx != 0 || mv.dy != 0:
 		d.window.inputPan(float64(mv.dx), float64(mv.dy), d.gesture.coasting)
 	}

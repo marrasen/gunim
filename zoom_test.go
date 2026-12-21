@@ -176,6 +176,8 @@ func TestAPopupTakesTheWindowsZoom(t *testing.T) {
 type wheelTaker struct {
 	on     bool
 	scroll int
+	// pan is how far the plain scrolls it heard went, which it leaves.
+	pan geom.Point
 }
 
 func (w *wheelTaker) Layout(c Constraints, _ Frame, _ Children) geom.Size { return c.Max }
@@ -185,9 +187,13 @@ func (w *wheelTaker) Paint(*paint.Painter, Frame, geom.Size, Children) {}
 func (w *wheelTaker) ZoomsWithWheel() bool { return w.on }
 
 func (w *wheelTaker) Handle(e input.Event, _ *UI) bool {
-	if s, ok := e.(input.Scroll); ok && s.Mods.Has(input.ModControl) {
+	s, ok := e.(input.Scroll)
+	if ok && s.Mods.Has(input.ModControl) {
 		w.scroll++
 		return true
+	}
+	if ok {
+		w.pan = w.pan.Add(s.Delta)
 	}
 	return false
 }

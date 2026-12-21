@@ -13,7 +13,8 @@ import (
 // a pinch alone.
 //
 // A pinch over anything else is Ctrl with the wheel at the point between the fingers, a notch for each quarter the
-// fingers spread or close, which zooms a [WheelZoomer] under them or the window where it zooms.
+// fingers spread or close, which zooms a [WheelZoomer] under them or the window where it zooms, and, as the fingers go
+// together, a scroll by how far they went, which pans what is under them.
 type PinchZoomer interface {
 	Node
 	ZoomsWithPinch() bool
@@ -59,9 +60,15 @@ func (u *UI) pinchTo(g *pinchGesture, e input.Pinch) {
 	case g.to != nil:
 		pos := u.local(g.to, e.Pos)
 		u.deliver(g.to, input.Pinch{Pos: pos, Delta: pos.Sub(u.local(g.to, e.Pos.Sub(e.Delta))), Scale: e.Scale, Phase: e.Phase, Time: e.Time})
-	case e.Phase == input.PinchMove && e.Scale > 0 && e.Scale != 1:
-		notches := float32(math.Log(float64(e.Scale)) / math.Log(pinchStep))
-		u.handleRaw(g.root, input.Scroll{Pos: e.Pos, Notches: geom.Pt(0, notches), Mods: input.ModControl, Time: e.Time})
+	case e.Phase == input.PinchMove:
+		if e.Scale > 0 && e.Scale != 1 {
+			notches := float32(math.Log(float64(e.Scale)) / math.Log(pinchStep))
+			u.handleRaw(g.root, input.Scroll{Pos: e.Pos.Sub(e.Delta), Notches: geom.Pt(0, notches), Mods: input.ModControl,
+				Time: e.Time})
+		}
+		if e.Delta != (geom.Point{}) {
+			u.handleRaw(g.root, input.Scroll{Pos: e.Pos, Delta: e.Delta, Time: e.Time})
+		}
 	}
 }
 

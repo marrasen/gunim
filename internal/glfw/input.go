@@ -84,9 +84,10 @@ func (w *Window) inputScroll(xoffset, yoffset float64) {
 // moves with it. coasting says the fingers have lifted and the swipe coasts on.
 type PanCallback func(w *Window, dx, dy float64, coasting bool)
 
-// PinchCallback is a gunim change: a touchpad's pinch. scale is how much the fingers spread since the last call, 1
-// at the start and the end.
-type PinchCallback func(w *Window, scale float64, phase PinchPhase)
+// PinchCallback is a gunim change: a touchpad's pinch, about the pointer. scale is how much the fingers spread since
+// the last call, 1 at the start and the end, and dx and dy how far, in the window's pixels, they went together
+// besides, as the content moves with them.
+type PinchCallback func(w *Window, scale, dx, dy float64, phase PinchPhase)
 
 // inputPan is a gunim change: see [PanCallback].
 func (w *Window) inputPan(dx, dy float64, coasting bool) {
@@ -106,9 +107,9 @@ const (
 )
 
 // inputPinch is a gunim change: see [PinchCallback].
-func (w *Window) inputPinch(scale float64, phase PinchPhase) {
+func (w *Window) inputPinch(scale, dx, dy float64, phase PinchPhase) {
 	if w.callbacks.pinch != nil {
-		w.callbacks.pinch(w, scale, phase)
+		w.callbacks.pinch(w, scale, dx, dy, phase)
 	}
 }
 

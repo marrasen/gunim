@@ -1341,7 +1341,9 @@ func (w *Window) install() {
 		w.mods = modsOf(gw.HeldModifiers())
 		w.in.Push(input.Scroll{Pos: w.cursor, Delta: w.logical(dx, dy), Mods: w.mods, Fling: coasting, Time: time.Now()})
 	})
-	_, _ = gw.SetPinchCallback(func(gw *glfw.Window, scale float64, phase glfw.PinchPhase) {
+	// A touchpad's pinch zooms about the pointer, and pans as the
+	// fingers go together: what was under the pointer goes with them.
+	_, _ = gw.SetPinchCallback(func(gw *glfw.Window, scale, dx, dy float64, phase glfw.PinchPhase) {
 		var p input.PinchPhase
 		switch phase {
 		case glfw.PinchStart:
@@ -1351,7 +1353,8 @@ func (w *Window) install() {
 		default:
 			p = input.PinchEnd
 		}
-		w.in.Push(input.Pinch{Pos: w.cursor, Scale: float32(scale), Phase: p, Time: time.Now()})
+		d := w.logical(dx, dy)
+		w.in.Push(input.Pinch{Pos: w.cursor.Add(d), Delta: d, Scale: float32(scale), Phase: p, Time: time.Now()})
 	})
 	_, _ = gw.SetKeyCallback(func(gw *glfw.Window, k glfw.Key, scancode int, action glfw.Action, mods glfw.ModifierKey) {
 		w.mods = modsOf(modsAfter(k, action, mods))
