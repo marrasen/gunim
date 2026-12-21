@@ -136,3 +136,39 @@ func BenchmarkTableTypeAhead(b *testing.B) {
 		b.Fatalf("typing found %q", k)
 	}
 }
+
+// A table's Empty note lets the wheel through to the rows once they come: whether they come before the table's first
+// layout, as a view shown with its rows does, or after it, as rows that arrive later do.
+func TestATableEmptyNoteLetsTheWheelThroughOnceRowsCome(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		tbl := NewTable(TableColumn{Title: "Name"})
+		tbl.Row = func(k Key) TableRow { return TableRow{Cells: []string{"row " + string(k)}} }
+		tbl.Empty = NewLabel("No rows yet")
+		keys := make([]Key, 200)
+		for i := range keys {
+			keys[i] = Key(strconv.Itoa(i))
+		}
+		w := gunimtest.New(t, geom.Sz(600, 400), nil)
+		gunim.RegisterView(w, "t", func(struct{}) *Table { return tbl }, func(tb *Table, rows struct{}, u *gunim.UI) { tb.SetKeys(keys, u) })
+		run := func(n int) {
+			for range n {
+				w.Frame(time.Second / 60)
+			}
+		}
+		if err := w.Client().Mount(gunim.Root, "t", "t", nil); err != nil {
+			t.Fatal(err)
+		}
+		if later {
+			run(30)
+		}
+		if err := w.Client().Update("t", struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+		run(30)
+		w.Input(input.Scroll{Pos: geom.Pt(300, 200), Delta: geom.Pt(0, -260), Time: time.Now()})
+		run(30)
+		if tbl.Offset() == 0 {
+			t.Errorf("rows set later %v: the wheel didn't scroll the rows", later)
+		}
+	}
+}
