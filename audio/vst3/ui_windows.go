@@ -31,11 +31,9 @@ var (
 	getAncestor      = user32.NewProc("GetAncestor")
 	isChildProc      = user32.NewProc("IsChild")
 	getWindowLongPtr = user32.NewProc("GetWindowLongPtrW")
-	getClassLongPtr  = user32.NewProc("GetClassLongPtrW")
 	setWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
 	enumThreadWins   = user32.NewProc("EnumThreadWindows")
 	enumChildWins    = user32.NewProc("EnumChildWindows")
-	validateRect     = user32.NewProc("ValidateRect")
 	killTimer        = user32.NewProc("KillTimer")
 	getModuleHandle  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 )
@@ -43,7 +41,6 @@ var (
 const (
 	wmDestroy = 0x0002
 	wmSize    = 0x0005
-	wmPaint   = 0x000F
 	wmClose   = 0x0010
 	wmTimer   = 0x0113
 	wmApp     = 0x8000
@@ -77,7 +74,8 @@ var msgWindow uintptr
 // windows are the editors' windows, by handle.
 var windowsByHandle = map[uintptr]*window{}
 
-var wndProcCallback = syscall.NewCallback(wndProc)
+// wndProcCallback is wndProc as the system calls it, made in init: wndProc refers to it, through quietDead.
+var wndProcCallback uintptr
 
 func wndProc(hwnd, m, wParam, lParam uintptr) uintptr {
 	if hwnd == msgWindow {
@@ -87,6 +85,9 @@ func wndProc(hwnd, m, wParam, lParam uintptr) uintptr {
 			return 0
 		case wmTimer:
 			runTickers()
+			return 0
+		case wmQuiet:
+			quietDead()
 			return 0
 		}
 	}
@@ -148,78 +149,148 @@ func uiRun(ready chan struct{}) {
 	}
 }
 
-// deadDropped counts the messages deadTarget dropped, for the tests to wait on.
-var deadDropped atomic.Int64
+// wmQuiet, posted to msgWindow as a module crashes, has the plugins' thread quiet the windows that would run its code
+// (quietDead), before the pointer moving over one has the system send it a message.
+const wmQuiet = wmApp + 1
 
-// deadTarget reports whether dispatching m would run the code of a module that crashed: its window's procedure, or,
-// for a WM_TIMER, the callback in its lParam. Such a message is dropped: a WM_PAINT is marked painted, or it would come
-// again at once, and a timer stops. A message the system sends, rather than posts, isn't dispatched here: quietDead
-// stops those, as a crashed module's editor hides.
+// quietSoon asks the plugins' thread to quiet the windows of a module that crashed. It may run on any thread: the one
+// that crashed notes it.
+func quietSoon() {
+	if h := msgWindow; h != 0 {
+		_, _, _ = postMessage.Call(h, wmQuiet, 0, 0)
+	}
+}
+
+// quietRuns counts quietDead's runs, and deadTimers the timers deadTarget stopped, for the tests to wait on.
+var quietRuns, deadTimers atomic.Int64
+
+// deadTarget reports whether m is to be dropped, as it would run the code of a module that crashed: a WM_TIMER whose
+// callback in lParam is that module's, or one with none for a window quieted, which has nothing to run. Its timer
+// stops. A window whose procedure is that module's, or which stands in the editor of a plugin that crashed, is quieted
+// here, and gets m with the system's default procedure: a WM_PAINT is then painted, as a dropped one would come again
+// at once. The system sends some messages to the window under the pointer within GetMessage, which never come here:
+// quietSoon has the windows quieted as the module crashes, before those come.
 func deadTarget(m *msg) bool {
 	if !anyDead() {
 		return false
 	}
-	dead := m.message == wmTimer && m.lParam != 0 && moduleDead(m.lParam)
-	if !dead && m.hwnd != 0 && m.hwnd != msgWindow {
-		proc := windowProc(m.hwnd)
-		dead = proc != 0 && moduleDead(proc)
-	}
-	if !dead {
-		return false
-	}
-	deadDropped.Add(1)
-	switch m.message {
-	case wmPaint:
-		_, _, _ = validateRect.Call(m.hwnd, 0)
-	case wmTimer:
+	if m.message == wmTimer && (m.lParam != 0 && moduleDead(m.lParam) || m.lParam == 0 && m.hwnd != 0 && windowProc(m.hwnd) == defWindowProc.Addr()) {
 		_, _, _ = killTimer.Call(m.hwnd, m.wParam)
+		deadTimers.Add(1)
+		return true
 	}
-	return true
+	if m.hwnd != 0 && m.hwnd != msgWindow && (procDead(m.hwnd) || inDeadEditor(m.hwnd)) {
+		quietWindow(m.hwnd, true)
+	}
+	return false
 }
 
-const gwlpWndProc, gclpWndProc = ^uintptr(3), ^uintptr(23) // -4, -24
+const gwlpWndProc = ^uintptr(3) // -4
 
-// windowProc is the procedure of window hwnd: its own, or its class's where it has none.
+var (
+	isWindowUnicode   = user32.NewProc("IsWindowUnicode")
+	getWindowLongPtrA = user32.NewProc("GetWindowLongPtrA")
+)
+
+// windowProc is the procedure of window hwnd. A window made for ANSI is read for ANSI: read for Unicode, it gives a
+// handle that CallWindowProc knows, not the procedure.
 func windowProc(hwnd uintptr) uintptr {
-	proc, _, _ := getWindowLongPtr.Call(hwnd, gwlpWndProc)
-	if proc == 0 {
-		proc, _, _ = getClassLongPtr.Call(hwnd, gclpWndProc)
+	get := getWindowLongPtr
+	if u, _, _ := isWindowUnicode.Call(hwnd); u == 0 {
+		get = getWindowLongPtrA
 	}
+	proc, _, _ := get.Call(hwnd, gwlpWndProc)
 	return proc
 }
 
-// quietDead points every window of the plugins' thread whose procedure is a crashed module's, and every window inside
-// one, at the system's default procedure: from then on no message, sent or posted, runs that module's code, as hiding
-// its editor or moving the keyboard from it sends some. The editor's window w, and the windows in it, are quieted too:
-// an editor in the host's window is a child of a window of another thread, which the thread's own windows don't list.
-// It runs on the plugins' thread.
-func quietDead(w *window) {
+// procDead reports whether the procedure of window hwnd is a crashed module's.
+func procDead(hwnd uintptr) bool {
+	proc := windowProc(hwnd)
+	return proc != 0 && moduleDead(proc)
+}
+
+// editorGone reports whether w is the window of the editor of a plugin that crashed.
+func editorGone(w *window) bool { return w.e != nil && w.e.p != nil && w.e.p.Gone() }
+
+// inDeadEditor reports whether hwnd stands in the window of the editor of a plugin that crashed: all in that window is
+// the plugin's, whatever module its procedure is in.
+func inDeadEditor(hwnd uintptr) bool {
+	for _, w := range windowsByHandle {
+		if w.hwnd != hwnd && editorGone(w) && isChild(w.hwnd, hwnd) {
+			return true
+		}
+	}
+	return false
+}
+
+// quietDead points the windows that would run a crashed module's code at the system's default procedure, so that from
+// then on no message, sent or posted, runs it, as hiding an editor or moving the keyboard from it sends some:
+//   - every window of the plugins' thread whose procedure is that module's, and every window inside one;
+//   - every window inside the window of the editor of a plugin that crashed, whatever its procedure: a library the
+//     plugin's editor is made with, such as Qt, or a thunk of ATL's, holds its procedure, which no crash names;
+//   - every window inside another editor's window whose procedure is that module's.
+//
+// An editor's window is gunim's, and keeps gunim's procedure, which a plugin that took it over loses: an editor in the
+// host's window is a child of a window of another thread, which the thread's own windows don't list. It runs on the
+// plugins' thread.
+func quietDead() {
 	if !anyDead() {
 		return
 	}
 	_, _, _ = enumThreadWins.Call(uintptr(windows.GetCurrentThreadId()), quietTopCallback, 0)
-	if w != nil && w.hwnd != 0 {
-		quietWindow(w.hwnd)
-		_, _, _ = enumChildWins.Call(w.hwnd, quietChildCallback, 0)
+	for _, w := range windowsByHandle {
+		gone := editorGone(w)
+		if gone || procDead(w.hwnd) {
+			_, _, _ = setWindowLongPtr.Call(w.hwnd, gwlpWndProc, wndProcCallback)
+		}
+		cb := quietChildCallback
+		if gone {
+			cb = quietAllCallback
+		}
+		_, _, _ = enumChildWins.Call(w.hwnd, cb, 0)
 	}
+	quietRuns.Add(1)
 }
 
-var (
+// The callbacks of quietDead's walks, made in init: they refer to wndProc's callback, which refers to them.
+var quietTopCallback, quietChildCallback, quietAllCallback uintptr
+
+func init() {
+	wndProcCallback = syscall.NewCallback(wndProc)
 	quietTopCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		quietWindow(hwnd)
-		_, _, _ = enumChildWins.Call(hwnd, quietChildCallback, 0)
+		if windowsByHandle[hwnd] == nil {
+			quietWindow(hwnd, false)
+			_, _, _ = enumChildWins.Call(hwnd, quietChildCallback, 0)
+		}
 		return 1
 	})
 	quietChildCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		quietWindow(hwnd)
+		if windowsByHandle[hwnd] == nil {
+			quietWindow(hwnd, false)
+		}
 		return 1
 	})
-)
+	quietAllCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		if windowsByHandle[hwnd] == nil {
+			quietWindow(hwnd, true)
+		}
+		return 1
+	})
+}
 
-// quietWindow points hwnd at the system's default procedure where its own is a crashed module's.
-func quietWindow(hwnd uintptr) {
-	if proc := windowProc(hwnd); proc != 0 && moduleDead(proc) {
-		_, _, _ = setWindowLongPtr.Call(hwnd, gwlpWndProc, defWindowProc.Addr())
+// quietWindow points hwnd at the system's default procedure where its own is a crashed module's, or, with always,
+// whatever its own is. An editor's window, gunim's, gets gunim's procedure back instead: with the default one, its
+// going would go unheard.
+func quietWindow(hwnd uintptr, always bool) {
+	if !always && !procDead(hwnd) {
+		return
+	}
+	proc := defWindowProc.Addr()
+	if windowsByHandle[hwnd] != nil {
+		proc = wndProcCallback
+	}
+	if windowProc(hwnd) != proc {
+		_, _, _ = setWindowLongPtr.Call(hwnd, gwlpWndProc, proc)
 	}
 }
 

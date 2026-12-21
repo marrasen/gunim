@@ -1048,11 +1048,21 @@ func (c Client) ToFront() {
 
 // Hide takes the window off the screen, keeping it and what it holds, where the platform can: for a window whose
 // content must not run again, such as one holding the editor of a plugin that crashed, which closing would run. Show
-// it again with [Client.ToFront]. It returns [errors.ErrUnsupported] where the window can't be hidden. It may be
-// called from any goroutine.
+// it again with [Client.Show]. It returns [errors.ErrUnsupported] where the window can't be hidden. It is for that
+// case, and the window goes at once, with no motion. It waits for the window's thread, so it may be called from any
+// goroutine but that one.
 func (c Client) Hide() error {
 	if r, ok := c.w.dw.(driver.Recycler); ok {
 		return r.Hide()
+	}
+	return errors.ErrUnsupported
+}
+
+// Show shows a window [Client.Hide] hid. It returns [errors.ErrUnsupported] where the window can't be hidden. Like
+// Hide, it waits for the window's thread.
+func (c Client) Show() error {
+	if r, ok := c.w.dw.(driver.Recycler); ok {
+		return r.Show()
 	}
 	return errors.ErrUnsupported
 }

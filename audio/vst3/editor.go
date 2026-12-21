@@ -346,13 +346,14 @@ func (p *Plugin) CloseEditor() {
 // HideEditor hides the plugin's editor, where it is open, and leaves its view and window as they are: for a plugin
 // whose module crashed, whose code must not run again, as closing the editor would run it. Where the editor has the
 // keyboard, the host's window takes it first, so the hidden editor isn't left with it. The editor stays open, hidden,
-// until it is closed. On Windows the windows of a module that crashed first get the system's default procedure in place
-// of the module's, as hiding sends them messages, and the plugins' thread hands them none of their own (uiRun), so the
-// hidden editor stays quiet.
+// until it is closed. On Windows the windows that would run a crashed module's code get the system's default procedure
+// in place of their own as the module crashes, and again here, as hiding sends them messages (quietDead). Moving the
+// keyboard sends a message to the host's window and waits for its thread: HideEditor must not be called on that thread,
+// or from code it waits on.
 func (p *Plugin) HideEditor() {
 	onUI(func() {
 		if p.ed != nil {
-			quietDead(p.ed.win)
+			quietDead()
 			p.ed.win.handFocusBack()
 			p.ed.win.hide()
 		}

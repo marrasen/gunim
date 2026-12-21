@@ -326,6 +326,7 @@ func ownFn(fn uintptr, owner string) {
 			}
 		}
 		deadSpans.Store(&list)
+		quietSoon()
 		if !slices.ContainsFunc(crashList, func(c Crash) bool { return c.Module == owner }) {
 			crashList = append(crashList, Crash{Module: owner})
 		}
@@ -462,6 +463,7 @@ func noteCrash(fn, at uintptr, code uint32) {
 		list = append(list, span{lo, hi})
 	}
 	deadSpans.Store(&list)
+	quietSoon()
 	if len(owners) == 0 {
 		if isSystem(path) {
 			path = ""
