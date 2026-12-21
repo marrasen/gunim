@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -268,6 +269,77 @@ func TestLabelFades(t *testing.T) {
 	run(30)
 	if !w.Still() {
 		t.Fatal("still asking for frames at rest")
+	}
+}
+
+// A NoWrap label cut short and scrolled sideways keeps its scroll and
+// its soft edges while a new text fades in over the old: on every frame
+// of the fade each text starts where the scroll puts it, and fades out
+// where it is cut, as it does at rest.
+func TestACutLabelKeepsItsEdgesAndScrollWhileItFades(t *testing.T) {
+	l := NewLabel("Synced · SHA256:mSpdUgWJFCZfN7RyHDwUnfZY1Sv2zgT3YPtyhmjZgjk")
+	l.NoWrap, l.Fades = true, true
+	w, run := stage(t, &frame{child: l, size: geom.Sz(150, 100)})
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	run(1)
+	w.Input(input.Scroll{Pos: geom.Pt(20, 5), Delta: geom.Pt(0, -40), Mods: input.ModShift})
+	run(1)
+	across := l.across
+	if across <= 0 {
+		t.Fatal("Shift and the wheel did not scroll the label sideways")
+	}
+	fade := TextFade.Get(th)
+	want := geom.Insets{Left: min(across, fade), Right: fade}
+	// look checks one frame's paint: every text in a layer that clips and
+	// fades as the scroll says, and starting where it puts it. It
+	// returns how many texts it found.
+	look := func(when string) int {
+		r, _ := u.Bounds(l)
+		var layers []*paint.LayerOp
+		texts := 0
+		for _, op := range paintedIn(l, r.Size(), th) {
+			switch op := op.(type) {
+			case *paint.LayerOp:
+				layers = append(layers, op)
+			case *paint.LayerEndOp:
+				layers = layers[:len(layers)-1]
+			case *paint.TextOp:
+				texts++
+				if len(layers) == 0 {
+					t.Fatalf("%s: a text is drawn in no layer", when)
+				}
+				in := layers[len(layers)-1].Opts
+				if !in.Clip || in.Fade != want {
+					t.Fatalf("%s: a text is drawn in a layer that clips %v and fades %+v, want it to clip and fade %+v",
+						when, in.Clip, in.Fade, want)
+				}
+				if x := op.Transform.Apply(op.Glyphs[0].At).X; abs32(x+across) > 0.5 {
+					t.Fatalf("%s: a text starts at %v, want %v, as scrolled", when, x, -across)
+				}
+			}
+		}
+		return texts
+	}
+	look("at rest")
+	l.Text = "Waiting · SHA256:cW+WhP8D9Jeb5mxnguxKUplx6qjS+L3l7dRf/xE1RWc"
+	u.Invalidate()
+	two := false
+	for i := range 60 {
+		run(1)
+		if look(fmt.Sprintf("frame %d", i)) == 2 {
+			two = true
+		}
+	}
+	if !two {
+		t.Fatal("the old text never faded out under the new")
+	}
+	if !w.Still() {
+		t.Fatal("still asking for frames 60 frames on")
+	}
+	look("rested again")
+	if l.across != across {
+		t.Fatalf("the fade left the label scrolled %v across, from %v", l.across, across)
 	}
 }
 
