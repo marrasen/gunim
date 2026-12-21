@@ -1046,6 +1046,17 @@ func (c Client) ToFront() {
 	}
 }
 
+// Hide takes the window off the screen, keeping it and what it holds, where the platform can: for a window whose
+// content must not run again, such as one holding the editor of a plugin that crashed, which closing would run. Show
+// it again with [Client.ToFront]. It returns [errors.ErrUnsupported] where the window can't be hidden. It may be
+// called from any goroutine.
+func (c Client) Hide() error {
+	if r, ok := c.w.dw.(driver.Recycler); ok {
+		return r.Hide()
+	}
+	return errors.ErrUnsupported
+}
+
 // Leave closes the window the way an application quitting does: its
 // content shrinks a little and fades, over [LeaveTime], and then the
 // window closes, as [Client.Close] does. Input is ignored meanwhile, and

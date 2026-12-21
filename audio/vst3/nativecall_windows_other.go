@@ -12,3 +12,6 @@ func nativeCall(fn uintptr, args ...uintptr) (r1, r2 uintptr) {
 
 // noteUIThread has nothing to note here: see crashcall_windows_amd64.go.
 func noteUIThread() {}
+
+// anyDead reports whether any module has crashed: none can crash here, as a plugin's crash ends the program.
+func anyDead() bool { return false }

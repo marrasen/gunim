@@ -357,6 +357,8 @@ func runCrashCase(t *testing.T, name string) {
 		runSharedAfterCase(t)
 	case "setstate":
 		runSetStateCase(t)
+	case "deadwindow":
+		runDeadWindowCase(t)
 	case "shared":
 		runSharedCase(t)
 	case "reused":
@@ -471,7 +473,7 @@ func TestEndNow(t *testing.T) {
 // A plugin's crash during a call into it comes back as a call that failed, in each way a plugin can get there.
 func TestCrashesInACall(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy"} {
+	for _, name := range []string{"crash", "system", "registers", "own", "vectored", "throw", "throwgcc", "helper", "unowned", "freed", "gonefree", "preparegone", "sharedown", "sharedfault", "sharedafter", "setstate", "shared", "reused", "loaderlock", "lockheld", "partbus", "ctrlstate", "everyplace", "realplace", "thread", "busy", "deadwindow"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Past the helper's own limit, for a helper that can't end itself: the kill needs no lock of the helper's.
@@ -493,6 +495,65 @@ func TestCrashesInACall(t *testing.T) {
 			}
 		})
 	}
+}
+
+// runDeadWindowCase: once a module crashes, the plugins' thread hands its windows none of their messages: a window of
+// its with a timer, and a timer whose callback is its, run on without a fault. HideEditor then hides the editor that
+// holds such a window, with the keyboard in it, and returns, as no message reaches the module's code on the way.
+func runDeadWindowCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	at := native(t, faultCode)
+	p := &Plugin{}
+	var win *window
+	var child uintptr
+	var made error
+	onUI(func() {
+		win, made = newWindow("Dead", 200, 150, &editor{}, 0)
+		if made != nil {
+			return
+		}
+		const wsVisible = 0x10000000
+		child, _, made = createWindowEx.Call(0, uintptr(unsafe.Pointer(editorClass)), 0, wsChild|wsVisible, 0, 0, 100, 100, win.hwnd, 0, instance, 0)
+		if child == 0 {
+			return
+		}
+		made = nil
+		win.show()
+		_, _, _ = setFocus.Call(child)
+		p.ed = &editor{p: p, win: win}
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	if r := callN(at, nil); r != crashedResult || !moduleDead(at) {
+		t.Fatalf("the module didn't crash: %#x", r)
+	}
+	onUI(func() {
+		// The view's window, the module's now, with a timer of its own, and a timer that calls the module.
+		_, _, _ = setWindowLongPtr.Call(child, gwlpWndProc, at)
+		_, _, _ = setTimer.Call(child, 7, 1, 0)
+		_, _, _ = setTimer.Call(0, 0, 1, at)
+		_, _, _ = postMessage.Call(child, wmApp+1, 0, 0)
+	})
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); {
+		onUI(func() {})
+		time.Sleep(5 * time.Millisecond)
+	}
+	p.HideEditor()
+	var visible, proc uintptr
+	onUI(func() {
+		visible, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("IsWindowVisible").Call(win.hwnd)
+		proc = windowProc(child)
+	})
+	if visible != 0 {
+		t.Fatal("the editor still shows")
+	}
+	if proc != defWindowProc.Addr() {
+		t.Fatalf("the view's window still has the procedure %#x", proc)
+	}
+	fmt.Println("lived")
 }
 
 // startedFake is a plugin of a fake, started.

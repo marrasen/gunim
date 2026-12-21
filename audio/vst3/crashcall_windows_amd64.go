@@ -348,6 +348,12 @@ func isSystem(path string) bool {
 	return len(path) > len(dir) && strings.EqualFold(path[:len(dir)], dir)
 }
 
+// anyDead reports whether any module has crashed.
+func anyDead() bool {
+	l := deadSpans.Load()
+	return l != nil && len(*l) > 0
+}
+
 // moduleDead reports whether fn is in a module that crashed.
 func moduleDead(fn uintptr) bool {
 	l := deadSpans.Load()

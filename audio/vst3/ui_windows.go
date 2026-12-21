@@ -25,12 +25,24 @@ var (
 	postQuitMessage  = user32.NewProc("PostQuitMessage")
 	setTimer         = user32.NewProc("SetTimer")
 	loadCursor       = user32.NewProc("LoadCursorW")
+	getFocus         = user32.NewProc("GetFocus")
+	setFocus         = user32.NewProc("SetFocus")
+	getAncestor      = user32.NewProc("GetAncestor")
+	isChildProc      = user32.NewProc("IsChild")
+	getWindowLongPtr = user32.NewProc("GetWindowLongPtrW")
+	getClassLongPtr  = user32.NewProc("GetClassLongPtrW")
+	setWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
+	enumThreadWins   = user32.NewProc("EnumThreadWindows")
+	enumChildWins    = user32.NewProc("EnumChildWindows")
+	validateRect     = user32.NewProc("ValidateRect")
+	killTimer        = user32.NewProc("KillTimer")
 	getModuleHandle  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 )
 
 const (
 	wmDestroy = 0x0002
 	wmSize    = 0x0005
+	wmPaint   = 0x000F
 	wmClose   = 0x0010
 	wmTimer   = 0x0113
 	wmApp     = 0x8000
@@ -126,8 +138,77 @@ func uiRun(ready chan struct{}) {
 		if int32(r) <= 0 {
 			return
 		}
+		if deadTarget(&m) {
+			// It would run a crashed module's code.
+			continue
+		}
 		_, _, _ = translateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		_, _, _ = dispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+// deadTarget reports whether dispatching m would run the code of a module that crashed: its window's procedure, or,
+// for a WM_TIMER, the callback in its lParam. Such a message is dropped: a WM_PAINT is marked painted, or it would come
+// again at once, and a timer stops. A message the system sends, rather than posts, isn't dispatched here: quietDead
+// stops those, as a crashed module's editor hides.
+func deadTarget(m *msg) bool {
+	if !anyDead() {
+		return false
+	}
+	dead := m.message == wmTimer && m.lParam != 0 && moduleDead(m.lParam)
+	if !dead && m.hwnd != 0 && m.hwnd != msgWindow {
+		proc := windowProc(m.hwnd)
+		dead = proc != 0 && moduleDead(proc)
+	}
+	if !dead {
+		return false
+	}
+	switch m.message {
+	case wmPaint:
+		_, _, _ = validateRect.Call(m.hwnd, 0)
+	case wmTimer:
+		_, _, _ = killTimer.Call(m.hwnd, m.wParam)
+	}
+	return true
+}
+
+const gwlpWndProc, gclpWndProc = ^uintptr(3), ^uintptr(23) // -4, -24
+
+// windowProc is the procedure of window hwnd: its own, or its class's where it has none.
+func windowProc(hwnd uintptr) uintptr {
+	proc, _, _ := getWindowLongPtr.Call(hwnd, gwlpWndProc)
+	if proc == 0 {
+		proc, _, _ = getClassLongPtr.Call(hwnd, gclpWndProc)
+	}
+	return proc
+}
+
+// quietDead points every window of the plugins' thread whose procedure is a crashed module's, and every window inside
+// one, at the system's default procedure: from then on no message, sent or posted, runs that module's code, as hiding
+// its editor or moving the keyboard from it sends some. It runs on the plugins' thread.
+func quietDead() {
+	if !anyDead() {
+		return
+	}
+	_, _, _ = enumThreadWins.Call(uintptr(windows.GetCurrentThreadId()), quietTopCallback, 0)
+}
+
+var (
+	quietTopCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		quietWindow(hwnd)
+		_, _, _ = enumChildWins.Call(hwnd, quietChildCallback, 0)
+		return 1
+	})
+	quietChildCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		quietWindow(hwnd)
+		return 1
+	})
+)
+
+// quietWindow points hwnd at the system's default procedure where its own is a crashed module's.
+func quietWindow(hwnd uintptr) {
+	if proc := windowProc(hwnd); proc != 0 && moduleDead(proc) {
+		_, _, _ = setWindowLongPtr.Call(hwnd, gwlpWndProc, defWindowProc.Addr())
 	}
 }
 
@@ -256,6 +337,28 @@ func (w *window) resize(cw, ch int) {
 func (w *window) place(x, y int) {
 	const swpNoSize, swpNoZOrder, swpNoActivate, swpShowWindow = 0x1, 0x4, 0x10, 0x40
 	_, _, _ = setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate|swpShowWindow)
+}
+
+// handFocusBack gives the keyboard to the host's window where the editor, or a window in it, has it: the top-level
+// window a child stands in. A window of the editor's own has no host's window, and gives it to none: the system
+// activates another as it hides.
+func (w *window) handFocusBack() {
+	if !w.child {
+		return
+	}
+	if f, _, _ := getFocus.Call(); f == 0 || f != w.hwnd && !isChild(w.hwnd, f) {
+		return
+	}
+	const gaRoot = 2
+	if root, _, _ := getAncestor.Call(w.hwnd, gaRoot); root != 0 {
+		_, _, _ = setFocus.Call(root)
+	}
+}
+
+// isChild reports whether c is a child, or a deeper descendant, of parent.
+func isChild(parent, c uintptr) bool {
+	r, _, _ := isChildProc.Call(parent, c)
+	return r != 0
 }
 
 // hide hides a child.
