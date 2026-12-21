@@ -27,11 +27,14 @@ import (
 //
 // The plugin's frames are not unwound: its destructors don't run, as they are code of a module no longer to be trusted.
 // The loader's lock is the one thing let go for it, where the thread crashed holding it: held for good, it keeps every
-// new thread of the process from starting.
+// new thread of the process from starting. The thread's activation context is put back as it was when the wrapper was
+// called: a frame the plugin made active, or the system made active on its way to a window procedure, would otherwise
+// stay on top, in a part of the stack no longer in use, and the next frame made inactive would not match it.
 //
 // Faults a frame walk doesn't reach stay crashes, reported as ever: a plugin's frames without unwind information, as
-// code it generates may be, or a stack it corrupted; its editor's window procedure, which Windows calls; and threads it
-// started. So do __fastfail and TerminateProcess, as in a plugin's std::terminate, as no handler sees them.
+// code it generates may be, or a stack it corrupted; and threads it started. So do __fastfail and TerminateProcess, as in
+// a plugin's std::terminate, as no handler sees them. A fault in its editor's window procedures, which Windows calls and
+// not gunim, is caught too, as procguard_windows_amd64.go says, but for the cases it lists.
 
 // The wrapper's frame, from its stack pointer in the body. Windows hands the routine this as the establisher frame.
 const (
@@ -41,7 +44,8 @@ const (
 	frameFault  = 0x68  // where the fault was
 	frameXMM    = 0x70  // XMM6 to XMM15
 	frameCode   = 0x110 // the exception's code
-	frameSize   = 0x118 // less the pushes
+	frameActCtx = 0x118 // the thread's active activation context frame, as it was
+	frameSize   = 0x128 // less the pushes
 	framePushes = 8 * 8
 	// frameIn is where the wrapper's own fifth argument is, the plugin's fourth.
 	frameIn = frameSize + framePushes + 8 + 0x20
@@ -115,6 +119,11 @@ func epilogue() []byte {
 func wrapperCode(restore, leave uintptr) (code, unwindInfo []byte, end int) {
 	pro, unwind := prologue()
 	code = cat(pro,
+		[]byte{0x65, 0x4C, 0x8B, 0x1C, 0x25, 0x30, 0, 0, 0}, // mov r11,gs:[0x30]: the TEB
+		[]byte{0x4D, 0x8B, 0x9B, 0xC8, 0x02, 0, 0},          // mov r11,[r11+0x2C8]: its activation context stack
+		[]byte{0x4D, 0x85, 0xDB, 0x74, 0x03},                // test r11,r11; jz +3
+		[]byte{0x4D, 0x8B, 0x1B},                            // mov r11,[r11]: the active frame
+		[]byte{0x4C, 0x89, 0x9C, 0x24}, le32(frameActCtx),   // mov [rsp+frameActCtx],r11
 		[]byte{0x0F, 0xAE, 0x5C, 0x24, frameMXCSR},    // stmxcsr [rsp+frameMXCSR]
 		[]byte{0xD9, 0x7C, 0x24, frameX87},            // fnstcw [rsp+frameX87]
 		[]byte{0x48, 0x89, 0xC8},                      // mov rax,rcx
@@ -167,7 +176,18 @@ func wrapperCode(restore, leave uintptr) (code, unwindInfo []byte, end int) {
 		0xFF, 0xD0,
 		// jmp held: once for each time the plugin took it
 		0xEB, 0xE9,
-		// free: movq xmm0,[rsp+frameFault]
+		// free: mov rax,gs:[0x30]: the TEB
+		0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0, 0, 0,
+		// mov rax,[rax+0x2C8]: its activation context stack
+		0x48, 0x8B, 0x80, 0xC8, 0x02, 0, 0,
+		// test rax,rax; jz +11
+		0x48, 0x85, 0xC0, 0x74, 0x0B,
+		// mov rcx,[rsp+frameActCtx]
+		0x48, 0x8B, 0x8C, 0x24,
+	}, le32(frameActCtx), []byte{
+		// mov [rax],rcx: the frames the plugin, or the system on its way to it, made active are left
+		0x48, 0x89, 0x08,
+		// movq xmm0,[rsp+frameFault]
 		0xF3, 0x0F, 0x7E, 0x44, 0x24, frameFault,
 		// mov eax,[rsp+frameCode]
 		0x8B, 0x84, 0x24,

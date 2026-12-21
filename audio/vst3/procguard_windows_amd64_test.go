@@ -1,0 +1,210 @@
+package vst3
+
+import (
+	"fmt"
+	"runtime"
+	"syscall"
+	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// procCode is a plugin's window procedure: it reads address 0x5c on the message crash, and hands every other message to
+// def, the system's default procedure.
+func procCode(t *testing.T, crash uint32, def uintptr) uintptr {
+	t.Helper()
+	return withTable(t, cat(
+		[]byte{0x48, 0x83, 0xEC, 0x28},  // sub rsp,0x28
+		[]byte{0x81, 0xFA}, le32(crash), // cmp edx,crash
+		[]byte{0x75, 0x08}, // jne def
+		[]byte{0x48, 0x8B, 0x04, 0x25, 0x5C, 0, 0, 0},              // mov rax,[0x5c]
+		[]byte{0x48, 0x83, 0xC4, 0x28},                             // def: add rsp,0x28
+		[]byte{0x48, 0xB8}, imm64(uint64(def)), []byte{0xFF, 0xE0}, // mov rax,def; jmp rax
+	), []byte{1, 4, 1, 0, 4, 4<<4 | 2, 0, 0})
+}
+
+// fakeEditor is an editor's window, of its own, for a plugin of the module of the file owner whose code is at fn.
+func fakeEditor(t *testing.T, owner string, fn uintptr) (*Plugin, *window) {
+	t.Helper()
+	ownFn(fn, owner)
+	p := &Plugin{owner: owner}
+	p.processFn.Store(fn)
+	e := &editor{p: p}
+	var made error
+	onUI(func() {
+		e.win, made = newWindow("Guarded", 200, 150, e, 0)
+		if made == nil {
+			p.ed = e
+		}
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	return p, e.win
+}
+
+var (
+	registerClassExA = user32.NewProc("RegisterClassExA")
+	createWindowExA  = user32.NewProc("CreateWindowExA")
+	sendMessage      = user32.NewProc("SendMessageW")
+)
+
+// ansiChild makes a child of parent's of a class for ANSI whose procedure is proc, as a plugin made with the system's
+// ANSI calls does. It runs on the plugins' thread.
+func ansiChild(name string, proc, parent uintptr) (uintptr, error) {
+	cls := append([]byte(name), 0)
+	wc := wndClassEx{proc: proc, instance: instance, className: (*uint16)(unsafe.Pointer(&cls[0]))}
+	wc.size = uint32(unsafe.Sizeof(wc))
+	if r, _, err := registerClassExA.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		return 0, err
+	}
+	const wsVisible = 0x10000000
+	hwnd, _, err := createWindowExA.Call(0, uintptr(unsafe.Pointer(&cls[0])), 0, wsChild|wsVisible, 0, 0, 100, 100, parent, 0, instance, 0)
+	runtime.KeepAlive(cls)
+	if hwnd == 0 {
+		return 0, err
+	}
+	return hwnd, nil
+}
+
+// checkCrashed checks that the plugin p, of the module of the file owner, crashed once, with the window hwnd of its
+// editor quieted.
+func checkCrashed(t *testing.T, p *Plugin, owner string, hwnd uintptr, runs int64) {
+	t.Helper()
+	if !p.Gone() {
+		t.Fatal("the plugin lives on")
+	}
+	cs := Crashes()
+	if len(cs) != 1 || cs[0].Module != owner || cs[0].Code != 0xC0000005 {
+		t.Fatalf("crashes: %+v", cs)
+	}
+	waitFor(t, func() bool {
+		var proc uintptr
+		onUI(func() { proc = windowProc(hwnd) })
+		return quietRuns.Load() > runs && proc == defWindowProc.Addr()
+	}, "the window wasn't quieted")
+}
+
+// runProcSentCase has a plugin's window procedure crash on a message sent to it from another thread, which on Windows
+// comes by a call back from the kernel within GetMessage. The window is one for ANSI, guarded as it is made, and keeps
+// getting its messages for ANSI; the plugin then puts a procedure of its own over the guard, which gets a guard too.
+func runProcSentCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	const crash = wmApp + 5
+	defA := defWindowProcA.Addr()
+	first, second := procCode(t, crash, defA), procCode(t, crash, defA)
+	const owner = `C:\fake\Guarded.vst3`
+	p, win := fakeEditor(t, owner, first)
+	ownFn(second, owner)
+	var child uintptr
+	var made error
+	var guardedFirst, ansi, guardedSecond bool
+	onUI(func() {
+		if child, made = ansiChild("GuardedViewA", first, win.hwnd); made != nil {
+			return
+		}
+		raw, _, _ := getWindowLongPtrA.Call(child, gwlpWndProc)
+		guardedFirst = guarded[raw] == first
+		u, _, _ := isWindowUnicode.Call(child)
+		ansi = u == 0
+		_, _, _ = setWindowLongPtrA.Call(child, gwlpWndProc, second)
+		guardAll()
+		raw, _, _ = getWindowLongPtrA.Call(child, gwlpWndProc)
+		guardedSecond = guarded[raw] == second && windowProc(child) == second
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	if !guardedFirst || !ansi || !guardedSecond {
+		t.Fatalf("guarded as made: %v, for ANSI still: %v, guarded again: %v", guardedFirst, ansi, guardedSecond)
+	}
+	runs := quietRuns.Load()
+	// From this thread, not the plugins'.
+	runtime.LockOSThread()
+	_, _, _ = sendMessage.Call(child, crash, 0, 0)
+	runtime.UnlockOSThread()
+	checkCrashed(t, p, owner, child, runs)
+	fmt.Println("lived")
+}
+
+// runProcPostedCase has a plugin's window procedure crash on a timer of its window's, a message posted, where the window
+// has no guard: a window outside any editor. DispatchMessage catches it.
+func runProcPostedCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	proc := procCode(t, wmTimer, defWindowProc.Addr())
+	const owner = `C:\fake\Posted.vst3`
+	p, _ := fakeEditor(t, owner, proc)
+	var top uintptr
+	var made error
+	onUI(func() {
+		cls, _ := windows.UTF16PtrFromString("PostedView")
+		wc := wndClassEx{proc: proc, instance: instance, className: cls}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		if r, _, err := registerClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+			made = err
+			return
+		}
+		top, _, made = createWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), 0, 0, 0, 0, 100, 100, 0, 0, instance, 0)
+		if top == 0 {
+			return
+		}
+		made = nil
+		if raw, _, _ := getWindowLongPtr.Call(top, gwlpWndProc); raw != proc {
+			made = fmt.Errorf("a window outside any editor was given %#x", raw)
+			return
+		}
+		_, _, _ = setTimer.Call(top, 1, 1, 0)
+	})
+	if made != nil {
+		t.Fatal(made)
+	}
+	runs := quietRuns.Load()
+	waitFor(t, func() bool { return len(Crashes()) > 0 }, "the timer didn't crash")
+	checkCrashed(t, p, owner, top, runs)
+	fmt.Println("lived")
+}
+
+// runActCtxCase has a plugin make a frame of the thread's activation context active, and crash: the frame active before
+// the call is active after it.
+func runActCtxCase(t *testing.T) {
+	if err := installGuard(); err != nil {
+		t.Fatal(err)
+	}
+	stackOf := []byte{
+		0x65, 0x48, 0x8B, 0x04, 0x25, 0x30, 0, 0, 0, // mov rax,gs:[0x30]
+		0x48, 0x8B, 0x80, 0xC8, 0x02, 0, 0, // mov rax,[rax+0x2C8]
+		0xC3, // ret
+	}
+	active := native(t, cat(stackOf[:len(stackOf)-1], []byte{
+		0x48, 0x85, 0xC0, 0x74, 0x03, // test rax,rax; jz +3
+		0x48, 0x8B, 0x00, // mov rax,[rax]
+		0xC3, // ret
+	}))
+	fn := withTable(t, cat(
+		[]byte{0x48, 0x83, 0xEC, 0x28},                // sub rsp,0x28
+		stackOf[:len(stackOf)-1],                      // the stack, in rax
+		[]byte{0x48, 0x85, 0xC0, 0x74, 0x03},          // test rax,rax; jz +3
+		[]byte{0x48, 0x89, 0x20},                      // mov [rax],rsp: a frame of the plugin's own, on its stack
+		[]byte{0x48, 0x8B, 0x04, 0x25, 0x5C, 0, 0, 0}, // mov rax,[0x5c]
+		[]byte{0xCC}, // int3: it never gets here
+	), []byte{1, 4, 1, 0, 4, 4<<4 | 2, 0, 0})
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if s, _, _ := syscall.SyscallN(native(t, stackOf)); s == 0 {
+		fmt.Println("lived: this thread has no activation context stack")
+		return
+	}
+	before, _, _ := syscall.SyscallN(active)
+	if r := callN(fn, nil); r != crashedResult {
+		t.Fatalf("the call gave %#x", r)
+	}
+	if after, _, _ := syscall.SyscallN(active); after != before {
+		t.Fatalf("the active frame was %#x, and is %#x", before, after)
+	}
+	fmt.Println("lived")
+}
