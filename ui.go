@@ -2549,6 +2549,15 @@ type UI struct {
 	pinch *pinchGesture
 	// fingers is the node holding each finger down; see fingers.go.
 	fingers map[int]*state
+	// takesTouches is what [Client.TakeTouches] last said, hand the fingers
+	// down, finger the one whose events are being handled, 0 for the first, and
+	// aside what those it stands in for hold; see touches.go.
+	takesTouches atomic.Bool
+	hand         touches
+	finger       int
+	aside        []*state
+	// pressStopped says the last press came to a node another finger holds.
+	pressStopped bool
 	// padFingers is the node each touchpad's finger still down went to.
 	padFingers map[int]*state
 	// compassOn says the window has the device's compass running, for a
@@ -3482,6 +3491,7 @@ func (u *UI) Remove(n Node) bool {
 	}
 	u.losePinch(s)
 	u.loseFingers(s)
+	u.loseTouches(s)
 	u.left()
 	return true
 }
@@ -4105,7 +4115,7 @@ func (u *UI) mustPaint() bool {
 		return false
 	}
 	return !u.lazy || u.shotsOwed.Load() > 0 || len(u.revealing) > 0 || len(u.popups) > 0 || len(u.nativeNodes) > 0 ||
-		u.capture != nil || u.drag != nil || u.dragOver || u.fling != nil
+		u.capture != nil || u.touchHolds() || u.drag != nil || u.dragOver || u.fling != nil
 }
 
 // paintFrame paints the frame laid out, as fp says, hands it to the
@@ -4476,6 +4486,7 @@ func (u *UI) forget(s *state) {
 	}
 	u.losePinch(s)
 	u.loseFingers(s)
+	u.loseTouches(s)
 	if s.id != "" && u.ids[s.id] == s {
 		delete(u.ids, s.id)
 	}

@@ -42,9 +42,11 @@ const (
 // when it went down, zero for a press with no time of its own or in a
 // window that keeps time by its frames. stopLong stops the wait for a
 // long press. ripe says the press has lasted as long as one, and frames
-// how many frames are yet to be shown before it is.
+// how many frames are yet to be shown before it is. finger is what nodes
+// know the finger by: 0 for the first.
 type touchPress struct {
 	root        *state
+	finger      int
 	start, last geom.Point
 	at, lastAt  time.Time
 	chosen      bool
@@ -104,13 +106,13 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		}
 		u.endTouch()
 		if e.Touch && e.Button == input.ButtonPrimary {
-			t := &touchPress{root: root, start: e.Pos, last: e.Pos, lastAt: e.Time}
+			t := &touchPress{root: root, finger: u.finger, start: e.Pos, last: e.Pos, lastAt: e.Time}
 			wait := longPress
 			if !u.stepped && !u.byFrames && !u.onHeld && !e.Time.IsZero() {
 				t.at = e.Time
 				wait -= max(0, u.timerClock().Sub(e.Time))
 			}
-			t.stopLong = u.After(wait, func(u *UI) { u.ripen(t) })
+			t.stopLong = u.After(wait, func(u *UI) { u.asFinger(t.finger, func() { u.ripen(t) }) })
 			u.touch = t
 		}
 	case input.PointerMove:
@@ -242,7 +244,7 @@ func (u *UI) dragsTouch() bool {
 // what the finger did up to then, as a browser does only between frames;
 // and then until that has been handled. See [Window.waitTouch].
 func (u *UI) ripen(t *touchPress) {
-	if t.at.IsZero() || u.stepped || u.byFrames || u.onHeld {
+	if t.finger != 0 || t.at.IsZero() || u.stepped || u.byFrames || u.onHeld {
 		u.longPress(t)
 		return
 	}

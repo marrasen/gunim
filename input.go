@@ -30,7 +30,7 @@ func (u *UI) handleOn(root *state, ev any) {
 		u.tellBack()
 		return
 	}
-	if !u.touchEvent(root, ev) {
+	if !u.spentTouch(ev) && !u.touchEvent(root, ev) {
 		u.handleRaw(root, ev)
 	}
 	// A driver that keeps a copy of the text hears what a key or a press did at
@@ -86,7 +86,8 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 	}
-	if root == u.root {
+	// A finger beyond the first is overheard by none: its press beside another's calls nothing off.
+	if root == u.root && u.finger == 0 {
 		switch ev.(type) {
 		case input.PointerMove, input.PointerDown, input.Scroll, input.KeyPress:
 			if e, ok := ev.(input.Event); ok {
@@ -249,7 +250,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			// lights nothing as it passes, nor as what is under it
 			// scrolls.
 			u.pointer, u.pointerIn = e.Pos, !e.Touch
-			if u.drag != nil {
+			if u.drag != nil && u.drag.finger == u.finger {
 				u.drag.mods = e.Mods
 				u.dragTo(e.Pos)
 				return
@@ -259,7 +260,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			u.updateHover(root, e.Pos, e.Time)
 		}
 		mk := func(local geom.Point) input.Event {
-			return input.PointerMove{Pos: local, Mods: e.Mods, Touch: e.Touch, Time: e.Time}
+			return input.PointerMove{Pos: local, Mods: e.Mods, Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}
 		if u.capture != nil {
 			if !u.capture.within(root) {
@@ -316,8 +317,9 @@ func (u *UI) handleRaw(root *state, ev any) {
 		focusing := u.focus != was
 		held := u.capture
 		// Whoever takes the press keeps the pointer until the release.
-		u.capture = u.dispatchTouch(root, e.Pos, func(local geom.Point) input.Event {
-			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind, Touch: e.Touch, Time: e.Time}
+		u.capture = u.dispatchPress(root, e.Pos, func(local geom.Point) input.Event {
+			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind,
+				Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}, e.Touch)
 		if pointerDebug {
 			pointerf("press %d at %.1f,%.1f in the %s: under it %s, taken by %s; held before %s, %d popups, drag %v, focus %s",
@@ -343,7 +345,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 				u.ToFront()
 			}
 		}
-		if root == u.root && u.drag != nil {
+		if root == u.root && u.drag != nil && u.drag.finger == u.finger {
 			u.drag.mods = e.Mods
 			u.capture = nil
 			u.dragDrop(e.Pos)
@@ -351,7 +353,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 		mk := func(local geom.Point) input.Event {
-			return input.PointerUp{Pos: local, Button: e.Button, Mods: e.Mods, Touch: e.Touch, Time: e.Time}
+			return input.PointerUp{Pos: local, Button: e.Button, Mods: e.Mods, Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}
 		if root == u.root {
 			// Asked once the press is handled, which may have the node
@@ -390,6 +392,10 @@ func (u *UI) handleRaw(root *state, ev any) {
 	case input.Pinch:
 		u.pinchEvent(root, e)
 	case input.Finger:
+		if u.takesTouches.Load() || len(u.hand.down) > 0 {
+			u.touchFinger(root, e)
+			return
+		}
 		u.fingerEvent(root, e)
 	case input.PadFinger:
 		u.padFingerEvent(root, e)
@@ -1311,8 +1317,25 @@ func (u *UI) dispatchAt(root *state, p geom.Point, mk func(local geom.Point) inp
 // may take the event, and it and those around it hear the finger as
 // [input.Finger] alone.
 func (u *UI) dispatchTouch(root *state, p geom.Point, mk func(local geom.Point) input.Event, touch bool) *state {
+	return u.dispatchUntil(root, p, mk, func(s *state) bool { return touch && u.holdsFinger(s) })
+}
+
+// dispatchPress is dispatchTouch for a press, which stops as well at a
+// node another finger holds that takes no more than one.
+func (u *UI) dispatchPress(root *state, p geom.Point, mk func(local geom.Point) input.Event, touch bool) *state {
+	return u.dispatchUntil(root, p, mk, func(s *state) bool {
+		if u.heldByOther(s) {
+			u.pressStopped = true
+			return true
+		}
+		return touch && u.holdsFinger(s)
+	})
+}
+
+// dispatchUntil is dispatchAt, which stops at a node stop names.
+func (u *UI) dispatchUntil(root *state, p geom.Point, mk func(local geom.Point) input.Event, stop func(*state) bool) *state {
 	for s := u.hit(root, p); s != nil; s = s.parent {
-		if touch && u.holdsFinger(s) {
+		if stop(s) {
 			return nil
 		}
 		if h, ok := s.node.(Handler); ok {
