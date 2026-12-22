@@ -1532,9 +1532,8 @@ func (u *UI) overhangAt(s *state, p geom.Point) *state {
 
 // touchReachAt finds the [TouchReacher] below s nearest p, a point in window space, whose reach holds p, and how far p
 // is from its box, as overhangAt finds an overhang.
-func (u *UI) touchReachAt(s *state, p geom.Point) (*state, float32) {
-	var best *state
-	far := float32(math.Inf(1))
+func (u *UI) touchReachAt(s *state, p geom.Point) (best *state, far float32) {
+	far = float32(math.Inf(1))
 	for _, k := range slices.Backward(s.kids) {
 		if k.presence == Exiting || k.drawn != u.seq || !k.clip.Contains(p) {
 			continue
