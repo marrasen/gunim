@@ -228,6 +228,17 @@ type dmanip struct {
 	ticking bool
 	heard   time.Time
 	w, h    int32
+	// status is the viewport's.
+	status int32
+	// fingers are the touchpad's, as its reports say; feel says reports
+	// came, and pan a Windows pinch with the fingers, not by the
+	// viewport. perMM is how far a swipe goes for the fingers'
+	// millimetre.
+	fingers fingers
+	feel    bool
+	perMM   fingersScale
+	// spreading says a swipe's fingers spread, and pinch as it goes on.
+	spreading bool
 }
 
 // dmHandler is an IDirectManipulationViewportEventHandler: a pointer to
@@ -358,6 +369,7 @@ func (d *dmanip) open() bool {
 		!ok("SetViewportOptions", comCall(d.view, viewportSetViewportOptions, dmManualUpdate)) {
 		return false
 	}
+	registerTouchpads()
 	d.w, d.h = dmViewportFallbackSize, dmViewportFallbackSize
 	if r, err := _GetClientRect(d.window.platform.handle); err == nil && r.right > 0 && r.bottom > 0 {
 		d.w, d.h = r.right, r.bottom
@@ -431,14 +443,21 @@ func (d *dmanip) tick(on bool) {
 
 func (d *dmanip) statusChanged(current, previous int32) {
 	d.heard = time.Now()
+	d.status = current
 	dmLog("status %d -> %d", previous, current)
 	switch current {
 	case dmStatusRunning, dmStatusInertia:
 		d.tick(true)
 	}
+	if previous == dmStatusRunning && current != dmStatusRunning {
+		// The fingers lifted: a swipe says how far it goes for theirs.
+		d.perMM.end(!d.gesture.pinching && !d.spreading)
+		dmLog("a millimetre of the fingers is %.2f px", d.perMM.px(1))
+	}
 	end := d.gesture.status(current, previous)
-	if end.pinch {
+	if end.pinch || (d.spreading && current != dmStatusRunning) {
 		d.window.inputPinch(1, 0, 0, PinchEnd)
+		d.spreading = false
 	}
 	if end.reset {
 		comCall(d.view, viewportZoomToRect, floatArg(0), floatArg(0), floatArg(float32(d.w)), floatArg(float32(d.h)), 0)
@@ -460,14 +479,56 @@ func (d *dmanip) contentUpdated(content uintptr) {
 	}
 	mv := d.gesture.content(m, cx, cy)
 	dmLog("content %v: %+v, coasting %v", m, mv, d.gesture.coasting)
+	if mv.scale != 0 && d.feel {
+		// The fingers pan a pinch, as they say.
+		mv.dx, mv.dy = 0, 0
+	}
 	switch {
+	case mv.pinchStart && d.spreading:
+		d.window.inputPinch(float64(mv.scale), float64(mv.dx), float64(mv.dy), PinchMove)
 	case mv.pinchStart:
 		d.window.inputPinch(1, 0, 0, PinchStart)
 		d.window.inputPinch(float64(mv.scale), float64(mv.dx), float64(mv.dy), PinchMove)
 	case mv.scale != 0:
 		d.window.inputPinch(float64(mv.scale), float64(mv.dx), float64(mv.dy), PinchMove)
+	case (mv.dx != 0 || mv.dy != 0) && d.spreading:
+		// A swipe that spread pans its pinch.
+		d.window.inputPinch(1, float64(mv.dx), float64(mv.dy), PinchMove)
 	case mv.dx != 0 || mv.dy != 0:
+		if !d.gesture.coasting {
+			d.perMM.swipe(mv.dx, mv.dy)
+		}
 		d.window.inputPan(float64(mv.dx), float64(mv.dy), d.gesture.coasting)
+	}
+}
+
+// fingersFrame takes in where the touchpad's fingers are: what Windows
+// leaves out of two fingers' gesture, they add. A pinch pans as they go
+// together, and a swipe pinches as they spread.
+func (d *dmanip) fingersFrame(on []finger) {
+	d.feel = true
+	mv, same := d.fingers.frame(on)
+	dmLog("fingers %v: %+v, the same two %v, status %d", on, mv, same, d.status)
+	if !same || d.status != dmStatusRunning {
+		return
+	}
+	switch {
+	case d.gesture.pinching:
+		if mv.dx != 0 || mv.dy != 0 {
+			d.window.inputPinch(1, float64(d.perMM.px(mv.dx)), float64(d.perMM.px(mv.dy)), PinchMove)
+		}
+	case d.spreading:
+		if mv.scale != 1 {
+			d.window.inputPinch(float64(mv.scale), 0, 0, PinchMove)
+		}
+	default:
+		d.perMM.fingers(mv.dx, mv.dy)
+		if pinchesFrom(mv.spread) {
+			dmLog("the swipe's fingers spread by %.2f: it pinches too", mv.spread)
+			d.spreading = true
+			d.window.inputPinch(1, 0, 0, PinchStart)
+			d.window.inputPinch(float64(mv.spread), 0, 0, PinchMove)
+		}
 	}
 }
 
