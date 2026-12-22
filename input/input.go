@@ -41,7 +41,9 @@ type PointerMove struct {
 	Mods Mods
 	// Touch says a finger moved; see [PointerDown].
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches; see [PointerDown].
+	Finger int
+	Time   time.Time
 }
 
 // PointerDown arrives when a button goes down over a node.
@@ -72,7 +74,11 @@ type PointerDown struct {
 	// something at once, such as a caret or a selection, takes a finger's
 	// as it is let go, where that is not at Away: then it was a tap.
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches: see
+	// gunim's Client.TakeTouches. It is 0 for a mouse and for the first
+	// finger, and the same from a finger's press to its lift.
+	Finger int
+	Time   time.Time
 }
 
 // PointerUp arrives when a button comes back up.
@@ -82,7 +88,9 @@ type PointerUp struct {
 	Mods   Mods
 	// Touch says a finger lifted; see [PointerDown].
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches; see [PointerDown].
+	Finger int
+	Time   time.Time
 }
 
 // Away is a point outside any window. A press let go at Away lets go of
