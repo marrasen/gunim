@@ -10,7 +10,7 @@ import (
 	"github.com/marrasen/gunim/input"
 )
 
-// swipe drags a finger from from to to in steps, and lifts it.
+// swipe drags a finger between two points in steps, and lifts it.
 func swipe(w *gunim.Window, run func(int), from, to geom.Point) {
 	w.Input(input.PointerDown{Pos: from, Button: input.ButtonPrimary, Clicks: 1, Touch: true})
 	run(1)
