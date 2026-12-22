@@ -97,6 +97,8 @@ func TestZoomKeysAreOffUnlessAsked(t *testing.T) {
 	}
 }
 
+// A touchpad's swipe that counts no notches, as Windows hands it through DirectManipulation, turns the wheel by its
+// distance, and adds up with notches.
 func TestTheWheelZoomsByWholeNotches(t *testing.T) {
 	w, _ := newZoomWindow(t)
 	wheel := func(y float32) {
@@ -106,7 +108,8 @@ func TestTheWheelZoomsByWholeNotches(t *testing.T) {
 	if w.ui.Zoom() != 1 {
 		t.Fatalf("half a notch zoomed to %v", w.ui.Zoom())
 	}
-	wheel(0.5)
+	w.ui.handlePlatform(input.Scroll{Pos: geom.Pt(10, 10), Delta: geom.Pt(0, input.NotchDelta/2), Mods: input.ModControl,
+		Time: time.Now()})
 	if w.ui.Zoom() != 1.1 {
 		t.Fatalf("a whole notch up zoomed to %v, want 1.1", w.ui.Zoom())
 	}
@@ -173,6 +176,8 @@ func TestAPopupTakesTheWindowsZoom(t *testing.T) {
 type wheelTaker struct {
 	on     bool
 	scroll int
+	// pan is how far the plain scrolls it heard went, which it leaves.
+	pan geom.Point
 }
 
 func (w *wheelTaker) Layout(c Constraints, _ Frame, _ Children) geom.Size { return c.Max }
@@ -182,9 +187,13 @@ func (w *wheelTaker) Paint(*paint.Painter, Frame, geom.Size, Children) {}
 func (w *wheelTaker) ZoomsWithWheel() bool { return w.on }
 
 func (w *wheelTaker) Handle(e input.Event, _ *UI) bool {
-	if s, ok := e.(input.Scroll); ok && s.Mods.Has(input.ModControl) {
+	s, ok := e.(input.Scroll)
+	if ok && s.Mods.Has(input.ModControl) {
 		w.scroll++
 		return true
+	}
+	if ok {
+		w.pan = w.pan.Add(s.Delta)
 	}
 	return false
 }

@@ -1116,6 +1116,13 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		window.inputScroll(0, wheelNotches(wParam))
 		return 0
 
+	case _DM_POINTERHITTEST:
+		// gunim change: a touchpad's fingers come down, and the
+		// window's DirectManipulation takes them.
+		if window.platform.dm != nil && window.platform.dm.hitTest(wParam) {
+			return 0
+		}
+
 	case _WM_MOUSEHWHEEL:
 		// This message is only sent on Windows Vista and later
 		// NOTE: The X-axis is inverted for consistency with macOS and X11
@@ -1169,6 +1176,10 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 		if window.platform.maximized != maximized {
 			window.inputWindowMaximize(maximized)
+		}
+
+		if window.platform.dm != nil && !iconified {
+			window.platform.dm.resize(width, height)
 		}
 
 		if width != window.platform.width || height != window.platform.height {
@@ -1525,6 +1536,8 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 		w.acceptDrops()
 		// gunim change: the window hears it is out of sight.
 		w.watchCovered()
+		// gunim change: a touchpad's swipes and pinches.
+		w.startDirectManipulation()
 	}
 
 	if fbconfig.transparent {
@@ -1714,6 +1727,7 @@ func (w *Window) platformDestroyWindow() error {
 	// going out of sight, and the drawn shadow, first.
 	w.stopDrops()
 	w.stopCovered()
+	w.stopDirectManipulation()
 	if err := w.dropShadow(); err != nil {
 		return err
 	}
@@ -2486,6 +2500,15 @@ func platformPollEvents() error {
 }
 
 func platformWaitEvents() error {
+	// gunim change: while a touchpad's gesture goes on, the loop wakes
+	// to update it as well as for a message.
+	if dmWait() {
+		if err := platformPollEvents(); err != nil {
+			return err
+		}
+		dmUpdate()
+		return nil
+	}
 	if err := _WaitMessage(); err != nil {
 		return err
 	}

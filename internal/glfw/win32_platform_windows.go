@@ -17,7 +17,9 @@ type platformWindowState struct {
 	handle windows.HWND
 	// covering is what the window keeps to hear it is out of sight; a
 	// gunim change.
-	covering  coveringState
+	covering coveringState
+	// dm takes a touchpad's swipes and pinches; a gunim change.
+	dm        *dmanip
 	bigIcon   _HICON
 	smallIcon _HICON
 

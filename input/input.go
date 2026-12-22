@@ -111,6 +111,22 @@ type Scroll struct {
 	Time  time.Time
 }
 
+// NotchDelta is how far a notch of the wheel scrolls, in logical pixels of [Scroll.Delta].
+const NotchDelta = 40
+
+// Turns is how far the scroll turned the wheel, in notches: Notches, or, from a source that counts none, as a
+// touchpad's swipe that Windows hands the window through DirectManipulation, Delta in notches of [NotchDelta]. A
+// finger on a touch screen turns no wheel: Turns is zero for it.
+func (s Scroll) Turns() geom.Point {
+	switch {
+	case s.Touch:
+		return geom.Point{}
+	case s.Notches != (geom.Point{}):
+		return s.Notches
+	}
+	return s.Delta.Mul(1.0 / NotchDelta)
+}
+
 // ScrollEnd says a finger that scrolled has lifted, or was taken for a pinch. It goes where the finger's scrolls
 // went, at Pos, from the node under it up through those round it. A node that follows the finger, as a sheet dragged
 // or a list pulled down, settles as it hears it, and returns false, so the nodes round it hear it too. A fling may
