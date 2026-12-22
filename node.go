@@ -518,6 +518,18 @@ type Overhanger interface {
 	Overhang() geom.Insets
 }
 
+// A TouchReacher is a node a finger takes from beside it, as a narrow fader, for a fingertip covers more than a
+// pointer does. TouchReach returns how far past each side of its box a finger's press still reaches it, in the node's
+// own space; the mouse has to be on it.
+//
+// As with an [Overhanger], a point there reaches the node only where the boxes alone give it to one of its ancestors
+// that doesn't claim it (see [PointerClaimer]), and a clip round the node cuts the reach off. Of several nodes in
+// reach, the nearest takes the press.
+type TouchReacher interface {
+	Node
+	TouchReach() geom.Insets
+}
+
 // A Caption is part of the title bar of a chromeless window, one the
 // application draws. CaptionRects are the parts of the node, in its own
 // space, with nothing else on them: a press there moves the window and
@@ -953,6 +965,9 @@ func (c Child) Paint(p *paint.Painter) {
 	// Read once painted, for the overhang this frame drew.
 	if o, ok := c.n.node.(Overhanger); ok {
 		u.noteOverhang(o.Overhang())
+	}
+	if r, ok := c.n.node.(TouchReacher); ok {
+		u.noteTouchReach(r.TouchReach())
 	}
 }
 

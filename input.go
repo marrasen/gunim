@@ -65,6 +65,9 @@ func (u *UI) handleRaw(root *state, ev any) {
 	// The input asks for a frame, and stirs it: what it reaches is drawn
 	// anew, and every Steady node that is no SteadyApart.
 	u.poked, u.stirred = true, true
+	was := u.byFinger
+	u.byFinger = isTouch(ev)
+	defer func() { u.byFinger = was }()
 	if !u.onlyMoves(ev) {
 		u.pressed = true
 	}
@@ -1446,7 +1449,8 @@ func (u *UI) deliver(s *state, e input.Event) {
 // behind a fading dialog reaches it.
 func (u *UI) hit(s *state, p geom.Point) *state {
 	at := u.hitBox(s, p)
-	if u.overhang <= 0 {
+	reach := u.byFinger && u.touchReach > 0
+	if u.overhang <= 0 && !reach {
 		return at
 	}
 	from := at
@@ -1456,8 +1460,15 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 	if c, ok := from.node.(PointerClaimer); ok && from != s && c.ClaimsPointer(u.local(from, p)) {
 		return at
 	}
-	if o := u.overhangAt(from, p); o != nil {
-		return o
+	if u.overhang > 0 {
+		if o := u.overhangAt(from, p); o != nil {
+			return o
+		}
+	}
+	if reach {
+		if o, _ := u.touchReachAt(from, p); o != nil {
+			return o
+		}
 	}
 	return at
 }
@@ -1517,6 +1528,57 @@ func (u *UI) overhangAt(s *state, p geom.Point) *state {
 		}
 	}
 	return nil
+}
+
+// touchReachAt finds the [TouchReacher] below s nearest p, a point in window space, whose reach holds p, and how far p
+// is from its box, as overhangAt finds an overhang.
+func (u *UI) touchReachAt(s *state, p geom.Point) (best *state, far float32) {
+	far = float32(math.Inf(1))
+	for _, k := range slices.Backward(s.kids) {
+		if k.presence == Exiting || k.drawn != u.seq || !k.clip.Contains(p) {
+			continue
+		}
+		local := u.local(k, p)
+		box := geom.Rect{Max: k.drawnSize().Point()}
+		if !box.Inset(geom.Uniform(-u.touchReach)).Contains(local) {
+			continue
+		}
+		if deep, d := u.touchReachAt(k, p); deep != nil && d < far {
+			best, far = deep, d
+		}
+		r, ok := k.node.(TouchReacher)
+		if !ok {
+			continue
+		}
+		in := r.TouchReach()
+		if !box.Inset(geom.Insets{Top: -in.Top, Right: -in.Right, Bottom: -in.Bottom, Left: -in.Left}).Contains(local) {
+			continue
+		}
+		dx := max(box.Min.X-local.X, local.X-box.Max.X, 0)
+		dy := max(box.Min.Y-local.Y, local.Y-box.Max.Y, 0)
+		if d := float32(math.Hypot(float64(dx), float64(dy))); d < far {
+			best, far = k, d
+		}
+	}
+	return best, far
+}
+
+// noteTouchReach widens how far past a box hit testing looks for a [TouchReacher] to a finger's press.
+func (u *UI) noteTouchReach(in geom.Insets) {
+	u.touchReach = max(u.touchReach, in.Top, in.Right, in.Bottom, in.Left)
+}
+
+// isTouch reports whether ev is a finger's.
+func isTouch(ev any) bool {
+	switch e := ev.(type) {
+	case input.PointerDown:
+		return e.Touch
+	case input.PointerMove:
+		return e.Touch
+	case input.PointerUp:
+		return e.Touch
+	}
+	return false
 }
 
 // noteOverhang widens how far past a box hit testing looks for an [Overhanger] to hold in.

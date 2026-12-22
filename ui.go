@@ -2662,6 +2662,10 @@ type UI struct {
 	// overhang is the most any [Overhanger] painted in the window has reached past its box, on any side: how far
 	// past a node's box hit testing looks for one.
 	overhang float32
+	// touchReach is the most any [TouchReacher] painted in the window has reached past its box, and byFinger whether
+	// a finger's event is being handled, which hit testing looks for one for.
+	touchReach float32
+	byFinger   bool
 	// measuring counts the [Child.Measure] calls under way.
 	measuring int
 	// themeMoved is the frame in which the window's theme last moved.
