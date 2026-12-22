@@ -193,7 +193,7 @@ type listingPage struct {
 	b      *browser
 	grid   *widget.DataGrid
 	strip  *widget.Overview
-	msg    *widget.Label
+	msg    *wordsLabel
 	bar    *widget.ProgressBar
 	menu   *widget.ContextMenu
 	gen    int
@@ -212,9 +212,21 @@ type listingPage struct {
 	// folder just opened or sorted anew; sorted is the sort they came in.
 	arrive bool
 	sorted [2]int
+	// failed says the folder can't be read. veil runs from 0 to 1 as its rows
+	// or tiles fade out where they are, and they go once it is 1, which
+	// cleared says.
+	failed, cleared bool
+	veil            *anim.Float
 	// stripIn runs from 0 to 1 as the overview strip comes in, which it
 	// does only while the rows do not all fit.
 	stripIn *anim.Float
+	// msgFade fades the message as it changes, and barIn runs from 0 to 1 as
+	// the bar comes in while the folder is read.
+	// about is what the message is about, for one whose words follow the
+	// filter as it is typed.
+	msgFade *fader
+	about   msgAbout
+	barIn   *anim.Float
 	icons   *iconView
 	// left holds the rows to leave once the rows of gen arrive.
 	left *RowsLeft
@@ -222,8 +234,8 @@ type listingPage struct {
 
 func newListingPage(b *browser, widths []float32) *listingPage {
 	pg := &listingPage{b: b, blocks: map[int][]Row{}, stale: map[int][]Row{}, asked: map[int]bool{}, gen: -1,
-		stripIn: anim.NewFloat(0), arrive: true, sorted: [2]int{-1, -1}}
-	pg.Add(pg.stripIn)
+		stripIn: anim.NewFloat(0), barIn: anim.NewFloat(0), veil: anim.NewFloat(0), arrive: true, sorted: [2]int{-1, -1}}
+	pg.Add(pg.stripIn, pg.barIn, pg.veil)
 	cols := columns()
 	for i, w := range widths {
 		if i < len(cols) && cols[i].Width > 0 {
@@ -250,8 +262,10 @@ func newListingPage(b *browser, widths []float32) *listingPage {
 	pg.strip.Top = widget.TableHeaderHeight
 	pg.strip.Readout = pg.readout
 	pg.menu = pg.contextMenu(g, g.RowAt, g.SelectedRows)
-	pg.msg = widget.NewLabel("")
+	pg.msg = &wordsLabel{widget.NewLabel("")}
 	pg.msg.Color = Faint
+	pg.msgFade = newFader(pg.msg.Label)
+	pg.Add(pg.msgFade.in)
 	pg.bar = widget.NewProgressBar()
 	pg.icons = newIconView(pg)
 	return pg
@@ -272,6 +286,7 @@ func (pg *listingPage) widths() []float32 {
 
 // set takes a listing of the page's folder.
 func (pg *listingPage) set(l Listing, u *gunim.UI) {
+	pg.fail(l.Err != "", u)
 	if l.Gen != pg.gen {
 		// The rows showing stay until the new ones arrive.
 		if len(pg.blocks) > 0 {
@@ -287,41 +302,89 @@ func (pg *listingPage) set(l Listing, u *gunim.UI) {
 		pg.sorted, pg.arrive = sorted, true
 	}
 	pg.loading = l.Loading
-	// The bar moves only while it shows, so the window can rest.
-	pg.bar.Indeterminate = l.Loading
+	pg.barIn.Animate(map[bool]float32{false: 0, true: 1}[l.Loading], widget.Quick.Get(u.Theme()))
 	for i := range pg.grid.Columns {
 		pg.grid.Columns[i].Sort = 0
 		if SortBy(i) == l.Sort {
 			pg.grid.Columns[i].Sort = map[bool]int{false: 1, true: -1}[l.Desc]
 		}
 	}
-	pg.grid.SetRows(l.Total, u)
-	pg.icons.grid.SetLen(l.Total, u)
+	if !pg.failed {
+		pg.grid.SetRows(l.Total, u)
+		pg.icons.grid.SetLen(l.Total, u)
+	}
+	pg.say(l, u)
+	u.Invalidate()
+}
+
+// msgAbout is what a page's message is about.
+type msgAbout int
+
+const (
+	aboutFolder msgAbout = iota
+	aboutFilter
+	aboutDeepFilter
+)
+
+// say has the page's message say why l has nothing to show, or fade out
+// where it has.
+func (pg *listingPage) say(l Listing, u *gunim.UI) {
+	words, ink, about := "", Faint, aboutFolder
 	switch {
 	case l.Err != "":
-		pg.msg.Color = ErrorInk
-		pg.msg.Text = l.Err
+		words, ink = l.Err, ErrorInk
 	case l.Loading:
-		pg.msg.Text = ""
 	case l.All == 0:
-		pg.msg.Color = Faint
-		pg.msg.Text = "This folder is empty."
+		words = "This folder is empty."
 	case l.Total == 0 && l.Walking:
-		pg.msg.Color = Faint
-		pg.msg.Text = "Looking through the folders under here…"
+		words = "Looking through the folders under here…"
 	case l.Total == 0 && l.Filter != "" && l.Deep:
-		pg.msg.Color = Faint
-		pg.msg.Text = "Nothing here or in the folders under here matches “" + l.Filter + "”."
+		words, about = "Nothing here or in the folders under here matches “"+l.Filter+"”.", aboutDeepFilter
 	case l.Total == 0 && l.Filter != "":
-		pg.msg.Color = Faint
-		pg.msg.Text = "Nothing here matches “" + l.Filter + "”."
+		words, about = "Nothing here matches “"+l.Filter+"”.", aboutFilter
 	case l.Total == 0:
-		pg.msg.Color = Faint
-		pg.msg.Text = "Everything here is hidden. Show hidden files with Ctrl+H."
-	default:
-		pg.msg.Text = ""
+		words = "Everything here is hidden. Show hidden files with Ctrl+H."
 	}
-	u.Invalidate()
+	if about != aboutFolder && about == pg.about {
+		// The filter typed on: the message follows it, rather than fade at
+		// each letter.
+		pg.msgFade.reword(words)
+	} else {
+		pg.msgFade.show(words, ink, u.Theme())
+	}
+	pg.about = about
+}
+
+// fail has what the page shows fade out where it is, scrolled and selected
+// as it was, as its folder can't be read any more. Read again before it is
+// gone, it fades back, and after that the new rows arrive as in a folder
+// just opened.
+func (pg *listingPage) fail(on bool, u *gunim.UI) {
+	if on == pg.failed {
+		return
+	}
+	pg.failed = on
+	switch {
+	case on:
+		pg.veil.Animate(1, widget.Settle.Get(u.Theme()))
+	case pg.cleared:
+		pg.cleared, pg.arrive = false, true
+		pg.veil.Jump(0)
+	default:
+		pg.veil.Animate(0, widget.Quick.Get(u.Theme()))
+	}
+}
+
+// clear takes away the rows of a folder that can't be read, once they have
+// faded out. The page asks it each layout, which every frame of a fade has.
+func (pg *listingPage) clear() {
+	if !pg.failed || pg.cleared || pg.veil.Value() < 0.999 {
+		return
+	}
+	pg.cleared = true
+	pg.grid.SetRows(0, nil)
+	pg.icons.grid.SetLen(0, nil)
+	pg.blocks, pg.stale = map[int][]Row{}, map[int][]Row{}
 }
 
 // setDeep shows the Folder column, or hides it.
@@ -489,7 +552,8 @@ func (pg *listingPage) Children() []gunim.Node {
 // Layout implements [gunim.Node].
 func (pg *listingPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	grid, strip, msg, bar := kids.At(0), kids.At(1), kids.At(2), kids.At(3)
-	fits := float64(pg.grid.Rows()) <= pg.grid.Visible() || pg.icons.on
+	pg.clear()
+	fits := float64(pg.grid.Rows()) <= pg.grid.Visible() || pg.icons.on || pg.failed
 	pg.stripIn.Animate(map[bool]float32{false: 1, true: 0}[fits], widget.Settle.Get(f.Theme))
 	sw := widget.OverviewWidth.Get(f.Theme) * min(max(pg.stripIn.Value(), 0), 1)
 	grid.Layout(gunim.Tight(geom.Sz(c.Max.W-sw, c.Max.H)))
@@ -497,8 +561,13 @@ func (pg *listingPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 	strip.Layout(gunim.Tight(geom.Sz(widget.OverviewWidth.Get(f.Theme), c.Max.H)))
 	strip.Place(geom.Pt(c.Max.W-sw, 0))
 	head := widget.TableHeaderHeight.Get(f.Theme)
+	pg.msgFade.next(f.Theme)
 	ms := msg.Layout(gunim.Loose(geom.Sz(max(0, c.Max.W-64), c.Max.H)))
-	msg.Place(geom.Pt((c.Max.W-ms.W)/2, head+max(24, (c.Max.H-head)/3-ms.H/2)))
+	at := geom.Pt((c.Max.W-ms.W)/2, head+max(24, (c.Max.H-head)/3-ms.H/2))
+	msg.Place(at)
+	pg.msgFade.at = inkOf(pg.msg.Label, f, at, ms)
+	// The bar moves only while it shows, so the window can rest.
+	pg.bar.Indeterminate = pg.loading || pg.barIn.Value() > 0.001
 	bar.Layout(gunim.Tight(geom.Sz(c.Max.W, 2)))
 	bar.Place(geom.Pt(0, head))
 	icons := kids.At(4)
@@ -518,10 +587,20 @@ func (pg *listingPage) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kid
 		}()
 	}
 	kids.At(4).Paint(p)
-	if pg.msg.Text != "" {
-		kids.At(2).Paint(p)
+	if v := min(pg.veil.Value(), 1); v > 0.001 {
+		// The page's own ground over the rows, under the columns' titles,
+		// which stay.
+		top := widget.TableHeaderHeight.Get(f.Theme) * (1 - min(max(pg.icons.in.Value(), 0), 1))
+		p.RRect(geom.Rc(0, top, box.W, max(box.H-top, 0)), 0, paint.Solid(paint.Faded(widget.Background.Get(f.Theme), v)))
 	}
-	if pg.loading {
+	if a := pg.msgFade.alpha(); a > 0 {
+		done := p.Layer(paint.LayerOpts{Bounds: pg.msgFade.at, Opacity: a})
+		kids.At(2).Paint(p)
+		done()
+	}
+	if in := min(pg.barIn.Value(), 1); in > 0.001 {
+		done := p.Layer(paint.LayerOpts{Bounds: geom.Rc(0, widget.TableHeaderHeight.Get(f.Theme), box.W, 2), Opacity: in})
 		kids.At(3).Paint(p)
+		done()
 	}
 }
