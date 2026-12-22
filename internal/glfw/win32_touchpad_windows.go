@@ -4,6 +4,7 @@ package glfw
 
 import (
 	"math"
+	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -111,10 +112,47 @@ type touchpad struct {
 	contacts []touchpadContact
 	// countLink is where a report says how many fingers its frame has.
 	countLink uint16
-	// pending is the frame so far, of want fingers: a touchpad may report
-	// a frame over several reports.
+	frames    touchpadFrames
+}
+
+// touchpadSlot is one finger's place in a report.
+type touchpadSlot struct {
+	f        finger
+	touching bool
+}
+
+// touchpadFrames makes frames of fingers from a touchpad's reports. A
+// report has a slot for each of a few fingers, of which the first hold
+// fingers, as many as its count says; a touchpad with more fingers down
+// than a report has slots goes on in reports with no count.
+type touchpadFrames struct {
 	pending []finger
-	want    int
+	// left is how many slots of the frame are yet to come.
+	left int
+}
+
+// report takes in a report of count fingers, or 0 for one that goes on
+// with the frame before, and slots of them, which read gives, and returns
+// a frame once it has all of one: the fingers touching, without those
+// lifting.
+func (m *touchpadFrames) report(count, slots int, read func(i int) (touchpadSlot, bool)) ([]finger, bool) {
+	if count > 0 {
+		m.pending, m.left = m.pending[:0], count
+	}
+	if m.left == 0 {
+		return nil, false
+	}
+	n := min(m.left, slots)
+	for i := range n {
+		if s, ok := read(i); ok && s.touching {
+			m.pending = append(m.pending, s.f)
+		}
+	}
+	m.left -= n
+	if m.left > 0 {
+		return nil, false
+	}
+	return m.pending, true
 }
 
 // touchpads are the devices raw input has reported, nil for one that is
@@ -196,6 +234,8 @@ func openTouchpad(device windows.Handle) *touchpad {
 			t.contacts = append(t.contacts, *c)
 		}
 	}
+	// A report fills its slots in order.
+	slices.SortFunc(t.contacts, func(a, b touchpadContact) int { return int(a.link) - int(b.link) })
 	if len(t.contacts) < 2 {
 		return nil
 	}
@@ -253,36 +293,17 @@ func (t *touchpad) report(report []byte) ([]finger, bool) {
 	if len(report) == 0 {
 		return nil, false
 	}
-	if count, ok := t.value(report, hidPageDigitizer, t.countLink, hidUsageCount); ok && count > 0 {
-		// A report with a count starts a frame; one with none goes on
-		// with it.
-		t.pending, t.want = t.pending[:0], int(count)
-	}
-	for _, c := range t.contacts {
-		if len(t.pending) >= t.want {
-			break
-		}
+	count, _ := t.value(report, hidPageDigitizer, t.countLink, hidUsageCount)
+	return t.frames.report(int(count), len(t.contacts), func(i int) (touchpadSlot, bool) {
+		c := t.contacts[i]
 		id, ok := t.value(report, hidPageDigitizer, c.link, hidUsageContact)
-		if !ok {
-			continue
-		}
 		x, okX := t.value(report, hidPageGeneric, c.link, hidUsageX)
 		y, okY := t.value(report, hidPageGeneric, c.link, hidUsageY)
-		if !okX || !okY {
-			continue
+		if !ok || !okX || !okY {
+			return touchpadSlot{}, false
 		}
-		if !t.touching(report, c.link) {
-			// A finger lifting is still counted in its frame.
-			t.want--
-			continue
-		}
-		t.pending = append(t.pending, finger{id: id, x: c.x.at(x), y: c.y.at(y)})
-	}
-	if len(t.pending) < t.want {
-		return nil, false
-	}
-	t.want = 0
-	return t.pending, true
+		return touchpadSlot{f: finger{id: id, x: c.x.at(x), y: c.y.at(y)}, touching: t.touching(report, c.link)}, true
+	})
 }
 
 // padFingers hands the window a frame of the touchpad's fingers, where it
