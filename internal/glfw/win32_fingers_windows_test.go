@@ -83,3 +83,40 @@ func TestATouchpadsSizeIsItsPhysicalRange(t *testing.T) {
 		t.Errorf("no unit is %v mm, want 100", mm)
 	}
 }
+
+// A touchpad's report holds as many fingers as its count says, in its first slots: the slots after them are empty,
+// and a finger lifting is in its frame but not on the pad.
+func TestATouchpadsFrameIsItsFirstSlots(t *testing.T) {
+	var m touchpadFrames
+	slots := func(fs ...touchpadSlot) func(int) (touchpadSlot, bool) {
+		return func(i int) (touchpadSlot, bool) {
+			if i < len(fs) {
+				return fs[i], true
+			}
+			return touchpadSlot{}, true // an empty slot reads as finger 0, not touching
+		}
+	}
+	on := func(id uint32) touchpadSlot { return touchpadSlot{f: finger{id: id}, touching: true} }
+	// Three fingers in a report of five slots.
+	got, ok := m.report(3, 5, slots(on(0), on(1), on(2)))
+	if !ok || len(got) != 3 {
+		t.Fatalf("a report of three fingers gave %+v, %v", got, ok)
+	}
+	// Finger 1 lifting: it is in the frame, not on the pad.
+	got, ok = m.report(3, 5, slots(on(0), touchpadSlot{f: finger{id: 1}}, on(2)))
+	if !ok || len(got) != 2 || got[0].id != 0 || got[1].id != 2 {
+		t.Fatalf("finger 1 lifting gave %+v, %v", got, ok)
+	}
+	// Seven fingers on a touchpad with five slots a report: the frame goes on in a report with no count.
+	if _, ok := m.report(7, 5, slots(on(0), on(1), on(2), on(3), on(4))); ok {
+		t.Fatal("the first five of seven fingers made a frame")
+	}
+	got, ok = m.report(0, 5, slots(on(5), on(6)))
+	if !ok || len(got) != 7 {
+		t.Fatalf("the last two of seven fingers gave %+v, %v", got, ok)
+	}
+	// A report with no count and no frame going on gives nothing.
+	if _, ok := m.report(0, 5, slots(on(0))); ok {
+		t.Fatal("a stray report made a frame")
+	}
+}

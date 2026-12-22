@@ -391,6 +391,8 @@ func (u *UI) handleRaw(root *state, ev any) {
 		u.pinchEvent(root, e)
 	case input.Finger:
 		u.fingerEvent(root, e)
+	case input.PadFinger:
+		u.padFingerEvent(root, e)
 	case input.PointerLeave:
 		if root == u.root {
 			u.pointerIn = false

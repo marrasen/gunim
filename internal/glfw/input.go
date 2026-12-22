@@ -106,6 +106,89 @@ const (
 	PinchEnd
 )
 
+// TouchPhase is a gunim change: what a finger on a touch screen did.
+type TouchPhase int
+
+// The phases of a finger on a touch screen.
+const (
+	TouchDown TouchPhase = iota
+	TouchMove
+	TouchUp
+	// TouchCancel calls the whole touch off, as when another window takes it.
+	TouchCancel
+)
+
+// TouchCallback is a gunim change: a finger on a touch screen, in a window that takes touch (see
+// [Window.SetTakesTouch]). id is the finger's while it is down, and x and y are where it is, in the window's
+// pixels.
+type TouchCallback func(w *Window, id int, phase TouchPhase, x, y float64)
+
+// PadFinger is a gunim change: a finger on a touchpad, in millimetres from the pad's top left. ID is the finger's
+// while it is down.
+type PadFinger struct {
+	ID   int
+	X, Y float32
+}
+
+// PadFingersCallback is a gunim change: the fingers on a touchpad, all of them, each time the touchpad reports
+// them, in a window that takes them (see [Window.SetTakesPadFingers]): none once the last lifts. width and
+// height are the pad's size in millimetres.
+type PadFingersCallback func(w *Window, fingers []PadFinger, width, height float32)
+
+// SetTouchCallback is a gunim change: it sets the callback for a touch screen's fingers.
+func (w *Window) SetTouchCallback(cbfun TouchCallback) (TouchCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.touch
+	w.callbacks.touch = cbfun
+	return old, nil
+}
+
+// SetPadFingersCallback is a gunim change: it sets the callback for a touchpad's fingers.
+func (w *Window) SetPadFingersCallback(cbfun PadFingersCallback) (PadFingersCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.padFingers
+	w.callbacks.padFingers = cbfun
+	return old, nil
+}
+
+// SetTakesTouch is a gunim change: on, a touch screen's fingers in the window go to the touch callback, and
+// Windows makes no mouse of them; off, as a window starts, they are the mouse. Only Windows reads them so far.
+func (w *Window) SetTakesTouch(on bool) error {
+	if !_glfw.initialized {
+		return NotInitialized
+	}
+	w.takesTouch = on
+	return nil
+}
+
+// SetTakesPadFingers is a gunim change: on, a touchpad's fingers go to the pad fingers callback while the window
+// has the keyboard focus, beside the swipes and pinches made of them. Only Windows reads them so far.
+func (w *Window) SetTakesPadFingers(on bool) error {
+	if !_glfw.initialized {
+		return NotInitialized
+	}
+	w.takesPadFingers = on
+	return nil
+}
+
+func (w *Window) inputTouch(id int, phase TouchPhase, x, y float64) bool {
+	if !w.takesTouch || w.callbacks.touch == nil {
+		return false
+	}
+	w.callbacks.touch(w, id, phase, x, y)
+	return true
+}
+
+func (w *Window) inputPadFingers(fingers []PadFinger, width, height float32) {
+	if w.takesPadFingers && w.callbacks.padFingers != nil {
+		w.callbacks.padFingers(w, fingers, width, height)
+	}
+}
+
 // inputPinch is a gunim change: see [PinchCallback].
 func (w *Window) inputPinch(scale, dx, dy float64, phase PinchPhase) {
 	if w.callbacks.pinch != nil {
