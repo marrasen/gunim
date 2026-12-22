@@ -328,4 +328,14 @@ func TestAPadFingerGoesToTheNodeUnderThePointer(t *testing.T) {
 	if got := padFingers(left); len(got) != 1 || got[0].ID != 2 || got[0].Phase != input.FingerDown {
 		t.Errorf("the node the pointer went to heard %+v, want finger 2 coming down", got)
 	}
+	// With the pointer away from the window, a finger goes to the focused node, or the nearest around it that takes
+	// it, as a key does.
+	w.ui.handlePlatform(input.PointerLeave{Time: time.Now()})
+	w.ui.handlePlatform(input.PointerMove{Pos: geom.Pt(150, 40), Time: time.Now()})
+	w.ui.handlePlatform(input.PointerLeave{Time: time.Now()})
+	w.ui.Focus(left)
+	hand(3, input.FingerDown, geom.Pt(50, 30))
+	if got := padFingers(left); len(got) != 2 || got[1].ID != 3 {
+		t.Errorf("with the pointer away, the focused node heard %+v, want finger 3 coming down too", got)
+	}
 }

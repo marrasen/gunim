@@ -170,12 +170,13 @@ type Finger struct {
 	Time  time.Time
 }
 
-// PadFinger carries a finger on a touchpad, in a window that takes them: see gunim's Client.TakePadFingers. Each
-// finger comes down, moves and lifts with an ID of its own, the same from its FingerDown to its FingerUp. A
-// touchpad is no screen, so a finger has no place in the window: Pos is where it is on the pad, in millimetres from
-// the pad's top left, and Pad is the pad's size. Its FingerDown goes to the node under the pointer, or the nearest
-// around it that takes it, and the rest of that finger to the same node. The swipes and pinches the system makes
-// of the fingers come as well, as [Scroll] and [Pinch].
+// PadFinger carries a finger on a touchpad, in a window that takes them: see gunim's Client.TakePadFingers. Each finger
+// comes down, moves and lifts with an ID of its own, the same from its FingerDown to its FingerUp. A touchpad is no
+// screen, so a finger has no place in the window: Pos is where it is on the pad, in millimetres from the pad's top
+// left, and Pad is the pad's size. Its FingerDown goes to the node under the pointer, or the nearest around it that
+// takes it; with the pointer away from the window, to the focused node or around it, as a key does, and failing that to
+// where the pointer was last, or the window's root. The rest of that finger goes to the same node. The swipes and
+// pinches the system makes of the fingers come as well, as [Scroll] and [Pinch].
 type PadFinger struct {
 	ID    int
 	Pos   geom.Point
