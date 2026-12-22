@@ -270,18 +270,51 @@ func (l *Label) placeX(w, para float32) float32 {
 // paintFade paints the text before fading out under the text now fading
 // in, inside the box as it glides between their sizes. Each is set in
 // the room the label was laid out in, so neither wraps afresh as the box
-// glides.
+// glides. A NoWrap label keeps where it is scrolled sideways, and each
+// text fades out where it is cut, as when it rests.
 func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 	ink := l.swap.ink(l.color(f.Theme))
 	if a := l.swap.wasShown(); a > 0 {
 		was := l.wasParagraph(f, l.room)
-		was.Paint(p, geom.Pt(l.placeX(box.W, was.Size.W), 0), faded(ink, a))
+		across := l.across
+		x, end := l.cut(p, f, box, was.Size.W, &across)
+		was.Paint(p, geom.Pt(x, 0), faded(ink, a))
+		end()
 	}
 	para := l.paragraph(f, l.room)
-	l.sel.x = l.placeX(box.W, para.Size.W)
-	l.paintFlash(p, f, box, para.Size, l.sel.x)
-	para.Paint(p, geom.Pt(l.sel.x, 0), faded(ink, l.swap.nowShown()))
+	if l.NoWrap {
+		l.over = max(para.Size.W-box.W, 0)
+	}
+	// Each text is held to its own end here, and the scroll is left as
+	// it is, for Paint to hold once the box rests.
+	across := l.across
+	x, end := l.cut(p, f, box, para.Size.W, &across)
+	defer end()
+	l.sel.x = x
+	l.paintFlash(p, f, box, para.Size, x)
+	para.Paint(p, geom.Pt(x, 0), faded(ink, l.swap.nowShown()))
+}
+
+// cut is where a paragraph w wide starts in the box, by the label's
+// alignment. A NoWrap paragraph wider than the box starts across to the
+// left of it, across held to how far it can scroll, and fades out over
+// TextFade at either end it is cut, in a layer that end closes.
+func (l *Label) cut(p *paint.Painter, f gunim.Frame, box geom.Size, w float32, across *float32) (x float32, end func()) {
+	if !l.NoWrap {
+		return l.placeX(box.W, w), func() {}
+	}
+	over := max(w-box.W, 0)
+	*across = min(*across, over)
+	if over <= 0 {
+		return l.placeX(box.W, w), func() {}
+	}
+	fade := TextFade.Get(f.Theme)
+	// Cut at either end, it fades out there over TextFade, so it reads
+	// as going on rather than broken off.
+	end = p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
+		Fade: geom.Insets{Left: fadeFor(*across, fade), Right: fadeFor(over-*across, fade)}})
+	return -*across, end
 }
 
 // sizeIn is the text's size in th: sized's, where it is set, and else Size's.
@@ -316,19 +349,11 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		return
 	}
 	para := l.paragraph(f, box.W)
-	x := l.placeX(box.W, para.Size.W)
 	if l.NoWrap {
 		l.over = max(para.Size.W-box.W, 0)
-		l.across = min(l.across, l.over)
-		if l.over > 0 {
-			// Cut at either end, it fades out there over TextFade, so it
-			// reads as going on rather than broken off.
-			x = -l.across
-			fade := TextFade.Get(f.Theme)
-			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
-				Fade: geom.Insets{Left: fadeFor(l.across, fade), Right: fadeFor(l.over-l.across, fade)}})()
-		}
 	}
+	x, end := l.cut(p, f, box, para.Size.W, &l.across)
+	defer end()
 	l.sel.x = x
 	l.paintFlash(p, f, box, para.Size, x)
 	if start, end := l.Selection(); start != end {
