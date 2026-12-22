@@ -286,7 +286,8 @@ func (pg *listingPage) widths() []float32 {
 
 // set takes a listing of the page's folder.
 func (pg *listingPage) set(l Listing, u *gunim.UI) {
-	pg.fail(l.Err != "", u)
+	// Read again as its rows fade, it is not known yet whether it can be.
+	pg.fail(l.Err != "" || l.Loading && pg.failed && !pg.cleared, u)
 	if l.Gen != pg.gen {
 		// The rows showing stay until the new ones arrive.
 		if len(pg.blocks) > 0 {
@@ -553,7 +554,7 @@ func (pg *listingPage) Children() []gunim.Node {
 func (pg *listingPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	grid, strip, msg, bar := kids.At(0), kids.At(1), kids.At(2), kids.At(3)
 	pg.clear()
-	fits := float64(pg.grid.Rows()) <= pg.grid.Visible() || pg.icons.on || pg.failed
+	fits := float64(pg.grid.Rows()) <= pg.grid.Visible() || pg.icons.on
 	pg.stripIn.Animate(map[bool]float32{false: 1, true: 0}[fits], widget.Settle.Get(f.Theme))
 	sw := widget.OverviewWidth.Get(f.Theme) * min(max(pg.stripIn.Value(), 0), 1)
 	grid.Layout(gunim.Tight(geom.Sz(c.Max.W-sw, c.Max.H)))
@@ -580,14 +581,14 @@ func (pg *listingPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chi
 func (pg *listingPage) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	p.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(widget.Background.Get(f.Theme)))
 	pg.icons.paintDetails(p, box, kids.At(0))
-	if pg.stripIn.Value() > 0.001 {
+	if pg.stripIn.Value() > 0.001 && !pg.cleared {
 		func() {
 			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 			kids.At(1).Paint(p)
 		}()
 	}
 	kids.At(4).Paint(p)
-	if v := min(pg.veil.Value(), 1); v > 0.001 {
+	if v := min(pg.veil.Value(), 1); v > 0.001 && !pg.cleared {
 		// The page's own ground over the rows, under the columns' titles,
 		// which stay.
 		top := widget.TableHeaderHeight.Get(f.Theme) * (1 - min(max(pg.icons.in.Value(), 0), 1))

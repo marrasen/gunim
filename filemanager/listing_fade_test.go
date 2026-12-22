@@ -1,6 +1,7 @@
 package filemanager
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -145,6 +146,14 @@ func TestAScrolledFolderThatFailsFadesWhereItStands(t *testing.T) {
 		t.Fatalf("back, there are %d rows at %v", pg.grid.Rows(), pg.grid.Top())
 	}
 	fail(true)
+	h.frames(3)
+	// Opened again as they fade, the rows stay until it is known how it went.
+	h.ui(func(_ *browser, u *gunim.UI) {
+		pg.set(Listing{Gen: pg.gen, Loading: true, Sort: SortBy(pg.sorted[0])}, u)
+	})
+	if pg.grid.Rows() != 300 || pg.grid.Top() != top {
+		t.Fatalf("read again as they fade, there are %d rows at %v", pg.grid.Rows(), pg.grid.Top())
+	}
 	h.until("the rows are gone", func() bool { return pg.grid.Rows() == 0 })
 	if pg.veil.Value() < 0.99 {
 		t.Fatalf("the rows went with the veil at %v", pg.veil.Value())
@@ -162,5 +171,17 @@ func TestTheFiltersMessageFollowsTheTyping(t *testing.T) {
 	h.do(FilterChanged{Text: "zz"})
 	if pg.msg.Text != "Nothing here matches “zz”." || pg.msgFade.alpha() != 1 {
 		t.Fatalf("typed on, %q stands at %v", pg.msg.Text, pg.msgFade.alpha())
+	}
+}
+
+// A click on a row on its way out doesn't let go of what was selected.
+func TestARowClickedAsItsFolderFailsKeepsTheSelection(t *testing.T) {
+	h := newHarness(t, "a.txt", "b.txt")
+	h.until("the rows arrive", func() bool { return len(h.shown()) == 2 })
+	h.pick("a.txt")
+	h.a.nav.err = errors.New("gone")
+	h.do(Selected{Gen: h.a.nav.gen, Runs: [][2]int{{1, 2}}, Cursor: 1})
+	if !h.a.nav.sel["a.txt"] || len(h.a.nav.sel) != 1 {
+		t.Fatalf("selected is %v", h.a.nav.sel)
 	}
 }

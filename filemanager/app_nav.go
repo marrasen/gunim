@@ -857,7 +857,9 @@ func (a *app) publishBands() {
 // selected takes the rows the grid says are selected.
 func (a *app) selected(v Selected) {
 	n := &a.nav
-	if v.Gen != n.gen {
+	if v.Gen != n.gen || n.err != nil {
+		// Of a folder that can't be read, the rows clicked are on their way
+		// out: what was selected is again once it can.
 		return
 	}
 	clear(n.sel)
