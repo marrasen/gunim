@@ -14,7 +14,8 @@ import (
 // channel. So the platform's thread, which pumps events for every
 // window, always hands input over at once, and a window slow to read
 // its input leaves the others running. Pointer moves queued back to back
-// with the same modifiers arrive as the last of them.
+// with the same modifiers arrive as the last of them, and so do each
+// finger's.
 type Inbox struct {
 	out  chan any
 	quit <-chan struct{}
@@ -115,22 +116,50 @@ func (q *Inbox) send(ev any) bool {
 	}
 }
 
-// lastMove returns the newest of the pointer moves queued right after ev, dropping the ones before it, or ev itself
-// when ev is not a pointer move. It runs with q.mu held.
+// lastMove returns the newest of the moves like ev queued after it with only moves between, dropping the older ones, or
+// ev itself when ev is no move. A mouse's moves merge only back to back. A touch screen reports each finger down in
+// turn, and the first as the pointer too, so a finger's moves merge past the other fingers'. It runs with q.mu held.
 func (q *Inbox) lastMove(ev any) any {
-	m, ok := ev.(input.PointerMove)
+	key, ok := moveOf(ev)
 	if !ok {
 		return ev
 	}
-	for len(q.items) > 0 {
-		next, ok := q.items[0].(input.PointerMove)
-		if !ok || next.Mods != m.Mods || next.Touch != m.Touch {
+	kept := q.items[:0:0]
+	n := 0
+	for _, next := range q.items {
+		k, ok := moveOf(next)
+		if !ok || k != key && (!key.touch || !k.touch) {
 			break
 		}
-		m = next
-		q.items = q.items[1:]
+		n++
+		if k == key {
+			ev = next
+		} else {
+			kept = append(kept, next)
+		}
 	}
-	return m
+	if n > len(kept) {
+		q.items = append(kept, q.items[n:]...)
+	}
+	return ev
+}
+
+// moveKey is what moves have in common that merge: the finger, or the pointer with the modifiers held.
+type moveKey struct {
+	touch, finger bool
+	id            int
+	mods          input.Mods
+}
+
+// moveOf returns ev's key, and whether it is a move.
+func moveOf(ev any) (moveKey, bool) {
+	switch e := ev.(type) {
+	case input.PointerMove:
+		return moveKey{touch: e.Touch, mods: e.Mods}, true
+	case input.Finger:
+		return moveKey{touch: true, finger: true, id: e.ID}, e.Phase == input.FingerMove
+	}
+	return moveKey{}, false
 }
 
 // Out is the channel the input arrives on, closed after Close once
