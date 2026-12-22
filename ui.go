@@ -1516,6 +1516,26 @@ func (c Client) TakeFingers(on bool) error {
 	return f.TakeFingers(on)
 }
 
+// TakePadFingers says whether the window reads where each finger on a
+// touchpad is, as a drawing app that takes a finger as a brush, or a
+// game steered with fingers on the pad, does. On, every finger arrives
+// as [input.PadFinger], with where it is on the pad in millimetres, while
+// the window has the keyboard focus, from the first finger to the last
+// that lifts. A finger's FingerDown goes to the node under the pointer,
+// and the rest of it to the node that took that. The swipes and pinches
+// the system makes of the fingers arrive as well, as [input.Scroll] and
+// [input.Pinch]. Off, as a window starts, the fingers arrive only as
+// those. It returns [driver.ErrNoPadFingers] where gunim reads no
+// touchpad's fingers: so far it reads them on Windows, on Intel and AMD
+// processors, from a Precision Touchpad. It is safe from any goroutine.
+func (c Client) TakePadFingers(on bool) error {
+	f, ok := c.w.dw.(driver.PadFingerTaker)
+	if !ok {
+		return driver.ErrNoPadFingers
+	}
+	return f.TakePadFingers(on)
+}
+
 // SetClipboardImage puts the picture png, a PNG file's bytes, on the system clipboard in place of what it held, as
 // copying a picture in another program does. It returns once the clipboard holds it, and
 // [driver.ErrNoClipboardImage] where the platform cannot put a picture there. It is safe from any goroutine.
@@ -2529,6 +2549,8 @@ type UI struct {
 	pinch *pinchGesture
 	// fingers is the node holding each finger down; see fingers.go.
 	fingers map[int]*state
+	// padFingers is the node each touchpad's finger still down went to.
+	padFingers map[int]*state
 	// compassOn says the window has the device's compass running, for a
 	// node that watches the heading, and headingNodes holds the nodes in
 	// the tree that can watch it, so a frame looks for watchers only

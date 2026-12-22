@@ -59,6 +59,9 @@ type Window struct {
 	// chrome is the title bar a chromeless window's application draws:
 	// see chrome.go.
 	chrome chrome
+	// fingers are the window's touch screen and touchpad fingers, where it
+	// takes them; see fingers.go.
+	fingers fingers
 
 	in        *inbox.Inbox
 	presented chan driver.Frame
@@ -1368,6 +1371,7 @@ func (w *Window) install() {
 		}
 	})
 	installText(w)
+	w.installFingers()
 }
 
 // ContentOrigin implements [driver.Positioner]. It asks GLFW on the main thread, where it has to.

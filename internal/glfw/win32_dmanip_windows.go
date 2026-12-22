@@ -239,6 +239,8 @@ type dmanip struct {
 	perMM   fingersScale
 	// spreading says a swipe's fingers spread, and pinch as it goes on.
 	spreading bool
+	// pad holds a frame of fingers as the window is handed it.
+	pad []PadFinger
 }
 
 // dmHandler is an IDirectManipulationViewportEventHandler: a pointer to

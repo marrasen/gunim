@@ -170,6 +170,20 @@ type Finger struct {
 	Time  time.Time
 }
 
+// PadFinger carries a finger on a touchpad, in a window that takes them: see gunim's Client.TakePadFingers. Each
+// finger comes down, moves and lifts with an ID of its own, the same from its FingerDown to its FingerUp. A
+// touchpad is no screen, so a finger has no place in the window: Pos is where it is on the pad, in millimetres from
+// the pad's top left, and Pad is the pad's size. Its FingerDown goes to the node under the pointer, or the nearest
+// around it that takes it, and the rest of that finger to the same node. The swipes and pinches the system makes
+// of the fingers come as well, as [Scroll] and [Pinch].
+type PadFinger struct {
+	ID    int
+	Pos   geom.Point
+	Pad   geom.Size
+	Phase FingerPhase
+	Time  time.Time
+}
+
 // FingerPhase says where a [Finger] is: coming down, moving or lifting.
 type FingerPhase uint8
 
@@ -475,6 +489,7 @@ func (Scroll) isEvent()       {}
 func (ScrollEnd) isEvent()    {}
 func (Pinch) isEvent()        {}
 func (Finger) isEvent()       {}
+func (PadFinger) isEvent()    {}
 func (Heading) isEvent()      {}
 func (KeyPress) isEvent()     {}
 func (KeyRelease) isEvent()   {}

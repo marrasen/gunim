@@ -285,3 +285,47 @@ func equalStrings(a, b []string) bool {
 	}
 	return true
 }
+
+// A touchpad's finger goes to the node under the pointer as it comes down, and stays with that node as the pointer
+// goes on: its place is on the pad, and comes as it is.
+func TestAPadFingerGoesToTheNodeUnderThePointer(t *testing.T) {
+	w := newTestWindow()
+	left, right := &recorder{}, &recorder{}
+	s := &swapped{}
+	w.ui.Insert(w.ui.Root(), s)
+	w.ui.Insert(s, left)
+	w.ui.Insert(s, right)
+	run(w, 1)
+	pad := geom.Sz(112, 66)
+	hand := func(id int, ph input.FingerPhase, at geom.Point) {
+		w.ui.handlePlatform(input.PadFinger{ID: id, Pos: at, Pad: pad, Phase: ph, Time: time.Now()})
+	}
+	w.ui.handlePlatform(input.PointerMove{Pos: geom.Pt(150, 40), Time: time.Now()})
+	hand(1, input.FingerDown, geom.Pt(30, 20))
+	w.ui.handlePlatform(input.PointerMove{Pos: geom.Pt(20, 40), Time: time.Now()})
+	hand(1, input.FingerMove, geom.Pt(35, 22))
+	hand(2, input.FingerDown, geom.Pt(80, 40))
+	hand(1, input.FingerUp, geom.Pt(35, 22))
+	hand(1, input.FingerMove, geom.Pt(40, 22)) // lifted: goes nowhere
+	padFingers := func(r *recorder) []input.PadFinger {
+		var out []input.PadFinger
+		for _, e := range r.events {
+			if f, ok := e.(input.PadFinger); ok {
+				f.Time = time.Time{}
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	want := []input.PadFinger{
+		{ID: 1, Pos: geom.Pt(30, 20), Pad: pad, Phase: input.FingerDown},
+		{ID: 1, Pos: geom.Pt(35, 22), Pad: pad, Phase: input.FingerMove},
+		{ID: 1, Pos: geom.Pt(35, 22), Pad: pad, Phase: input.FingerUp},
+	}
+	if got := padFingers(right); len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("the node under the pointer heard %+v, want %+v", got, want)
+	}
+	if got := padFingers(left); len(got) != 1 || got[0].ID != 2 || got[0].Phase != input.FingerDown {
+		t.Errorf("the node the pointer went to heard %+v, want finger 2 coming down", got)
+	}
+}

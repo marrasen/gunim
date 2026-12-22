@@ -1029,6 +1029,11 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 		return 0
 
+	case _WM_POINTERDOWN, _WM_POINTERUPDATE, _WM_POINTERUP, _WM_POINTERCAPTURECHANGED:
+		if window.pointerMessage(uMsg, wParam) {
+			return 0
+		}
+
 	case _WM_INPUT:
 		if window.platform.dm != nil {
 			window.platform.dm.rawInput(lParam)

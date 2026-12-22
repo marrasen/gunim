@@ -285,6 +285,20 @@ func (t *touchpad) report(report []byte) ([]finger, bool) {
 	return t.pending, true
 }
 
+// padFingers hands the window a frame of the touchpad's fingers, where it
+// takes them.
+func (d *dmanip) padFingers(t *touchpad, on []finger) {
+	if !d.window.takesPadFingers {
+		return
+	}
+	d.pad = d.pad[:0]
+	for _, f := range on {
+		d.pad = append(d.pad, PadFinger{ID: int(f.id), X: f.x, Y: f.y})
+	}
+	c := t.contacts[0]
+	d.window.inputPadFingers(d.pad, c.x.mm, c.y.mm)
+}
+
 // rawInput takes in a WM_INPUT: a touchpad's report goes to the gesture.
 func (d *dmanip) rawInput(lParam _LPARAM) {
 	ri := _HRAWINPUT(lParam)
@@ -320,6 +334,7 @@ func (d *dmanip) rawInput(lParam _LPARAM) {
 	for i := uint32(0); i < count && uint64(i+1)*uint64(each) <= uint64(len(data)); i++ {
 		if on, ok := t.report(data[i*each : (i+1)*each]); ok {
 			d.fingersFrame(on)
+			d.padFingers(t, on)
 		}
 	}
 }
