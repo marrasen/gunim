@@ -19,6 +19,14 @@ type TouchDragger interface {
 	DragsTouch() bool
 }
 
+// A LongPresser is a [TouchDragger] a finger held still long-presses, as a tab that drags and has a menu.
+// LongPresses is asked as the finger has been held long enough: true calls the press off for a long press, and false
+// leaves it holding what it drags, as a slider's thumb.
+type LongPresser interface {
+	TouchDragger
+	LongPresses() bool
+}
+
 // Touch slop, long press and fling, in logical pixels and seconds. A
 // finger that moves further than touchSlop from where it went down has
 // chosen between scrolling and dragging, and one held within it for
@@ -87,7 +95,7 @@ type touchFling struct {
 // taps a button, leaves the keyboard in the text being written.
 //
 // A finger held within the slop for longPress, on anything but a
-// TouchDragger dragging, is a long press: its press is let go at Away
+// TouchDragger dragging that is no [LongPresser], is a long press: its press is let go at Away
 // and the secondary button goes down where it is, as for a right click,
 // which opens a context menu; the device buzzes. The finger's moves go
 // on as moves with the button held, as a text field takes to choose
@@ -238,6 +246,12 @@ func (u *UI) dragsTouch() bool {
 	return false
 }
 
+// longPresses reports whether the node the press went to, which drags by touch, takes a long press now.
+func (u *UI) longPresses() bool {
+	l, ok := u.capture.node.(LongPresser)
+	return ok && l.LongPresses()
+}
+
 // ripen notes that t has lasted as long as a long press. A window with a
 // driver that runs on its own waits until the frame that found so has been
 // shown, with the ones before it, by when the platform has handed over
@@ -262,7 +276,7 @@ func (u *UI) heldUntil(t *touchPress, now time.Time) {
 // longPress turns t into a long press, if the finger still presses
 // within the slop and what it pressed is not dragging.
 func (u *UI) longPress(t *touchPress) {
-	if u.touch != t || t.chosen || u.dragsTouch() {
+	if u.touch != t || t.chosen || u.dragsTouch() && !u.longPresses() {
 		return
 	}
 	t.chosen, t.held = true, true

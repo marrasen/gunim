@@ -1021,6 +1021,14 @@ func (b *Bar) KeepsFocus() {}
 // picked has the pane it shows take it.
 func (b *Bar) KeepsFocusWhile(u *gunim.UI) bool { return b.d != nil && b.d.hasKeyboard(u) }
 
+// DragsTouch implements [gunim.TouchDragger]: a finger drags the tab it pressed.
+func (b *Bar) DragsTouch() bool {
+	return b.carried != "" || b.pressed >= 0 && !b.pressedCross && !b.Locked
+}
+
+// LongPresses implements [gunim.LongPresser]: a finger held on a tab opens its menu.
+func (b *Bar) LongPresses() bool { return b.carried == "" }
+
 // Handle implements [gunim.Handler]. The ends of what began on the bar,
 // a press let go and a drag ended, are heard however the bar changed.
 func (b *Bar) Handle(e input.Event, u *gunim.UI) bool {

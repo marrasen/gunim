@@ -177,6 +177,8 @@ type Dock struct {
 	// one under the pointer.
 	held      string
 	heldShare float32
+	// heldOff is how far beside the middle of the divider the finger dragging it is.
+	heldOff geom.Point
 	// letGo says the press on a divider LetGo ended is still down: its
 	// release is the dock's still.
 	letGo bool
@@ -1451,6 +1453,43 @@ func (d *Dock) dividerAt(p geom.Point) int {
 	return -1
 }
 
+// fingerReach is how far beside a divider a finger still takes it.
+const fingerReach = 10
+
+// fingerDividerAt is the divider a finger at p takes: the one there, or the nearest beside it, but none on a bar, whose
+// tabs take the finger; -1 for none.
+func (d *Dock) fingerDividerAt(p geom.Point) int {
+	if i := d.dividerAt(p); i >= 0 || d.Locked {
+		return i
+	}
+	for _, g := range d.groups {
+		if g.bar != nil && g.top.Contains(p) {
+			return -1
+		}
+	}
+	near, far := -1, float32(math.MaxFloat32)
+	for i, dv := range d.dividers {
+		if !dv.rect.Inset(geom.Uniform(-fingerReach)).Contains(p) {
+			continue
+		}
+		off := p.Sub(dv.rect.Center())
+		by := max(off.X, -off.X)
+		if dv.kind == Column {
+			by = max(off.Y, -off.Y)
+		}
+		if by < far {
+			near, far = i, by
+		}
+	}
+	return near
+}
+
+// ClaimsTouch implements [gunim.TouchClaimer]: a divider is narrower than a fingertip, so it takes one from beside it.
+func (d *Dock) ClaimsTouch(p geom.Point) bool { return d.fingerDividerAt(p) >= 0 }
+
+// DragsTouch implements [gunim.TouchDragger]: a finger drags the divider it pressed.
+func (d *Dock) DragsTouch() bool { return d.held != "" }
+
 // Cursor implements [gunim.CursorShaper].
 func (d *Dock) Cursor(p geom.Point) input.Cursor {
 	i := d.dividerAt(p)
@@ -1506,6 +1545,9 @@ func (d *Dock) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		i := d.dividerAt(e.Pos)
+		if e.Touch {
+			i = d.fingerDividerAt(e.Pos)
+		}
 		if i < 0 {
 			return false
 		}
@@ -1519,7 +1561,11 @@ func (d *Dock) Handle(e input.Event, u *gunim.UI) bool {
 			d.resize(dv.id, 0.5, u)
 			return true
 		}
-		d.held, d.heldShare = dv.id, shareOf(n.Share)
+		d.held, d.heldShare, d.heldOff = dv.id, shareOf(n.Share), geom.Point{}
+		if e.Touch {
+			// A finger beside the divider carries it from there.
+			d.heldOff = e.Pos.Sub(dv.rect.Center())
+		}
 		if s := d.shares[dv.id]; s != nil {
 			d.heldShare = s.Value()
 		}
@@ -1549,6 +1595,7 @@ func (d *Dock) dragDivider(p geom.Point, u *gunim.UI) {
 		return
 	}
 	dv := d.dividers[i]
+	p = p.Sub(d.heldOff)
 	gap := dv.rect.Size().W
 	at, length := p.X-dv.whole.Min.X, dv.whole.Size().W
 	if dv.kind == Column {

@@ -1483,6 +1483,9 @@ func (u *UI) hitBox(s *state, p geom.Point) *state {
 		if !(geom.Rect{Max: k.drawnSize().Point()}).Contains(local) || !k.clip.Contains(p) {
 			continue
 		}
+		if c, ok := k.node.(TouchClaimer); ok && u.byFinger && c.ClaimsTouch(local) {
+			return k
+		}
 		if sh, ok := k.node.(Shaped); ok && !sh.Covers(local) {
 			continue
 		}
