@@ -194,10 +194,26 @@ func (f *fader) show(words string, ink theme.Token[color.NRGBA], th *theme.Live)
 	f.in.Retarget(1, widget.Quick.Get(th))
 }
 
+// reword changes the words it shows, or is on its way to, where they are,
+// with no fade: for the same message, following what is typed.
+func (f *fader) reword(words string) {
+	f.to = words
+	if !f.swap {
+		f.label.Text = words
+	}
+}
+
 // next brings in the words to, once those before them have faded out.
 // The page asks it each layout, which every frame of a fade has.
 func (f *fader) next(th *theme.Live) {
-	if !f.swap || f.alpha() > 0 {
+	if f.alpha() > 0 {
+		return
+	}
+	if f.to == "" {
+		// Faded out: a screen reader reads them no more either.
+		f.label.Text = ""
+	}
+	if !f.swap {
 		return
 	}
 	f.swap = false
