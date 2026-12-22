@@ -414,6 +414,8 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
 - **A part smaller than a fingertip** takes a finger from beside it. The node implements `gunim.TouchReacher`, and
   `TouchReach` says how far past each side a finger's press still reaches it, as `audioui.Fader` does. The mouse still
   has to be on it, a neighbour keeps its own box, and of two in reach the nearer takes the press.
+- **A divider or an edge inside a node** that is narrower than a fingertip takes a finger from beside it by
+  `gunim.TouchClaimer`, as `dock.Dock` does.
 - **Labels along a scale never touch.** Where they have no room, show every second, fourth or eighth label from the
   start, the fewest skipped that keep them apart, and the last, as a slider's tick labels do. The spacing stays even,
   and more room only adds labels. One dropped hides at once; one coming back fades in.

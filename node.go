@@ -506,6 +506,14 @@ type PointerClaimer interface {
 	ClaimsPointer(p geom.Point) bool
 }
 
+// A TouchClaimer is a [PointerClaimer] for fingers alone: it takes a finger's press where ClaimsTouch reports true, p in
+// its own space inside its box, before its children and, where it is [Shaped], where it doesn't cover. A divider
+// narrower than a fingertip takes one from beside it so.
+type TouchClaimer interface {
+	Node
+	ClaimsTouch(p geom.Point) bool
+}
+
 // An Overhanger draws part of itself past its box and takes the pointer there too, as a slider's knob at the end of a
 // track that spans the slider. Overhang returns how far past each side of the box it draws now, in the node's own
 // space; it may change as the node moves.
