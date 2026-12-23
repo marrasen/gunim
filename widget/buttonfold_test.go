@@ -85,3 +85,37 @@ func TestAButtonWithAChevronKeepsItsRoomFolded(t *testing.T) {
 		t.Fatalf("folded, the button with a chevron is %v wide, not %v", b.size.W, want)
 	}
 }
+
+// Buttons side by side in a row fold their labels away and back together: on
+// every frame each stays against the one before, the gap between them as the
+// row has it, none over the next nor apart from it.
+func TestButtonsFoldingInARowStayAgainstEachOther(t *testing.T) {
+	var bs []*Button
+	var kids []gunim.Node
+	for _, l := range []string{"Show", "Edit", "Remove"} {
+		b := NewButton(l)
+		b.Icon = icon.Trash2
+		bs, kids = append(bs, b), append(kids, b)
+	}
+	row := Row(kids...)
+	row.Gap = theme.Fixed[float32](8)
+	w, run := stage(t, &frame{child: row, size: geom.Sz(600, 100)})
+	u := stageUI(t, w, run)
+	for _, folded := range []bool{true, false, true} {
+		do(t, w, func(u *gunim.UI) {
+			for _, b := range bs {
+				b.SetLabelFolded(folded, u)
+			}
+		})
+		for i := range 40 {
+			run(1)
+			for j := 1; j < len(bs); j++ {
+				a, _ := u.Bounds(bs[j-1])
+				b, _ := u.Bounds(bs[j])
+				if gap := b.Min.X - a.Max.X; gap < 8-0.5 || gap > 8+0.5 {
+					t.Fatalf("frame %d of folding %v: %s and %s are %v apart", i, folded, bs[j-1].Label, bs[j].Label, gap)
+				}
+			}
+		}
+	}
+}

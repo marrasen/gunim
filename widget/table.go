@@ -189,6 +189,9 @@ type Table struct {
 	// folded; folded counts the frames they moved, for the rows to draw anew on each.
 	folds  []*anim.Float
 	folded uint32
+	// whole holds, for each column, how strong its text is drawn as it comes back whole: while columns fold, one
+	// that runs past the table's edge is drawn not at all, and fades in once it is inside, so no word shows cut.
+	whole []*anim.Float
 }
 
 // tableLift is a press on a row, at, in the table's space, which a move
@@ -461,16 +464,63 @@ func (t *Table) ColumnShown(i int) bool {
 // Going, the text fades in the first half of the way, at the column's full width, and the width goes in the second.
 func (t *Table) columnShows(i int) (width, ink float32) {
 	if i >= len(t.folds) || t.folds[i] == nil {
-		return 1, 1
+		return 1, t.wholeShows(i)
 	}
 	v := t.folds[i].Value()
-	return clamp01(2 * v), clamp01(2*v - 1)
+	return clamp01(2 * v), clamp01(2*v-1) * t.wholeShows(i)
+}
+
+// wholeShows is how strong column i's text is drawn as it comes back whole (whole).
+func (t *Table) wholeShows(i int) float32 {
+	if i >= len(t.whole) || t.whole[i] == nil {
+		return 1
+	}
+	return clamp01(t.whole[i].Value())
+}
+
+// folding reports whether a column is folding now.
+func (t *Table) folding() bool {
+	for _, f := range t.folds {
+		if f != nil && f.Value() != f.Target() {
+			return true
+		}
+	}
+	return false
+}
+
+// fitWhole hides, while columns fold, the text of each column that runs past the table's edge, as a column going
+// leaves the others wider than the table for a moment; one inside again, or any once the columns rest, fades back.
+func (t *Table) fitWhole(width float32, th *theme.Live) {
+	folding := t.folding()
+	for i, xw := range t.xs {
+		past := folding && t.left == 0 && xw[0]+xw[1] > width+0.5 && xw[1] > 0
+		if len(t.whole) <= i {
+			if !past {
+				continue
+			}
+			t.whole = append(t.whole, make([]*anim.Float, i+1-len(t.whole))...)
+		}
+		w := t.whole[i]
+		switch {
+		case past && w == nil:
+			t.whole[i] = anim.NewFloat(0)
+		case past:
+			w.Jump(0)
+		case w != nil && w.Target() < 1:
+			w.Animate(1, Quick.Get(th))
+		}
+	}
 }
 
 // Step implements [gunim.Animator]: the columns folding (SetColumnShown).
 func (t *Table) Step(dt time.Duration) bool {
 	moving := false
 	for _, f := range t.folds {
+		if f != nil && f.Step(dt) {
+			moving = true
+		}
+	}
+	for _, f := range t.whole {
 		if f != nil && f.Step(dt) {
 			moving = true
 		}
@@ -754,6 +804,7 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 		t.xs = append(t.xs, [2]float32{x, w})
 		x += w
 	}
+	t.fitWhole(own.W, f.Theme)
 	hh := TableHeaderHeight.Get(f.Theme)
 	t.rowH, t.headH, t.width, t.wide, t.viewH = TableRowHeight.Get(f.Theme), hh, own.W, x+pad, max(0, own.H-hh)
 	t.left = max(0, min(t.left, t.wide-own.W))

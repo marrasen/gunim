@@ -191,3 +191,49 @@ func TestAButtonSaysHowWideItIsWithItsLabelAndFolded(t *testing.T) {
 		t.Fatalf("a button without an icon says %v and %v, laid out at %v", l, f, plain.size.W)
 	}
 }
+
+// A table made narrower at once while a column goes, as a pane jumps
+// narrower, is for a moment wider than its room: the column it pushes past
+// the edge draws none of its words, on every frame, and fades back in once
+// it is inside, whole. At rest, a table wider than its room shows the
+// columns it scrolls to, cut at the edge.
+func TestATableColumnPushedPastTheEdgeAsAnotherGoesShowsNoWordCut(t *testing.T) {
+	tbl := NewTable(TableColumn{Title: "Name"}, TableColumn{Title: "Kind", Width: 200}, TableColumn{Title: "Where", Width: 170})
+	tbl.Row = func(k Key) TableRow { return TableRow{Cells: []string{"Bank " + string(k), "password", "everywhere"}} }
+	fr := &frame{child: tbl, size: geom.Sz(600, 400)}
+	w, run := stage(t, fr)
+	do(t, w, func(u *gunim.UI) { tbl.SetKeys([]Key{"a", "b", "c"}, u) })
+	run(30)
+	fr.size = geom.Sz(320, 400)
+	do(t, w, func(u *gunim.UI) { tbl.SetColumnShown(1, false, u); u.Invalidate() })
+	came, lastA := false, uint8(0)
+	for i := range 90 {
+		run(1)
+		x, wd := tbl.xs[2][0], tbl.xs[2][1]
+		texts := textsAt(w.Offscreen().Ops(), x, x+wd)
+		past := x+wd > 320+0.5
+		for _, r := range texts {
+			if past && r.Color.A > 0 {
+				t.Fatalf("frame %d: Where runs to %v, past the table's 320, and draws its words", i, x+wd)
+			}
+		}
+		if !past && len(texts) > 0 {
+			a := texts[len(texts)-1].Color.A
+			if a < lastA {
+				t.Fatalf("frame %d: Where fades out again, %d after %d", i, a, lastA)
+			}
+			lastA, came = a, true
+		}
+	}
+	if !came || lastA != 255 {
+		t.Fatalf("Where came back %v, drawn at %d", came, lastA)
+	}
+	// At rest, too narrow for its columns: Where is drawn, cut at the edge.
+	fr.size = geom.Sz(200, 400)
+	do(t, w, func(u *gunim.UI) { u.Invalidate() })
+	run(30)
+	x := tbl.xs[2][0]
+	if texts := textsAt(w.Offscreen().Ops(), x, x+tbl.xs[2][1]); x < 200 && (len(texts) == 0 || texts[0].Color.A == 0) {
+		t.Fatal("at rest, a table wider than its room hides the column at its edge")
+	}
+}
