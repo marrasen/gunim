@@ -12,6 +12,7 @@ import (
 func holdStage(t *testing.T, n, at int) (tbl *Table, w *gunim.Window, run func(int), keys []Key) {
 	t.Helper()
 	tbl = NewTable(TableColumn{Title: "Name"})
+	tbl.HoldCursor = true
 	tbl.Row = func(k Key) TableRow { return TableRow{Cells: []string{"row " + string(k)}} }
 	for i := range n {
 		keys = append(keys, Key(strconv.Itoa(i)))
@@ -82,5 +83,16 @@ func TestATableKeepsTheCursorsRowInViewAtItsTop(t *testing.T) {
 		if !ok || r.Min.Y < tbl.Header()-0.5 || r.Min.Y+h > 400.5 {
 			t.Fatalf("frame %d: the cursor's row is at %v, out of the view", i, r)
 		}
+	}
+}
+
+// Left alone, a table at its top shows the rows that arrive first, as a list with its newest first should.
+func TestATableThatHoldsNoRowShowsWhatArrivesAtItsTop(t *testing.T) {
+	tbl, w, run, keys := holdStage(t, 60, 0)
+	tbl.HoldCursor = false
+	do(t, w, func(u *gunim.UI) { tbl.SetKeys(append([]Key{"newest"}, keys...), u) })
+	run(40)
+	if r, ok := tbl.RowRect("newest"); !ok || r.Min.Y < tbl.Header()-0.5 {
+		t.Fatalf("the newest row is at %v, %v, out of view", r, ok)
 	}
 }
