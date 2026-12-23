@@ -27,7 +27,7 @@ func holdStage(t *testing.T, n, at int) (tbl *Table, w *gunim.Window, run func(i
 
 // arrivals are n new keys.
 func arrivals(n int) []Key {
-	var out []Key
+	out := make([]Key, 0, n)
 	for i := range n {
 		out = append(out, Key("new"+strconv.Itoa(i)))
 	}
