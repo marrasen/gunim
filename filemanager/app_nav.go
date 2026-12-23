@@ -38,20 +38,25 @@ type navState struct {
 	// hop is a step back or forward to another file system, asked for
 	// and not yet shown, and dropped are those the user went on from
 	// before they showed, whose Show is not taken when it comes late.
-	hop        *hop
-	dropped    []hop
-	gen        int
-	all, rows  []entry
-	mod        time.Time
-	sig        uint64
-	loading    bool
-	err        error
-	travel     int
-	sort       SortBy
-	desc       bool
-	filter     string
-	cancelList context.CancelFunc
-	checking   bool
+	hop     *hop
+	dropped []hop
+	gen     int
+	// asked counts the reads of folders begun, and took is the number of
+	// the read the rows came from. A read lands only where no read begun
+	// after it has. gen cannot tell that: it moves on with the filter and
+	// the sort order too, which make no read out of date.
+	asked, took int
+	all, rows   []entry
+	mod         time.Time
+	sig         uint64
+	loading     bool
+	err         error
+	travel      int
+	sort        SortBy
+	desc        bool
+	filter      string
+	cancelList  context.CancelFunc
+	checking    bool
 	// sel holds the names selected and cursor the name the keyboard is
 	// on; pick holds the names to select once the listing arrives.
 	sel    map[string]bool
@@ -465,6 +470,27 @@ func direction(ps PathStyle, from, to string) int {
 	return 0
 }
 
+// folderRead is a read of the folder showing: its number among the reads,
+// the folder, and which going to a folder it belongs to.
+type folderRead struct {
+	number, moves int
+	path          string
+}
+
+// beginRead numbers a read of the folder showing. It is called as the read
+// begins, so what a read with a higher number found is newer.
+func (n *navState) beginRead() folderRead {
+	n.asked++
+	return folderRead{number: n.asked, moves: n.moves, path: n.path}
+}
+
+// late reports whether what r found is out of date: the user went to a
+// folder since, or a read begun after it has landed.
+func (a *app) late(r folderRead) bool {
+	n := &a.nav
+	return r.moves != n.moves || r.number < n.took || !a.ps.Same(r.path, n.path)
+}
+
 // list reads the folder showing in the background.
 func (a *app) list() {
 	n := &a.nav
@@ -472,7 +498,7 @@ func (a *app) list() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	n.cancelList = cancel
 	n.gen++
-	gen, path, fsys := n.gen, n.path, a.fs
+	r, path, fsys := n.beginRead(), n.path, a.fs
 	n.loading = true
 	a.publishListing()
 	go func() {
@@ -484,7 +510,7 @@ func (a *app) list() {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		a.post(func() { a.listed(gen, path, es, mod, err) })
+		a.post(func() { a.listed(r, es, mod, err) })
 	}()
 }
 
@@ -497,18 +523,14 @@ func (a *app) relist() {
 	}
 	path := n.path
 	ctx := a.ctx
-	gen, fsys := n.gen, a.fs
+	r, fsys := n.beginRead(), a.fs
 	go func() {
 		mod, err := dirTime(fsys, path)
 		var es []entry
 		if err == nil {
 			es, err = listDir(ctx, fsys, path)
 		}
-		a.post(func() {
-			if n.gen == gen && a.ps.Same(n.path, path) {
-				a.listed(gen, path, es, mod, err)
-			}
-		})
+		a.post(func() { a.listed(r, es, mod, err) })
 	}()
 }
 
@@ -528,12 +550,13 @@ func dirTime(fsys FS, path string) (time.Time, error) {
 	return info.ModTime(), nil
 }
 
-// listed takes a listing of path made for listing gen.
-func (a *app) listed(gen int, path string, es []entry, mod time.Time, err error) {
-	n := &a.nav
-	if gen != n.gen || !a.ps.Same(path, n.path) {
+// listed takes what r found, unless it is out of date.
+func (a *app) listed(r folderRead, es []entry, mod time.Time, err error) {
+	n, path := &a.nav, r.path
+	if a.late(r) {
 		return
 	}
+	n.took = r.number
 	n.loading = false
 	n.err = err
 	if err != nil {
@@ -625,9 +648,9 @@ func (a *app) refilter() {
 	}
 	a.publishBands()
 	picked := len(n.pick) > 0
-	if picked && a.deep() && a.tree.walking && !slices.ContainsFunc(n.rows, func(e entry) bool { return slices.Contains(n.pick, e.Name) }) {
-		// The tree is walked again, as after a rename, and what to pick
-		// comes with it.
+	if picked && (a.deep() && a.tree.walking || n.took < n.asked) && !slices.ContainsFunc(n.rows, func(e entry) bool { return slices.Contains(n.pick, e.Name) }) {
+		// The folder is read again or the tree is walked again, as after a
+		// paste or a rename, and what to pick comes with it.
 		picked = false
 	}
 	if picked {
@@ -1102,22 +1125,22 @@ func (a *app) poll() {
 		return
 	}
 	n.checking = true
-	path, gen, mod, sig, small := n.path, n.gen, n.mod, n.sig, len(n.all) <= smallFolder
+	r, path, mod, sig, small := n.beginRead(), n.path, n.mod, n.sig, len(n.all) <= smallFolder
 	failed, fsys := n.err != nil, a.fs
 	go func() {
 		changed, es, newMod, err := checkFolder(a.ctx, fsys, path, mod, sig, small || failed)
 		a.post(func() {
 			n.checking = false
-			if n.gen != gen || !a.ps.Same(n.path, path) {
+			if a.late(r) {
 				return
 			}
 			switch {
 			case err != nil && failed:
 				// It still cannot be read, and says so already.
 			case err != nil || failed:
-				a.listed(gen, path, es, newMod, err)
+				a.listed(r, es, newMod, err)
 			case changed && es != nil:
-				a.listed(gen, path, es, newMod, nil)
+				a.listed(r, es, newMod, nil)
 			case changed:
 				a.relist()
 			}
