@@ -158,7 +158,8 @@ type NowPlaying = driver.NowPlaying
 // [input.KeyMediaPlayPause] and the rest, which the application handles
 // as it would any key; a move along their bar arrives as
 // [input.MediaSeek]. Call it as what plays changes: a track, playing or
-// paused, a seek. nil takes the controls away. Where the system has no
+// paused, a seek. nil takes the controls away, and called at start, a
+// notification an earlier run of the application left. Where the system has no
 // such controls, as macOS for now, it does nothing.
 func (a *App) SetNowPlaying(np *NowPlaying) error {
 	if p, ok := a.drv.(driver.NowPlayer); ok {

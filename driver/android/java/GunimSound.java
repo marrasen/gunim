@@ -82,8 +82,15 @@ final class GunimSound {
 		}
 	}
 
-	/** lost is another player taking the focus for good: the session pauses. */
+	/**
+	 * lost is another player taking the focus for good: the session pauses.
+	 * A session that holds no focus, as one whose sound plays elsewhere,
+	 * goes on.
+	 */
 	void lost() {
+		if (!held) {
+			return;
+		}
 		sys.abandon();
 		held = false;
 		lent = false;

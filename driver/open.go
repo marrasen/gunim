@@ -94,8 +94,13 @@ type NowPlaying struct {
 	// leave this device's own audio alone: on Android the session takes
 	// no audio focus, so other players go on playing, and it pauses
 	// neither when another player starts, nor for a call, nor when
-	// headphones are unplugged. A desktop's controls take no focus, and
-	// show such a session as any other.
+	// headphones are unplugged. Android 12 and later start no
+	// foreground service while the application is in the background, as
+	// when its sound starts to play on the other device: the controls
+	// then show as a notification alone, Android may stop the
+	// application, and the next SetNowPlaying tries the foreground again.
+	// A desktop's controls take no focus, and show such a session as any
+	// other.
 	Elsewhere bool
 }
 
@@ -105,7 +110,7 @@ type NowPlaying struct {
 // keeps the application running while it plays unseen. The controls' buttons arrive at the application's main
 // window as the media keys of package input, and a move along the
 // controls' bar as [input.MediaSeek]. SetNowPlaying with nil takes the
-// controls away.
+// controls away, and at start a notification an earlier process left.
 type NowPlayer interface {
 	SetNowPlaying(np *NowPlaying) error
 }

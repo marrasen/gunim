@@ -83,9 +83,9 @@ func TestTheMediaSessionsAudioFocus(t *testing.T) {
 		want:  []string{"refuse:", "playing: request pause listen", "paused: unlisten", "gone:"},
 	}, {
 		name:  "elsewhere leaves the phone's audio alone",
-		steps: []string{"playing elsewhere", "noisy", "lend", "back", "paused elsewhere", "playing elsewhere", "gone"},
-		want: []string{"playing elsewhere:", "noisy:", "lend:", "back:", "paused elsewhere:", "playing elsewhere:",
-			"gone:"},
+		steps: []string{"playing elsewhere", "noisy", "lend", "back", "lost", "paused elsewhere", "playing elsewhere", "gone"},
+		want: []string{"playing elsewhere:", "noisy:", "lend:", "back:", "lost:", "paused elsewhere:",
+			"playing elsewhere:", "gone:"},
 	}, {
 		name:  "moving elsewhere gives the focus back without a pause",
 		steps: []string{"playing", "playing elsewhere", "noisy", "playing"},
