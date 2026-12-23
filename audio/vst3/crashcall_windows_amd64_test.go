@@ -573,6 +573,9 @@ func runDeadWindowCase(t *testing.T, embedded bool) {
 	runs := quietRuns.Load()
 	r := callN(at, nil)
 	p.crashed.Store(true)
+	// A message sent meanwhile, as the system sends WM_KILLFOCUS where the host's window takes the keyboard: it comes to the window
+	// before any message posted does, and is not to run the module's code either.
+	_, _, _ = user32.NewProc("SendNotifyMessageW").Call(child, wmApp+2, 0, 0)
 	close(crashed)
 	if r != crashedResult || !moduleDead(at) {
 		t.Fatalf("the module didn't crash: %#x", r)
@@ -589,20 +592,23 @@ func runDeadWindowCase(t *testing.T, embedded bool) {
 		t.Fatalf("the windows still have the procedures %#x and %#x", viewProc, otherProc)
 	}
 	timers := deadTimers.Load()
+	var quieted uintptr
 	onUI(func() {
 		// The module's procedure again, with a timer of the window's own, and a timer that calls the module.
 		_, _, _ = setWindowLongPtr.Call(child, gwlpWndProc, at)
 		_, _, _ = setTimer.Call(child, 7, 1, 0)
 		_, _, _ = setTimer.Call(0, 0, 1, at)
-		_, _, _ = postMessage.Call(child, wmApp+1, 0, 0)
+		// The first message for the window quiets it. The loop would look at that message only after the messages sent to
+		// the window, and one of those, as WM_KILLFOCUS, would run the module: so it is looked at here.
+		deadTarget(&msg{hwnd: child, message: wmApp + 1})
+		quieted = windowProc(child)
 	})
-	// The first message for the window quiets it, and both timers stop: the thread's, whose callback is the module's,
-	// and the window's, which has nothing to run once its window is quiet.
-	waitFor(t, func() bool {
-		var proc uintptr
-		onUI(func() { proc = windowProc(child) })
-		return proc == defWindowProc.Addr() && deadTimers.Load()-timers >= 2
-	}, "the window wasn't quieted, or a timer didn't stop")
+	if quieted != defWindowProc.Addr() {
+		t.Fatalf("a message for the window left it the procedure %#x", quieted)
+	}
+	// Both timers stop: the thread's, whose callback is the module's, and the window's, which has nothing to run once
+	// its window is quiet.
+	waitFor(t, func() bool { return deadTimers.Load()-timers >= 2 }, "a timer didn't stop")
 	p.HideEditor()
 	var visible uintptr
 	onUI(func() {

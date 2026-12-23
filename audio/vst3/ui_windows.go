@@ -138,6 +138,10 @@ func uiRun(ready chan struct{}) {
 	close(ready)
 	var m msg
 	for {
+		if quietDue.Swap(false) {
+			// GetMessage hands the windows the messages sent to them before it gives wmQuiet, which is posted.
+			quietDead()
+		}
 		r, _, _ := getMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
 			return
@@ -155,9 +159,14 @@ func uiRun(ready chan struct{}) {
 // (quietDead), before the pointer moving over one has the system send it a message.
 const wmQuiet = wmApp + 1
 
+// quietDue says a module crashed since the plugins' thread last looked: its loop quiets the windows before it takes
+// another message. wmQuiet does so too, for a thread that waits in GetMessage, or in a loop not gunim's, as a dialog's.
+var quietDue atomic.Bool
+
 // quietSoon asks the plugins' thread to quiet the windows of a module that crashed. It may run on any thread: the one
 // that crashed notes it.
 func quietSoon() {
+	quietDue.Store(true)
 	if h := msgWindow; h != 0 {
 		_, _, _ = postMessage.Call(h, wmQuiet, 0, 0)
 	}
