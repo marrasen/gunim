@@ -410,8 +410,9 @@ type Overhearer interface {
 }
 
 // A KeyCatcher is a node that hears the keyboard events nothing focused took, wherever the keyboard is, such as a
-// menubar's F10 and Alt shortcuts, and [input.WindowFocusLost]. The engine offers each such event to the KeyCatchers
-// the last frame drew, in the order they were painted, until one returns true.
+// menubar's F10 and Alt shortcuts, and [input.WindowFocusLost], and the [input.MediaSeek] that goes as a media key
+// does. The engine offers each such event to the KeyCatchers the last frame drew, in the order they were painted,
+// until one returns true.
 type KeyCatcher interface {
 	Node
 	CatchKey(e input.Event, u *UI) bool
