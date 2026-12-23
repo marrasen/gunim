@@ -35,6 +35,10 @@ import android.os.IBinder;
 public class GunimService extends Service {
 	private static final String CHANNEL = "gunim.playing";
 	private static final int ID = 1;
+	// LONG is the timeout of a posted notification that should stay, 30
+	// days in milliseconds. Not Long.MAX_VALUE: Android adds it to the
+	// time since boot, and the sum would overflow into the past.
+	private static final long LONG = 30L * 24 * 60 * 60 * 1000;
 
 	// The notification's buttons, as the actions of the intents they
 	// send the service.
@@ -337,7 +341,7 @@ public class GunimService extends Service {
 		// included; apply takes it out again while paused, or stops the
 		// service where nothing shows.
 		starting = false;
-		foreground(notification(this, session, false));
+		foreground();
 		String a = i != null ? i.getAction() : null;
 		if (PLAY.equals(a)) {
 			Native.media(1, 0);
@@ -378,40 +382,46 @@ public class GunimService extends Service {
 			stopSelf();
 			return;
 		}
-		Notification n = notification(this, session, !st.playing);
 		if (st.playing) {
-			foreground(n);
+			foreground();
 		} else {
 			stopForeground(STOP_FOREGROUND_DETACH);
-			getSystemService(NotificationManager.class).notify(ID, n);
+			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
 		}
 	}
 
 	/**
-	 * foreground puts the service in the foreground with n. Android 12 and
-	 * later may refuse while the program is in the background: n then shows
-	 * as a notification alone, and the next apply tries again.
+	 * foreground puts the service in the foreground with the notification.
+	 * Android 12 and later may refuse while the program is in the
+	 * background: the notification then shows alone, and the next apply
+	 * tries again.
 	 */
-	private void foreground(Notification n) {
+	private void foreground() {
 		try {
+			Notification n = notification(this, session, false);
 			if (android.os.Build.VERSION.SDK_INT >= 29) {
 				startForeground(ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
 			} else {
 				startForeground(ID, n);
 			}
 		} catch (IllegalStateException e) {
-			getSystemService(NotificationManager.class).notify(ID, n);
+			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
 		}
 	}
 
 	/**
 	 * notification is the media notification of what plays, made through
 	 * c, for session s, or for no session while the service is not running.
-	 * A timed one, shown while paused and never in the foreground, goes
-	 * after the state's linger: Android takes it away, as a program it has
-	 * frozen in the background runs no timer of its own.
+	 * A posted one, which goes to NotificationManager.notify and not to
+	 * startForeground, always has a timeout: the state's linger while
+	 * paused, so that Android takes it away also from a program it has
+	 * frozen, and LONG otherwise. Android 13 and older keep the alarm of an
+	 * earlier timeout when the notification is posted again without one,
+	 * and that alarm would take away the later notification, a playing one
+	 * too; a new timeout replaces it. One in the foreground has none, as
+	 * the alarm leaves a foreground notification alone.
 	 */
-	private static Notification notification(Context c, MediaSession s, boolean timed) {
+	private static Notification notification(Context c, MediaSession s, boolean posted) {
 		NotificationManager nm = c.getSystemService(NotificationManager.class);
 		if (nm.getNotificationChannel(CHANNEL) == null) {
 			CharSequence name = c.getApplicationInfo().loadLabel(c.getPackageManager());
@@ -443,8 +453,8 @@ public class GunimService extends Service {
 		if (st != null && st.art != null) {
 			b.setLargeIcon(st.art);
 		}
-		if (timed && st != null && !st.playing && st.linger > 0) {
-			b.setTimeoutAfter(st.linger);
+		if (posted) {
+			b.setTimeoutAfter(!playing && st != null && st.linger > 0 ? st.linger : LONG);
 		}
 		return b.build();
 	}

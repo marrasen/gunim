@@ -94,7 +94,9 @@ type NowPlaying struct {
 	// from this SetNowPlaying, or zero for as long as the application
 	// leaves them. The system takes them away itself, so they go on time
 	// also where it has frozen the application, as Android does one in
-	// the background. On Android the paused notification gets it through
+	// the background. Only the controls go: the application is not told,
+	// and its media session stays until SetNowPlaying(nil). On Android the
+	// paused notification gets it through
 	// Notification.Builder.setTimeoutAfter; a desktop ignores it.
 	Linger time.Duration
 	// Elsewhere is true where the sound plays on another device, which
