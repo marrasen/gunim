@@ -160,6 +160,26 @@ func TestAMediaSeekGoesToTheFocusedNode(t *testing.T) {
 	}
 }
 
+// With nothing focused, a media seek bubbles from the root alone, above an application's view, so it goes on to the
+// KeyCatchers, as a media key does; one a focused node takes goes no further.
+func TestAMediaSeekNothingTookGoesToTheKeyCatchers(t *testing.T) {
+	w := newTestWindow()
+	c, h := &catcher{}, &hearsSeek{}
+	w.ui.Insert(w.ui.Root(), c)
+	w.ui.Insert(w.ui.Root(), h)
+	run(w, 1)
+	w.Input(input.MediaSeek{At: 42 * time.Second})
+	if len(c.caught) != 1 || c.caught[0].(input.MediaSeek).At != 42*time.Second || len(h.at) != 0 {
+		t.Fatalf("with nothing focused, the catcher was offered %v and the node heard %v, want the seek offered", c.caught, h.at)
+	}
+	w.ui.Focus(h)
+	run(w, 1)
+	w.Input(input.MediaSeek{At: 7 * time.Second})
+	if len(c.caught) != 1 || len(h.at) != 1 || h.at[0] != 7*time.Second {
+		t.Fatalf("with the node focused, the catcher was offered %v and the node heard %v, want the node alone", c.caught, h.at)
+	}
+}
+
 // playKeys records, for each media key it hears, whether the state it
 // was last given says the music plays.
 type playKeys struct {

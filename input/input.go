@@ -373,7 +373,8 @@ type WindowShown struct{ Time time.Time }
 
 // MediaSeek arrives when the user moves what plays to At, in the media
 // controls a phone shows for an application playing, as on its lock
-// screen. It goes to the focused node and bubbles, as a key does.
+// screen. It goes to the focused node and bubbles, as a key does, and on to
+// the KeyCatchers where nothing took it.
 type MediaSeek struct {
 	At   time.Duration
 	Time time.Time

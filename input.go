@@ -146,7 +146,12 @@ func (u *UI) handleRaw(root *state, ev any) {
 		if target == nil {
 			target = u.appRoot()
 		}
-		u.bubble(target, e)
+		// As a media key does, one nothing focused took goes to the
+		// KeyCatchers: with nothing focused, as on a phone as a rule, it
+		// bubbles from the root alone, above an application's view.
+		if !u.bubble(target, e) {
+			u.catchKey(e)
+		}
 		return
 	case driver.FilesOpened:
 		if root != u.root {
