@@ -1,6 +1,7 @@
 package gunim
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -104,5 +105,42 @@ func TestAltPressedAndLetGoAloneIsATap(t *testing.T) {
 	key(input.KeyLeftAlt, 0, false)
 	if n := taps(c.caught); n != 2 {
 		t.Fatalf("Alt held until it repeats made %d taps, want 1", n-1)
+	}
+}
+
+// openDialog is a modal that takes no event of its own, as a dialog of buttons does.
+type openDialog struct{ _ byte }
+
+func (*openDialog) Modal() bool { return true }
+func (*openDialog) Layout(cs Constraints, _ Frame, _ Children) geom.Size {
+	return geom.Sz(cs.Max.W, 40)
+}
+func (*openDialog) Paint(*paint.Painter, Frame, geom.Size, Children) {}
+
+// The media keys and a media seek pass an open modal, as they come from outside the window: a KeyCatcher outside the
+// modal hears them, as with no modal open, while a key the modal holds stays in it.
+func TestMediaKeysAndSeeksPassAModal(t *testing.T) {
+	w := newTestWindow()
+	c, m, k := &catcher{}, &openDialog{}, &taker{}
+	w.ui.Insert(w.ui.Root(), c)
+	w.ui.Insert(w.ui.Root(), m)
+	w.ui.Insert(m, k)
+	run(w, 1)
+	w.ui.Focus(k)
+	run(w, 1)
+	w.ui.handlePlatform(input.KeyPress{Key: input.KeyF2})
+	w.ui.handlePlatform(input.KeyPress{Key: input.KeyMediaPause})
+	w.ui.handlePlatform(input.MediaSeek{At: 42 * time.Second})
+	var heard []string
+	for _, e := range c.caught {
+		switch e := e.(type) {
+		case input.KeyPress:
+			heard = append(heard, fmt.Sprint(e.Key))
+		case input.MediaSeek:
+			heard = append(heard, "seek")
+		}
+	}
+	if len(heard) != 2 || heard[0] != fmt.Sprint(input.KeyMediaPause) || heard[1] != "seek" {
+		t.Fatalf("the catcher outside the modal heard %v, want the media key and the seek alone", heard)
 	}
 }
