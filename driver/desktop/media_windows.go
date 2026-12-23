@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"bytes"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -38,13 +40,25 @@ var (
 	procSHCreateMemStream                  = windows.NewLazySystemDLL("shlwapi.dll").NewProc("SHCreateMemStream")
 )
 
-// guid parses a GUID written as text, for the tables below.
+// guid parses a GUID written as text, 8-4-4-4-12 hex digits, for the
+// tables below. It loads no library: the tables are filled as any program
+// that imports this package starts, also one that opens no window, and
+// ole32.dll, which windows.GUIDFromString takes, fails to load where
+// there is no desktop to reach.
 func guid(s string) windows.GUID {
-	g, err := windows.GUIDFromString("{" + s + "}")
-	if err != nil {
-		panic(err)
+	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+		panic("desktop: not a GUID: " + s)
 	}
-	return g
+	b, err := hex.DecodeString(s[:8] + s[9:13] + s[14:18] + s[19:23] + s[24:])
+	if err != nil {
+		panic("desktop: not a GUID: " + s)
+	}
+	return windows.GUID{
+		Data1: binary.BigEndian.Uint32(b),
+		Data2: binary.BigEndian.Uint16(b[4:]),
+		Data3: binary.BigEndian.Uint16(b[6:]),
+		Data4: [8]byte(b[8:]),
+	}
 }
 
 var (
