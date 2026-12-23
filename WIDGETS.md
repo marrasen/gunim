@@ -160,6 +160,8 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
     head, and controls that open something: a drop-down, a colour button, a date field and a bottom bar's places.
   - The press by Space ends with nothing done when the control loses the keyboard or the window loses it. It ends too
     when the control acts some other way first, as by a click or Enter, so one gesture acts once.
+  - A `StatusSwitch` whose state changes by itself under a press ends that press with `CancelPress`, pointer, finger
+    or Space alike: the press was meant for what it said before, so its release does nothing and plays no sound.
   - Lists, trees, grids, menus and menu bars act on Space and Enter as they go down, as they move with the arrows. So
     do controls that measure a press, as the calibrator's tap and a `HoldButton`.
   - A held key acts once. Its repeats (`input.KeyPress.Repeat`) are taken and do nothing, so a held Space flips a

@@ -151,6 +151,15 @@ func (s *StatusSwitch) SetChecked(on bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// CancelPress ends a press under way on the switch, by the pointer, a finger or Space, with nothing flipped and no
+// sound: the release, or Space coming up, then does nothing, and the knob springs back. Call it where what the switch
+// stands for changes by itself under a press, which was meant for what it said before. A press after acts as ever.
+// u may be nil.
+func (s *StatusSwitch) CancelPress(u *gunim.UI) {
+	s.click.Cancel()
+	s.cancelPress(u, Bounce)
+}
+
 // Busy reports whether the switch shows work under way.
 func (s *StatusSwitch) Busy() bool { return s.busy }
 

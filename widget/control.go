@@ -208,6 +208,34 @@ func (c *Control) endWait() {
 	c.touch.waiting = false
 }
 
+// cancelPress ends a press under way on the control, by the pointer, a finger or Space, with nothing acting: its
+// release, or Space coming up, then finds no press. The control springs back on back, and a finger's light and glow
+// fade, as from a press let go of off the control. u may be nil, and the control is then back at once.
+func (c *Control) cancelPress(u *gunim.UI, back theme.Token[anim.Spring]) {
+	c.held = false
+	c.keys.Drop()
+	c.endWait()
+	t := &c.touch
+	finger := t.down
+	t.down = false
+	if u == nil {
+		c.squash.Jump(0)
+		if finger {
+			t.shine.Jump(0)
+			if !c.over {
+				c.hover.Jump(0)
+			}
+		}
+		return
+	}
+	th := u.Theme()
+	c.squash.Animate(0, back.Get(th))
+	if finger {
+		c.letGo(th)
+	}
+	u.Invalidate()
+}
+
 // lightUp shows a finger's press: the control lights, squashes while it is still held, and the glow starts to
 // spread from the finger.
 func (c *Control) lightUp(th *theme.Live) {
