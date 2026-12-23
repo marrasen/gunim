@@ -90,6 +90,13 @@ type NowPlaying struct {
 	// seeks only what has a length.
 	Length, Position time.Duration
 	Playing          bool
+	// Linger is how long the controls stay while it is paused, counted
+	// from this SetNowPlaying, or zero for as long as the application
+	// leaves them. The system takes them away itself, so they go on time
+	// also where it has frozen the application, as Android does one in
+	// the background. On Android the paused notification gets it through
+	// Notification.Builder.setTimeoutAfter; a desktop ignores it.
+	Linger time.Duration
 	// Elsewhere is true where the sound plays on another device, which
 	// the application controls, and not on this one. The controls then
 	// leave this device's own audio alone: on Android the session takes

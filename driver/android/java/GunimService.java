@@ -45,11 +45,13 @@ public class GunimService extends Service {
 	static final class State {
 		final boolean playing, elsewhere;
 		final String title, artist, album;
-		final long length, position;
+		// linger is how long a paused notification stays, in
+		// milliseconds, or 0 for as long as Go leaves it.
+		final long length, position, linger;
 		final Bitmap art;
 
 		State(boolean playing, boolean elsewhere, String title, String artist, String album, long length, long position,
-			byte[] art) {
+			long linger, byte[] art) {
 			this.playing = playing;
 			this.elsewhere = elsewhere;
 			this.title = title;
@@ -57,6 +59,7 @@ public class GunimService extends Service {
 			this.album = album;
 			this.length = length;
 			this.position = position;
+			this.linger = linger;
 			this.art = art != null ? BitmapFactory.decodeByteArray(art, 0, art.length) : null;
 		}
 	}
@@ -141,7 +144,7 @@ public class GunimService extends Service {
 			// program in the background, as when the sound starts to
 			// play on another device: the controls show as a
 			// notification alone, and the next show tries again.
-			app.getSystemService(NotificationManager.class).notify(ID, notification(app, session));
+			app.getSystemService(NotificationManager.class).notify(ID, notification(app, session, true));
 		}
 	}
 
@@ -334,7 +337,7 @@ public class GunimService extends Service {
 		// included; apply takes it out again while paused, or stops the
 		// service where nothing shows.
 		starting = false;
-		foreground(notification(this, session));
+		foreground(notification(this, session, false));
 		String a = i != null ? i.getAction() : null;
 		if (PLAY.equals(a)) {
 			Native.media(1, 0);
@@ -367,10 +370,15 @@ public class GunimService extends Service {
 	private void apply() {
 		State st = state;
 		if (st == null) {
+			// The next show starts a new service, and does not hand its
+			// state to this one while it stops.
+			if (running == this) {
+				running = null;
+			}
 			stopSelf();
 			return;
 		}
-		Notification n = notification(this, session);
+		Notification n = notification(this, session, !st.playing);
 		if (st.playing) {
 			foreground(n);
 		} else {
@@ -399,8 +407,11 @@ public class GunimService extends Service {
 	/**
 	 * notification is the media notification of what plays, made through
 	 * c, for session s, or for no session while the service is not running.
+	 * A timed one, shown while paused and never in the foreground, goes
+	 * after the state's linger: Android takes it away, as a program it has
+	 * frozen in the background runs no timer of its own.
 	 */
-	private static Notification notification(Context c, MediaSession s) {
+	private static Notification notification(Context c, MediaSession s, boolean timed) {
 		NotificationManager nm = c.getSystemService(NotificationManager.class);
 		if (nm.getNotificationChannel(CHANNEL) == null) {
 			CharSequence name = c.getApplicationInfo().loadLabel(c.getPackageManager());
@@ -431,6 +442,9 @@ public class GunimService extends Service {
 			.setStyle(style);
 		if (st != null && st.art != null) {
 			b.setLargeIcon(st.art);
+		}
+		if (timed && st != null && !st.playing && st.linger > 0) {
+			b.setTimeoutAfter(st.linger);
 		}
 		return b.build();
 	}

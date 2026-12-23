@@ -206,9 +206,9 @@ public final class Native {
 	}
 
 	static void nowPlaying(boolean on, boolean playing, boolean elsewhere, String title, String artist, String album,
-		long length, long position, byte[] art) {
+		long length, long position, long linger, byte[] art) {
 		GunimService.State st = on
-			? new GunimService.State(playing, elsewhere, title, artist, album, length, position, art)
+			? new GunimService.State(playing, elsewhere, title, artist, album, length, position, linger, art)
 			: null;
 		ui.post(() -> GunimService.show(app, st));
 	}

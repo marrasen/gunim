@@ -202,7 +202,7 @@ func utf16Of(s string) ([]uint16, *C.uint16_t) {
 // for nil.
 func nowPlaying(np *driver.NowPlaying) {
 	if np == nil {
-		C.gunim_now_playing(0, 0, 0, nil, 0, nil, 0, nil, 0, 0, 0, nil, 0)
+		C.gunim_now_playing(0, 0, 0, nil, 0, nil, 0, nil, 0, 0, 0, 0, nil, 0)
 		return
 	}
 	t, tp := utf16Of(np.Title)
@@ -220,7 +220,8 @@ func nowPlaying(np *driver.NowPlaying) {
 		elsewhere = 1
 	}
 	C.gunim_now_playing(1, C.int(playing), C.int(elsewhere), tp, C.int(len(t)), rp, C.int(len(r)), lp, C.int(len(l)),
-		C.longlong(np.Length.Milliseconds()), C.longlong(np.Position.Milliseconds()), art, C.int(len(np.Cover)))
+		C.longlong(np.Length.Milliseconds()), C.longlong(np.Position.Milliseconds()), C.longlong(np.Linger.Milliseconds()),
+		art, C.int(len(np.Cover)))
 	runtime.KeepAlive(t)
 	runtime.KeepAlive(r)
 	runtime.KeepAlive(l)

@@ -7,6 +7,10 @@ import "github.com/marrasen/gunim/input"
 // the focus goes back to where it was before, or to the node code last asked to focus meanwhile.
 //
 // A modal inside a [ModalScope] holds the keyboard only within the scope.
+//
+// The media keys and [input.MediaSeek] pass a modal: they come from outside the window, as from a headset or a
+// phone's lock screen, and a dialog keeps no music from pausing. They go to the focused node and bubble, and on to the
+// KeyCatchers where nothing took them, as with no modal open.
 type Modal interface {
 	Node
 	Modal() bool
@@ -161,10 +165,15 @@ func (u *UI) left() {
 // stopsAtModal returns the modal that holds ev, or nil. A modal holds a
 // key, a press or typed text, while it is open and has the focus. A
 // release goes on, so a node that saw a key go down before the modal
-// came hears it come up.
+// came hears it come up, and so does a media key, as a media seek does
+// (see [Modal]).
 func (u *UI) stopsAtModal(ev input.Event) *state {
-	switch ev.(type) {
-	case input.KeyPress, input.TextInput, input.Composing, input.TextEdit:
+	switch e := ev.(type) {
+	case input.KeyPress:
+		if mediaKey(e.Key) {
+			return nil
+		}
+	case input.TextInput, input.Composing, input.TextEdit:
 	default:
 		return nil
 	}
@@ -172,6 +181,16 @@ func (u *UI) stopsAtModal(ev input.Event) *state {
 		return m
 	}
 	return nil
+}
+
+// mediaKey reports whether k is one of the media keys, which a headset and a phone's media controls send too.
+func mediaKey(k input.Key) bool {
+	switch k { //nolint:exhaustive // the media keys alone
+	case input.KeyMediaPlayPause, input.KeyMediaPlay, input.KeyMediaPause, input.KeyMediaStop, input.KeyMediaNext,
+		input.KeyMediaPrevious:
+		return true
+	}
+	return false
 }
 
 // inside reports whether s is m or lies within it, counting a popup's tree as within the node that opened it.
