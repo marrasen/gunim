@@ -38,6 +38,9 @@ type Info struct {
 	// Name is the output's name, as people know it, and ID the
 	// endpoint's ID.
 	Name, ID string
+	// Worn says the endpoint's form factor is headphones or a headset,
+	// as its driver tells Windows.
+	Worn bool
 	// Rate is the rate it plays at, in frames a second: the rate of the
 	// device's mix format, which Windows mixes at, so nothing converts
 	// it. Channels is how many channels the mix format has: the sound

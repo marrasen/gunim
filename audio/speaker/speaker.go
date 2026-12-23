@@ -280,9 +280,11 @@ type Speaker struct {
 	// anchor ties the frames heard to the clock.
 	anchor dll
 	// reset asks the watch to open the output again, as an ASIO driver
-	// asks; changed tells of an output opened again.
+	// asks; changed tells of an output opened again, and moved of the
+	// sound gone to another device.
 	reset   chan struct{}
 	changed chan struct{}
+	moved   chan Move
 	quit    chan struct{}
 	done    chan struct{}
 	closing sync.Once
@@ -362,7 +364,7 @@ func Open(m *audio.Mixer, o Options) (*Speaker, error) {
 	if isOpened {
 		return nil, ErrOpen
 	}
-	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1), moved: make(chan Move, 1),
 		quit: make(chan struct{}), done: make(chan struct{}), debug: os.Getenv("GUNIM_DEBUG_AUDIO") != ""}
 	s.bits.Store(int64(o.Bits))
 	s.dither.Store(o.Dither)
@@ -868,6 +870,57 @@ func reopenDelay(fails int) time.Duration {
 // settings change. The mixer plays at the output's rate from then, and
 // an application plays its sounds again, made for that rate.
 func (s *Speaker) Changed() <-chan struct{} { return s.changed }
+
+// Moved returns a channel that receives as the sound goes to another
+// device of the system's own accord, while it plays: the system's
+// default output is another endpoint now, as when headphones are
+// pulled out and the sound goes to the loudspeaker, or as when
+// headphones plugged in become the default. [Move.Worn] tells the two
+// apart, so an application that plays music may pause on the first
+// and play on with the second. It also receives, with an empty Move,
+// when the device in use went and none has opened for two seconds, and
+// then again, with To set, when a device opens, the same one too. An
+// application that paused on the empty Move knows from that where the
+// sound would play, and leaves it to the listener to play again.
+//
+// It tells a change of endpoint, nothing finer: a driver that puts the
+// headphones and the loudspeaker behind one endpoint, and switches
+// between them itself, as some laptops' do, moves the sound untold. A
+// change made while the speaker is suspended isn't told: no sound
+// moved under the listener. It receives whether the new device plays
+// at the same rate, which the speaker plays on with and tells nothing
+// else of, or at another, which Changed tells of too.
+//
+// The channel holds the latest move not received yet, so a receive
+// means at least one move since the last. An application that starts
+// listening late drains it first, so an old move doesn't reach it.
+// WASAPI tells it; elsewhere it doesn't receive yet.
+func (s *Speaker) Moved() <-chan Move { return s.moved }
+
+// A Move tells where the sound went, as [Speaker.Moved] receives it.
+type Move struct {
+	// To is the name of the device the sound plays on now, as people
+	// know it; empty where none is left.
+	To string
+	// Worn says the device is headphones or a headset, as its driver
+	// tells the system: the sound went to the listener's ears, not out
+	// loud. False where none is left, or the driver doesn't say.
+	Worn bool
+}
+
+// tellMoved tells that the sound went to m, in place of a move not
+// received yet. Only the render goroutine tells, so the send after the
+// drain finds room.
+func (s *Speaker) tellMoved(m Move) {
+	select {
+	case <-s.moved:
+	default:
+	}
+	select {
+	case s.moved <- m:
+	default:
+	}
+}
 
 // A State says how the speakers play.
 type State struct {
