@@ -35,6 +35,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Drawer.SetOpen":        func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
 		"Button.SetOpen":        func() { NewButton("b").SetOpen(true, u) },
 		"Button.SetLabelFolded": func() { b := NewButton("b"); b.Icon = icon.Trash2; b.SetLabelFolded(true, u) },
+		"Table.SetColumnShown":  func() { NewTable(TableColumn{Title: "a"}, TableColumn{Title: "b"}).SetColumnShown(1, false, u) },
 		"IconButton.SetOpen": func() {
 			b := NewIconButton(icon.Ellipsis, "More")
 			b.SetOpen(true, u)

@@ -271,6 +271,27 @@ func (b *Button) SetLabelFolded(folded bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// Widths returns how wide the button is on one line with its label, and with the label folded away
+// (SetLabelFolded), for a container that decides by the room it has which labels to fold. A button that does not
+// fold, without an icon or a label, is as wide both ways.
+func (b *Button) Widths(th *theme.Live) (label, folded float32) {
+	h := b.height(th)
+	switch {
+	case b.Label != "" || b.Icon == nil || b.Chevron:
+		label = b.content(th) + 2*b.padding(th) + b.chevronRoom(th)
+	case b.tool != nil:
+		label = h
+	case b.IconSize.Key() != "":
+		label = b.iconSize(th) + 2*IconPadding.Get(th)
+	default:
+		label = h
+	}
+	if b.Icon == nil || b.Label == "" {
+		return label, label
+	}
+	return label, h + b.chevronRoom(th)
+}
+
 // LabelFolded reports whether the label is folded away (SetLabelFolded).
 func (b *Button) LabelFolded() bool { return b.folded }
 
