@@ -46,7 +46,7 @@ func TestTheMediaSessionsAudioFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	classes := filepath.Join(dir, "classes")
-	javac := exec.Command(filepath.Join(bin, "javac"), "--release", "11", "-encoding", "UTF-8", "-Xlint:all", "-Werror",
+	javac := exec.CommandContext(t.Context(), filepath.Join(bin, "javac"), "--release", "11", "-encoding", "UTF-8", "-Xlint:all", "-Werror",
 		"-d", classes, sound, filepath.Join("testdata", "GunimSoundRun.java"))
 	if out, err := javac.CombinedOutput(); err != nil {
 		t.Fatalf("javac: %v\n%s", err, out)
@@ -97,12 +97,13 @@ func TestTheMediaSessionsAudioFocus(t *testing.T) {
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			run := exec.Command(filepath.Join(bin, "java"), append([]string{"-cp", classes, "gunim.android.GunimSoundRun"}, c.steps...)...)
+			run := exec.CommandContext(t.Context(), filepath.Join(bin, "java"), append([]string{"-cp", classes, "gunim.android.GunimSoundRun"}, c.steps...)...)
 			out, err := run.CombinedOutput()
 			if err != nil {
 				t.Fatalf("java: %v\n%s", err, out)
 			}
-			got := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+			// Java ends a line with the system's line separator: \r\n on Windows.
+			got := strings.Split(strings.TrimRight(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
 			if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
 				t.Errorf("asked\n\t%s\nwant\n\t%s", strings.Join(got, "\n\t"), strings.Join(c.want, "\n\t"))
 			}
