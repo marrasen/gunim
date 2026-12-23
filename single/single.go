@@ -382,7 +382,7 @@ func Listen(ctx context.Context, dir string) (handovers <-chan Handover, stop fu
 	// Written whole, then moved into place, so a copy starting reads
 	// all of it or none. Each copy writes a part of its own, so two
 	// starting at once cannot mix their parts.
-	if err := writeWhole(path, raw); err != nil {
+	if err := writeWhole(ctx, path, raw); err != nil {
 		_ = l.Close()
 		return nil, nil, err
 	}
@@ -425,7 +425,7 @@ func Listen(ctx context.Context, dir string) (handovers <-chan Handover, stop fu
 
 // writeWhole writes raw to a new file only the user can read, next to
 // path, and moves it to path.
-func writeWhole(path string, raw []byte) error {
+func writeWhole(ctx context.Context, path string, raw []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
 	if err != nil {
 		return err
@@ -436,7 +436,7 @@ func writeWhole(path string, raw []byte) error {
 		err = cerr
 	}
 	if err == nil {
-		err = rename(part, path)
+		err = rename(ctx, part, path)
 	}
 	if err != nil {
 		_ = os.Remove(part)
@@ -444,21 +444,27 @@ func writeWhole(path string, raw []byte) error {
 	return err
 }
 
-// renameTime is how long rename keeps trying.
-const renameTime = time.Second
+// renameTime is how long rename keeps trying. On a busy disk one move can
+// take seconds, 3.4 of them as measured on a Windows machine of GitHub's
+// that built and tested at once, and every other is refused meanwhile.
+const renameTime = 10 * time.Second
 
-// rename moves from to to, trying again for up to renameTime. Windows
-// refuses to replace a file while another process replaces it too, as
-// when two copies start at once: the second gets "access is denied"
-// until the first is done.
-func rename(from, to string) error {
+// rename moves from to to, trying again for up to renameTime, or until
+// ctx ends. Windows refuses to replace a file while another process
+// replaces it too, as when two copies start at once: the second gets
+// "access is denied" until the first is done.
+func rename(ctx context.Context, from, to string) error {
 	until := time.Now().Add(renameTime)
 	for {
 		err := os.Rename(from, to)
 		if err == nil || time.Now().After(until) {
 			return err
 		}
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 }
 
