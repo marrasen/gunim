@@ -97,6 +97,9 @@ type Button struct {
 	// the icon alone.
 	folded bool
 	fold   *anim.Float
+	// span is how much narrower the label folded away makes the button, as last laid out, and grew how far the
+	// last Step widened it by the fold: a Flex keeps what follows against it (SizeMoved).
+	span, grew float32
 	// tone fades the colours from look was to look is, so a primary or
 	// danger button comes up from the plain button's colours. A look is a
 	// kind as [Button.look] gives it.
@@ -295,6 +298,18 @@ func (b *Button) Widths(th *theme.Live) (label, folded float32) {
 // LabelFolded reports whether the label is folded away (SetLabelFolded).
 func (b *Button) LabelFolded() bool { return b.folded }
 
+// Step implements [gunim.Animator], and keeps how far the fold moved the width.
+func (b *Button) Step(dt time.Duration) bool {
+	was := b.folding()
+	moving := b.Control.Step(dt)
+	b.grew = (was - b.folding()) * b.span
+	return moving
+}
+
+// SizeMoved implements [gunim.SizeMover]: the button's width glides as its label folds away and back
+// (SetLabelFolded), so what stands beside it in a [Flex] stays against it on every frame.
+func (b *Button) SizeMoved() geom.Size { return geom.Sz(b.grew, 0) }
+
 // folding is how far the label is folded away, from 0 to 1, for a button with an icon and a label.
 func (b *Button) folding() float32 {
 	if b.Icon == nil || b.Label == "" {
@@ -324,6 +339,7 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 	case b.Label != "" || b.Icon == nil || b.Chevron:
 		w = b.content(th) + 2*b.padding(th) + b.chevronRoom(th)
 		b.wrapped, b.maxLines = false, 0
+		b.span = max(0, w-h-b.chevronRoom(th))
 		if t := b.folding(); t > 0 {
 			// Folding, it narrows to the square it is with its icon alone, and its chevron's room, on one line.
 			w += (h + b.chevronRoom(th) - w) * t
