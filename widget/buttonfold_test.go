@@ -1,0 +1,73 @@
+package widget
+
+import (
+	"testing"
+
+	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
+)
+
+// A button with an icon and a label folds down to the square of its icon alone
+// and opens out again: on every frame it is no wider than with its label and no
+// narrower than the square, it narrows or widens the one way, and it paints
+// inside its box. Its name stays its label.
+func TestAButtonFoldsItsLabelAwayAndBack(t *testing.T) {
+	b := NewButton("Recently deleted")
+	b.Icon = icon.Trash2
+	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(600, 100)})
+	run(2)
+	full := b.size.W
+	var th *theme.Live
+	do(t, w, func(u *gunim.UI) { th = u.Theme() })
+	square := ButtonHeight.Get(th)
+	if full <= square {
+		t.Fatalf("with its label the button is %v wide, no wider than the square %v", full, square)
+	}
+	for _, folded := range []bool{true, false} {
+		do(t, w, func(u *gunim.UI) { b.SetLabelFolded(folded, u) })
+		last, moved := b.size.W, false
+		for i := range 60 {
+			run(1)
+			got := b.size.W
+			if got < square-0.01 || got > full+0.01 || folded && got > last+0.01 || !folded && got < last-0.01 {
+				t.Fatalf("frame %d of folding %v: the button is %v wide after %v, between %v and %v", i, folded, got, last, square, full)
+			}
+			if got != last {
+				moved = true
+			}
+			if s := spills(paintedIn(b, b.size, th), b.size, ringReach); len(s) > 0 {
+				t.Fatalf("frame %d of folding %v: it paints outside its box: %v", i, folded, s)
+			}
+			last = got
+		}
+		if want := map[bool]float32{true: square, false: full}[folded]; !moved || last != want {
+			t.Fatalf("folding %v moved %v and ends %v wide; want %v", folded, moved, last, want)
+		}
+		if b.LabelFolded() != folded || b.Access().Name != "Recently deleted" {
+			t.Fatalf("folded %v, it says folded %v, and is called %q", folded, b.LabelFolded(), b.Access().Name)
+		}
+	}
+}
+
+// Folded before its first layout, a button is the square of its icon at once,
+// and paints no label.
+func TestAButtonFoldedBeforeItIsLaidOutStartsSquare(t *testing.T) {
+	b := NewButton("Type")
+	b.Icon = icon.Keyboard
+	b.SetLabelFolded(true, nil)
+	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(600, 100)})
+	run(1)
+	if b.size.W != b.size.H {
+		t.Fatalf("folded before it was laid out, the button is %v", b.size)
+	}
+	var th *theme.Live
+	do(t, w, func(u *gunim.UI) { th = u.Theme() })
+	for _, op := range paintedIn(b, b.size, th) {
+		if _, ok := op.(*paint.TextOp); ok {
+			t.Fatal("folded, it paints its label")
+		}
+	}
+}
