@@ -281,14 +281,15 @@ jobs:
       - name: Build
         run: go build ./...
 
-      # A whole APK, with its manifest and its rules read back from it. The
-      # step fails unless both tests passed, so a rename cannot leave it
-      # passing with nothing run.
+      # A whole APK, with its manifest and its rules read back from it, and
+      # the media session's audio focus run on the JVM. The step fails
+      # unless all three tests passed, so a rename cannot leave it passing
+      # with nothing run.
       - name: Build an APK
         shell: bash
         run: |
-          GOOS= GOARCH= CC= CXX= GUNIMAPK_TEST=build go test -v -count=1 -run APK ./tools/gunimapk | tee apk.log
-          test "$(grep -c -- '^--- PASS: ' apk.log)" -ge 2
+          GOOS= GOARCH= CC= CXX= GUNIMAPK_TEST=build go test -v -count=1 -run 'APK|MediaSessions' ./tools/gunimapk | tee apk.log
+          test "$(grep -c -- '^--- PASS: ' apk.log)" -ge 3
 
   lint:
     name: Lint

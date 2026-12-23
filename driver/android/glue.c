@@ -49,7 +49,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	}
 	midShowKeyboard = (*env)->GetStaticMethodID(env, c, "showKeyboard", "(Z)V");
 	midNowPlaying = (*env)->GetStaticMethodID(env, c, "nowPlaying",
-		"(ZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ[B)V");
+		"(ZZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ[B)V");
 	midCaret = (*env)->GetStaticMethodID(env, c, "caret", "(IIII)V");
 	midBuzz = (*env)->GetStaticMethodID(env, c, "buzz", "()V");
 	midFingers = (*env)->GetStaticMethodID(env, c, "takeFingers", "(Z)V");
@@ -152,7 +152,7 @@ void gunim_show_keyboard(int show) {
 	envPut(a);
 }
 
-void gunim_now_playing(int on, int playing, const uint16_t *title, int nt, const uint16_t *artist, int na,
+void gunim_now_playing(int on, int playing, int elsewhere, const uint16_t *title, int nt, const uint16_t *artist, int na,
 	const uint16_t *album, int nl, long long length, long long position, const void *art, int nart) {
 	int a;
 	JNIEnv *env = envGet(&a);
@@ -165,7 +165,7 @@ void gunim_now_playing(int on, int playing, const uint16_t *title, int nt, const
 		(*env)->SetByteArrayRegion(env, ja, 0, nart, (const jbyte *)art);
 	}
 	(*env)->CallStaticVoidMethod(env, nativeClass, midNowPlaying, (jboolean)(on != 0), (jboolean)(playing != 0),
-		jt, jr, jl, (jlong)length, (jlong)position, ja);
+		(jboolean)(elsewhere != 0), jt, jr, jl, (jlong)length, (jlong)position, ja);
 	(*env)->DeleteLocalRef(env, jt);
 	(*env)->DeleteLocalRef(env, jr);
 	(*env)->DeleteLocalRef(env, jl);

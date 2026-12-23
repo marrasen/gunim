@@ -27,10 +27,10 @@ import android.os.IBinder;
  * notification needs no leave to notify. The controls' buttons go to Go
  * as Native.media; Go hands it what plays through Native.nowPlaying.
  *
- * It also holds the audio focus while the program plays, so other media
- * players stop when it starts, and it pauses when another one starts. It
- * pauses when the sound would move to the speaker, as when headphones are
- * unplugged.
+ * GunimSound decides what the session does with the audio focus and
+ * with the sound about to move to the speaker: it holds the focus while
+ * the sound plays on the phone, and leaves the phone's audio alone while
+ * it plays elsewhere.
  */
 public class GunimService extends Service {
 	private static final String CHANNEL = "gunim.playing";
@@ -43,13 +43,15 @@ public class GunimService extends Service {
 
 	/** State is what plays, as Go last told. */
 	static final class State {
-		final boolean playing;
+		final boolean playing, elsewhere;
 		final String title, artist, album;
 		final long length, position;
 		final Bitmap art;
 
-		State(boolean playing, String title, String artist, String album, long length, long position, byte[] art) {
+		State(boolean playing, boolean elsewhere, String title, String artist, String album, long length, long position,
+			byte[] art) {
 			this.playing = playing;
+			this.elsewhere = elsewhere;
 			this.title = title;
 			this.artist = artist;
 			this.album = album;
@@ -65,24 +67,21 @@ public class GunimService extends Service {
 
 	private MediaSession session;
 
-	// focus is the audio focus request; held is true while the program
-	// holds the focus. lent is true while a call or another short sound
-	// has it and the program paused for it, to play again when it is
-	// given back.
+	// sound decides what to do with the audio focus, and focus is the
+	// request it asks for; both are made the first time something shows.
+	private static GunimSound sound;
 	private static AudioFocusRequest focus;
-	private static boolean held, lent;
 
-	// noisy pauses the program when Android is about to move its sound to
-	// the speaker; it listens while the program plays.
+	// noisy tells sound when Android is about to move its sound to the
+	// speaker; it listens while sound asks.
 	private static final BroadcastReceiver noisy = new BroadcastReceiver() {
 		@Override
 		public void onReceive(Context c, Intent i) {
 			if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) {
-				Native.media(2, 0);
+				sound.noisy();
 			}
 		}
 	};
-	private static boolean listening;
 
 	/**
 	 * show shows st in the media controls, starting the service the
@@ -94,10 +93,16 @@ public class GunimService extends Service {
 		if (app == null || !declared(app)) {
 			return;
 		}
-		audioFocus(app, st);
-		listen(app, st != null && st.playing);
+		sound(app).show(st != null, st != null && st.playing, st != null && st.elsewhere);
 		if (st == null) {
+			// The next show starts a new service, and does not hand
+			// its state to this one while it stops.
+			running = null;
 			app.stopService(new Intent(app, GunimService.class));
+			// A paused session's notification is detached from the
+			// service, and outlives it, and the process too: one an
+			// earlier process left goes as well.
+			app.getSystemService(NotificationManager.class).cancel(ID);
 			return;
 		}
 		if (running != null) {
@@ -105,45 +110,62 @@ public class GunimService extends Service {
 			return;
 		}
 		if (st.playing) {
-			app.startForegroundService(new Intent(app, GunimService.class));
+			try {
+				app.startForegroundService(new Intent(app, GunimService.class));
+			} catch (IllegalStateException e) {
+				// Android 12 and later start no foreground service
+				// for a program in the background, as when the sound
+				// starts to play on another device: the controls show
+				// as a notification alone, and the next show tries
+				// again.
+				app.getSystemService(NotificationManager.class).notify(ID, notification(app, null));
+			}
 		}
 	}
 
 	/**
-	 * audioFocus asks for the audio focus when st starts to play, and
-	 * gives it up when st stops or the user pauses it. It keeps the focus
-	 * through a pause it made for a call, to get it back when the call
-	 * ends. It runs on the UI thread, as do the focus's changes.
+	 * sound returns the session's GunimSound, made the first time, which
+	 * asks Android for the focus and listens for the speaker through app.
+	 * It and the focus's changes run on the UI thread.
 	 */
-	private static void audioFocus(Context app, State st) {
-		AudioManager am = app.getSystemService(AudioManager.class);
-		if (focus == null) {
-			focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-				.setAudioAttributes(new AudioAttributes.Builder()
-					.setUsage(AudioAttributes.USAGE_MEDIA)
-					.setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-					.build())
-				.setOnAudioFocusChangeListener(new Focus(app.getPackageName()))
-				.build();
+	private static GunimSound sound(Context app) {
+		if (sound != null) {
+			return sound;
 		}
-		boolean playing = st != null && st.playing;
-		if (playing) {
-			if (!held || lent) {
-				if (am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-					held = true;
-					lent = false;
+		AudioManager am = app.getSystemService(AudioManager.class);
+		focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+			.setAudioAttributes(new AudioAttributes.Builder()
+				.setUsage(AudioAttributes.USAGE_MEDIA)
+				.setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+				.build())
+			.setOnAudioFocusChangeListener(new Focus(app.getPackageName()))
+			.build();
+		sound = new GunimSound(new GunimSound.Sys() {
+			@Override
+			public boolean request() {
+				return am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+			}
+
+			@Override
+			public void abandon() {
+				am.abandonAudioFocusRequest(focus);
+			}
+
+			@Override
+			public void listen(boolean on) {
+				if (on) {
+					app.registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
 				} else {
-					// A call has the focus: the program stays
-					// paused, and plays again when a lent focus
-					// comes back.
-					Native.media(2, 0);
+					app.unregisterReceiver(noisy);
 				}
 			}
-		} else if (held && (!lent || st == null)) {
-			am.abandonAudioFocusRequest(focus);
-			held = false;
-			lent = false;
-		}
+
+			@Override
+			public void media(int action) {
+				Native.media(action, 0);
+			}
+		});
+		return sound;
 	}
 
 	// known is true once declared has looked, and has its answer.
@@ -167,21 +189,8 @@ public class GunimService extends Service {
 		return has;
 	}
 
-	/** listen starts or stops listening for the sound to go to the speaker. */
-	private static void listen(Context app, boolean on) {
-		if (on == listening) {
-			return;
-		}
-		listening = on;
-		if (on) {
-			app.registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
-		} else {
-			app.unregisterReceiver(noisy);
-		}
-	}
-
 	/**
-	 * Focus hands the focus's changes to focusChanged. Android tells
+	 * Focus hands the focus's changes to sound. Android tells
 	 * requests apart by their listener's toString, which for a lambda
 	 * is the same in every gunim program, so it names the package.
 	 */
@@ -194,41 +203,25 @@ public class GunimService extends Service {
 
 		@Override
 		public void onAudioFocusChange(int change) {
-			focusChanged(change);
+			switch (change) {
+			case AudioManager.AUDIOFOCUS_LOSS:
+				sound.lost();
+				break;
+			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+				sound.lend();
+				break;
+			case AudioManager.AUDIOFOCUS_GAIN:
+				sound.back();
+				break;
+			default:
+				// Android lowers the volume itself for a sound
+				// that only asks the session to duck.
+			}
 		}
 
 		@Override
 		public String toString() {
 			return "gunim.focus:" + pkg;
-		}
-	}
-
-	/**
-	 * focusChanged pauses for another player, which keeps the focus, and
-	 * for a call or another short sound, which lends it; the program
-	 * plays again when a lent focus comes back. Android lowers the
-	 * program's volume itself for a sound that only asks it to duck.
-	 */
-	private static void focusChanged(int change) {
-		switch (change) {
-		case AudioManager.AUDIOFOCUS_LOSS:
-			Native.app.getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
-			held = false;
-			lent = false;
-			Native.media(2, 0);
-			break;
-		case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-			if (state != null && state.playing) {
-				lent = true;
-				Native.media(2, 0);
-			}
-			break;
-		case AudioManager.AUDIOFOCUS_GAIN:
-			if (lent) {
-				lent = false;
-				Native.media(1, 0);
-			}
-			break;
 		}
 	}
 
@@ -280,7 +273,7 @@ public class GunimService extends Service {
 	public int onStartCommand(Intent i, int flags, int startId) {
 		// A start must put the service in the foreground, a button's
 		// included; apply takes it out again while paused.
-		startForeground(ID, notification());
+		foreground(notification(this, session));
 		String a = i != null ? i.getAction() : null;
 		if (PLAY.equals(a)) {
 			Native.media(1, 0);
@@ -334,55 +327,74 @@ public class GunimService extends Service {
 			.setState(st.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, st.position,
 				st.playing ? 1f : 0f)
 			.build());
-		Notification n = notification();
+		Notification n = notification(this, session);
 		if (st.playing) {
-			if (android.os.Build.VERSION.SDK_INT >= 29) {
-				startForeground(ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-			} else {
-				startForeground(ID, n);
-			}
+			foreground(n);
 		} else {
 			stopForeground(STOP_FOREGROUND_DETACH);
 			getSystemService(NotificationManager.class).notify(ID, n);
 		}
 	}
 
-	private Notification notification() {
-		NotificationManager nm = getSystemService(NotificationManager.class);
+	/**
+	 * foreground puts the service in the foreground with n. Android 12 and
+	 * later may refuse while the program is in the background: n then shows
+	 * as a notification alone, and the next apply tries again.
+	 */
+	private void foreground(Notification n) {
+		try {
+			if (android.os.Build.VERSION.SDK_INT >= 29) {
+				startForeground(ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+			} else {
+				startForeground(ID, n);
+			}
+		} catch (IllegalStateException e) {
+			getSystemService(NotificationManager.class).notify(ID, n);
+		}
+	}
+
+	/**
+	 * notification is the media notification of what plays, made through
+	 * c, for session s, or for no session while the service is not running.
+	 */
+	private static Notification notification(Context c, MediaSession s) {
+		NotificationManager nm = c.getSystemService(NotificationManager.class);
 		if (nm.getNotificationChannel(CHANNEL) == null) {
-			CharSequence name = getApplicationInfo().loadLabel(getPackageManager());
-			NotificationChannel c = new NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_LOW);
-			c.setShowBadge(false);
-			nm.createNotificationChannel(c);
+			CharSequence name = c.getApplicationInfo().loadLabel(c.getPackageManager());
+			NotificationChannel ch = new NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_LOW);
+			ch.setShowBadge(false);
+			nm.createNotificationChannel(ch);
 		}
 		State st = state;
 		boolean playing = st != null && st.playing;
-		Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
-		Notification.Builder b = new Notification.Builder(this, CHANNEL)
+		Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+		Notification.MediaStyle style = new Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2);
+		if (s != null) {
+			style.setMediaSession(s.getSessionToken());
+		}
+		Notification.Builder b = new Notification.Builder(c, CHANNEL)
 			.setSmallIcon(android.R.drawable.ic_media_play)
 			.setContentTitle(st != null ? st.title : "")
 			.setContentText(st != null ? st.artist : "")
-			.setContentIntent(PendingIntent.getActivity(this, 0, open,
+			.setContentIntent(PendingIntent.getActivity(c, 0, open,
 				PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
 			.setOngoing(playing)
 			.setVisibility(Notification.VISIBILITY_PUBLIC)
 			.setCategory(Notification.CATEGORY_TRANSPORT)
-			.addAction(action(android.R.drawable.ic_media_previous, "Previous", PREVIOUS))
-			.addAction(playing ? action(android.R.drawable.ic_media_pause, "Pause", PAUSE)
-				: action(android.R.drawable.ic_media_play, "Play", PLAY))
-			.addAction(action(android.R.drawable.ic_media_next, "Next", NEXT))
-			.setStyle(new Notification.MediaStyle()
-				.setMediaSession(session.getSessionToken())
-				.setShowActionsInCompactView(0, 1, 2));
+			.addAction(action(c, android.R.drawable.ic_media_previous, "Previous", PREVIOUS))
+			.addAction(playing ? action(c, android.R.drawable.ic_media_pause, "Pause", PAUSE)
+				: action(c, android.R.drawable.ic_media_play, "Play", PLAY))
+			.addAction(action(c, android.R.drawable.ic_media_next, "Next", NEXT))
+			.setStyle(style);
 		if (st != null && st.art != null) {
 			b.setLargeIcon(st.art);
 		}
 		return b.build();
 	}
 
-	private Notification.Action action(int icon, String title, String what) {
-		Intent i = new Intent(this, GunimService.class).setAction(what);
-		PendingIntent p = PendingIntent.getForegroundService(this, what.hashCode(), i, PendingIntent.FLAG_IMMUTABLE);
-		return new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), title, p).build();
+	private static Notification.Action action(Context c, int icon, String title, String what) {
+		Intent i = new Intent(c, GunimService.class).setAction(what);
+		PendingIntent p = PendingIntent.getForegroundService(c, what.hashCode(), i, PendingIntent.FLAG_IMMUTABLE);
+		return new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, icon), title, p).build();
 	}
 }

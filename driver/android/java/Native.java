@@ -205,9 +205,11 @@ public final class Native {
 		return t.getClass().getName();
 	}
 
-	static void nowPlaying(boolean on, boolean playing, String title, String artist, String album,
+	static void nowPlaying(boolean on, boolean playing, boolean elsewhere, String title, String artist, String album,
 		long length, long position, byte[] art) {
-		GunimService.State st = on ? new GunimService.State(playing, title, artist, album, length, position, art) : null;
+		GunimService.State st = on
+			? new GunimService.State(playing, elsewhere, title, artist, album, length, position, art)
+			: null;
 		ui.post(() -> GunimService.show(app, st));
 	}
 
