@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -568,5 +569,109 @@ func TestFingersReachAWindowThatTakesThem(t *testing.T) {
 	d.touchReport(m, []contact{{slot: 1, id: 2, x: 600, y: 600, phase: phaseMove}}, now)
 	if f, ok := nextInput(t, win).(input.Finger); !ok || f.ID != 1 || f.Phase != input.FingerMove {
 		t.Fatalf("got %+v, want finger 1 moving alone", f)
+	}
+}
+
+// SetExitBrightness leaves the backlight at the brightness asked when the
+// driver gives the screen back, 0 for off, and a negative one puts back
+// the level found, as with none asked. What a crash leaves for the next
+// run is the level found, whatever was asked.
+func TestTheBacklightIsLeftAsAsked(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		asks    []float32
+		pending bool
+		want    string
+	}{
+		{"a tenth, with a step of a fade pending", []float32{0.1}, true, "4"},
+		{"none asked", nil, false, "31"},
+		{"a tenth", []float32{0.1}, false, "4"},
+		{"off", []float32{0}, false, "0"},
+		{"a little", []float32{1e-9}, false, "1"},
+		{"asked, then the found one", []float32{0.1, -1}, false, "31"},
+		{"more than full", []float32{3}, false, "31"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bl := filepath.Join(t.TempDir(), "panel")
+			if err := os.Mkdir(bl, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, v := range map[string]string{"max_brightness": "31\n", "brightness": "31\n"} {
+				if err := os.WriteFile(filepath.Join(bl, name), []byte(v), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := idleDriver(t)
+			d.light = &backlight{dir: bl, max: 31, was: 31, cur: 31}
+			// The program dims the screen as it runs.
+			if err := d.light.setLevel(12); err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range c.asks {
+				d.SetExitBrightness(v)
+			}
+			if c.pending {
+				// The exit level is written after the step the fade asked for last.
+				d.startLight()
+				d.wantLight(25)
+			}
+			if err := d.Close(); err != nil {
+				t.Fatal(err)
+			}
+			read := func() string { v, _ := os.ReadFile(filepath.Join(bl, "brightness")); return string(v) }
+			if got := read(); got != c.want {
+				t.Errorf("left the backlight at %q, want %q", got, c.want)
+			}
+			// A run that crashed leaves its state file, with the level found, for the next run.
+			if err := repair(state{Backlight: bl, Level: d.light.was}, false); err != nil || read() != "31" {
+				t.Errorf("after a crash, the next run put back %q, %v", read(), err)
+			}
+		})
+	}
+}
+
+// A run that finds the backlight off, as one before left it with
+// SetExitBrightness(0), lights it at half as it opens, and its blanker
+// wakes to that, not to 0. One that finds it lit leaves it as found, and a
+// brightness asked is set.
+func TestARunFindingTheBacklightOffLightsIt(t *testing.T) {
+	for _, c := range []struct {
+		name, found string
+		asked       float32
+		want        string
+	}{
+		{"off", "0", 0, "16"},
+		{"lit", "4", 0, "4"},
+		{"off, with a brightness asked", "0", 0.1, "4"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			old := sysBacklight
+			sysBacklight = t.TempDir()
+			t.Cleanup(func() { sysBacklight = old })
+			bl := filepath.Join(sysBacklight, "panel")
+			if err := os.Mkdir(bl, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, v := range map[string]string{"max_brightness": "31\n", "brightness": c.found + "\n"} {
+				if err := os.WriteFile(filepath.Join(bl, name), []byte(v), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			b, err := openBacklight("")
+			if err != nil || b == nil {
+				t.Fatalf("backlight %v, %v", b, err)
+			}
+			level, err := b.start(c.asked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(bl, "brightness")); strings.TrimSpace(string(got)) != c.want {
+				t.Errorf("the backlight is at %q, want %q", got, c.want)
+			}
+			bt := newBlanker(Blank{Dim: time.Minute, Off: 5 * time.Minute}, level, time.Now())
+			if bt.level <= 0 {
+				t.Errorf("the blanker wakes to %v", bt.level)
+			}
+		})
 	}
 }
