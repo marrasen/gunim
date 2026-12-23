@@ -19,6 +19,14 @@ type TouchDragger interface {
 	DragsTouch() bool
 }
 
+// A SidewaysDragger is a [TouchDragger] a finger drags only sideways, as a song's seek bar on a page that scrolls up
+// and down. DragsSideways is asked as the finger leaves the slop: where it says so, a finger that has moved further up
+// or down than sideways scrolls what it came down on instead, as a finger on anything else does.
+type SidewaysDragger interface {
+	TouchDragger
+	DragsSideways() bool
+}
+
 // A LongPresser is a [TouchDragger] a finger held still long-presses, as a tab that drags and has a menu.
 // LongPresses is asked as the finger has been held long enough: true calls the press off for a long press, and false
 // leaves it holding what it drags, as a slider's thumb.
@@ -139,7 +147,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 			}
 			t.chosen = true
 			t.stopLong()
-			if u.dragsTouch() {
+			if u.dragsTouch() && !u.scrollsPast(d) {
 				u.prove(t)
 				return false
 			}
@@ -244,6 +252,13 @@ func (u *UI) dragsTouch() bool {
 		}
 	}
 	return false
+}
+
+// scrollsPast reports whether a finger that moved by d past the slop scrolls past the node its press went to, which
+// drags by touch: one that drags only sideways, and d goes more up or down than sideways.
+func (u *UI) scrollsPast(d geom.Point) bool {
+	s, ok := u.capture.node.(SidewaysDragger)
+	return ok && s.DragsSideways() && math.Abs(float64(d.Y)) > math.Abs(float64(d.X))
 }
 
 // longPresses reports whether the node the press went to, which drags by touch, takes a long press now.
