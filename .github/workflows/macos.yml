@@ -1,0 +1,47 @@
+name: macOS
+
+# On its own, not in CI: GitHub often has no Mac free for a quarter of an
+# hour, then cancels the job, which failed CI on changes with nothing
+# wrong. CI vets for macOS on Linux, so a change that does not build there
+# still shows at once. Run this by hand for a change to the macOS code:
+#
+#	gh workflow run macos.yml --ref <branch>
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # macOS on Apple silicon. The Core Audio client's tests run its arm64
+  # callbacks through a fake under Apple's calling convention, which
+  # keeps x18 for itself, and load every function it calls from the
+  # system's frameworks. The runners have no sound device, so the test
+  # that plays through one skips.
+  macos:
+    name: Vet, test Core Audio (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache-dependency-path: go.sum
+
+      - name: Vet
+        run: go vet -unsafeptr=false ./...
+
+      - name: Test Core Audio
+        run: go test -race ./audio/internal/audiounit/ ./audio/driver/
+
+      - name: Test opening files
+        run: go test -race -run 'TestShowingAFileThatIsGoneSaysSo|TestOnlyAWebPageOpensAsALink' ./driver/desktop/
+
+      - name: Test Core Audio without cgo
+        run: go test ./audio/internal/audiounit/ ./audio/driver/
+        env:
+          CGO_ENABLED: 0
