@@ -170,8 +170,10 @@ with no touch. A backlight write that fails while the screen fades reaches `Driv
 On a normal end the driver puts back the backlight's level as it found it. `Driver.SetExitBrightness`
 leaves another instead, 0 for off, for a program that is started again at once and would have the
 screen flash at the found level in between. The next run finds the level left as the backlight's own,
-so a program that takes the level it finds as its full brightness must keep its own. After a crash the
-next run still puts back the level the crashed run found.
+so a program that takes the level it finds as its full brightness must keep its own. The level is
+written also where the screen is off or dimmed as the program ends, and any level above 0 is at least
+the first step. A run that finds the backlight off lights it at half before its first frame, so it
+never wakes to 0. After a crash the next run still puts back the level the crashed run found.
 
 While the screen is off, and while another VT has it, the windows draw no frames, so their
 timers (`UI.After`) wait for the screen to show again. They hear `input.WindowHidden` as that

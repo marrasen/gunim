@@ -374,12 +374,9 @@ func (d *Driver) open() error {
 	}
 	level := float32(1)
 	if d.light != nil {
-		if o.Brightness > 0 {
-			if err := d.light.set(o.Brightness); err != nil {
-				return err
-			}
+		if level, err = d.light.start(o.Brightness); err != nil {
+			return err
 		}
-		level = d.light.brightness()
 		d.lit.Store(int32(d.light.cur))
 		d.startLight()
 	}
@@ -656,8 +653,12 @@ func (d *Driver) releaseHeld() {
 // driver gives the screen back in the normal way: as Run ends on its
 // context, the last window closing or a signal it catches, and on Close.
 // It takes v from 0 to 1 as the backlight's steps, the nearest step at or
-// above it, so 0 leaves the backlight off. A negative v puts back the
-// level the driver found, as it does until this is called.
+// above it, so 0 leaves the backlight off and any v above 0 at least its
+// first step. The level is written also where the screen is off or dimmed
+// as the program ends, so the panel lights at it then. A negative v puts
+// back the level the driver found, as it does until this is called. A run
+// that finds the backlight off lights it at half before its first frame,
+// so a level of 0 left here is never one the next run wakes to.
 //
 // It is for a program that is started again at once, as by its service
 // manager, and would have the screen flash at the level the driver found
@@ -680,7 +681,11 @@ func (d *Driver) putBackLight() error {
 	if b == nil || !d.leaveSet {
 		return b.restore()
 	}
-	if n := b.level(d.leave); n != b.cur {
+	n := b.level(d.leave)
+	if d.leave > 0 {
+		n = max(n, 1)
+	}
+	if n != b.cur {
 		return b.setLevel(n)
 	}
 	return nil
