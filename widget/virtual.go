@@ -54,6 +54,10 @@ type VirtualList struct {
 	// HoldOnPrepend keeps what is in view still when items arrive before the first one, even with the view at the
 	// top of the list, as older messages loaded above a timeline should. Such items come at once, without growing in.
 	HoldOnPrepend bool
+	// Hold is the key of a row held where it is on screen while rows above it come, go and grow, as a table holds its
+	// cursor's row while records arrive: the view moves with them, also at the top of the list. Only a row in view is
+	// held; "" holds the first row in view, as ever.
+	Hold Key
 	// OnReachStart, when set, runs from the list's layout, with the window's UI, as the view comes within a screen
 	// of the start of the list; a non-nil result is sent as the list's intent. It is for loading the items before
 	// the first. It runs once, and again after items arrive before the first or the view has gone well away from
@@ -188,6 +192,9 @@ func (l *VirtualList) moving(key Key) bool {
 // where it sits in the content, when the list is scrolled from its top.
 func (l *VirtualList) anchor() (Key, float32, bool) {
 	offset := l.offset.Value()
+	if y, ok := l.holding(offset); ok {
+		return l.Hold, y, true
+	}
 	if offset <= 0 && !l.HoldOnPrepend {
 		return "", 0, false
 	}
@@ -202,6 +209,17 @@ func (l *VirtualList) anchor() (Key, float32, bool) {
 		}
 	}
 	return best, at, found
+}
+
+// holding reports whether the row Hold names is built and in view, with the view at offset, and where it is in the
+// list's space.
+func (l *VirtualList) holding(offset float32) (float32, bool) {
+	r, ok := l.live[l.Hold]
+	if l.Hold == "" || !ok || l.gone[l.Hold] || r.presence == gunim.Exiting {
+		return 0, false
+	}
+	y := r.y.Target()
+	return y, y+r.inner > offset && y < offset+l.viewport
 }
 
 // entryOf is the room a row of height h takes: its height and the
@@ -986,6 +1004,11 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		l.stickTo(float32(l.tops.sum(len(l.order)))-spacing, own.H)
 	}
 	offset := l.offset.Value()
+	// The row held, in view, stays still on screen: a row above it that changes height moves the view with it.
+	held := -1
+	if _, ok := l.holding(offset); ok {
+		held = l.indexOf(l.Hold)
+	}
 	top, bottom := offset-overscan, offset+own.H+overscan
 	for _, sp := range l.spacers {
 		sp.laid = false
@@ -1012,7 +1035,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 				// A closing place shrinks here, as a row does below, with no count of the whole list.
 				if e := l.entryFor(k, spacing); e != l.entry[i] {
 					d := e - l.entry[i]
-					above := y < offset && y+l.entry[i] <= offset
+					above := y < offset && y+l.entry[i] <= offset || i < held
 					l.entry[i] = e
 					l.tops.add(i, float64(d))
 					if above {
@@ -1055,7 +1078,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			d := e - l.entry[i]
 			// Above the view means starting above it: a row at its top
 			// edge that grows is one growing into view.
-			above := y < offset && y+l.entry[i] <= offset
+			above := y < offset && y+l.entry[i] <= offset || i < held
 			l.entry[i] = e
 			l.tops.add(i, float64(d))
 			if above {

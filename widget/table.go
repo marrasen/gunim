@@ -660,6 +660,9 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	// Every row is as tall, so a row not laid out yet is where it will
 	// be: a view put back far down a table stays on the rows it showed.
 	t.list.Estimate = TableRowHeight.Get(f.Theme)
+	// The cursor's row stays where it is on screen while rows come, go and grow above it, as records arriving do:
+	// the user still sees the row that Enter acts on.
+	t.list.Hold, _ = t.Cursor()
 	// The columns start where a row's band does, so a cell's text keeps its padding inside the band.
 	pad := RowInset.Get(f.Theme)
 	// Fixed columns take their widths; the rest share what is left.
