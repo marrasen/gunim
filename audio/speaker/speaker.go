@@ -280,9 +280,11 @@ type Speaker struct {
 	// anchor ties the frames heard to the clock.
 	anchor dll
 	// reset asks the watch to open the output again, as an ASIO driver
-	// asks; changed tells of an output opened again.
+	// asks; changed tells of an output opened again, and moved of the
+	// sound gone to another device.
 	reset   chan struct{}
 	changed chan struct{}
+	moved   chan struct{}
 	quit    chan struct{}
 	done    chan struct{}
 	closing sync.Once
@@ -362,7 +364,7 @@ func Open(m *audio.Mixer, o Options) (*Speaker, error) {
 	if isOpened {
 		return nil, ErrOpen
 	}
-	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1), moved: make(chan struct{}, 1),
 		quit: make(chan struct{}), done: make(chan struct{}), debug: os.Getenv("GUNIM_DEBUG_AUDIO") != ""}
 	s.bits.Store(int64(o.Bits))
 	s.dither.Store(o.Dither)
@@ -868,6 +870,24 @@ func reopenDelay(fails int) time.Duration {
 // settings change. The mixer plays at the output's rate from then, and
 // an application plays its sounds again, made for that rate.
 func (s *Speaker) Changed() <-chan struct{} { return s.changed }
+
+// Moved returns a channel that receives as the sound goes to another
+// device of the system's own accord: the system's default output
+// changed, or the device went and the default is another one now, as
+// when headphones are pulled out and the sound goes to the loudspeaker.
+// An application that plays music may pause then. It receives whether
+// the new device plays at the same rate, which the speaker plays on
+// with and tells nothing else of, or at another, which Changed tells
+// of too. WASAPI tells it; elsewhere it doesn't receive yet.
+func (s *Speaker) Moved() <-chan struct{} { return s.moved }
+
+// tellMoved tells that the sound went to another device.
+func (s *Speaker) tellMoved() {
+	select {
+	case s.moved <- struct{}{}:
+	default:
+	}
+}
 
 // A State says how the speakers play.
 type State struct {

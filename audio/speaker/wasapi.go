@@ -351,6 +351,10 @@ func (a *wasOutput) reopen() bool {
 		return false
 	}
 	info := dev.Info()
+	if last := a.info.Load(); last != nil && last.ID != info.ID {
+		a.s.logf("WASAPI: the default output is %s now", info.Name)
+		a.s.tellMoved()
+	}
 	if info.Rate != a.first.Rate || info.Inputs != a.first.Inputs {
 		// The mixer and the inputs' readers follow the first device: the
 		// speaker opens the output again for this one.
