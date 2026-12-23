@@ -89,6 +89,14 @@ type NowPlaying struct {
 	// Position how far it has played, as of now.
 	Length, Position time.Duration
 	Playing          bool
+	// Elsewhere is true where the sound plays on another device, which
+	// the application controls, and not on this one. The controls then
+	// leave this device's own audio alone: on Android the session takes
+	// no audio focus, so other players go on playing, and it pauses
+	// neither when another player starts, nor for a call, nor when
+	// headphones are unplugged. A desktop's controls take no focus, and
+	// show such a session as any other.
+	Elsewhere bool
 }
 
 // A NowPlayer is a [Driver] that shows what an application plays in the
