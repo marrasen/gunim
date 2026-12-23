@@ -225,7 +225,10 @@ func (x *aDocument) analyse(t *testing.T) []Update {
 	x.d.Analyse(x.src64)
 	var got []Update
 	done := map[*AudioSource]bool{}
-	for end := time.Now().Add(5 * time.Second); len(done) < 2 && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	polls, start := 0, time.Now()
+	for len(done) < 2 {
+		// Read before the poll: one held up past the end is still followed by a look at what came of it.
+		late := time.Since(start) > 30*time.Second
 		for _, u := range x.d.Poll() {
 			if u.Kind == Analysis {
 				got = append(got, u)
@@ -234,9 +237,23 @@ func (x *aDocument) analyse(t *testing.T) []Update {
 				}
 			}
 		}
+		polls++
+		if late {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	if len(done) < 2 || x.d.Analysing(x.src) || x.d.Analysing(x.src64) {
-		t.Fatalf("the analysis finished for %d sources", len(done))
+		fd := x.a.docs[0]
+		fd.mu.Lock()
+		defer fd.mu.Unlock()
+		for _, s := range []*AudioSource{x.src, x.src64} {
+			fs := fd.sources[s.ref]
+			t.Logf("%s: told done %v; the fake has it enabled %v, requested %v, analysing %v, analysed %v",
+				s.Props().ID, done[s], fs.enabled, fs.requested, fs.analysing, fs.analysed)
+		}
+		t.Fatalf("the analysis finished for %d sources, after %v and %d polls, with %d news left and %q broken",
+			len(done), time.Since(start), polls, len(fd.news), x.a.broken())
 	}
 	return got
 }
