@@ -410,10 +410,15 @@ func streamRef(b []byte) uintptr {
 }
 
 // timeline tells the controls how long the track is and how far it has
-// played, for their bar.
+// played, for their bar. A track with no length has a timeline of none, so
+// the bar of the one before goes, and offers no seek.
 func (m *smtc) timeline(np *driver.NowPlaying) {
-	if m.controls2 == 0 || np.Length <= 0 {
+	if m.controls2 == 0 {
 		return
+	}
+	length, at := max(np.Length, 0), np.Position
+	if length == 0 {
+		at = 0
 	}
 	h, del := hstring("Windows.Media.SystemMediaTransportControlsTimelineProperties")
 	defer del()
@@ -430,11 +435,11 @@ func (m *smtc) timeline(np *driver.NowPlaying) {
 	}
 	defer rtRelease(tl)
 	ticks := func(d time.Duration) uintptr { return uintptr(int64(d / 100)) }
-	_ = rtCall(tl, 7, 0)                   // StartTime
-	_ = rtCall(tl, 9, ticks(np.Length))    // EndTime
-	_ = rtCall(tl, 11, 0)                  // MinSeekTime
-	_ = rtCall(tl, 13, ticks(np.Length))   // MaxSeekTime
-	_ = rtCall(tl, 15, ticks(np.Position)) // Position
+	_ = rtCall(tl, 7, 0)              // StartTime
+	_ = rtCall(tl, 9, ticks(length))  // EndTime
+	_ = rtCall(tl, 11, 0)             // MinSeekTime
+	_ = rtCall(tl, 13, ticks(length)) // MaxSeekTime
+	_ = rtCall(tl, 15, ticks(at))     // Position
 	if err := rtCall(m.controls2, 12, tl); err != nil {
 		mediaLog("UpdateTimelineProperties: %v", err)
 	}
