@@ -2,7 +2,6 @@ package eq
 
 import (
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/audio"
 	"github.com/marrasen/gunim/audio/plug"
+	"github.com/marrasen/gunim/audio/plug/plugtest"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
@@ -183,8 +183,7 @@ func TestProcessingAllocatesNothingAsTheBandsChange(t *testing.T) {
 	pr.Prepare(plug.Setup{Rate: 48000, MaxBlock: 256, Channels: 2})
 	ch := [][]float32{sine(512, 0, 1000, 48000), sine(512, 0, 1000, 48000)}
 	// Bands coming, changing kind and slope, going, and the bypass, a
-	// change each few blocks; every allocation in Process counted, as
-	// the mean a block would round the few a change makes down to none.
+	// change each few blocks.
 	steps := [][]audio.Band{
 		bell,
 		{{ID: 1, Kind: audio.LowCut, Freq: 80, Q: 0.7, Slope: 12, On: true}},
@@ -195,21 +194,14 @@ func TestProcessingAllocatesNothingAsTheBandsChange(t *testing.T) {
 	if raceOn {
 		t.Skip("the race detector allocates of its own")
 	}
-	// On one thread, as testing.AllocsPerRun counts, so other
-	// goroutines allocate as little as may be meanwhile.
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	var made uint64
-	for i := range 4 * len(steps) {
-		if i%4 == 0 {
-			setBands(t, p, steps[i/4])
+	made := plugtest.AllocsUnder(t, "eq.(*processor).Process", func() {
+		for i := range 4 * len(steps) {
+			if i%4 == 0 {
+				setBands(t, p, steps[i/4])
+			}
+			pr.Process(&plug.Block{In: ch, Out: ch, Frames: 512, Changes: []plug.Change{{ID: BypassID, Value: float64(i % 2)}}})
 		}
-		b := &plug.Block{In: ch, Out: ch, Frames: 512, Changes: []plug.Change{{ID: BypassID, Value: float64(i % 2)}}}
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		pr.Process(b)
-		runtime.ReadMemStats(&after)
-		made += after.Mallocs - before.Mallocs
-	}
+	})
 	if made != 0 {
 		t.Errorf("processing made %d things over %d blocks", made, 4*len(steps))
 	}
