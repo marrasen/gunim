@@ -738,8 +738,9 @@ func TestWASAPISuspendStopsTheDevice(t *testing.T) {
 // another device at the same rate, as headphones pulled out: the
 // speaker plays on and tells Moved, not Changed, with the loudspeaker's
 // name. Headphones plugged in tell a worn device. The same device back
-// after it went tells nothing, no device left tells an empty move, and
-// another one at another rate tells both.
+// after it went tells nothing, also after a second with none; no device
+// left for two seconds tells an empty move, and the device back tells
+// where the sound goes; another one at another rate tells both.
 func TestWASAPITellsTheSoundMoved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fakeWas{rate: 48000, period: 480, buffer: 1440, latency: 960, chans: 2}
@@ -785,11 +786,30 @@ func TestWASAPITellsTheSoundMoved(t *testing.T) {
 			t.Fatalf("the sound went to headphones: told %v, %+v", ok, mv)
 		}
 
-		// They go, and no device is left: an empty move, once.
+		// None for a second, as a driver restarts, and the same one back:
+		// nothing moved.
 		f.failOpen.Store(1 << 30)
 		dev, _ = f.dev(-1)
 		dev.lost.Store(true)
-		time.Sleep(2 * time.Second)
+		time.Sleep(time.Second)
+		f.failOpen.Store(0)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if mv, ok := moveTold(s); ok {
+			t.Fatalf("a second with no device told %+v", mv)
+		}
+
+		// They go, and no device is left: an empty move, once, between
+		// two and three seconds on.
+		f.failOpen.Store(1 << 30)
+		dev, _ = f.dev(-1)
+		dev.lost.Store(true)
+		time.Sleep(1900 * time.Millisecond)
+		synctest.Wait()
+		if mv, ok := moveTold(s); ok {
+			t.Fatalf("none left for under two seconds told %+v", mv)
+		}
+		time.Sleep(1100 * time.Millisecond)
 		synctest.Wait()
 		if mv, ok := moveTold(s); !ok || mv != (Move{}) {
 			t.Fatalf("no device left: told %v, %+v", ok, mv)
@@ -799,12 +819,12 @@ func TestWASAPITellsTheSoundMoved(t *testing.T) {
 		if _, ok := moveTold(s); ok {
 			t.Fatal("no device left told twice")
 		}
-		// The same one back tells nothing more.
+		// The same one back tells where the sound goes.
 		f.failOpen.Store(0)
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if _, ok := moveTold(s); ok {
-			t.Fatal("the same device back told a move")
+		if mv, ok := moveTold(s); !ok || mv != (Move{To: "phones", Worn: true}) {
+			t.Fatalf("the device back after none: told %v, %+v", ok, mv)
 		}
 
 		// Another device at another rate: both.

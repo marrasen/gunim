@@ -878,7 +878,10 @@ func (s *Speaker) Changed() <-chan struct{} { return s.changed }
 // headphones plugged in become the default. [Move.Worn] tells the two
 // apart, so an application that plays music may pause on the first
 // and play on with the second. It also receives, with an empty Move,
-// when the device in use went and no other opens.
+// when the device in use went and none has opened for two seconds, and
+// then again, with To set, when a device opens, the same one too. An
+// application that paused on the empty Move knows from that where the
+// sound would play, and leaves it to the listener to play again.
 //
 // It tells a change of endpoint, nothing finer: a driver that puts the
 // headphones and the loudspeaker behind one endpoint, and switches

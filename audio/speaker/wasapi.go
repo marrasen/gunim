@@ -66,10 +66,10 @@ const (
 	// moves, as a Bluetooth headset or an HDMI display waking up does.
 	wasStalled = time.Second
 	wasStartup = 5 * time.Second
-	// wasGoneFails is how many opens of the default device in a row
-	// fail, about half a second of tries, before Moved tells that none is
-	// left: a route that settles fails one or two.
-	wasGoneFails = 6
+	// wasGoneAfter is how long no default device opens before Moved
+	// tells that none is left: a route that settles, a driver that
+	// restarts or a wake from sleep leaves none for less.
+	wasGoneAfter = 2 * time.Second
 	// wasStallWait is how long the render goroutine waits before it
 	// opens a device again after its second stall in a row, doubling with
 	// each stall after, as far as wasStallMost.
@@ -177,8 +177,10 @@ type wasOutput struct {
 	next    int64
 	// quiet says the default device changed while the speaker was
 	// suspended: the next device opened is the baseline, untold. gone
-	// says Moved told that no device is left.
+	// says Moved told that no device is left, and lostAt is when the
+	// opens that fail began, 0 while one opens.
 	quiet, gone bool
+	lostAt      int64
 	buf, in     []float32
 	// What the render goroutine learns of the input's stamps over an
 	// open: inFrames counts the frames read; inLine is where the line
@@ -356,19 +358,24 @@ func (a *wasOutput) reopen() bool {
 		err = fmt.Errorf("speaker: WASAPI: %w", err)
 		a.problem.Store(&err)
 		a.s.logf("%v; trying again in %v", err, retryDelay(a.fails))
-		if a.fails >= wasGoneFails && !a.gone && !a.quiet && a.info.Load() != nil {
-			// The device in use went, and none takes its place.
+		if a.lostAt == 0 {
+			a.lostAt = now
+		}
+		if now-a.lostAt >= int64(wasGoneAfter) && !a.gone && !a.quiet && a.info.Load() != nil {
+			// The device in use went, and none has taken its place.
 			a.gone = true
+			a.s.logf("WASAPI: no output is left")
 			a.s.tellMoved(Move{})
 		}
 		return false
 	}
 	info := dev.Info()
-	if last := a.info.Load(); last != nil && last.ID != info.ID && !a.quiet {
+	// A device after none was left is told too, the same one as well.
+	if last := a.info.Load(); last != nil && (last.ID != info.ID || a.gone) && !a.quiet {
 		a.s.logf("WASAPI: the default output is %s now", info.Name)
 		a.s.tellMoved(Move{To: info.Name, Worn: info.Worn})
 	}
-	a.quiet, a.gone = false, false
+	a.quiet, a.gone, a.lostAt = false, false, 0
 	if info.Rate != a.first.Rate || info.Inputs != a.first.Inputs {
 		// The mixer and the inputs' readers follow the first device: the
 		// speaker opens the output again for this one.
