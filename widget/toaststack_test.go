@@ -49,7 +49,7 @@ func TestToastsThatPileUpKeepWithinTheHeightGiven(t *testing.T) {
 			if c.shown.Target() != 1 {
 				continue
 			}
-			if top, bottom := c.y.Value(), c.y.Value()+c.size.H; top < -0.5 || bottom > 400.5 {
+			if top, bottom := c.at.Y, c.at.Y+c.size.H; top < -0.5 || bottom > 400.5 {
 				t.Fatalf("toast %d of %d spans %v to %v, outside the 400 px given", i, len(ts.cards), top, bottom)
 			}
 		}
@@ -101,7 +101,7 @@ func TestALongToastBodyShowsThreeLinesAndAllOfThemUnderThePointer(t *testing.T) 
 		t.Fatalf("the body shows %d lines, cut %v; want %d, cut", lines, c.face.body.laid.p.Truncated, toastBodyLines)
 	}
 	short := c.size.H
-	w.Input(input.PointerMove{Pos: geom.Pt(150, c.y.Value()+10), Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(150, c.at.Y+10), Time: time.Now()})
 	frames(30, func() {
 		if c.size.H > 400.5 {
 			t.Fatalf("under the pointer the toast is %v tall, past the 400 px given", c.size.H)

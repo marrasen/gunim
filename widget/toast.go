@@ -373,8 +373,16 @@ func (k ToastKind) drawsOn() bool { return k != ToastWarning && k != ToastError 
 //
 // It takes the size of its stack, and the pointer only where a toast
 // stands, so the window behind it keeps its clicks: where one is on its way
-// out, between two, and beside a narrow one. Place it in a corner, as the
-// last child of a window's root.
+// out, between two, and beside a narrow one. A toast that came under a
+// pointer that stood still, or changed its words there, takes no press from
+// it for a moment after it stands: a click already on its way was meant for
+// what stood there before, and goes to the window where that was the window
+// (see [Toasts.Covers]).
+//
+// Place it in a corner at the bottom, as the last child of a window's root.
+// The stack stands on its foot: each toast keeps its place up from it, so
+// the toasts over one that comes, goes or changes height glide, and the
+// stack grows and shrinks at its top.
 //
 // The stack keeps within the height it is given. Toasts with no room
 // fade out, and a card over the stack counts them, as "+3 more": a
@@ -389,9 +397,14 @@ type Toasts struct {
 	// many of the newest a click on it has paged past.
 	more *toastMore
 	skip int
-	// width is the stack's width at its last layout: the cards stand at its
-	// right edge.
-	width float32
+	// width and height are the stack's size at its last layout: the cards stand at its right edge.
+	width, height float32
+	// now is the time of the last frame or input, origin where the stack stood in the window at the last input, and
+	// seen where the toasts stood in the window as the pointer last moved: the stack's own place moves as it grows
+	// and shrinks.
+	now    time.Time
+	origin geom.Point
+	seen   []geom.Rect
 	// shadows keeps the cards' shadows where the theme leaves [ToastShadows].
 	shadows shadowsKept
 }
@@ -543,7 +556,10 @@ func (t *Toasts) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 			total += gap
 		}
 	}
-	y := total
+	// Each card's place is how far its foot stands above the stack's foot, so that in a corner at the bottom,
+	// where the stack stands on its foot, the toasts over one that comes, goes or changes height glide to their
+	// new places, and the stack grows and shrinks at its top.
+	up := float32(0)
 	motion := Settle.Get(th)
 	for i := len(t.cards) - 1; i >= 0; i-- {
 		card := t.cards[i]
@@ -552,57 +568,205 @@ func (t *Toasts) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 		if !shown {
 			continue
 		}
-		y -= sizes[card].H
 		if !card.placed {
-			card.y.Jump(y)
+			card.up.Jump(up)
 			card.placed = true
 		}
-		card.y.Animate(y, motion)
-		y -= gap
+		card.up.Animate(up, motion)
+		up += sizes[card].H + gap
 	}
 	if t.more != nil {
 		t.more.count = hidden
 		t.more.in.Animate(anim.OnOff(hidden > 0), motion)
 	}
-	// The stack is as tall as its lowest toast is drawn, so a stack that stands on its foot keeps a toast's foot
-	// still as the toast glides taller.
+	// The stack is as tall as its highest toast is drawn, and the card that counts the rest over it.
 	height, some := float32(0), false
 	for k := range kids.All {
-		switch n := k.Node().(type) {
-		case *toastCard:
-			// At the stack's right edge, where a toast slides in from.
-			k.Place(geom.Pt(w-k.Size().W, n.y.Value()))
-			if n.shown.Target() == 1 {
-				height, some = max(height, n.y.Value()+k.Size().H), true
-			}
-		case *toastMore:
-			k.Place(geom.Pt(w-base, 0))
+		if n, ok := k.Node().(*toastCard); ok && n.shown.Target() == 1 {
+			height, some = max(height, n.up.Value()+k.Size().H), true
 		}
 	}
 	if !some {
 		height = total
+	} else if hidden > 0 {
+		height += gap + ToastMoreHeight.Get(th)
 	}
 	if c.Max.H > 0 {
 		height = min(height, c.Max.H)
 	}
-	t.width = w
-	return geom.Sz(w, max(height, 0))
+	height = max(height, 0)
+	for k := range kids.All {
+		switch n := k.Node().(type) {
+		case *toastCard:
+			// At the stack's right edge, where a toast slides in from.
+			n.at = geom.Pt(w-k.Size().W, height-n.up.Value()-k.Size().H)
+			k.Place(n.at)
+		case *toastMore:
+			k.Place(geom.Pt(w-base, 0))
+		}
+	}
+	t.width, t.height = w, height
+	t.now = f.Now
+	t.stir(f.Now)
+	return geom.Sz(w, height)
 }
+
+// toastAimHold is how long a toast that came under a still pointer, or changed its words there, stands before it
+// takes a press from that pointer: past the time a click already on its way takes to land, and short enough that
+// one aimed at the toast as it stands is not lost.
+const toastAimHold = 600 * time.Millisecond
 
 // Covers implements [gunim.Shaped]: the toasts that stand, and the card that
 // counts the rest. One leaving, or fading out for want of room, lets the
 // pointer through to what is under it.
+//
+// A toast that came under the pointer while the pointer stood still, as the
+// toasts round it came or went, or that changed its words there, is not yet
+// the pointer's: a press there was aimed at what stood there before. Where
+// that was the window, the press goes through to it, as the user meant. Where
+// it was another toast, which has gone from there, [Toasts.ClaimsPointer]
+// takes it and it does nothing. Either way the toast stays to be read. Once it
+// has stood still [toastAimHold], or the pointer moves, a press is its own.
 func (t *Toasts) Covers(p geom.Point) bool {
+	if t.covering(p) == nil {
+		return false
+	}
+	return !t.unaimed(p) || t.aimedAtStack(p)
+}
+
+// ClaimsPointer implements [gunim.PointerClaimer]: a press on a toast that came under a still pointer, where the
+// pointer stood on another toast, is the stack's, which does nothing with it.
+func (t *Toasts) ClaimsPointer(p geom.Point) bool {
+	return t.covering(p) != nil && t.unaimed(p) && t.aimedAtStack(p)
+}
+
+// KeepsFocus implements [gunim.FocusKeeper]: a press the stack takes leaves the keyboard where it is.
+func (t *Toasts) KeepsFocus() {}
+
+// aim is where a toast stood in the window as the pointer last moved, and the face it showed, and stood the last
+// time it moved or changed its words.
+type aim struct {
+	seen  geom.Rect
+	face  *toastFace
+	stood time.Time
+}
+
+// covering returns the aim of the toast, or of the card that counts the rest, that stands at p, or nil.
+func (t *Toasts) covering(p geom.Point) *aim {
 	for _, c := range t.cards {
-		y := c.y.Value()
-		if c.shown.Target() == 1 && c.placed && p.X >= t.width-c.size.W && p.X < t.width && p.Y >= y && p.Y < y+c.size.H {
+		if r, ok := t.standing(c); ok && r.Contains(p) {
+			return &c.aim
+		}
+	}
+	if r, ok := t.moreStanding(); ok && r.Contains(p) {
+		return &t.more.aim
+	}
+	return nil
+}
+
+// standing returns where c stands in the stack, and whether it does: one leaving, or with no room, does not.
+func (t *Toasts) standing(c *toastCard) (geom.Rect, bool) {
+	if c.shown.Target() != 1 || !c.placed {
+		return geom.Rect{}, false
+	}
+	return geom.Rc(t.width-c.size.W, c.at.Y, c.size.W, c.size.H), true
+}
+
+// moreStanding returns where the card that counts the rest stands, and whether it does.
+func (t *Toasts) moreStanding() (geom.Rect, bool) {
+	m := t.more
+	if m == nil || m.in.Target() != 1 {
+		return geom.Rect{}, false
+	}
+	return geom.Rc(t.width-m.size.W, 0, m.size.W, m.size.H), true
+}
+
+// unaimed reports whether the toast at p came there, or changed its words, under a pointer that has not moved
+// since, less than [toastAimHold] ago.
+func (t *Toasts) unaimed(p geom.Point) bool {
+	a := t.covering(p)
+	if a == nil || t.now.Sub(a.stood) >= toastAimHold {
+		return false
+	}
+	var face *toastFace
+	for _, c := range t.cards {
+		if &c.aim == a {
+			face = c.face
+		}
+	}
+	return !a.seen.Contains(p.Add(t.origin)) || a.face != face
+}
+
+// aimedAtStack reports whether a toast, or the card that counts the rest, stood at p as the pointer last moved.
+func (t *Toasts) aimedAtStack(p geom.Point) bool {
+	for _, r := range t.seen {
+		if r.Contains(p.Add(t.origin)) {
 			return true
 		}
 	}
-	if m := t.more; m != nil && m.in.Target() == 1 {
-		return p.X >= t.width-m.size.W && p.X < t.width && p.Y >= 0 && p.Y < m.size.H
-	}
 	return false
+}
+
+// Overhear implements [gunim.Overhearer]: as the pointer moves, the stack notes where each toast stands, which is
+// where the pointer can aim at it. A finger moves only while it is down, so a tap aims where the toasts stood as
+// the last finger or the mouse moved.
+func (t *Toasts) Overhear(e input.Event, u *gunim.UI) {
+	t.now = u.Now()
+	if b, ok := u.Bounds(t); ok {
+		t.origin = b.Min
+	}
+	if _, ok := e.(input.PointerMove); !ok {
+		return
+	}
+	t.seen = t.seen[:0]
+	for _, c := range t.cards {
+		r, ok := t.standing(c)
+		c.aim.seen, c.aim.face = r.Add(t.origin), c.face
+		if ok {
+			t.seen = append(t.seen, c.aim.seen)
+		}
+	}
+	if t.more != nil {
+		r, ok := t.moreStanding()
+		t.more.aim.seen = r.Add(t.origin)
+		if ok {
+			t.seen = append(t.seen, t.more.aim.seen)
+		}
+	}
+}
+
+// stir notes the frame's time as the time each toast that moves, comes in or hands its words over last stood
+// elsewhere.
+func (t *Toasts) stir(now time.Time) {
+	for _, c := range t.cards {
+		if c.in.Active() || c.up.Active() || c.h.Active() || c.shown.Active() || c.faces > 1 {
+			c.aim.stood = now
+		}
+	}
+	if m := t.more; m != nil && m.in.Active() {
+		m.aim.stood = now
+	}
+}
+
+// Step implements [gunim.Animator]: the stack moves nothing of its own.
+func (t *Toasts) Step(time.Duration) bool { return false }
+
+// WakeIn implements [gunim.Waker]: a frame once the last toast that came under a still pointer has stood
+// [toastAimHold], so the pointer resting on it lights it and keeps it.
+func (t *Toasts) WakeIn() time.Duration {
+	next := time.Duration(0)
+	wake := func(a aim) {
+		if left := toastAimHold - t.now.Sub(a.stood); left > 0 && (next == 0 || left < next) {
+			next = left
+		}
+	}
+	for _, c := range t.cards {
+		wake(c.aim)
+	}
+	if t.more != nil {
+		wake(t.more.aim)
+	}
+	return next
 }
 
 // fit returns the toasts shown, from and to in t.cards: the newest past
@@ -651,6 +815,8 @@ func (t *Toasts) page(u *gunim.UI) {
 // Paint implements [gunim.Node]. A toast with no room is drawn as it
 // fades, and then left out, so it takes no clicks.
 func (t *Toasts) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+	// Where the stack stands in the window, for the hover found again in the frame just drawn.
+	t.origin = p.Transform().Apply(geom.Point{})
 	for k := range kids.All {
 		switch n := k.Node().(type) {
 		case *toastCard:
@@ -681,6 +847,8 @@ type toastMore struct {
 	click Clicker
 	// ink is the colour of its words, a toast's body's.
 	ink toastInk
+	// aim is where it stood as the pointer last moved, and when it last came in.
+	aim aim
 }
 
 func newToastMore(t *Toasts) *toastMore {
@@ -761,7 +929,9 @@ type toastCard struct {
 	faces int
 	key   string
 	in    *anim.Float
-	y     *anim.Float
+	// up is how far the card's foot stands above the stack's foot, and at where it stands in the stack.
+	up    *anim.Float
+	at    geom.Point
 	hover *anim.Float
 	// shown runs to 1 while the stack has room for the card.
 	shown *anim.Float
@@ -782,12 +952,14 @@ type toastCard struct {
 	// on it from one off it.
 	size  geom.Size
 	click Clicker
+	// aim is where the card stood as the pointer last moved, and when it last moved.
+	aim aim
 }
 
 func newToastCard(t *Toasts, to Toast) *toastCard {
-	c := &toastCard{owner: t, key: to.Key, width: to.Width, in: anim.NewFloat(0), y: anim.NewFloat(0), hover: anim.NewFloat(0),
+	c := &toastCard{owner: t, key: to.Key, width: to.Width, in: anim.NewFloat(0), up: anim.NewFloat(0), hover: anim.NewFloat(0),
 		shown: anim.NewFloat(1), h: anim.NewFloat(0), warn: anim.NewFloat(anim.OnOff(to.Kind == ToastWarning))}
-	c.Add(c.in, c.y, c.hover, c.shown, c.h, c.warn)
+	c.Add(c.in, c.up, c.hover, c.shown, c.h, c.warn)
 	c.face = newToastFace(c, to, true)
 	return c
 }
