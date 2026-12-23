@@ -32,8 +32,9 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			g.SetRows(10, u)
 			g.SetSelectedRows([][2]int{{1, 3}}, 1, u)
 		},
-		"Drawer.SetOpen": func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
-		"Button.SetOpen": func() { NewButton("b").SetOpen(true, u) },
+		"Drawer.SetOpen":        func() { NewDrawer(newSpot(1, 1), newSpot(1, 1)).SetOpen(true, u) },
+		"Button.SetOpen":        func() { NewButton("b").SetOpen(true, u) },
+		"Button.SetLabelFolded": func() { b := NewButton("b"); b.Icon = icon.Trash2; b.SetLabelFolded(true, u) },
 		"IconButton.SetOpen": func() {
 			b := NewIconButton(icon.Ellipsis, "More")
 			b.SetOpen(true, u)
