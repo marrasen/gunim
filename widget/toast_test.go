@@ -63,8 +63,8 @@ func TestToastsStackNewestNearestTheCornerAndLeaveInTime(t *testing.T) {
 		t.Fatalf("%d toasts showing, want 2", n)
 	}
 	first, second := h.t.cards[0], h.t.cards[1]
-	if first.y.Value() >= second.y.Value() {
-		t.Fatalf("the older toast is at %v, the newer at %v; want the newer below", first.y.Value(), second.y.Value())
+	if first.at.Y >= second.at.Y {
+		t.Fatalf("the older toast is at %v, the newer at %v; want the newer below", first.at.Y, second.at.Y)
 	}
 	// The first has had its two seconds; the second follows.
 	wait(900 * time.Millisecond)
@@ -125,6 +125,7 @@ func TestAToastsActionSendsItsIntentAndDismissesIt(t *testing.T) {
 		t.Fatalf("the title reaches %v, past the action at %v", title.Max.X, r.Min.X)
 	}
 	at := r.Center()
+	w.Input(input.PointerMove{Pos: at, Time: time.Now()})
 	w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 	w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
 	run(1)
@@ -296,6 +297,7 @@ func TestAnErrorToastKeepsItsActionBesideItsCloseButton(t *testing.T) {
 		t.Fatalf("title %v, action %v, close %v; want them in that order, apart", title, act, closer)
 	}
 	at := act.Center()
+	w.Input(input.PointerMove{Pos: at, Time: time.Now()})
 	w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 	w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
 	run(1)

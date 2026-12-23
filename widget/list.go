@@ -1210,6 +1210,18 @@ func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) ge
 	// Open toward the item's own height, and closed while leaving. The
 	// list reads the result as this row's height, so the rows below it
 	// move as it goes.
+	//
+	// What the item's own motion moved its height by in this frame, as a
+	// fold opening in it, moves the row's height with it at once: sprung
+	// after it, the row would trail it, and clip its foot as it grows and
+	// leave a gap under it as it shrinks. A change that came at once, as a
+	// line of text more, the row springs to as ever.
+	if r.laid && r.presence != gunim.Exiting {
+		grew, shrank := kid.SizeMoved()
+		if by := min(max(inner.H-r.inner, shrank.H), grew.H); by != 0 {
+			anim.Shift(r.height, by)
+		}
+	}
 	r.inner, r.gap = inner.H, ListSpacing.Get(f.Theme)
 	target := inner.H
 	spring := Quick.Get(f.Theme)

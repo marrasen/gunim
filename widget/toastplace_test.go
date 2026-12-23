@@ -51,7 +51,7 @@ func TestAnOlderToastSwapsInPlaceAndItsNeighboursGlide(t *testing.T) {
 		old, rest := card.face, card.size.H
 		var y, h [3]float32
 		for i, c := range cards {
-			y[i], h[i] = c.y.Value(), c.size.H
+			y[i], h[i] = c.at.Y, c.size.H
 		}
 		on(func(u *gunim.UI) { ts.Show(to, u) })
 		if len(ts.cards) != 3 || ts.cards[0] != cards[0] || ts.cards[1] != card || ts.cards[2] != cards[2] || card.face == old {
@@ -73,21 +73,21 @@ func TestAnOlderToastSwapsInPlaceAndItsNeighboursGlide(t *testing.T) {
 					if c.in.Value() < 0.999 || c.shown.Value() < 0.999 {
 						t.Fatalf("%q: toast %d is %v in and %v shown: it left and came back", to.Title, i, c.in.Value(), c.shown.Value())
 					}
-					if dy, dh := c.y.Value()-y[i], c.size.H-h[i]; dy < -12 || dy > 12 || dh < -12 || dh > 12 {
+					if dy, dh := c.at.Y-y[i], c.size.H-h[i]; dy < -12 || dy > 12 || dh < -12 || dh > 12 {
 						t.Fatalf("%q: toast %d moved %v and grew %v in a frame", to.Title, i, dy, dh)
 					}
-					y[i], h[i] = c.y.Value(), c.size.H
+					y[i], h[i] = c.at.Y, c.size.H
 					if i == 0 {
 						continue
 					}
 					over := cards[i-1]
-					if room := c.y.Value() - (over.y.Value() + over.size.H); room < gap-1 || room > gap+1 {
+					if room := c.at.Y - (over.at.Y + over.size.H); room < gap-1 || room > gap+1 {
 						t.Fatalf("%q: toast %d stands %v under the one over it, want %v", to.Title, i, room, gap)
 					}
 				}
 				// The stack ends where its newest toast does.
 				stack, _ := u.Bounds(ts)
-				if foot := cards[2].y.Value() + cards[2].size.H; foot < stack.Size().H-0.5 || foot > stack.Size().H+0.5 {
+				if foot := cards[2].at.Y + cards[2].size.H; foot < stack.Size().H-0.5 || foot > stack.Size().H+0.5 {
 					t.Fatalf("%q: the newest toast's foot is at %v in a stack %v tall", to.Title, foot, stack.Size().H)
 				}
 				if d := card.size.H - rest; (d > 3 || d < -3) && card.h.Active() {
@@ -106,7 +106,7 @@ func TestAnOlderToastSwapsInPlaceAndItsNeighboursGlide(t *testing.T) {
 			t.Fatalf("%q: at rest the card holds %d faces and is %v tall, its words %v", to.Title, card.faces, card.size.H, want)
 		}
 		for i, c := range cards {
-			if c.y.Active() {
+			if c.up.Active() {
 				t.Fatalf("%q: toast %d still moves at rest", to.Title, i)
 			}
 		}
@@ -362,7 +362,9 @@ func TestAPressHeldOnAButtonThroughASwapDoesNothing(t *testing.T) {
 	if b := now.(*Button); b.held || b.squash.Target() != 0 {
 		t.Fatalf("the new button is held %v, squashed to %v", b.held, b.squash.Target())
 	}
-	click(w, at.X, at.Y)
+	// A click from the pointer moved there: one from the still pointer, so soon after the new words came under it,
+	// is not the new button's (TestNewWordsUnderAStillPointerTakeNoPress).
+	aimedClick(w, at.X, at.Y)
 	frames(2)
 	if len(heard) != 1 || heard[0] != "second Open" {
 		t.Fatalf("a whole click after the swap was heard as %v", heard)

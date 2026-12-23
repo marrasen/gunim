@@ -66,6 +66,8 @@ func clicksUnderToasts(t *testing.T, ts *Toasts) (on func(func(*gunim.UI)), thro
 	}
 	through = func(at geom.Point) bool {
 		was := o.page.n
+		// The pointer moves there first, as a hand's does, so a toast standing there is the pointer's.
+		w.Input(input.PointerMove{Pos: at, Time: time.Now()})
 		// Released outside, so a toast under the press isn't dismissed by it
 		w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
 		w.Input(input.PointerUp{Pos: geom.Pt(790, 590), Button: input.ButtonPrimary, Time: time.Now()})
@@ -96,27 +98,38 @@ func TestAToastLeavingLetsClicksThrough(t *testing.T) {
 
 // With others in the stack, a click goes through wherever none of them is drawn:
 // where one has left, until the next glides there, and in the room between two.
+// The stack stands on its foot, so the older toast glides down over the place
+// of the newer as the newer goes. The pointer moves to each click, so a toast
+// standing there is the pointer's.
 func TestClicksGoBetweenToasts(t *testing.T) {
-	ts := &Toasts{}
-	on, through, run := clicksUnderToasts(t, ts)
-	on(func(u *gunim.UI) {
-		ts.Show(Toast{Title: "Older", Key: "older"}, u)
-		ts.Show(Toast{Title: "Newer", Key: "newer"}, u)
+	s := newAimStage(t)
+	s.ts.Life = 0
+	s.on(func(u *gunim.UI) {
+		s.ts.Show(Toast{Title: "Older", Key: "older"}, u)
+		s.ts.Show(Toast{Title: "Newer", Key: "newer"}, u)
 	})
-	run(60)
-	older, newer := ts.cards[0], ts.cards[1]
-	foot := older.y.Value() + older.size.H
-	if gap := newer.y.Value() - foot; gap < 2 {
+	s.run(60)
+	older, newer := s.ts.cards[0], s.ts.cards[1]
+	through := func(at geom.Point) bool {
+		was := s.page()
+		s.move(at)
+		// Released outside, so a toast under the press isn't dismissed by it
+		s.w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+		s.w.Input(input.PointerUp{Pos: geom.Pt(790, 300), Button: input.ButtonPrimary, Time: time.Now()})
+		return s.page() > was
+	}
+	foot := s.rect(older).Max.Y
+	if gap := s.rect(newer).Min.Y - foot; gap < 2 {
 		t.Fatalf("%v px between the toasts: the test needs some", gap)
 	}
-	if !through(geom.Pt(20, (foot+newer.y.Value())/2)) {
+	if !through(geom.Pt(20, (foot+s.rect(newer).Min.Y)/2)) {
 		t.Error("a click between two toasts goes nowhere")
 	}
-	at := geom.Pt(20, newer.y.Value()+newer.size.H/2)
-	on(func(u *gunim.UI) { ts.Close("newer", u) })
+	at := geom.Pt(20, s.rect(newer).Max.Y-4)
+	s.on(func(u *gunim.UI) { s.ts.Close("newer", u) })
 	covered, open := 0, 0
 	for f := range 60 {
-		over := at.Y >= older.y.Value() && at.Y < older.y.Value()+older.size.H
+		over := s.rect(older).Contains(at)
 		if got := through(at); got == over {
 			t.Fatalf("%d frames after the newer was closed, the older over the point %v, a click went through %v", f, over, got)
 		}
@@ -125,9 +138,11 @@ func TestClicksGoBetweenToasts(t *testing.T) {
 		} else {
 			open++
 		}
-		run(1)
+		s.run(1)
 	}
-	t.Logf("the point was open for %d frames, and covered for %d", open, covered)
+	if covered == 0 || open == 0 {
+		t.Fatalf("the point was open for %d frames, and covered for %d: the test needs both", open, covered)
+	}
 }
 
 // The card that counts the toasts with no room takes its clicks.
