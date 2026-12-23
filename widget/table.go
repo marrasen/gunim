@@ -185,6 +185,10 @@ type Table struct {
 	// reader was last told of, -1 for the titles.
 	viewH float32
 	parts [][2]int
+	// folds holds how far each column shows, from 1, all of it, to 0, gone (SetColumnShown), nil for one never
+	// folded; folded counts the frames they moved, for the rows to draw anew on each.
+	folds  []*anim.Float
+	folded uint32
 }
 
 // tableLift is a press on a row, at, in the table's space, which a move
@@ -422,6 +426,59 @@ func (t *Table) move(i int, u *gunim.UI) {
 	t.cursor = min(max(i, 0), len(t.keys)-1)
 	// Where the row stands, which differs from its place in the order while rows move.
 	t.list.RevealKey(t.keys[t.cursor], u)
+}
+
+// SetColumnShown shows column i, or takes it away, for a table that fits its columns to the room it has. A column
+// going fades its titles and cells out where they stand, and then narrows to nothing, the columns after it gliding
+// over, so no part of a word shows cut on the way; one coming widens first and its text fades in after. The rest
+// share out its room as it goes, as they share all room. A column taken away is left out of what a screen reader
+// is told. u may be nil, and before the first layout the column is shown or gone at once.
+func (t *Table) SetColumnShown(i int, shown bool, u *gunim.UI) {
+	if i < 0 || i >= len(t.Columns) || shown == t.ColumnShown(i) {
+		return
+	}
+	if len(t.folds) < len(t.Columns) {
+		t.folds = append(t.folds, make([]*anim.Float, len(t.Columns)-len(t.folds))...)
+	}
+	if t.folds[i] == nil {
+		t.folds[i] = anim.NewFloat(1)
+	}
+	to := anim.OnOff(shown)
+	if !t.laid || u == nil {
+		t.folds[i].Jump(to)
+		return
+	}
+	t.folds[i].Animate(to, Settle.Get(u.Theme()))
+	u.Invalidate()
+}
+
+// ColumnShown reports whether column i is shown (SetColumnShown).
+func (t *Table) ColumnShown(i int) bool {
+	return i >= len(t.folds) || t.folds[i] == nil || t.folds[i].Target() > 0
+}
+
+// columnShows is how much of column i shows: how much of its width it takes, and how strong its text is drawn.
+// Going, the text fades in the first half of the way, at the column's full width, and the width goes in the second.
+func (t *Table) columnShows(i int) (width, ink float32) {
+	if i >= len(t.folds) || t.folds[i] == nil {
+		return 1, 1
+	}
+	v := t.folds[i].Value()
+	return clamp01(2 * v), clamp01(2*v - 1)
+}
+
+// Step implements [gunim.Animator]: the columns folding (SetColumnShown).
+func (t *Table) Step(dt time.Duration) bool {
+	moving := false
+	for _, f := range t.folds {
+		if f != nil && f.Step(dt) {
+			moving = true
+		}
+	}
+	if moving {
+		t.folded++
+	}
+	return moving
 }
 
 // Children implements [gunim.Composite]: the titles, the rows, and the Empty node while it shows.
@@ -671,25 +728,29 @@ func (t *Table) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	// The columns start where a row's band does, so a cell's text keeps its padding inside the band.
 	pad := RowInset.Get(f.Theme)
 	// Fixed columns take their widths; the rest share what is left.
-	fixed, shared := float32(0), 0
-	for _, col := range t.Columns {
+	// A column folding takes the part of its width it shows; one sharing counts for that part of a share.
+	fixed, shared := float32(0), float32(0)
+	for i, col := range t.Columns {
+		part, _ := t.columnShows(i)
 		if col.Width > 0 {
-			fixed += col.Width
+			fixed += col.Width * part
 		} else {
-			shared++
+			shared += part
 		}
 	}
 	// A shared column keeps a width to read, and the columns scroll sideways where that leaves them wider than the
 	// table.
-	share := max(0, own.W-fixed-2*pad) / float32(max(shared, 1))
+	share := max(0, own.W-fixed-2*pad) / max(shared, 1)
 	share = max(share, tableShared)
 	t.xs = t.xs[:0]
 	x := pad
-	for _, col := range t.Columns {
+	for i, col := range t.Columns {
 		w := col.Width
 		if w <= 0 {
 			w = share
 		}
+		part, _ := t.columnShows(i)
+		w *= part
 		t.xs = append(t.xs, [2]float32{x, w})
 		x += w
 	}
@@ -784,9 +845,11 @@ func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 			ink = look.sorted
 			room -= arrow + sortGap
 		}
-		if room <= 0 {
+		_, shows := t.columnShows(i)
+		if room <= 0 || shows <= 0 {
 			continue
 		}
+		ink.A = uint8(float32(ink.A)*shows + 0.5)
 		run := h.titles[i].shapeStyle(look.face, h.shown[i].of(c.Title, look.upper), look.style)
 		shown := min(run.Advance, room)
 		at := x + pad
@@ -799,7 +862,9 @@ func (h *tableHeader) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gu
 		run.PaintFaded(p, geom.Pt(at, (box.H-run.Height())/2), ink, room, TextFade.Get(th))
 		if i == t.sorted {
 			// The chevron after the title, pointing the way the rows run.
-			paintSort(p, th, geom.Pt(at+shown+sortGap+arrow/2, box.H/2), !t.descending, look.chevron)
+			chevron := look.chevron
+			chevron.A = uint8(float32(chevron.A)*shows + 0.5)
+			paintSort(p, th, geom.Pt(at+shown+sortGap+arrow/2, box.H/2), !t.descending, chevron)
 		}
 	}
 	p.RRect(geom.Rc(0, box.H-1, box.W, 1), 0, paint.Solid(look.rule))
@@ -884,16 +949,17 @@ type tableRowKey struct {
 	left, width                float32
 	sel, focus, ring, hot, dim bool
 	columns                    int
+	folded                     uint32
 }
 
 // SteadyKey implements [gunim.Steady]: a row at rest draws the same until its state, the theme or the columns'
-// sideways scroll change. Its springs moving draw it anew.
+// sideways scroll change, or the columns fold. Its springs moving draw it anew.
 func (r *tableRow) SteadyKey(f gunim.Frame) (any, bool) {
 	t := r.t
 	k := tableRowKey{
 		th: f.Theme, left: t.left, width: t.width,
 		sel: t.selects(r.key), focus: t.focused, ring: t.on(r.key) && t.ringShown(),
-		hot: r.hot.Target() > 0, dim: r.dimmed(), columns: len(t.xs),
+		hot: r.hot.Target() > 0, dim: r.dimmed(), columns: len(t.xs), folded: t.folded,
 	}
 	if r.keyed == nil || k != r.steady {
 		r.steady, r.keyed = k, k
@@ -956,9 +1022,12 @@ func (r *tableRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 			break
 		}
 		x, w := t.xs[i][0]-t.left, t.xs[i][1]
-		if x > box.W || x+w < 0 {
+		_, shows := t.columnShows(i)
+		if x > box.W || x+w < 0 || shows <= 0 {
 			continue
 		}
+		ink := ink
+		ink.A = uint8(float32(ink.A)*shows + 0.5)
 		x, w = x+pad, w-2*pad
 		if i == 0 && row.Icon != nil && w >= side {
 			// The icon first, the text after it, where the column has room for it.
