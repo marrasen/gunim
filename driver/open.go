@@ -86,7 +86,8 @@ type NowPlaying struct {
 	// Cover is the artwork, as PNG or JPEG, or nil.
 	Cover []byte
 	// Length is how long it lasts, zero where that is unknown, and
-	// Position how far it has played, as of now.
+	// Position how far it has played, as of now. The controls' bar
+	// seeks only what has a length.
 	Length, Position time.Duration
 	Playing          bool
 	// Elsewhere is true where the sound plays on another device, which
@@ -99,6 +100,8 @@ type NowPlaying struct {
 	// when its sound starts to play on the other device: the controls
 	// then show as a notification alone, Android may stop the
 	// application, and the next SetNowPlaying tries the foreground again.
+	// Android sends a headset's buttons to the application that played
+	// sound on the device last, so they don't reach such a session.
 	// A desktop's controls take no focus, and show such a session as any
 	// other.
 	Elsewhere bool
@@ -109,8 +112,9 @@ type NowPlaying struct {
 // and its notifications do, and a desktop's media panel, and on a phone
 // keeps the application running while it plays unseen. The controls' buttons arrive at the application's main
 // window as the media keys of package input, and a move along the
-// controls' bar as [input.MediaSeek]. SetNowPlaying with nil takes the
-// controls away, and at start a notification an earlier process left.
+// controls' bar as [input.MediaSeek]. They show what is paused as well
+// as what plays. SetNowPlaying with nil takes the controls away, and at
+// start a notification an earlier process left.
 type NowPlayer interface {
 	SetNowPlaying(np *NowPlaying) error
 }

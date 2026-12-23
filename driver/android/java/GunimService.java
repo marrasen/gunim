@@ -85,8 +85,8 @@ public class GunimService extends Service {
 
 	/**
 	 * show shows st in the media controls, starting the service the
-	 * first time something plays, or takes the controls away for null.
-	 * It runs on the UI thread.
+	 * first time the program shows something, playing or paused, or takes
+	 * the controls away for null. It runs on the UI thread.
 	 */
 	static void show(Context app, State st) {
 		state = st;
@@ -109,17 +109,17 @@ public class GunimService extends Service {
 			running.apply();
 			return;
 		}
-		if (st.playing) {
-			try {
-				app.startForegroundService(new Intent(app, GunimService.class));
-			} catch (IllegalStateException e) {
-				// Android 12 and later start no foreground service
-				// for a program in the background, as when the sound
-				// starts to play on another device: the controls show
-				// as a notification alone, and the next show tries
-				// again.
-				app.getSystemService(NotificationManager.class).notify(ID, notification(app, null));
-			}
+		// A paused player shows too, as one that plays elsewhere does
+		// when the program starts: the service starts in the
+		// foreground, as a start must, and apply takes it out again.
+		try {
+			app.startForegroundService(new Intent(app, GunimService.class));
+		} catch (IllegalStateException e) {
+			// Android 12 and later start no foreground service for a
+			// program in the background, as when the sound starts to
+			// play on another device: the controls show as a
+			// notification alone, and the next show tries again.
+			app.getSystemService(NotificationManager.class).notify(ID, notification(app, null));
 		}
 	}
 
@@ -320,10 +320,14 @@ public class GunimService extends Service {
 			m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, st.art);
 		}
 		session.setMetadata(m.build());
+		long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+			| PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP;
+		if (st.length > 0) {
+			// The controls' bar seeks only what has a length.
+			actions |= PlaybackState.ACTION_SEEK_TO;
+		}
 		session.setPlaybackState(new PlaybackState.Builder()
-			.setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-				| PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-				| PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
+			.setActions(actions)
 			.setState(st.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, st.position,
 				st.playing ? 1f : 0f)
 			.build());
