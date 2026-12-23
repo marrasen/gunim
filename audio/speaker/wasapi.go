@@ -66,6 +66,10 @@ const (
 	// moves, as a Bluetooth headset or an HDMI display waking up does.
 	wasStalled = time.Second
 	wasStartup = 5 * time.Second
+	// wasGoneFails is how many opens of the default device in a row
+	// fail, about half a second of tries, before Moved tells that none is
+	// left: a route that settles fails one or two.
+	wasGoneFails = 6
 	// wasStallWait is how long the render goroutine waits before it
 	// opens a device again after its second stall in a row, doubling with
 	// each stall after, as far as wasStallMost.
@@ -171,7 +175,11 @@ type wasOutput struct {
 	stalls  int
 	fails   int
 	next    int64
-	buf, in []float32
+	// quiet says the default device changed while the speaker was
+	// suspended: the next device opened is the baseline, untold. gone
+	// says Moved told that no device is left.
+	quiet, gone bool
+	buf, in     []float32
 	// What the render goroutine learns of the input's stamps over an
 	// open: inFrames counts the frames read; inLine is where the line
 	// the stamps lie on puts frame 0, in nanoseconds, NaN for none, and
@@ -348,13 +356,19 @@ func (a *wasOutput) reopen() bool {
 		err = fmt.Errorf("speaker: WASAPI: %w", err)
 		a.problem.Store(&err)
 		a.s.logf("%v; trying again in %v", err, retryDelay(a.fails))
+		if a.fails >= wasGoneFails && !a.gone && !a.quiet && a.info.Load() != nil {
+			// The device in use went, and none takes its place.
+			a.gone = true
+			a.s.tellMoved(Move{})
+		}
 		return false
 	}
 	info := dev.Info()
-	if last := a.info.Load(); last != nil && last.ID != info.ID {
+	if last := a.info.Load(); last != nil && last.ID != info.ID && !a.quiet {
 		a.s.logf("WASAPI: the default output is %s now", info.Name)
-		a.s.tellMoved()
+		a.s.tellMoved(Move{To: info.Name, Worn: info.Worn})
 	}
+	a.quiet, a.gone = false, false
 	if info.Rate != a.first.Rate || info.Inputs != a.first.Inputs {
 		// The mixer and the inputs' readers follow the first device: the
 		// speaker opens the output again for this one.
@@ -419,6 +433,13 @@ func (a *wasOutput) pause(p bool) {
 		}
 		// The frame heard stands still while it is stopped.
 		a.org.Store(none)
+		return
+	}
+	if a.dev.Changed() {
+		// The default device changed while nothing played: the loop
+		// opens the new one, and tells no move.
+		a.lose(errDefaultMoved)
+		a.quiet = true
 		return
 	}
 	now := a.clock()

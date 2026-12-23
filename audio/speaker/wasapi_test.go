@@ -44,11 +44,13 @@ type fakeWas struct {
 	// failOpen fails as many opens; nextRate, nextInputs and
 	// nextLatency, where set, are the next device's.
 	failOpen, nextRate, nextInputs, nextLatency atomic.Int64
-	// nextID, where set, is the endpoint ID of the devices opened from
-	// then, as the default output changed; "out" before.
-	nextID atomic.Pointer[string]
-	mu     sync.Mutex
-	devs   []*fakeWasDev
+	// nextID, where set, is the endpoint ID and name of the devices
+	// opened from then, as the default output changed; "out" before.
+	// nextWorn says they are headphones.
+	nextID   atomic.Pointer[string]
+	nextWorn atomic.Bool
+	mu       sync.Mutex
+	devs     []*fakeWasDev
 	// misuse counts calls into a device after its Close.
 	misuse atomic.Int64
 }
@@ -97,11 +99,11 @@ func (f *fakeWas) open(c wasapi.Config) (wasDevice, error) {
 	if n := f.nextInputs.Swap(0); n > 0 {
 		f.inputs, inputs = int(n), int(n)
 	}
-	id := "out"
+	id, name := "out", "Speakers"
 	if p := f.nextID.Load(); p != nil {
-		id = *p
+		id, name = *p, *p
 	}
-	info := wasapi.Info{Name: "Speakers", ID: id, Rate: rate, Channels: f.chans, Period: f.period, Buffer: f.buffer,
+	info := wasapi.Info{Name: name, ID: id, Worn: f.nextWorn.Load(), Rate: rate, Channels: f.chans, Period: f.period, Buffer: f.buffer,
 		Latency: latency, LowLatency: true}
 	if c.Record {
 		info.InputName, info.InputID, info.Inputs, info.InputBuffer = "Microphone", "in", inputs, f.period
@@ -732,15 +734,12 @@ func TestWASAPISuspendStopsTheDevice(t *testing.T) {
 	})
 }
 
-// TestWASAPIHeldWhileReopening reads the output from other goroutines,
-// as the UI does each frame, while the output opens again, devices go,
-// and it closes: nothing races, each device closes once, and none is
-// called after.
 // TestWASAPITellsTheSoundMoved has the default output change to
 // another device at the same rate, as headphones pulled out: the
-// speaker plays on and tells Moved, not Changed. The same device back
-// after it went tells nothing, and another one at another rate tells
-// both.
+// speaker plays on and tells Moved, not Changed, with the loudspeaker's
+// name. Headphones plugged in tell a worn device. The same device back
+// after it went tells nothing, no device left tells an empty move, and
+// another one at another rate tells both.
 func TestWASAPITellsTheSoundMoved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fakeWas{rate: 48000, period: 480, buffer: 1440, latency: 960, chans: 2}
@@ -749,21 +748,13 @@ func TestWASAPITellsTheSoundMoved(t *testing.T) {
 		v := m.Play(&ramp{}, audio.Options{})
 		s := openWas(t, m, Options{}, v)
 		time.Sleep(500 * time.Millisecond)
-		told := func(c <-chan struct{}) bool {
-			select {
-			case <-c:
-				return true
-			default:
-				return false
-			}
-		}
 
 		// The same device, gone and back: nothing moved.
 		dev, _ := f.dev(-1)
 		dev.lost.Store(true)
 		time.Sleep(wasStalled)
 		synctest.Wait()
-		if told(s.Moved()) || told(s.Changed()) {
+		if _, ok := moveTold(s); ok || changeTold(s) {
 			t.Fatal("the same device opened again told of a move or a change")
 		}
 
@@ -774,31 +765,159 @@ func TestWASAPITellsTheSoundMoved(t *testing.T) {
 		dev.changed.Store(true)
 		time.Sleep(wasStalled)
 		synctest.Wait()
-		if !told(s.Moved()) {
-			t.Fatal("the sound went to another device untold")
+		if mv, ok := moveTold(s); !ok || mv != (Move{To: "speakers"}) {
+			t.Fatalf("the sound went to the loudspeaker: told %v, %+v", ok, mv)
 		}
-		if told(s.Changed()) {
+		if changeTold(s) {
 			t.Fatal("a device at the same rate opened the output again")
 		}
 		dev, _ = f.dev(-1)
 		hearsAsPlayed(t, m, dev, time.Second)
 
+		// Headphones plugged in, and the default: a worn device.
+		phones := "phones"
+		f.nextID.Store(&phones)
+		f.nextWorn.Store(true)
+		dev.changed.Store(true)
+		time.Sleep(wasStalled)
+		synctest.Wait()
+		if mv, ok := moveTold(s); !ok || mv != (Move{To: "phones", Worn: true}) {
+			t.Fatalf("the sound went to headphones: told %v, %+v", ok, mv)
+		}
+
+		// They go, and no device is left: an empty move, once.
+		f.failOpen.Store(1 << 30)
+		dev, _ = f.dev(-1)
+		dev.lost.Store(true)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if mv, ok := moveTold(s); !ok || mv != (Move{}) {
+			t.Fatalf("no device left: told %v, %+v", ok, mv)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if _, ok := moveTold(s); ok {
+			t.Fatal("no device left told twice")
+		}
+		// The same one back tells nothing more.
+		f.failOpen.Store(0)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if _, ok := moveTold(s); ok {
+			t.Fatal("the same device back told a move")
+		}
+
 		// Another device at another rate: both.
+		f.nextWorn.Store(false)
 		hdmi := "hdmi"
 		f.nextID.Store(&hdmi)
 		f.nextRate.Store(44100)
+		dev, _ = f.dev(-1)
 		dev.lost.Store(true)
 		select {
 		case <-s.Changed():
 		case <-time.After(3 * time.Second):
 			t.Fatal("the speaker never opened again for a device at another rate")
 		}
-		if !told(s.Moved()) {
+		if _, ok := moveTold(s); !ok {
 			t.Fatal("a device at another rate told Changed but not Moved")
 		}
 	})
 }
 
+// TestWASAPIMovedWhileSuspendedIsQuiet pulls the headphones out while
+// the speaker is suspended: nothing moved under the listener, so
+// Moved stays quiet, also once it resumes and plays on the loudspeaker.
+func TestWASAPIMovedWhileSuspendedIsQuiet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeWas{rate: 48000, period: 480, buffer: 960, latency: 480, chans: 2}
+		useFakeWas(t, f)
+		m := audio.NewMixer()
+		v := m.Play(&ramp{}, audio.Options{})
+		s := openWas(t, m, Options{}, v)
+		time.Sleep(500 * time.Millisecond)
+		v.Stop(0)
+		time.Sleep(100 * time.Millisecond)
+		if err := s.Suspend(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(SuspendFade + time.Second)
+		synctest.Wait()
+		speakers := "speakers"
+		f.nextID.Store(&speakers)
+		dev, _ := f.dev(-1)
+		dev.changed.Store(true)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if _, ok := moveTold(s); ok {
+			t.Fatal("a move while suspended told Moved")
+		}
+		v = m.Play(&ramp{at: m.Mixed()}, audio.Options{})
+		defer v.Stop(0)
+		if err := s.Resume(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if mv, ok := moveTold(s); ok {
+			t.Fatalf("a move made while suspended told Moved after Resume: %+v", mv)
+		}
+		dev, _ = f.dev(-1)
+		if dev.info.ID != "speakers" {
+			t.Fatalf("it plays on %q after Resume, not the loudspeaker", dev.info.ID)
+		}
+		hearsAsPlayed(t, m, dev, time.Second)
+
+		// A move while it plays is told again.
+		phones := "phones"
+		f.nextID.Store(&phones)
+		dev.changed.Store(true)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if _, ok := moveTold(s); !ok {
+			t.Fatal("a move after the quiet one went untold")
+		}
+	})
+}
+
+// TestMovedKeepsTheLatest tells two moves no one received: the channel
+// holds the latest.
+func TestMovedKeepsTheLatest(t *testing.T) {
+	s := &Speaker{moved: make(chan Move, 1)}
+	s.tellMoved(Move{To: "speakers"})
+	s.tellMoved(Move{To: "phones", Worn: true})
+	if mv, ok := moveTold(s); !ok || mv != (Move{To: "phones", Worn: true}) {
+		t.Fatalf("told %v, %+v", ok, mv)
+	}
+	if _, ok := moveTold(s); ok {
+		t.Fatal("an old move stayed")
+	}
+}
+
+// moveTold returns the move Moved holds, if any.
+func moveTold(s *Speaker) (Move, bool) {
+	select {
+	case mv := <-s.Moved():
+		return mv, true
+	default:
+		return Move{}, false
+	}
+}
+
+// changeTold says Changed told.
+func changeTold(s *Speaker) bool {
+	select {
+	case <-s.Changed():
+		return true
+	default:
+		return false
+	}
+}
+
+// TestWASAPIHeldWhileReopening reads the output from other goroutines,
+// as the UI does each frame, while the output opens again, devices go,
+// and it closes: nothing races, each device closes once, and none is
+// called after.
 func TestWASAPIHeldWhileReopening(t *testing.T) {
 	f := &fakeWas{rate: 48000, period: 480, buffer: 960, latency: 480, chans: 2, inputs: 1}
 	useFakeWas(t, f)

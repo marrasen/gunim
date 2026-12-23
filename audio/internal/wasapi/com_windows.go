@@ -27,6 +27,9 @@ var (
 	SubtypeIEEEFloat = windows.GUID{Data1: 0x00000003, Data2: 0x0000, Data3: 0x0010, Data4: [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	// pkeyFriendlyName is PKEY_Device_FriendlyName.
 	pkeyFriendlyName = propertyKey{fmtid: windows.GUID{Data1: 0xa45c254e, Data2: 0xdf1c, Data3: 0x4efd, Data4: [8]byte{0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, pid: 14}
+	// pkeyFormFactor is PKEY_AudioEndpoint_FormFactor: what sort of
+	// device the endpoint is, as its driver says.
+	pkeyFormFactor = propertyKey{fmtid: windows.GUID{Data1: 0x1da5d803, Data2: 0xd492, Data3: 0x4edd, Data4: [8]byte{0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}}, pid: 0}
 	// pkeyDeviceFormat is PKEY_AudioEngine_DeviceFormat: the format the
 	// device is set to in the Sound control panel.
 	pkeyDeviceFormat = propertyKey{fmtid: windows.GUID{Data1: 0xf19f064d, Data2: 0x082c, Data3: 0x4e27, Data4: [8]byte{0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}}, pid: 0}
@@ -98,13 +101,17 @@ const (
 // Values the calls take and return: flows and roles of endpoints, their
 // states, formats, stream and buffer flags, and HRESULTs.
 const (
-	ERender            = 0
-	ECapture           = 1
-	EConsole           = 0
-	DeviceStateActive  = 1
-	ClsctxAll          = 0x17
-	stgmRead           = 0
-	vtLPWSTR           = 31
+	ERender           = 0
+	ECapture          = 1
+	EConsole          = 0
+	DeviceStateActive = 1
+	ClsctxAll         = 0x17
+	stgmRead          = 0
+	vtLPWSTR          = 31
+	vtUI4             = 19
+	// formHeadphones and formHeadset are EndpointFormFactor's.
+	formHeadphones     = 3
+	formHeadset        = 5
 	WaveFormatExtended = 0xfffe
 	waveFormatIEEE     = 3
 
@@ -299,6 +306,25 @@ func FriendlyName(dev uintptr) string {
 	}
 	_, _, _ = procPropVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
 	return name
+}
+
+// worn says dev's form factor is headphones or a headset.
+func worn(dev uintptr) bool {
+	var store uintptr
+	if Call(dev, mOpenPropertyStore, stgmRead, uintptr(unsafe.Pointer(&store))) != 0 {
+		return false
+	}
+	defer Release(store)
+	var pv propVariant
+	if Call(store, mGetValue, uintptr(unsafe.Pointer(&pkeyFormFactor)), uintptr(unsafe.Pointer(&pv))) != 0 {
+		return false
+	}
+	form := uint32(0)
+	if pv.vt == vtUI4 {
+		form = *(*uint32)(unsafe.Pointer(&pv.val))
+	}
+	_, _, _ = procPropVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
+	return form == formHeadphones || form == formHeadset
 }
 
 // engineFormat returns the format the IAudioClient client mixes at, the
