@@ -304,8 +304,8 @@ func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) ge
 		w = b.content(th) + 2*b.padding(th) + b.chevronRoom(th)
 		b.wrapped, b.maxLines = false, 0
 		if t := b.folding(); t > 0 {
-			// Folding, it narrows to the square it is with its icon alone, on one line.
-			w += (h - w) * t
+			// Folding, it narrows to the square it is with its icon alone, and its chevron's room, on one line.
+			w += (h + b.chevronRoom(th) - w) * t
 			break
 		}
 		if b.Wrap && b.Label != "" && bounded(c.Max.W) && w > c.Max.W {

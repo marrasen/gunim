@@ -71,3 +71,17 @@ func TestAButtonFoldedBeforeItIsLaidOutStartsSquare(t *testing.T) {
 		}
 	}
 }
+
+// A button with a chevron folds down to its icon and the chevron, neither over the other.
+func TestAButtonWithAChevronKeepsItsRoomFolded(t *testing.T) {
+	b := NewButton("Sort by")
+	b.Icon, b.Chevron = icon.Trash2, true
+	b.SetLabelFolded(true, nil)
+	w, run := stage(t, &frame{child: Row(b), size: geom.Sz(600, 100)})
+	run(1)
+	var th *theme.Live
+	do(t, w, func(u *gunim.UI) { th = u.Theme() })
+	if want := b.size.H + b.chevronRoom(th); b.size.W != want {
+		t.Fatalf("folded, the button with a chevron is %v wide, not %v", b.size.W, want)
+	}
+}
