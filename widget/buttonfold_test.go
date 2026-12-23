@@ -90,8 +90,8 @@ func TestAButtonWithAChevronKeepsItsRoomFolded(t *testing.T) {
 // every frame each stays against the one before, the gap between them as the
 // row has it, none over the next nor apart from it.
 func TestButtonsFoldingInARowStayAgainstEachOther(t *testing.T) {
-	var bs []*Button
-	var kids []gunim.Node
+	bs := make([]*Button, 0, 3)
+	kids := make([]gunim.Node, 0, 3)
 	for _, l := range []string{"Show", "Edit", "Remove"} {
 		b := NewButton(l)
 		b.Icon = icon.Trash2
