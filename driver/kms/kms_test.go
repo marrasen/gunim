@@ -570,3 +570,53 @@ func TestFingersReachAWindowThatTakesThem(t *testing.T) {
 		t.Fatalf("got %+v, want finger 1 moving alone", f)
 	}
 }
+
+// SetExitBrightness leaves the backlight at the brightness asked when the
+// driver gives the screen back, 0 for off, and a negative one puts back
+// the level found, as with none asked. What a crash leaves for the next
+// run is the level found, whatever was asked.
+func TestTheBacklightIsLeftAsAsked(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		asks []float32
+		want string
+	}{
+		{"none asked", nil, "31"},
+		{"a tenth", []float32{0.1}, "4"},
+		{"off", []float32{0}, "0"},
+		{"asked, then the found one", []float32{0.1, -1}, "31"},
+		{"more than full", []float32{3}, "31"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bl := filepath.Join(t.TempDir(), "panel")
+			if err := os.Mkdir(bl, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, v := range map[string]string{"max_brightness": "31\n", "brightness": "31\n"} {
+				if err := os.WriteFile(filepath.Join(bl, name), []byte(v), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := idleDriver(t)
+			d.light = &backlight{dir: bl, max: 31, was: 31, cur: 31}
+			// The program dims the screen as it runs.
+			if err := d.light.setLevel(12); err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range c.asks {
+				d.SetExitBrightness(v)
+			}
+			if err := d.Close(); err != nil {
+				t.Fatal(err)
+			}
+			read := func() string { v, _ := os.ReadFile(filepath.Join(bl, "brightness")); return string(v) }
+			if got := read(); got != c.want {
+				t.Errorf("left the backlight at %q, want %q", got, c.want)
+			}
+			// A run that crashed leaves its state file, with the level found, for the next run.
+			if err := repair(state{Backlight: bl, Level: d.light.was}, false); err != nil || read() != "31" {
+				t.Errorf("after a crash, the next run put back %q, %v", read(), err)
+			}
+		})
+	}
+}
