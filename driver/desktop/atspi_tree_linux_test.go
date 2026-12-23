@@ -130,16 +130,29 @@ func TestATSPITellsOfTreeRowsBusyNodesAndAnnouncements(t *testing.T) {
 	if err = reader.AddMatchSignal(dbus.WithMatchSender(a.name), dbus.WithMatchInterface("org.a11y.atspi.Event.Object")); err != nil {
 		t.Fatal(err)
 	}
-	// heard returns the events that came within a moment, as member, kind, detail and data.
-	heard := func() []string {
+	// heard returns the events that came, as member, kind, detail and data: it waits for n, and then a moment for any
+	// more. It leaves out the window turning active or not, which tells of the keyboard: any other window on the display
+	// may take that or give it back meanwhile.
+	heard := func(n int) []string {
 		var out []string
-		quiet := time.After(300 * time.Millisecond)
+		const moment = 300 * time.Millisecond
+		quiet := time.NewTimer(10 * time.Second)
+		defer quiet.Stop()
+		if n == 0 {
+			quiet.Reset(moment)
+		}
 		for {
 			select {
 			case s := <-events:
+				if s.Path == aw.path(0) && s.Body[0] == "active" {
+					continue
+				}
 				out = append(out, fmt.Sprintf("%s %v %v %v", s.Name[strings.LastIndex(s.Name, ".")+1:], s.Body[0],
 					s.Body[1], s.Body[3].(dbus.Variant).Value()))
-			case <-quiet:
+				if len(out) == n {
+					quiet.Reset(moment)
+				}
+			case <-quiet.C:
 				return out
 			}
 		}
@@ -158,14 +171,15 @@ func TestATSPITellsOfTreeRowsBusyNodesAndAnnouncements(t *testing.T) {
 		{"shutting", access.StateExpandable, []string{"StateChanged expanded 0 0", "StateChanged collapsed 1 0"}},
 	} {
 		publish(c.state)
-		if got := heard(); !slices.Equal(got, c.want) {
+		if got := heard(len(c.want)); !slices.Equal(got, c.want) {
 			t.Errorf("a row %s sent %q, want %q", c.what, got, c.want)
 		}
 	}
 	if !w.Announce("Saved") {
 		t.Fatal("the window passed no announcement on")
 	}
-	if got, want := heard(), []string{"Announcement  1 Saved"}; !slices.Equal(got, want) {
+	want := []string{"Announcement  1 Saved"}
+	if got := heard(len(want)); !slices.Equal(got, want) {
 		t.Errorf("an announcement sent %q, want %q", got, want)
 	}
 }
