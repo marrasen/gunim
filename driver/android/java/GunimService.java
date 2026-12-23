@@ -62,10 +62,18 @@ public class GunimService extends Service {
 	}
 
 	// state is what plays; running is the service while it runs.
+	// starting is true from a start of the service for the foreground
+	// until its onStartCommand has put it there.
 	private static State state;
 	private static GunimService running;
+	private static boolean starting;
 
-	private MediaSession session;
+	// session is the media session, made the first time something shows
+	// and released as nothing does. It belongs to the process, not to the
+	// service: Android stops a service out of the foreground after a while
+	// in the background, while a paused player's notification stays, and
+	// the controls in it and on the lock screen go on reaching the session.
+	private static MediaSession session;
 
 	// sound decides what to do with the audio focus, and focus is the
 	// request it asks for; both are made the first time something shows.
@@ -95,16 +103,29 @@ public class GunimService extends Service {
 		}
 		sound(app).show(st != null, st != null && st.playing, st != null && st.elsewhere);
 		if (st == null) {
-			// The next show starts a new service, and does not hand
-			// its state to this one while it stops.
-			running = null;
-			app.stopService(new Intent(app, GunimService.class));
+			if (!starting) {
+				// The next show starts a new service, and does not
+				// hand its state to this one while it stops.
+				running = null;
+				app.stopService(new Intent(app, GunimService.class));
+			}
+			// else a service started for the foreground must take it
+			// before it stops, or Android ends the program:
+			// onStartCommand takes it, and apply stops the service, as
+			// nothing shows.
+			//
 			// A paused session's notification is detached from the
 			// service, and outlives it, and the process too: one an
 			// earlier process left goes as well.
 			app.getSystemService(NotificationManager.class).cancel(ID);
+			if (session != null) {
+				session.setActive(false);
+				session.release();
+				session = null;
+			}
 			return;
 		}
+		present(session(app), st);
 		if (running != null) {
 			running.apply();
 			return;
@@ -114,13 +135,84 @@ public class GunimService extends Service {
 		// foreground, as a start must, and apply takes it out again.
 		try {
 			app.startForegroundService(new Intent(app, GunimService.class));
+			starting = true;
 		} catch (IllegalStateException e) {
 			// Android 12 and later start no foreground service for a
 			// program in the background, as when the sound starts to
 			// play on another device: the controls show as a
 			// notification alone, and the next show tries again.
-			app.getSystemService(NotificationManager.class).notify(ID, notification(app, null));
+			app.getSystemService(NotificationManager.class).notify(ID, notification(app, session));
 		}
+	}
+
+	/**
+	 * session returns the media session, made through app the first time,
+	 * active, with its buttons going to Go.
+	 */
+	private static MediaSession session(Context app) {
+		if (session != null) {
+			return session;
+		}
+		session = new MediaSession(app, "gunim");
+		session.setCallback(new MediaSession.Callback() {
+			@Override
+			public void onPlay() {
+				Native.media(1, 0);
+			}
+
+			@Override
+			public void onPause() {
+				Native.media(2, 0);
+			}
+
+			@Override
+			public void onSkipToNext() {
+				Native.media(4, 0);
+			}
+
+			@Override
+			public void onSkipToPrevious() {
+				Native.media(5, 0);
+			}
+
+			@Override
+			public void onStop() {
+				Native.media(6, 0);
+			}
+
+			@Override
+			public void onSeekTo(long ms) {
+				Native.media(7, ms);
+			}
+		});
+		session.setActive(true);
+		return session;
+	}
+
+	/** present shows st in session s: what plays, how far, and what the controls may do. */
+	private static void present(MediaSession s, State st) {
+		MediaMetadata.Builder m = new MediaMetadata.Builder()
+			.putString(MediaMetadata.METADATA_KEY_TITLE, st.title)
+			.putString(MediaMetadata.METADATA_KEY_ARTIST, st.artist)
+			.putString(MediaMetadata.METADATA_KEY_ALBUM, st.album);
+		if (st.length > 0) {
+			m.putLong(MediaMetadata.METADATA_KEY_DURATION, st.length);
+		}
+		if (st.art != null) {
+			m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, st.art);
+		}
+		s.setMetadata(m.build());
+		long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+			| PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP;
+		if (st.length > 0) {
+			// The controls' bar seeks only what has a length.
+			actions |= PlaybackState.ACTION_SEEK_TO;
+		}
+		s.setPlaybackState(new PlaybackState.Builder()
+			.setActions(actions)
+			.setState(st.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, st.position,
+				st.playing ? 1f : 0f)
+			.build());
 	}
 
 	/**
@@ -228,39 +320,6 @@ public class GunimService extends Service {
 	@Override
 	public void onCreate() {
 		super.onCreate();
-		session = new MediaSession(this, "gunim");
-		session.setCallback(new MediaSession.Callback() {
-			@Override
-			public void onPlay() {
-				Native.media(1, 0);
-			}
-
-			@Override
-			public void onPause() {
-				Native.media(2, 0);
-			}
-
-			@Override
-			public void onSkipToNext() {
-				Native.media(4, 0);
-			}
-
-			@Override
-			public void onSkipToPrevious() {
-				Native.media(5, 0);
-			}
-
-			@Override
-			public void onStop() {
-				Native.media(6, 0);
-			}
-
-			@Override
-			public void onSeekTo(long ms) {
-				Native.media(7, ms);
-			}
-		});
-		session.setActive(true);
 		running = this;
 	}
 
@@ -272,7 +331,9 @@ public class GunimService extends Service {
 	@Override
 	public int onStartCommand(Intent i, int flags, int startId) {
 		// A start must put the service in the foreground, a button's
-		// included; apply takes it out again while paused.
+		// included; apply takes it out again while paused, or stops the
+		// service where nothing shows.
+		starting = false;
 		foreground(notification(this, session));
 		String a = i != null ? i.getAction() : null;
 		if (PLAY.equals(a)) {
@@ -293,15 +354,15 @@ public class GunimService extends Service {
 		if (running == this) {
 			running = null;
 		}
-		session.setActive(false);
-		session.release();
+		// The session stays while its notification does: show(null)
+		// releases it.
 		super.onDestroy();
 	}
 
 	/**
-	 * apply shows the state in the session and the notification: in the
-	 * foreground while it plays, and only shown while it is paused, so
-	 * Android may let the program go.
+	 * apply shows the state in the notification, which show has shown in
+	 * the session: in the foreground while it plays, and only shown while it
+	 * is paused, so Android may let the program go.
 	 */
 	private void apply() {
 		State st = state;
@@ -309,28 +370,6 @@ public class GunimService extends Service {
 			stopSelf();
 			return;
 		}
-		MediaMetadata.Builder m = new MediaMetadata.Builder()
-			.putString(MediaMetadata.METADATA_KEY_TITLE, st.title)
-			.putString(MediaMetadata.METADATA_KEY_ARTIST, st.artist)
-			.putString(MediaMetadata.METADATA_KEY_ALBUM, st.album);
-		if (st.length > 0) {
-			m.putLong(MediaMetadata.METADATA_KEY_DURATION, st.length);
-		}
-		if (st.art != null) {
-			m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, st.art);
-		}
-		session.setMetadata(m.build());
-		long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-			| PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP;
-		if (st.length > 0) {
-			// The controls' bar seeks only what has a length.
-			actions |= PlaybackState.ACTION_SEEK_TO;
-		}
-		session.setPlaybackState(new PlaybackState.Builder()
-			.setActions(actions)
-			.setState(st.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, st.position,
-				st.playing ? 1f : 0f)
-			.build());
 		Notification n = notification(this, session);
 		if (st.playing) {
 			foreground(n);
