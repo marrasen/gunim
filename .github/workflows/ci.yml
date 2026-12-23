@@ -82,6 +82,14 @@ jobs:
           GOOS=js GOARCH=wasm go vet -unsafeptr=false ./...
           GOOS=js GOARCH=wasm go build ./...
 
+      # macos.yml runs the tests on a Mac, at night. This says at once
+      # that a change does not build there.
+      - name: Vet for macOS
+        if: runner.os == 'Linux'
+        run: GOOS=darwin GOARCH=arm64 go vet -unsafeptr=false ./...
+        env:
+          CGO_ENABLED: 0
+
       # A type that is 64 bits here can be 32 elsewhere, and a linter run
       # on one machine cannot see that. Linux on 32-bit ARM is a real
       # place gunim runs.
@@ -133,8 +141,8 @@ jobs:
 
   # Linux on 64-bit ARM. The audio packages hold assembly for arm64, the
   # JACK, PipeWire and Core Audio clients' callbacks, which their
-  # tests run through fakes: with the macOS job, this is where that
-  # assembly runs at all in CI.
+  # tests run through fakes: with macos.yml, this is where that
+  # assembly runs at all on GitHub.
   arm64:
     name: Vet, test audio (ubuntu-24.04-arm)
     runs-on: ubuntu-24.04-arm
@@ -197,37 +205,6 @@ jobs:
         run: |
           go test -c -tags kmsvkms -o vkms.test ./driver/kms
           sudo ./vkms.test -test.v -test.run TestOnVKMS
-        env:
-          CGO_ENABLED: 0
-
-  # macOS on Apple silicon. The Core Audio client's tests run its arm64
-  # callbacks through a fake under Apple's calling convention, which
-  # keeps x18 for itself, and load every function it calls from the
-  # system's frameworks. The runners have no sound device, so the test
-  # that plays through one skips.
-  macos:
-    name: Vet, test Core Audio (macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27"
-          cache-dependency-path: go.sum
-
-      - name: Vet
-        run: go vet -unsafeptr=false ./...
-
-      - name: Test Core Audio
-        run: go test -race ./audio/internal/audiounit/ ./audio/driver/
-
-      - name: Test opening files
-        run: go test -race -run 'TestShowingAFileThatIsGoneSaysSo|TestOnlyAWebPageOpensAsALink' ./driver/desktop/
-
-      - name: Test Core Audio without cgo
-        run: go test ./audio/internal/audiounit/ ./audio/driver/
         env:
           CGO_ENABLED: 0
 

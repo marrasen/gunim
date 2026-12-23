@@ -45,14 +45,22 @@ type fakeBuffer struct {
 }
 
 // newFakeBuffer returns a buffer that holds frames frames, asking for
-// requested. It is never inlined, so the buffer is on the heap, where
-// it stays put: on a goroutine's stack it would move as the stack
-// grows, and the addresses in it would point to where it was.
+// requested.
+func newFakeBuffer(frames, requested int) *fakeBuffer {
+	return newFakeBufferOf(frames*Channels, 1, requested)
+}
+
+// newFakeBufferOf returns a buffer that holds room samples, with guard
+// more past its end that it says nothing of, asking for requested frames.
+// Every buffer of the tests is made here. It is never inlined, so the
+// buffer is on the heap, where it stays put: on a goroutine's stack it
+// would move as the stack grows, and the addresses in it would point to
+// where it was.
 //
 //go:noinline
-func newFakeBuffer(frames, requested int) *fakeBuffer {
-	b := &fakeBuffer{samples: make([]float32, frames*Channels+1)}
-	b.data.maxSize = uint32(frames * Channels * 4)
+func newFakeBufferOf(room, guard, requested int) *fakeBuffer {
+	b := &fakeBuffer{samples: make([]float32, room+guard)}
+	b.data.maxSize = uint32(room * 4)
 	b.data.data = uintptr(unsafe.Pointer(&b.samples[0]))
 	b.data.chunk = uintptr(unsafe.Pointer(&b.chunk))
 	b.buf.nDatas = 1

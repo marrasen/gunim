@@ -43,7 +43,7 @@ func TestAListingThatFailsIsLoggedOnce(t *testing.T) {
 		}
 	}, "a.txt")
 	n := &h.a.nav
-	h.a.listed(n.gen, n.path, nil, n.mod, errors.New("denied"))
+	h.a.listed(n.beginRead(), nil, n.mod, errors.New("denied"))
 	h.a.publishListing()
 	mu.Lock()
 	defer mu.Unlock()
