@@ -6,6 +6,10 @@ package gunim.android;
  * gunimapk's tests.
  */
 public final class GunimSoundRun {
+	private static String name(int timer) {
+		return timer == GunimSound.LAPSE ? "lapse" : timer == GunimSound.SETTLE ? "settle" : "timer" + timer;
+	}
+
 	public static void main(String[] args) {
 		boolean[] grant = {true};
 		StringBuilder asked = new StringBuilder();
@@ -30,6 +34,21 @@ public final class GunimSoundRun {
 			public void media(int action) {
 				asked.append(action == GunimSound.PLAY ? " play" : action == GunimSound.PAUSE ? " pause" : " media" + action);
 			}
+
+			@Override
+			public void apply() {
+				asked.append(" apply");
+			}
+
+			@Override
+			public void after(int timer, long ms) {
+				asked.append(" after:" + name(timer) + "=" + ms / 1000 + "s");
+			}
+
+			@Override
+			public void cancel(int timer) {
+				asked.append(" cancel:" + name(timer));
+			}
 		});
 		for (String step : args) {
 			asked.setLength(0);
@@ -50,19 +69,28 @@ public final class GunimSoundRun {
 				s.show(true, false, true);
 				break;
 			case "lost":
-				s.lost();
+				s.focus(GunimSound.LOSS);
 				break;
 			case "lend":
-				s.lend();
+				s.focus(GunimSound.LOSS_TRANSIENT);
 				break;
 			case "back":
-				s.back();
+				s.focus(GunimSound.GAIN);
+				break;
+			case "settle":
+				s.fire(GunimSound.SETTLE);
+				break;
+			case "pause":
+				s.userPaused();
+				break;
+			case "swipe":
+				s.taskRemoved();
 				break;
 			case "noisy":
 				s.noisy();
 				break;
 			case "lapse":
-				asked.append(s.lapse() ? " lapsed" : "");
+				s.fire(GunimSound.LAPSE);
 				break;
 			case "lending":
 				asked.append(s.lending() ? " yes" : " no");

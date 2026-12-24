@@ -37,8 +37,9 @@ import android.os.Looper;
  * Android 12 and later let no service go back to the foreground while the
  * program is in the background. So the service stays there while a call
  * or another short sound has the focus and the session paused for it, to
- * play on when it comes back, for LEND at the most. Where Android refuses
- * the foreground all the same, Go hears it through Native.kept.
+ * play on when it comes back, for GunimSound.LEND at the most. Where
+ * Android refuses the foreground all the same, Go hears it through
+ * Native.kept.
  */
 public class GunimService extends Service {
 	private static final String CHANNEL = "gunim.playing";
@@ -47,12 +48,6 @@ public class GunimService extends Service {
 	// days in milliseconds. Not Long.MAX_VALUE: Android adds it to the
 	// time since boot, and the sum would overflow into the past.
 	private static final long LONG = 30L * 24 * 60 * 60 * 1000;
-	// LEND is how long the service stays in the foreground, paused, while
-	// a call or another short sound has the focus, in milliseconds: 10
-	// minutes, as Media3's MediaSessionService keeps a paused player
-	// there. A loan that lasts longer lapses: the service leaves the
-	// foreground, and the session plays no more when the focus comes back.
-	private static final long LEND = 10L * 60 * 1000;
 
 	// The notification's buttons, as the actions of the intents they
 	// send the service.
@@ -101,13 +96,10 @@ public class GunimService extends Service {
 	private static GunimSound sound;
 	private static AudioFocusRequest focus;
 
-	// handler runs lapse on the UI thread, LEND after the focus is lent.
+	// handler runs sound's timers on the UI thread, LAPSE and SETTLE.
 	private static final Handler handler = new Handler(Looper.getMainLooper());
-	private static final Runnable lapse = () -> {
-		if (sound != null && sound.lapse() && running != null) {
-			running.apply();
-		}
-	};
+	private static final Runnable lapse = () -> sound.fire(GunimSound.LAPSE),
+		settle = () -> sound.fire(GunimSound.SETTLE);
 
 	// told is what Go last heard through Native.kept: null while Android
 	// keeps the program running as it plays, or nothing needs it to, and
@@ -137,9 +129,6 @@ public class GunimService extends Service {
 			return;
 		}
 		sound(app).show(st != null, st != null && st.playing, st != null && st.elsewhere);
-		if (!sound.lending()) {
-			handler.removeCallbacks(lapse);
-		}
 		if (st == null) {
 			kept(null);
 			if (!starting) {
@@ -216,6 +205,7 @@ public class GunimService extends Service {
 
 			@Override
 			public void onPause() {
+				sound.userPaused();
 				Native.media(2, 0);
 			}
 
@@ -231,6 +221,7 @@ public class GunimService extends Service {
 
 			@Override
 			public void onStop() {
+				sound.userPaused();
 				Native.media(6, 0);
 			}
 
@@ -310,6 +301,25 @@ public class GunimService extends Service {
 			public void media(int action) {
 				Native.media(action, 0);
 			}
+
+			@Override
+			public void apply() {
+				if (running != null) {
+					running.apply();
+				}
+			}
+
+			@Override
+			public void after(int timer, long ms) {
+				Runnable r = timer == GunimSound.LAPSE ? lapse : settle;
+				handler.removeCallbacks(r);
+				handler.postDelayed(r, ms);
+			}
+
+			@Override
+			public void cancel(int timer) {
+				handler.removeCallbacks(timer == GunimSound.LAPSE ? lapse : settle);
+			}
 		});
 		return sound;
 	}
@@ -349,26 +359,8 @@ public class GunimService extends Service {
 
 		@Override
 		public void onAudioFocusChange(int change) {
-			switch (change) {
-			case AudioManager.AUDIOFOCUS_LOSS:
-				handler.removeCallbacks(lapse);
-				sound.lost();
-				break;
-			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-				sound.lend();
-				if (sound.lending()) {
-					handler.removeCallbacks(lapse);
-					handler.postDelayed(lapse, LEND);
-				}
-				break;
-			case AudioManager.AUDIOFOCUS_GAIN:
-				handler.removeCallbacks(lapse);
-				sound.back();
-				break;
-			default:
-				// Android lowers the volume itself for a sound
-				// that only asks the session to duck.
-			}
+			// GunimSound numbers the changes as AudioManager does.
+			sound.focus(change);
 		}
 
 		@Override
@@ -399,6 +391,9 @@ public class GunimService extends Service {
 		if (PLAY.equals(a)) {
 			Native.media(1, 0);
 		} else if (PAUSE.equals(a)) {
+			if (sound != null) {
+				sound.userPaused();
+			}
 			Native.media(2, 0);
 		} else if (NEXT.equals(a)) {
 			Native.media(4, 0);
@@ -407,6 +402,19 @@ public class GunimService extends Service {
 		}
 		apply();
 		return START_NOT_STICKY;
+	}
+
+	/**
+	 * onTaskRemoved is the user swiping the task away: where nothing plays,
+	 * a loan of the focus ends, so the program does not play of itself when
+	 * a call ends, and the service leaves the foreground.
+	 */
+	@Override
+	public void onTaskRemoved(Intent root) {
+		if (sound != null) {
+			sound.taskRemoved();
+		}
+		super.onTaskRemoved(root);
 	}
 
 	@Override

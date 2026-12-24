@@ -1053,6 +1053,32 @@ func TestAAudioBackgroundSavesPower(t *testing.T) {
 	})
 }
 
+// TestAAudioBackgroundTopsUpEvery50ms works 500 ms ahead with
+// Background, on a device of short delay: a third of the ring would be
+// about 160 ms, and the speaker still reads the mixer every 50 ms, as
+// often as the latency of a pause, a seek or a volume change needs.
+func TestAAudioBackgroundTopsUpEvery50ms(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeAA{rate: 48000, burst: 960, delay: 480}
+		useFakeAA(t, f)
+		m := audio.NewMixer()
+		w := &wakes{times: map[time.Time]bool{}}
+		v := m.Play(w, audio.Options{})
+		s := openAA(t, m, Options{Background: true, Latency: 500 * time.Millisecond}, v)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		w.count()
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if n := w.count(); n < 55 || n > 65 {
+			t.Errorf("the speaker read the mixer at %d moments in 3 s; want 60, every 50 ms", n)
+		}
+		if d := s.State().Dropouts; d != 0 {
+			t.Errorf("the sound ran dry %d times", d)
+		}
+	})
+}
+
 // TestAAudioMovesTheBluetoothDelaySmoothly connects a fake headset whose
 // delay Android tells late, as the Pixel 8 Pro told 20 ms at first and
 // 200 ms a moment later: the opener asks again soon after the stream
