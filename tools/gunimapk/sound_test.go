@@ -74,6 +74,15 @@ func TestTheMediaSessionsAudioFocus(t *testing.T) {
 		steps: []string{"playing", "lend", "paused", "gone"},
 		want:  []string{"playing: request listen", "lend: pause", "paused: unlisten", "gone: abandon"},
 	}, {
+		name:  "here lends the focus until the loan lapses",
+		steps: []string{"playing", "lending", "lend", "lending", "paused", "lending", "lapse", "lending", "back", "playing"},
+		want: []string{"playing: request listen", "lending: no", "lend: pause", "lending: yes", "paused: unlisten", "lending: yes",
+			"lapse: abandon lapsed", "lending: no", "back:", "playing: request listen"},
+	}, {
+		name:  "a loan given back is no loan to lapse",
+		steps: []string{"playing", "lend", "paused", "back", "lending", "lapse"},
+		want:  []string{"playing: request listen", "lend: pause", "paused: unlisten", "back: play", "lending: no", "lapse:"},
+	}, {
 		name:  "here pauses at an unplug",
 		steps: []string{"playing", "noisy"},
 		want:  []string{"playing: request listen", "noisy: pause"},

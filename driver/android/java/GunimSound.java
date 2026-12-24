@@ -9,8 +9,9 @@ package gunim.android;
  * A session whose sound plays on the phone holds the focus while it plays:
  * other players stop when it starts, and it pauses when another starts. A
  * call or another short sound lends the focus: the session pauses, and
- * plays again when the focus comes back. It pauses when the sound would
- * move to the speaker, as when headphones are unplugged.
+ * plays again when the focus comes back, unless the loan lapses first. It
+ * pauses when the sound would move to the speaker, as when headphones are
+ * unplugged.
  *
  * A session whose sound plays elsewhere, on another device it controls,
  * leaves the phone's audio alone: it takes no focus, so other players go
@@ -103,6 +104,31 @@ final class GunimSound {
 			lent = true;
 			sys.media(PAUSE);
 		}
+	}
+
+	/**
+	 * lending reports whether a call or another short sound has the
+	 * focus, and the session paused for it, to play again when it comes
+	 * back: GunimService stays in the foreground meanwhile, as Android
+	 * lets no service go back to it from the background.
+	 */
+	boolean lending() {
+		return lent;
+	}
+
+	/**
+	 * lapse is a loan of the focus that lasted too long: the session gives
+	 * the focus up, and plays no more when it comes back. It reports
+	 * whether there was a loan to end.
+	 */
+	boolean lapse() {
+		if (!lent) {
+			return false;
+		}
+		sys.abandon();
+		held = false;
+		lent = false;
+		return true;
 	}
 
 	/** back is the focus given back: a session that paused for it plays again. */

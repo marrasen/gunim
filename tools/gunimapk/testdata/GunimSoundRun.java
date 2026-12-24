@@ -61,6 +61,12 @@ public final class GunimSoundRun {
 			case "noisy":
 				s.noisy();
 				break;
+			case "lapse":
+				asked.append(s.lapse() ? " lapsed" : "");
+				break;
+			case "lending":
+				asked.append(s.lending() ? " yes" : " no");
+				break;
 			case "refuse":
 				grant[0] = false;
 				break;

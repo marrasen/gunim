@@ -10,6 +10,7 @@ package android
 import "C"
 
 import (
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"os"
@@ -226,6 +227,15 @@ func nowPlaying(np *driver.NowPlaying) {
 	runtime.KeepAlive(r)
 	runtime.KeepAlive(l)
 	runtime.KeepAlive(np.Cover)
+}
+
+//export goKept
+func goKept(why *C.uint16_t, n, refused C.int) {
+	if refused == 0 {
+		kept.Set(nil)
+		return
+	}
+	kept.Set(fmt.Errorf("%w: %s", driver.ErrNotKept, goString(why, n)))
 }
 
 //export goMedia

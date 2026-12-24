@@ -170,6 +170,7 @@ public final class Native {
 	static native void back();
 	static native void look();
 	static native void tapped(String tag);
+	static native void kept(String refused);
 	static native void network(long run, long network, boolean online, boolean internet, boolean metered, boolean blocked,
 		boolean moved);
 	static native void confirmed(long run, int answer);
@@ -193,7 +194,7 @@ public final class Native {
 
 	// said returns what t says of itself, or the name of its class, as a
 	// toString of the program's own may throw or return null.
-	private static String said(Throwable t) {
+	static String said(Throwable t) {
 		try {
 			String s = t.toString();
 			if (s != null) {

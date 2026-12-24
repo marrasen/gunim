@@ -17,7 +17,9 @@ import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 /**
  * GunimService shows what a gunim program plays in Android's media
@@ -31,6 +33,12 @@ import android.os.IBinder;
  * with the sound about to move to the speaker: it holds the focus while
  * the sound plays on the phone, and leaves the phone's audio alone while
  * it plays elsewhere.
+ *
+ * Android 12 and later let no service go back to the foreground while the
+ * program is in the background. So the service stays there while a call
+ * or another short sound has the focus and the session paused for it, to
+ * play on when it comes back, for LEND at the most. Where Android refuses
+ * the foreground all the same, Go hears it through Native.kept.
  */
 public class GunimService extends Service {
 	private static final String CHANNEL = "gunim.playing";
@@ -39,6 +47,12 @@ public class GunimService extends Service {
 	// days in milliseconds. Not Long.MAX_VALUE: Android adds it to the
 	// time since boot, and the sum would overflow into the past.
 	private static final long LONG = 30L * 24 * 60 * 60 * 1000;
+	// LEND is how long the service stays in the foreground, paused, while
+	// a call or another short sound has the focus, in milliseconds: 10
+	// minutes, as Media3's MediaSessionService keeps a paused player
+	// there. A loan that lasts longer lapses: the service leaves the
+	// foreground, and the session plays no more when the focus comes back.
+	private static final long LEND = 10L * 60 * 1000;
 
 	// The notification's buttons, as the actions of the intents they
 	// send the service.
@@ -87,6 +101,20 @@ public class GunimService extends Service {
 	private static GunimSound sound;
 	private static AudioFocusRequest focus;
 
+	// handler runs lapse on the UI thread, LEND after the focus is lent.
+	private static final Handler handler = new Handler(Looper.getMainLooper());
+	private static final Runnable lapse = () -> {
+		if (sound != null && sound.lapse() && running != null) {
+			running.apply();
+		}
+	};
+
+	// told is what Go last heard through Native.kept: null while Android
+	// keeps the program running as it plays, or nothing needs it to, and
+	// why it refused otherwise.
+	private static String told;
+	private static boolean toldOnce;
+
 	// noisy tells sound when Android is about to move its sound to the
 	// speaker; it listens while sound asks.
 	private static final BroadcastReceiver noisy = new BroadcastReceiver() {
@@ -109,7 +137,11 @@ public class GunimService extends Service {
 			return;
 		}
 		sound(app).show(st != null, st != null && st.playing, st != null && st.elsewhere);
+		if (!sound.lending()) {
+			handler.removeCallbacks(lapse);
+		}
 		if (st == null) {
+			kept(null);
 			if (!starting) {
 				// The next show starts a new service, and does not
 				// hand its state to this one while it stops.
@@ -149,7 +181,22 @@ public class GunimService extends Service {
 			// play on another device: the controls show as a
 			// notification alone, and the next show tries again.
 			app.getSystemService(NotificationManager.class).notify(ID, notification(app, session, true));
+			kept(st.playing ? Native.said(e) : null);
 		}
+	}
+
+	/**
+	 * kept tells Go whether Android keeps the program running as it plays:
+	 * refused is null where it does, or where nothing plays, and says why
+	 * it refused otherwise. Go hears each change.
+	 */
+	private static void kept(String refused) {
+		if (toldOnce && java.util.Objects.equals(told, refused)) {
+			return;
+		}
+		toldOnce = true;
+		told = refused;
+		Native.kept(refused);
 	}
 
 	/**
@@ -304,12 +351,18 @@ public class GunimService extends Service {
 		public void onAudioFocusChange(int change) {
 			switch (change) {
 			case AudioManager.AUDIOFOCUS_LOSS:
+				handler.removeCallbacks(lapse);
 				sound.lost();
 				break;
 			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
 				sound.lend();
+				if (sound.lending()) {
+					handler.removeCallbacks(lapse);
+					handler.postDelayed(lapse, LEND);
+				}
 				break;
 			case AudioManager.AUDIOFOCUS_GAIN:
+				handler.removeCallbacks(lapse);
 				sound.back();
 				break;
 			default:
@@ -368,8 +421,9 @@ public class GunimService extends Service {
 
 	/**
 	 * apply shows the state in the notification, which show has shown in
-	 * the session: in the foreground while it plays, and only shown while it
-	 * is paused, so Android may let the program go.
+	 * the session: in the foreground while it plays, and while it is paused
+	 * for a call, to play on after it; and only shown while it is paused
+	 * otherwise, so Android may let the program go.
 	 */
 	private void apply() {
 		State st = state;
@@ -382,21 +436,23 @@ public class GunimService extends Service {
 			stopSelf();
 			return;
 		}
-		if (st.playing) {
+		if (st.playing || sound != null && sound.lending()) {
 			foreground();
 		} else {
 			stopForeground(STOP_FOREGROUND_DETACH);
 			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
+			kept(null);
 		}
 	}
 
 	/**
 	 * foreground puts the service in the foreground with the notification.
 	 * Android 12 and later may refuse while the program is in the
-	 * background: the notification then shows alone, and the next apply
-	 * tries again.
+	 * background: the notification then shows alone, Go hears why where it
+	 * plays, and the next apply tries again.
 	 */
 	private void foreground() {
+		State st = state;
 		try {
 			Notification n = notification(this, session, false);
 			if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -404,8 +460,14 @@ public class GunimService extends Service {
 			} else {
 				startForeground(ID, n);
 			}
-		} catch (IllegalStateException e) {
+			kept(null);
+		} catch (IllegalStateException | SecurityException e) {
+			// ForegroundServiceStartNotAllowedException is an
+			// IllegalStateException; Android 14 throws a
+			// SecurityException where the manifest lacks the type's
+			// permission.
 			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
+			kept(st != null && st.playing ? Native.said(e) : null);
 		}
 	}
 

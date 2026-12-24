@@ -128,6 +128,27 @@ type NowPlayer interface {
 	SetNowPlaying(np *NowPlaying) error
 }
 
+// ErrNotKept is what [NowPlayingWatcher.WatchNowPlaying] hears, wrapped
+// with the system's own words, where the system refused to keep the
+// application running while it plays unseen.
+var ErrNotKept = errors.New("driver: the system does not keep the application running while it plays")
+
+// A NowPlayingWatcher is a [NowPlayer] that tells whether the system
+// keeps the application running while it plays. Android 12 and later
+// start no foreground service, and let none go back to the foreground,
+// while the application is in the background, apart from some cases of
+// their own; one that plays on without it is stopped, or cut off from the
+// network, a minute or so later.
+type NowPlayingWatcher interface {
+	// WatchNowPlaying has fn hear each change, on a goroutine of the
+	// driver's, one call at a time: an error that wraps ErrNotKept where
+	// the system refused to keep the application running while what
+	// SetNowPlaying shows plays, and nil once it keeps it, or once
+	// nothing plays. fn hears the last change at once, and nothing
+	// before the first. A call that has begun as stop is called goes on.
+	WatchNowPlaying(fn func(error)) (stop func())
+}
+
 // Permission is something the user grants an application, where the
 // system has the user grant it, as a phone's does.
 type Permission int

@@ -88,6 +88,7 @@ import (
 
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/driver/internal/compose"
+	"github.com/marrasen/gunim/driver/internal/news"
 	"github.com/marrasen/gunim/driver/internal/touch"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
@@ -607,11 +608,19 @@ func (d *Driver) UserFolder(f driver.UserFolder) string { return userFolder(f) }
 
 // SetNowPlaying implements [driver.NowPlayer]: a media session shows
 // what plays in Android's media controls, and a foreground service keeps
-// the process running while it plays in the background.
+// the process running while it plays in the background. It hands np to
+// the UI thread and returns nil: whether Android keeps the process
+// running is known later, and WatchNowPlaying tells of it.
 func (d *Driver) SetNowPlaying(np *driver.NowPlaying) error {
 	nowPlaying(np)
 	return nil
 }
+
+// kept tells whether Android keeps the process running while it plays.
+var kept news.Latest[error]
+
+// WatchNowPlaying implements [driver.NowPlayingWatcher].
+func (d *Driver) WatchNowPlaying(fn func(error)) (stop func()) { return kept.Watch(fn) }
 
 // The media controls' actions, as GunimService sends them.
 const (
