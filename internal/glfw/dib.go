@@ -60,10 +60,13 @@ func decodeDIB(b []byte) (*image.NRGBA, error) {
 	if bits == 24 {
 		masks[3] = 0
 	}
-	stride := (w*bits + 31) / 32 * 4
-	if len(b) < at+stride*h {
+	// The header is another program's word for what follows: its rows are counted against the bytes there are, in
+	// 64 bits and by dividing, so no size it claims can overflow into one that seems to fit.
+	row64 := (int64(w)*int64(bits) + 31) / 32 * 4
+	if int64(h) > int64(len(b)-at)/row64 {
 		return nil, errors.New("glfw: clipboard bitmap pixels are cut short")
 	}
+	stride := int(row64)
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	anyAlpha := false
 	for y := range h {

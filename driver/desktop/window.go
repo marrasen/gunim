@@ -478,15 +478,22 @@ func (w *Window) Clipboard() (string, error) {
 	return s, err
 }
 
-// ClipboardImage implements [driver.ImageClipboard]. It reads the clipboard on the main thread, where GLFW has to.
+// ClipboardImage implements [driver.ImageClipboard]. It copies the clipboard on the main thread, where GLFW has to, and
+// turns a bitmap into a PNG on the caller's goroutine, so a large picture does not hold up the main thread.
 func (w *Window) ClipboardImage() ([]byte, error) {
-	var b []byte
+	var img *glfw.ClipboardImage
 	err := w.d.call(func() error {
 		var err error
-		b, err = glfw.GetClipboardImage()
+		img, err = glfw.GetClipboardImage()
 		return err
 	})
-	return b, err
+	if errors.Is(err, glfw.ErrClipboardImageTooLarge) {
+		return nil, driver.ErrClipboardImageTooLarge
+	}
+	if err != nil {
+		return nil, err
+	}
+	return img.PNG()
 }
 
 // SetClipboardImage implements [driver.ImageClipboard]. It decodes png and readies it for the platform on the
