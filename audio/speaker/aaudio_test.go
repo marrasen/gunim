@@ -965,6 +965,94 @@ func TestAAudioQuickMarksTheStream(t *testing.T) {
 	})
 }
 
+// wakes is a ramp that counts the moments the speaker read it at.
+type wakes struct {
+	ramp
+	mu    sync.Mutex
+	times map[time.Time]bool
+}
+
+func (w *wakes) Read(dst []float32) (int, error) {
+	w.mu.Lock()
+	w.times[time.Now()] = true
+	w.mu.Unlock()
+	return w.ramp.Read(dst)
+}
+
+// count returns the moments it was read at, and forgets them.
+func (w *wakes) count() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := len(w.times)
+	clear(w.times)
+	return n
+}
+
+// TestAAudioBackgroundSavesPower plays a ramp with Background set, on a
+// device of large bursts and a long delay, as AAudio's power-saving
+// mode opens one: the stream opens to save power, shared, the speaker
+// works at least BackgroundLatency ahead and reads the mixer a few
+// times in that, not at every burst, and the device still plays every
+// frame in order, never short, with the frame heard the one it plays.
+// Setting Background off opens the stream again, as before.
+func TestAAudioBackgroundSavesPower(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeAA{rate: 48000, burst: 960, delay: 4800}
+		useFakeAA(t, f)
+		m := audio.NewMixer()
+		w := &wakes{times: map[time.Time]bool{}}
+		v := m.Play(w, audio.Options{})
+		s := openAA(t, m, Options{Background: true}, v)
+		outs, _ := f.streams()
+		if len(outs) != 1 || !outs[0].c.saving || outs[0].c.exclusive {
+			t.Fatalf("opened %d outputs; want one, saving power and shared", len(outs))
+		}
+		if lat := s.Latency(); lat < BackgroundLatency || lat > BackgroundLatency+20*time.Millisecond {
+			t.Errorf("the latency is %v; want %v", lat, BackgroundLatency)
+		}
+		time.Sleep(500 * time.Millisecond)
+		w.count()
+		for i := range 300 {
+			time.Sleep(10 * time.Millisecond)
+			synctest.Wait()
+			c := outs[0].carried(aaClock())
+			if c <= f.delay {
+				continue
+			}
+			if got, want := m.Heard(), c-f.delay; abs64(got-want) > 2 {
+				t.Fatalf("at %v the speaker hears frame %d; the device plays %d", time.Duration(i)*10*time.Millisecond,
+					got, want)
+			}
+		}
+		// The ring's target is 200 ms less the device's 100: the feed
+		// tops it up every third of that, 90 times in 3 s. Every 2 ms
+		// would read at each of the device's 150 bursts.
+		if n := w.count(); n < 80 || n > 100 {
+			t.Errorf("the speaker read the mixer at %d moments in 3 s; want about 90", n)
+		}
+		if d := s.State().Dropouts; d != 0 {
+			t.Errorf("the sound ran dry %d times", d)
+		}
+		for i, v := range f.playedFrames() {
+			if v != int64(i) {
+				t.Fatalf("the device played frame %d as its %dth", v, i)
+			}
+		}
+		if err := s.Set(Options{Driver: driver.AAudio}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		outs, _ = f.streams()
+		if len(outs) != 2 || outs[1].c.saving || !outs[1].c.exclusive {
+			t.Fatalf("opened %d outputs; want two, the second low-latency", len(outs))
+		}
+		if lat := s.Latency(); lat >= BackgroundLatency {
+			t.Errorf("without Background the latency is %v", lat)
+		}
+	})
+}
+
 // TestAAudioMovesTheBluetoothDelaySmoothly connects a fake headset whose
 // delay Android tells late, as the Pixel 8 Pro told 20 ms at first and
 // 200 ms a moment later: the opener asks again soon after the stream
