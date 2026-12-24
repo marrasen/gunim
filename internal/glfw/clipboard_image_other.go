@@ -8,4 +8,4 @@
 package glfw
 
 // platformGetClipboardImage finds no picture: reading one from the clipboard is not written yet for X11 or Cocoa.
-func platformGetClipboardImage() ([]byte, error) { return nil, nil }
+func platformGetClipboardImage() (*ClipboardImage, error) { return nil, nil }

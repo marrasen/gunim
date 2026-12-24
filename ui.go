@@ -3147,7 +3147,9 @@ type ClipboardFailed struct{ Reason string }
 func init() { RegisterType[ClipboardFailed]("gunim.clipboard-failed") }
 
 // ClipboardImage returns the picture on the clipboard as PNG, or nil when it holds none or the platform cannot read
-// pictures from it.
+// pictures from it. Turning a large bitmap, as Print Screen leaves one, into PNG takes a good part of a second, so an
+// app that must stay smooth calls it from another goroutine. A picture that takes more than 256 MiB there is
+// [driver.ErrClipboardImageTooLarge].
 func (u *UI) ClipboardImage() ([]byte, error) {
 	c, ok := u.w.dw.(driver.ImageClipboard)
 	if !ok {

@@ -16,6 +16,9 @@ type ImageClipboard interface {
 // ErrNoClipboardImage is returned where a window cannot put a picture on the system clipboard.
 var ErrNoClipboardImage = errors.New("driver: no way to put a picture on the clipboard on this platform")
 
+// ErrClipboardImageTooLarge is returned for a picture on the system clipboard that takes more than 256 MiB there.
+var ErrClipboardImageTooLarge = errors.New("driver: the clipboard's picture is too large")
+
 // SensitiveClipboard is a window that marks text on the clipboard as sensitive, such as a password, so the system
 // keeps it out of the clipboard's history and the cloud clipboard. Windows and Android do so far.
 type SensitiveClipboard interface {

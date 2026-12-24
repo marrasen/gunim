@@ -751,8 +751,10 @@ func GetClipboardString() (string, error) {
 	return platformGetClipboardString()
 }
 
-// GetClipboardImage returns the picture on the clipboard as PNG, or nil when it holds none.
-func GetClipboardImage() ([]byte, error) {
+// GetClipboardImage returns the picture on the clipboard, or nil when it holds none. It only copies what is there, as
+// it runs on the main thread: [ClipboardImage.PNG] does the slow part. A picture of more than [MaxClipboardImage] bytes
+// is [ErrClipboardImageTooLarge], and isn't copied.
+func GetClipboardImage() (*ClipboardImage, error) {
 	if !_glfw.initialized {
 		return nil, NotInitialized
 	}

@@ -6,9 +6,12 @@
 package glfw
 
 import (
+	"bytes"
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/png"
+	"math"
 	"testing"
 )
 
@@ -114,5 +117,59 @@ func TestEncodeDIBV5UnpremultipliesAndConverts(t *testing.T) {
 		if g := got.NRGBAAt(0, 0); g != c.want {
 			t.Errorf("%T reads back %v, want %v", c.img, g, c.want)
 		}
+	}
+}
+
+// A bitmap's header is another program's word: one that claims more than the bytes after it, however large, is an
+// error, never a panic. Here the rows' bytes overflow 64 bits, to nothing.
+func TestDecodeDIBRefusesSizesThatOverflow(t *testing.T) {
+	for _, c := range []struct{ w, h int32 }{
+		{1 << 30, math.MinInt32}, {1 << 30, math.MaxInt32}, {math.MaxInt32, math.MinInt32}, {math.MaxInt32, 1}, {1, math.MinInt32}, {1, math.MaxInt32},
+	} {
+		for _, bits := range []int{24, 32} {
+			b := dib(2, 2, bits, false, func(int, int) []byte { return make([]byte, bits/8) })
+			binary.LittleEndian.PutUint32(b[4:], uint32(c.w))
+			binary.LittleEndian.PutUint32(b[8:], uint32(c.h))
+			if _, err := decodeDIB(b); err == nil {
+				t.Errorf("%d by %d at %d bits in %d bytes decoded, want an error", c.w, c.h, bits, len(b))
+			}
+		}
+	}
+}
+
+// No bytes make a bitmap's reader panic, or give a picture larger than they hold.
+func FuzzDecodeDIB(f *testing.F) {
+	f.Add(dib(2, 2, 24, false, func(int, int) []byte { return []byte{1, 2, 3} }))
+	f.Add(dib(3, 1, 32, true, func(int, int) []byte { return []byte{1, 2, 3, 4} }))
+	f.Add(encodeDIBV5(image.NewNRGBA(image.Rect(0, 0, 2, 3))))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		img, err := decodeDIB(b)
+		if err == nil && img.Rect.Dx()*img.Rect.Dy()*3 > len(b) {
+			t.Fatalf("%v from %d bytes", img.Rect, len(b))
+		}
+	})
+}
+
+func TestAClipboardPictureGivesItsPNG(t *testing.T) {
+	var none *ClipboardImage
+	if b, err := none.PNG(); b != nil || err != nil {
+		t.Errorf("no picture gave %d bytes, %v", len(b), err)
+	}
+	if b, err := (&ClipboardImage{png: []byte("as it is")}).PNG(); string(b) != "as it is" || err != nil {
+		t.Errorf("a PNG gave %q, %v", b, err)
+	}
+	b, err := (&ClipboardImage{dib: dib(3, 2, 32, false, func(int, int) []byte { return []byte{3, 2, 1, 0} })}).PNG()
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, bl, a := img.At(2, 1).RGBA(); img.Bounds().Dx() != 3 || r>>8 != 1 || g>>8 != 2 || bl>>8 != 3 || a>>8 != 0xff {
+		t.Errorf("the bitmap gave %v with %v", img.Bounds(), img.At(2, 1))
+	}
+	if _, err := (&ClipboardImage{dib: []byte("short")}).PNG(); err == nil {
+		t.Error("a broken bitmap gave a PNG")
 	}
 }

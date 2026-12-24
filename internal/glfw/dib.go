@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 )
 
 // Bitmap compressions a clipboard's device independent bitmap comes in.
@@ -32,7 +33,8 @@ func decodeDIB(b []byte) (*image.NRGBA, error) {
 	size := int(le.Uint32(b[0:]))
 	w, h := int(int32(le.Uint32(b[4:]))), int(int32(le.Uint32(b[8:])))
 	bits, compression := int(le.Uint16(b[14:])), le.Uint32(b[16:])
-	if size < 40 || size > len(b) || w <= 0 || h == 0 {
+	// The least height has no positive of its own where an int is 32 bits.
+	if size < 40 || size > len(b) || w <= 0 || h == 0 || h == math.MinInt32 {
 		return nil, fmt.Errorf("glfw: clipboard bitmap header is malformed: size %d, %d by %d", size, w, h)
 	}
 	topDown := h < 0
@@ -60,10 +62,13 @@ func decodeDIB(b []byte) (*image.NRGBA, error) {
 	if bits == 24 {
 		masks[3] = 0
 	}
-	stride := (w*bits + 31) / 32 * 4
-	if len(b) < at+stride*h {
+	// The header is another program's word for what follows: its rows are counted against the bytes there are, in
+	// 64 bits and by dividing, so no size it claims can overflow into one that seems to fit.
+	row64 := (int64(w)*int64(bits) + 31) / 32 * 4
+	if int64(h) > int64(len(b)-at)/row64 {
 		return nil, errors.New("glfw: clipboard bitmap pixels are cut short")
 	}
+	stride := int(row64)
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	anyAlpha := false
 	for y := range h {
