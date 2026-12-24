@@ -1170,7 +1170,8 @@ func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ti
 // choose a tab. A click on a title chooses it.
 //
 // Titles wider than the row scroll sideways, by the wheel or a finger,
-// and the row brings a newly chosen title into view.
+// and the row brings a newly chosen title into view. A chevron fades in at
+// an edge that more titles lie past, and a click on it scrolls to them.
 type Tabs struct {
 	anim.Group
 	Titles []string
@@ -1434,12 +1435,14 @@ func (t *Tabs) countRoom(i int, th *theme.Live) float32 {
 type tabBar struct {
 	t     *Tabs
 	click Clicker
+	// more is the side whose chevron is pressed, or 0.
+	more int
 }
 
 // titleAt returns the title at pos in the row's space, or -1.
 func (b *tabBar) titleAt(pos geom.Point) int {
 	t := b.t
-	if pos.Y < 0 || pos.Y >= t.head {
+	if pos.Y < 0 || pos.Y >= t.head || b.moreAt(pos) != 0 {
 		return -1
 	}
 	x := pos.X + t.off.Value()
@@ -1449,6 +1452,21 @@ func (b *tabBar) titleAt(pos geom.Point) int {
 		}
 	}
 	return -1
+}
+
+// moreAt returns the side whose chevron is at pos in the row's space, -1 for the left and 1 for the right, or 0.
+func (b *tabBar) moreAt(pos geom.Point) int {
+	t := b.t
+	if pos.Y < 0 || pos.Y >= t.head {
+		return 0
+	}
+	switch left, right := t.more(); {
+	case left > 0.5 && pos.X >= 0 && pos.X < tabsMore:
+		return -1
+	case right > 0.5 && pos.X >= t.room-tabsMore && pos.X < t.room:
+		return 1
+	}
+	return 0
 }
 
 // Focusable implements [gunim.Focusable].
@@ -1483,8 +1501,17 @@ func (b *tabBar) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		b.click.Press(e, b.titleAt(e.Pos))
+		b.more = b.moreAt(e.Pos)
 	case input.PointerUp:
-		if i := b.titleAt(e.Pos); b.click.Release(e, i) {
+		if e.Button != input.ButtonPrimary {
+			return false
+		}
+		side := b.more
+		b.more = 0
+		if side != 0 && b.moreAt(e.Pos) == side {
+			t.showMore(side, th)
+			u.Invalidate()
+		} else if i := b.titleAt(e.Pos); b.click.Release(e, i) {
 			t.choose(i, u)
 		}
 	case input.Scroll:
@@ -1592,8 +1619,48 @@ func (t *Tabs) ruleInset(th *theme.Live) float32 {
 	return t.RuleInset.Get(th)
 }
 
-// tabsRoom is the room the row leaves beside a title it brings into view, so the next title's edge shows.
-const tabsRoom = 24
+// tabsMore is the width of the chevron at an edge that more titles lie past.
+const tabsMore = 24
+
+// tabsRoom is the room the row leaves beside a title it brings into view: the chevron's, and the next title's edge
+// fading beside it.
+const tabsRoom = tabsMore + 24
+
+// more returns how far the chevrons at the left and the right show, from 0 to 1. Each follows the scroll, so it fades
+// as the row nears that end.
+func (t *Tabs) more() (left, right float32) {
+	if t.wide <= t.room {
+		return 0, 0
+	}
+	at := t.off.Value()
+	return fadeFor(at, tabsMore) / tabsMore, fadeFor(t.wide-t.room-at, tabsMore) / tabsMore
+}
+
+// showMore scrolls the row towards side until the title cut at that edge stands whole at the other one. Where that
+// moves the row nowhere, as with a title wider than the row, it scrolls half the row along.
+func (t *Tabs) showMore(side int, th *theme.Live) {
+	at := t.offTo
+	to := at
+	if side > 0 {
+		for _, sp := range t.spans {
+			if sp[1] > at+t.room-tabsMore {
+				to = sp[0] - tabsRoom
+				break
+			}
+		}
+	} else {
+		for i := len(t.spans) - 1; i >= 0; i-- {
+			if sp := t.spans[i]; sp[0] < at+tabsMore {
+				to = sp[1] + tabsRoom - t.room
+				break
+			}
+		}
+	}
+	if (to-at)*float32(side) < 1 {
+		to = at + float32(side)*t.room/2
+	}
+	t.scrollTo(t.clampOff(to), Quick.Get(th))
+}
 
 // fitOff keeps the scroll inside the titles, and brings a newly chosen title into view. Only a newly chosen title
 // glides into view: the scroll held inside titles or room that changed jumps there.
@@ -1640,9 +1707,12 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(setOr(TabRule, th, FieldBorder.Get(th))))
 	unstill()
 	if t.wide > t.room {
-		// The titles fade where more of them lie past the edge.
+		// The titles fade where more of them lie past the edge, short of the chevron that says so.
 		at, fade := t.off.Value(), ScrollFade.Get(th)
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
+		left, right := t.more()
+		b.paintMore(p, icon.ChevronLeft, geom.Rc(0, 0, tabsMore, t.head), left, th)
+		b.paintMore(p, icon.ChevronRight, geom.Rc(box.W-tabsMore, 0, tabsMore, t.head), right, th)
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(left*tabsMore, 0, box.W-(left+right)*tabsMore, box.H), Opacity: 1, Clip: true,
 			Fade: geom.Insets{Left: fadeFor(at, fade), Right: fadeFor(t.wide-t.room-at, fade)}})()
 	}
 	defer p.Push(paint.Translate(geom.Pt(-t.off.Value(), 0)))()
@@ -1701,6 +1771,18 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		sp := t.spans[t.selected]
 		FocusRing(p, geom.Rc(sp[0]+3, 5, sp[1]-sp[0]-6, t.head-13), FocusRadius.Get(th), r, th)
 	}
+}
+
+// paintMore draws the chevron ic in the middle of r, shown from 0 to 1.
+func (b *tabBar) paintMore(p *paint.Painter, ic *icon.Icon, r geom.Rect, shown float32, th *theme.Live) {
+	if shown <= 0 {
+		return
+	}
+	// The chevron only fades, so it stays on whole pixels.
+	defer p.Still()()
+	pad, s := TabPadding.Get(th), IconSize.Get(th)
+	mid := pad.Top + (b.t.head-pad.Top-pad.Bottom)/2
+	drawIcon(p, th, ic, geom.Rc(r.Min.X+(tabsMore-s)/2, mid-s/2, s, s), fadedBy(Ink.Get(th), shown), 1)
 }
 
 // paintCount draws tab i's count badge, its left end at the left of at and centred on its height, open px of it
