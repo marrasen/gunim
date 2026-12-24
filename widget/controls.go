@@ -35,6 +35,11 @@ type toggle struct {
 	size  geom.Size
 	// words and detail hold the label and the line under it, laid out.
 	words, detail laidText
+	// swap fades a new detail in as the one before, laid out in wasDetail, fades out, for a checkbox with DetailFades.
+	// Its size takes in the gap above the detail. It is nil elsewhere. detailRoom is the width they are laid out in.
+	swap       *textSwap
+	wasDetail  laidText
+	detailRoom float32
 	// full is how wide the control is with its label whole.
 	full float32
 	// row is the height of the first row, the mark beside the label's first line, wordsH the height down to the
@@ -209,16 +214,21 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 	}
 	t.full, t.row, t.wordsH = w, row, wordsH
 	h := wordsH
+	t.detailRoom = room
+	if room > 0 {
+		t.detailRoom = max(1, room-t.end)
+	}
+	var ds geom.Size
 	if detail != "" {
-		st := f.TextStyle(size * CheckDetailScale.Get(th))
-		st.LineHeight = lh
-		dr := room
-		if room > 0 {
-			dr = max(1, room-t.end)
-		}
-		p := t.detail.layout(faceIn(Font, th), detail, st, dr)
-		h += CheckDetailGap.Get(th) + p.Size.H
-		w = max(w, x+p.Size.W+t.end)
+		ds = t.layDetail(&t.detail, f, detail, lh).Size
+		ds.H += CheckDetailGap.Get(th)
+	}
+	if t.swap != nil {
+		ds = t.swap.set(detail, Placeholder.Key(), ds, th, false)
+	}
+	if ds.W > 0 {
+		h += ds.H
+		w = max(w, x+ds.W+t.end)
 	}
 	h = max(h, es.H)
 	t.head = h
@@ -229,7 +239,7 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		h += s.H
 		w = max(w, x+s.W)
 	}
-	t.bare = detail == "" && below == nil && end == nil
+	t.bare = ds.H <= 0 && below == nil && end == nil
 	if t.bare {
 		h = max(h, ControlHeight.Get(th))
 	}
@@ -242,6 +252,13 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		end.Place(geom.Pt(t.size.W-es.W, 0))
 	}
 	return t.size
+}
+
+// layDetail lays the detail s out in l, in smaller text than the label, lines lh high, wrapped to its room.
+func (t *toggle) layDetail(l *laidText, f gunim.Frame, s string, lh float32) text.Paragraph {
+	st := f.TextStyle(TextSize.Get(f.Theme) * CheckDetailScale.Get(f.Theme))
+	st.LineHeight = lh
+	return l.layout(faceIn(Font, f.Theme), s, st, t.detailRoom)
 }
 
 // top returns where the first row starts in box: at the top, or in the middle of a bare control.
@@ -264,7 +281,7 @@ func (t *toggle) markAt(box geom.Size, h float32) float32 { return t.top(box) + 
 
 // paintLabel draws the label after the control's mark, which is mark wide, fading out over [TextFade] where the box
 // is too narrow for it, and the detail under it.
-func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string) {
+func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string, lh float32) {
 	th := f.Theme
 	x := mark + ControlGap.Get(th)
 	if x >= box.W-t.end {
@@ -277,8 +294,20 @@ func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark
 			l.Run.PaintFaded(p, geom.Pt(x, y+l.At.Y), Ink.Get(th), box.W-t.end-x, TextFade.Get(th))
 		}
 	}
+	at := geom.Pt(x, top+t.wordsH+CheckDetailGap.Get(th))
+	if t.swap != nil && t.swap.fading() {
+		// The two are cut at the detail's box as it glides from the one's height to the other's.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: geom.Pt(x, at.Y), Max: geom.Pt(box.W-t.end, t.head)}, Opacity: 1, Clip: true})()
+		if a := t.swap.wasShown(); a > 0 {
+			t.layDetail(&t.wasDetail, f, t.swap.was, lh).Paint(p, at, faded(Placeholder.Get(th), a))
+		}
+		if detail != "" {
+			t.detail.p.Paint(p, at, faded(Placeholder.Get(th), t.swap.nowShown()))
+		}
+		return
+	}
 	if detail != "" {
-		t.detail.p.Paint(p, geom.Pt(x, top+t.wordsH+CheckDetailGap.Get(th)), Placeholder.Get(th))
+		t.detail.p.Paint(p, at, Placeholder.Get(th))
 	}
 }
 
@@ -295,6 +324,9 @@ type Checkbox struct {
 	// Detail explains the choice under the label, wrapped to the room, in [Placeholder]'s ink, as [RadioItem]'s
 	// does. A screen reader reads it as the description.
 	Detail string
+	// DetailFades, once laid out, fades a new Detail in as the one before fades out, and glides what lies below to its
+	// new height, as [Label]'s Fades does. It is for a detail that changes now and then while it shows.
+	DetailFades bool
 	// Below is content under the label and its detail, lined up with the label, such as chips or buttons that go
 	// with the choice. It may be set or changed at any time; the checkbox puts it in the tree as it lays out. It
 	// keeps its own look and input while the checkbox is disabled: disable its controls too where they go with it.
@@ -350,8 +382,31 @@ func slot(kids gunim.Children, f gunim.Frame, built, want gunim.Node) (gunim.Chi
 // Handle implements [gunim.Handler].
 func (c *Checkbox) Handle(e input.Event, u *gunim.UI) bool { return c.handle(c, e, u) }
 
+// Step implements [gunim.Animator].
+func (c *Checkbox) Step(dt time.Duration) bool {
+	moving := c.Control.Step(dt)
+	if c.swap == nil {
+		return moving
+	}
+	return c.swap.Step(dt) || moving
+}
+
+// SizeMoved implements [gunim.SizeMover]: with DetailFades the checkbox glides to the height of its new detail.
+func (c *Checkbox) SizeMoved() geom.Size {
+	if c.swap == nil {
+		return geom.Size{}
+	}
+	return c.swap.grew
+}
+
 // Layout implements [gunim.Node].
 func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	switch {
+	case !c.DetailFades:
+		c.swap = nil
+	case c.swap == nil:
+		c.swap = newTextSwap()
+	}
 	s := CheckSize.Get(f.Theme)
 	var below, end *gunim.Child
 	bk, ok, built := slot(kids, f, c.built, c.Below)
@@ -423,7 +478,7 @@ func (c *Checkbox) paintOwn(p *paint.Painter, f gunim.Frame, box geom.Size) {
 			bar(p, b, lerpPt(b, d, long), 2*k, mark)
 		}
 	}()
-	c.paintLabel(p, f, box, s, c.Detail)
+	c.paintLabel(p, f, box, s, c.Detail, CheckLineHeight.Get(th))
 }
 
 // Switch is a knob in a track that slides between off and on, with a
@@ -470,7 +525,7 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	x := track.Min.X + inset + (w-2*inset-d-stretch)*on
 	knob := geom.Rc(x, track.Min.Y+inset, d+stretch, d)
 	p.ShadowRRect(knob, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: KnobShadow.Get(th)})
-	s.paintLabel(p, f, box, w, "")
+	s.paintLabel(p, f, box, w, "", 0)
 }
 
 // Slider picks a number between Min and Max by dragging a knob along a

@@ -336,3 +336,76 @@ func TestACheckboxLabelDrawsEveryLine(t *testing.T) {
 		t.Fatalf("the label takes %v, want two lines of %v", c.wordsH, c.words.p.LineHeight)
 	}
 }
+
+// A new detail fades in as the one before fades out, and what stands below glides to its new height, on every frame,
+// also where the detail comes, wraps to more lines, changes again halfway, and goes.
+func TestACheckboxDetailFadesToTheNext(t *testing.T) {
+	c := NewCheckbox("Bank")
+	c.DetailFades = true
+	after := newSpot(20, 10)
+	w, run := stage(t, &frame{child: Column(c, after), size: geom.Sz(200, 300)})
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	alphas := func() (as []float32) {
+		r, _ := u.Bounds(c)
+		for _, op := range paintedIn(c, r.Size(), th) {
+			if tx, ok := op.(*paint.TextOp); ok && tx.Color != Ink.Get(th) {
+				as = append(as, float32(tx.Color.A)/float32(Placeholder.Get(th).A))
+			}
+		}
+		return as
+	}
+	last := after.at.Y
+	step := func(when string, i int) {
+		t.Helper()
+		run(1)
+		if d := after.at.Y - last; abs32(d) > 9 {
+			t.Fatalf("%s, frame %d: what stands below jumped %v", when, i, d)
+		}
+		last = after.at.Y
+	}
+	long := "robin@example.com, ticked by you on another of your computers"
+	for _, to := range []string{"robin", long, "robin", ""} {
+		c.Detail = to
+		u.Invalidate()
+		run(1)
+		full := 0
+		for _, a := range alphas() {
+			if a > 0.95 {
+				full++
+			}
+		}
+		if to != "" && len(alphas()) > 0 && full == len(alphas()) {
+			t.Fatalf("to %q: every text at full strength a frame after the change: it popped", to)
+		}
+		last = after.at.Y
+		for i := range 60 {
+			step(to, i)
+		}
+		for _, a := range alphas() {
+			if a < 0.99 {
+				t.Errorf("to %q: at rest a line is drawn at %v", to, a)
+			}
+		}
+		if to == "" && len(alphas()) != 0 {
+			t.Errorf("a detail taken away still shows")
+		}
+	}
+	// Changed again halfway, the newest leads.
+	c.Detail = "one"
+	u.Invalidate()
+	run(3)
+	c.Detail = "two"
+	u.Invalidate()
+	run(60)
+	if c.swap.fading() || c.swap.now != "two" {
+		t.Errorf("at rest the detail shows %q, fading %v", c.swap.now, c.swap.fading())
+	}
+	// With no fade asked for it changes at once, as before.
+	c.DetailFades, c.Detail = false, "three"
+	u.Invalidate()
+	run(1)
+	if as := alphas(); len(as) != 1 || as[0] < 0.99 {
+		t.Errorf("without DetailFades the new detail is drawn at %v", as)
+	}
+}
