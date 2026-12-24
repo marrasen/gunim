@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 )
 
 // Bitmap compressions a clipboard's device independent bitmap comes in.
@@ -32,7 +33,8 @@ func decodeDIB(b []byte) (*image.NRGBA, error) {
 	size := int(le.Uint32(b[0:]))
 	w, h := int(int32(le.Uint32(b[4:]))), int(int32(le.Uint32(b[8:])))
 	bits, compression := int(le.Uint16(b[14:])), le.Uint32(b[16:])
-	if size < 40 || size > len(b) || w <= 0 || h == 0 {
+	// The least height has no positive of its own where an int is 32 bits.
+	if size < 40 || size > len(b) || w <= 0 || h == 0 || h == math.MinInt32 {
 		return nil, fmt.Errorf("glfw: clipboard bitmap header is malformed: size %d, %d by %d", size, w, h)
 	}
 	topDown := h < 0
