@@ -17,7 +17,9 @@ import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 /**
  * GunimService shows what a gunim program plays in Android's media
@@ -31,6 +33,13 @@ import android.os.IBinder;
  * with the sound about to move to the speaker: it holds the focus while
  * the sound plays on the phone, and leaves the phone's audio alone while
  * it plays elsewhere.
+ *
+ * Android 12 and later let no service go back to the foreground while the
+ * program is in the background. So the service stays there while a call
+ * or another short sound has the focus and the session paused for it, to
+ * play on when it comes back, for GunimSound.LEND at the most. Where
+ * Android refuses the foreground all the same, Go hears it through
+ * Native.kept.
  */
 public class GunimService extends Service {
 	private static final String CHANNEL = "gunim.playing";
@@ -87,6 +96,17 @@ public class GunimService extends Service {
 	private static GunimSound sound;
 	private static AudioFocusRequest focus;
 
+	// handler runs sound's timers on the UI thread, LAPSE and SETTLE.
+	private static final Handler handler = new Handler(Looper.getMainLooper());
+	private static final Runnable lapse = () -> sound.fire(GunimSound.LAPSE),
+		settle = () -> sound.fire(GunimSound.SETTLE);
+
+	// told is what Go last heard through Native.kept: null while Android
+	// keeps the program running as it plays, or nothing needs it to, and
+	// why it refused otherwise.
+	private static String told;
+	private static boolean toldOnce;
+
 	// noisy tells sound when Android is about to move its sound to the
 	// speaker; it listens while sound asks.
 	private static final BroadcastReceiver noisy = new BroadcastReceiver() {
@@ -110,6 +130,7 @@ public class GunimService extends Service {
 		}
 		sound(app).show(st != null, st != null && st.playing, st != null && st.elsewhere);
 		if (st == null) {
+			kept(null);
 			if (!starting) {
 				// The next show starts a new service, and does not
 				// hand its state to this one while it stops.
@@ -149,7 +170,22 @@ public class GunimService extends Service {
 			// play on another device: the controls show as a
 			// notification alone, and the next show tries again.
 			app.getSystemService(NotificationManager.class).notify(ID, notification(app, session, true));
+			kept(st.playing ? Native.said(e) : null);
 		}
+	}
+
+	/**
+	 * kept tells Go whether Android keeps the program running as it plays:
+	 * refused is null where it does, or where nothing plays, and says why
+	 * it refused otherwise. Go hears each change.
+	 */
+	private static void kept(String refused) {
+		if (toldOnce && java.util.Objects.equals(told, refused)) {
+			return;
+		}
+		toldOnce = true;
+		told = refused;
+		Native.kept(refused);
 	}
 
 	/**
@@ -169,6 +205,7 @@ public class GunimService extends Service {
 
 			@Override
 			public void onPause() {
+				sound.userPaused();
 				Native.media(2, 0);
 			}
 
@@ -184,6 +221,7 @@ public class GunimService extends Service {
 
 			@Override
 			public void onStop() {
+				sound.userPaused();
 				Native.media(6, 0);
 			}
 
@@ -263,6 +301,25 @@ public class GunimService extends Service {
 			public void media(int action) {
 				Native.media(action, 0);
 			}
+
+			@Override
+			public void apply() {
+				if (running != null) {
+					running.apply();
+				}
+			}
+
+			@Override
+			public void after(int timer, long ms) {
+				Runnable r = timer == GunimSound.LAPSE ? lapse : settle;
+				handler.removeCallbacks(r);
+				handler.postDelayed(r, ms);
+			}
+
+			@Override
+			public void cancel(int timer) {
+				handler.removeCallbacks(timer == GunimSound.LAPSE ? lapse : settle);
+			}
 		});
 		return sound;
 	}
@@ -302,20 +359,8 @@ public class GunimService extends Service {
 
 		@Override
 		public void onAudioFocusChange(int change) {
-			switch (change) {
-			case AudioManager.AUDIOFOCUS_LOSS:
-				sound.lost();
-				break;
-			case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-				sound.lend();
-				break;
-			case AudioManager.AUDIOFOCUS_GAIN:
-				sound.back();
-				break;
-			default:
-				// Android lowers the volume itself for a sound
-				// that only asks the session to duck.
-			}
+			// GunimSound numbers the changes as AudioManager does.
+			sound.focus(change);
 		}
 
 		@Override
@@ -346,6 +391,9 @@ public class GunimService extends Service {
 		if (PLAY.equals(a)) {
 			Native.media(1, 0);
 		} else if (PAUSE.equals(a)) {
+			if (sound != null) {
+				sound.userPaused();
+			}
 			Native.media(2, 0);
 		} else if (NEXT.equals(a)) {
 			Native.media(4, 0);
@@ -354,6 +402,19 @@ public class GunimService extends Service {
 		}
 		apply();
 		return START_NOT_STICKY;
+	}
+
+	/**
+	 * onTaskRemoved is the user swiping the task away: where nothing plays,
+	 * a loan of the focus ends, so the program does not play of itself when
+	 * a call ends, and the service leaves the foreground.
+	 */
+	@Override
+	public void onTaskRemoved(Intent root) {
+		if (sound != null) {
+			sound.taskRemoved();
+		}
+		super.onTaskRemoved(root);
 	}
 
 	@Override
@@ -368,8 +429,9 @@ public class GunimService extends Service {
 
 	/**
 	 * apply shows the state in the notification, which show has shown in
-	 * the session: in the foreground while it plays, and only shown while it
-	 * is paused, so Android may let the program go.
+	 * the session: in the foreground while it plays, and while it is paused
+	 * for a call, to play on after it; and only shown while it is paused
+	 * otherwise, so Android may let the program go.
 	 */
 	private void apply() {
 		State st = state;
@@ -382,21 +444,23 @@ public class GunimService extends Service {
 			stopSelf();
 			return;
 		}
-		if (st.playing) {
+		if (st.playing || sound != null && sound.lending()) {
 			foreground();
 		} else {
 			stopForeground(STOP_FOREGROUND_DETACH);
 			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
+			kept(null);
 		}
 	}
 
 	/**
 	 * foreground puts the service in the foreground with the notification.
 	 * Android 12 and later may refuse while the program is in the
-	 * background: the notification then shows alone, and the next apply
-	 * tries again.
+	 * background: the notification then shows alone, Go hears why where it
+	 * plays, and the next apply tries again.
 	 */
 	private void foreground() {
+		State st = state;
 		try {
 			Notification n = notification(this, session, false);
 			if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -404,8 +468,14 @@ public class GunimService extends Service {
 			} else {
 				startForeground(ID, n);
 			}
-		} catch (IllegalStateException e) {
+			kept(null);
+		} catch (IllegalStateException | SecurityException e) {
+			// ForegroundServiceStartNotAllowedException is an
+			// IllegalStateException; Android 14 throws a
+			// SecurityException where the manifest lacks the type's
+			// permission.
 			getSystemService(NotificationManager.class).notify(ID, notification(this, session, true));
+			kept(st != null && st.playing ? Native.said(e) : null);
 		}
 	}
 

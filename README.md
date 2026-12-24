@@ -277,6 +277,10 @@ sound as heard. gunim requires the fork by its own module path, so a
 program built on gunim plays through it too. On any other system
 `speaker.Open` returns an error: there is no sound there yet.
 
+`speaker.Options.Background` is for music listened to with the screen
+off. On Android it opens AAudio in its power-saving mode and wakes the
+speaker less often, at a latency of at least 200 ms.
+
 Widgets play cues as the user works them: a press, a switch turning on
 or off, a menu opening. They are silent until an application chooses
 the sounds; `audio/cues` has a quiet set made in code:
@@ -397,7 +401,8 @@ and `UI`:
 - **Media controls.** `App.SetNowPlaying` tells the system what plays,
   over MPRIS on Linux and the System Media Transport Controls on
   Windows. Their buttons arrive as media keys, and a move along their
-  bar as `input.MediaSeek`.
+  bar as `input.MediaSeek`. On Android, `App.WatchNowPlaying` tells
+  when the system refuses to keep the program running as it plays.
 - **Files.** `Client.ChooseFiles` and `Client.SaveFile` show the
   system's dialogs. `Client.Open` hands a file to the program the
   system keeps for it, and `Client.Reveal` shows it in the system's file

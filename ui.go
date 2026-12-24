@@ -158,14 +158,37 @@ type NowPlaying = driver.NowPlaying
 // [input.KeyMediaPlayPause] and the rest, which the application handles
 // as it would any key; a move along their bar arrives as
 // [input.MediaSeek]. Call it as what plays changes: a track, playing or
-// paused, a seek. nil takes the controls away, and called at start, a
-// notification an earlier run of the application left. Where the system has no
-// such controls, as macOS for now, it does nothing.
+// paused, a seek. Android may refuse to keep the application running
+// after SetNowPlaying returns: [App.WatchNowPlaying] tells of it. nil
+// takes the controls away, and called at start, a notification an
+// earlier run of the application left. Where the system has no such
+// controls, as macOS for now, it does nothing.
 func (a *App) SetNowPlaying(np *NowPlaying) error {
 	if p, ok := a.drv.(driver.NowPlayer); ok {
 		return p.SetNowPlaying(np)
 	}
 	return nil
+}
+
+// ErrNotKept is what [App.WatchNowPlaying] hears where the system refused to keep the application running while it
+// plays; see [driver.ErrNotKept].
+var ErrNotKept = driver.ErrNotKept
+
+// WatchNowPlaying has fn hear whether the system keeps the application running while it plays unseen, as
+// [App.SetNowPlaying] asks it to: an error that wraps ErrNotKept, with the system's own words, where it refused, and nil
+// once it keeps it, or once nothing plays. fn runs on a goroutine of the driver's, one call at a time, and hears each
+// change, the last at once, and nothing before the first; it is to hand the work on rather than do it there.
+//
+// Android 12 and later refuse a foreground service to an application in the background, apart from cases of their own,
+// and the refusal comes after SetNowPlaying has returned, as the service starts. One that plays on without it is
+// stopped, or cut off from the network, a minute or so later: the application may pause, or tell the user to open it.
+// gunim keeps the service in the foreground through a pause for a call, so the sound plays on after it, for 10
+// minutes at the most. Where the system has no such service, fn hears nothing, and stop does nothing.
+func (a *App) WatchNowPlaying(fn func(error)) (stop func()) {
+	if w, ok := a.drv.(driver.NowPlayingWatcher); ok {
+		return w.WatchNowPlaying(fn)
+	}
+	return func() {}
 }
 
 // Permitted reports whether the application has permission p. Where the

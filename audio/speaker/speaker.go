@@ -169,6 +169,26 @@ type Options struct {
 	// streams to A2DP earbuds without it. It changes nothing on wires or the phone's own
 	// speaker, nor through other drivers.
 	Quick bool
+	// Background is for music listened to, as a player plays on with
+	// its screen off: it saves power, and the sound takes longer to
+	// answer. Through [driver.AAudio] the stream opens in AAudio's
+	// power-saving mode, where Android may play it through a deeper
+	// buffer and wake less often, the device's buffer is left as long as
+	// Android makes it, and the speaker tops its own buffer up a few
+	// times in [BackgroundLatency] in place of every 2 milliseconds.
+	// The speaker then works at least BackgroundLatency ahead, whatever
+	// Latency asks. A pause, a seek or a change of volume made in the
+	// mixer is heard that much later, as with any latency: the mixer
+	// has mixed what the buffer holds, and the speaker plays it out
+	// rather than drop part of the song. [Speaker.Heard], a voice's
+	// position and [Speaker.Latency] count the longer buffer. Where the
+	// sound moves to another device, as headphones unplugged, what the
+	// speaker's buffer holds is dropped, mixed for the device gone: up to
+	// BackgroundLatency of the song, about 200 ms more than without
+	// Background. Changing Background opens the AAudio stream again, with
+	// a moment's silence. Every other output ignores it, and goes on
+	// playing as it was.
+	Background bool
 	// Outputs are the outputs of the ASIO driver to play on, by their
 	// index from 0, as [driver.Channels] lists them; nil plays on its
 	// first two. Through JACK they are the system's ports it lists, and
@@ -211,6 +231,11 @@ func (o Options) latency() time.Duration {
 
 // MaxLatency is as far ahead as the speaker grows to work.
 const MaxLatency = time.Second
+
+// BackgroundLatency is as near as the speaker works through AAudio
+// where Options.Background is set: the device's deeper buffer, and the
+// speaker's own, topped up every 50 ms at the most.
+const BackgroundLatency = 200 * time.Millisecond
 
 // device is the device's own buffer, as the speaker counts it where the
 // system reports no latency of its own. The player's buffer, which the
@@ -749,8 +774,8 @@ func (s *Speaker) SetLatency(d time.Duration) {
 
 // Set changes how the speakers play. A change of driver, of a rate the
 // output plays otherwise, or of Buffer, Record, Quick, Direct or Outputs
-// where the driver playing uses it, opens the output again, with a
-// moment's silence; the mixer's rate follows, and
+// where the driver playing uses it, or of Background where AAudio plays,
+// opens the output again, with a moment's silence; the mixer's rate follows, and
 // [Speaker.Changed] tells of it. A change of Latency or Fixed sets how
 // far ahead the mixer works from where it is. Where the output failed
 // to open, Set opens it again, whatever changed.
@@ -770,15 +795,20 @@ func (s *Speaker) Set(o Options) error {
 	// A rate asked reopens where the output plays at another. Buffer and
 	// Direct reopen a driver named, and Core Audio's buffer as the
 	// system's own sound; Record, Quick and Outputs reopen any driver,
-	// named or playing as the system's own sound.
+	// named or playing as the system's own sound, and Background AAudio
+	// alone.
 	rate := o.Rate != prev.Rate
 	if out := s.out.Load(); rate && out != nil && out.rate() == o.rate() {
 		rate = false
 	}
 	named := o.Driver != ""
 	drives := named || driverFirst()
+	background := false
+	if out := s.out.Load(); out != nil && o.Background != prev.Background {
+		_, background = out.output.(*aaOutput)
+	}
 	// An output that failed to open tries again, whatever changed.
-	if s.fails > 0 || o.Driver != prev.Driver || rate ||
+	if s.fails > 0 || o.Driver != prev.Driver || rate || background ||
 		(named && (o.Buffer != prev.Buffer || o.Direct != prev.Direct)) ||
 		(!named && (coreAudioFirst || pipeWireFirst) && o.Buffer != prev.Buffer) ||
 		(drives && (o.Record != prev.Record || o.Quick != prev.Quick || !slices.Equal(o.Outputs, prev.Outputs))) {

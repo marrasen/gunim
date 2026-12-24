@@ -673,6 +673,17 @@ JNIEXPORT void JNICALL Java_gunim_android_Native_tapped(JNIEnv *env, jclass c, j
 	(*env)->ReleaseStringChars(env, tag, s);
 }
 
+JNIEXPORT void JNICALL Java_gunim_android_Native_kept(JNIEnv *env, jclass c, jstring refused) {
+	if (refused == NULL) {
+		goKept(NULL, 0, 0);
+		return;
+	}
+	jsize n = (*env)->GetStringLength(env, refused);
+	const jchar *s = (*env)->GetStringChars(env, refused, NULL);
+	goKept((uint16_t *)s, n, 1);
+	(*env)->ReleaseStringChars(env, refused, s);
+}
+
 int gunim_watch_network(long long run, int on) {
 	int a;
 	JNIEnv *env = envGet(&a);
