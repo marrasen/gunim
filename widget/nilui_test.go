@@ -19,6 +19,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Steps.SetItems":       func() { NewSteps("a").SetItems([]StepItem{{Label: "b", Done: true}, {Label: "c"}}, u) },
 		"TextArea.SetText":     func() { NewTextArea().SetText("a\nb", u) },
 		"AddressBar.SetPath":   func() { NewAddressBar().SetPath("/a/b", []Crumb{{Name: "a"}}, u) },
+		"Crumbs.SetItems":      func() { NewCrumbs(nil).SetItems([]Crumb{{Name: "a"}}, u) },
 		"CodeEditor.SetText":   func() { NewCodeEditor().SetText("x := 1", u) },
 		"CodeEditor.SetMarks":  func() { NewCodeEditor().SetMarks(nil, u) },
 		"Chip.SetCross":        func() { NewChip("", "a").SetCross(false, u) },
