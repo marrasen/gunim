@@ -11,6 +11,8 @@ import (
 type windowPlace struct {
 	win geom.Rect
 	gap float32
+	// top is how far the node's top edge stood from the window's.
+	top float32
 	ok  bool
 }
 
@@ -28,6 +30,7 @@ func (w *windowPlace) note(f gunim.Frame, n gunim.Node) {
 	}
 	w.win = win.Add(geom.Pt(-at.Min.X, -at.Min.Y))
 	w.gap, w.ok = max(win.Max.Y-at.Max.Y, 0), true
+	w.top = max(at.Min.Y-win.Min.Y, 0)
 }
 
 // window returns the window in the node's space, or box where the node has not been painted.
@@ -56,4 +59,13 @@ func (w *windowPlace) runsUnder(f gunim.Frame) float32 {
 		return 0
 	}
 	return f.Safe.Bottom
+}
+
+// runsOver is how far the node's ground may run on above its box, under the system's status bar: as far as it
+// reaches where the node stands right under it, as a [Surface] keeps it, and 0 elsewhere.
+func (w *windowPlace) runsOver(f gunim.Frame) float32 {
+	if !w.ok || f.Safe.Top <= 0 || abs32(w.top-f.Safe.Top) > 0.5 {
+		return 0
+	}
+	return f.Safe.Top
 }

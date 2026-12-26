@@ -207,5 +207,8 @@ func contrastByKey(c gunim.ContrastColors) map[string]color.NRGBA {
 		"nav.selected":           c.Highlight,
 		"nav.selected.ink":       c.HighlightText,
 		"nav.selected.badge.ink": c.HighlightText,
+		// A tinted top bar stands in the highlight, with its text on it.
+		"topbar.tint":     c.Highlight,
+		"topbar.tint.ink": c.HighlightText,
 	}
 }
