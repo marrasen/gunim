@@ -44,7 +44,7 @@ func folderRows() []gunim.Node {
 	photo := file(nil, "Meadow at dawn.jpg", "12 Apr 2026", "3.1 MB")
 	photo.Picture = meadow()
 	picked := file(icon.FileSpreadsheet, "Seed order.ods", "Changed 2 May 2026", "48 KB")
-	picked.RowState(RowState{Selected: true})
+	picked.RowState(RowState{Selected: true, Focused: true})
 	return []gunim.Node{
 		folder("Field notes", "214 items"),
 		folder("Receipts", "38 items"),

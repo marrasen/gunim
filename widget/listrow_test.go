@@ -145,6 +145,9 @@ func TestAListRowMakesRoomForLargeText(t *testing.T) {
 		{412, 1, false, true},
 		{412, 2, true, true},
 		{200, 2, true, false},
+		// The most common phone width: with the chevron, the title would keep 236 of the 256 it asks for.
+		{360, 2, true, false},
+		{360, 1.3, true, true},
 		{1100, 2, false, true},
 	} {
 		r := fileRow("Insurance papers for the house.pdf")
@@ -214,7 +217,8 @@ func listRows(tb testing.TB, n int) (*gunim.Window, *VirtualList, map[Key]*ListR
 }
 
 // In a virtual list of 100 000 rows, a click on a row runs that row's OnClick, and the row the list picks and the
-// one under its cursor glide to show it: the picked row filled and heard as selected, the cursor's row ringed.
+// one under its cursor glide to show it: the picked row filled and heard as selected, the cursor's row ringed. The
+// picked row's fill is brighter while the keyboard is in the list.
 func TestAListRowShowsWhatAVirtualListTellsIt(t *testing.T) {
 	w, l, rows, ran := listRows(t, 100_000)
 	if b := l.Built(); b > 30 {
@@ -241,6 +245,21 @@ func TestAListRowShowsWhatAVirtualListTellsIt(t *testing.T) {
 		t.Fatalf("the cursor's row shows it at %v; row 5 at %v and %v", v, rows["5"].picked.Value(),
 			rows["5"].cursor.Value())
 	}
+	// The picked row's fill is brighter while the keyboard is on a row of the list, and pale while it is elsewhere.
+	keyed := func(want float32, when string) {
+		t.Helper()
+		for range 30 {
+			w.Frame(time.Second / 60)
+		}
+		if v := rows["3"].keyed.Value(); abs32(v-want) > 0.01 {
+			t.Fatalf("%s, the picked row's fill is %v of the way to the keyboard's", when, v)
+		}
+	}
+	keyed(1, "with the keyboard on row 2, which the click gave it")
+	do(t, w, func(u *gunim.UI) { u.Focus(nil) })
+	keyed(0, "with the keyboard gone")
+	do(t, w, func(u *gunim.UI) { u.Focus(rows["6"]) })
+	keyed(1, "with the keyboard on row 6")
 }
 
 func BenchmarkListRow100000Scroll(b *testing.B) {

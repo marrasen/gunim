@@ -115,6 +115,8 @@ type VirtualList struct {
 	// frame it changes and once as the row is built. Set them from a view's update function, which brings a layout.
 	Picked func(key Key) bool
 	Cursor Key
+	// keys says the keyboard is on the list or inside it, at this layout, for its rows' [RowState].
+	keys bool
 
 	// entry holds each row's height and the spacing after it, in
 	// order, and tops sums them, so finding the row at an offset and
@@ -932,6 +934,7 @@ func (l *VirtualList) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) ge
 // key in view that has none, drops the rows that have scrolled away,
 // and lays out and places the rest.
 func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	l.keys = holdsKeys(f.UI(), l)
 	own := c.Max
 	width := own.W
 	spacing := l.Spacing.Get(f.Theme)
@@ -1145,7 +1148,8 @@ func (l *VirtualList) tell(r *row) {
 	}
 	var s RowState
 	if k := r.key; !l.gone[k] {
-		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k)}
+		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k),
+			Focused: l.keys}
 	}
 	if s != r.state || !r.told {
 		r.state, r.told = s, true

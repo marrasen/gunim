@@ -49,7 +49,8 @@ var (
 //
 // It lights under the pointer and deepens as it is pressed, a finger's press glows out from where it landed, and the
 // row with the keyboard shows a ring inside its band, all as [PaintRow] draws a list's rows. Built by a
-// [VirtualList], it learns from the list whether it is picked and under the cursor, and shows those too. In a [List],
+// [VirtualList], it learns from the list whether it is picked and under the cursor, and shows those too: a picked
+// row is filled brighter while the list holds the keyboard, and paler while the keyboard is elsewhere. In a [List],
 // which draws its rows' hover and selection itself, set Plain.
 //
 // It makes room for large text: where the title would keep less than [ListRowTitleRoom] ems beside the end's words,
@@ -77,10 +78,10 @@ type ListRow struct {
 
 	click Clicker
 	// state is what the list round the row last told it; picked and cursor glide its selection and its cursor's
-	// ring.
-	state          RowState
-	picked, cursor *anim.Float
-	told           bool
+	// ring, and keyed the selection's fill from the one of a view without the keyboard to the one of a view with it.
+	state                 RowState
+	picked, cursor, keyed *anim.Float
+	told                  bool
 
 	titleRun, detailRun, endRun shapedText
 	titleFit, detailFit, endFit fitText
@@ -102,8 +103,9 @@ type listRowForm struct {
 
 // NewListRow returns a row named title, with detail under it, "" for none.
 func NewListRow(title, detail string) *ListRow {
-	r := &ListRow{Control: newControl(), Title: title, Detail: detail, picked: anim.NewFloat(0), cursor: anim.NewFloat(0)}
-	r.Add(r.picked, r.cursor)
+	r := &ListRow{Control: newControl(), Title: title, Detail: detail, picked: anim.NewFloat(0), cursor: anim.NewFloat(0),
+		keyed: anim.NewFloat(0)}
+	r.Add(r.picked, r.cursor, r.keyed)
 	return r
 }
 
@@ -322,10 +324,12 @@ func (r *ListRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 func (r *ListRow) glide(th *theme.Live) {
 	r.picked.Animate(anim.OnOff(r.state.Selected), Quick.Get(th))
 	r.cursor.Animate(anim.OnOff(r.state.Cursor), Quick.Get(th))
+	r.keyed.Animate(anim.OnOff(r.state.Focused), Quick.Get(th))
 	if !r.told {
 		r.told = true
 		r.picked.Jump(r.picked.Target())
 		r.cursor.Jump(r.cursor.Target())
+		r.keyed.Jump(r.keyed.Target())
 	}
 }
 
@@ -339,7 +343,7 @@ func (r *ListRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	look := RowLook{Cursor: max(r.cursor.Value(), r.ring.Value()*(1-clamp01(r.dim.Value())))}
 	if !r.Plain {
 		look.Hover, look.Press = r.hover.Value(), r.squash.Value()
-		look.Select, look.Focus = r.picked.Value(), 1
+		look.Select, look.Focus = r.picked.Value(), r.keyed.Value()
 	} else {
 		look.Cursor = r.ring.Value() * (1 - clamp01(r.dim.Value()))
 	}

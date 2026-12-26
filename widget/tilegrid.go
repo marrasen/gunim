@@ -830,6 +830,7 @@ func (g *TileGrid) setRuns(runs [][2]int, u *gunim.UI) {
 
 // Layout implements [gunim.Node].
 func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	keys := holdsKeys(f.UI(), g)
 	own := c.Max
 	th := f.Theme
 	g.th, g.viewport = th, own.H
@@ -978,7 +979,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		tc.hot.Animate(oneIf(i == g.hover && !g.banding), Quick.Get(th))
 		tc.cursor = (g.cue.on || g.keyed) && i == g.cursor
 		tc.cur.Animate(oneIf(tc.cursor), Quick.Get(th))
-		tc.tell(RowState{Selected: tc.selected, Hot: i == g.hover && !g.banding, Cursor: tc.cursor})
+		tc.tell(RowState{Selected: tc.selected, Hot: i == g.hover && !g.banding, Cursor: tc.cursor, Focused: keys})
 		r := tc.rect()
 		kid.Layout(gunim.Tight(geom.Sz(max(r.Size().W, 0), max(r.Size().H, 0))))
 		kid.Place(geom.Pt(r.Min.X, r.Min.Y-placed))
