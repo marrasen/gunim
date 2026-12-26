@@ -548,7 +548,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
 The kit's own widgets:
 
 - `Stack` pushes and pops screens. A swipe from the left edge drags the top one off, and lets go on a spring with
-  the finger's speed.
+  the finger's speed. On Android 14 and later the top screen follows the system's back gesture too, moving aside as
+  far as `stack.back.follow` of its width, and back where the gesture is called off.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
   are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
   take `pinpad.key.font`, and Delete is a plain icon until it is held.
@@ -589,7 +590,8 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
   up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
-  it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
+  it, and `OnDismiss` runs. It sinks as Android's back gesture goes (`sheet.back.follow`), and comes back up where the
+  gesture is called off. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
 - **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
   node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
