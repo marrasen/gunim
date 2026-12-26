@@ -114,6 +114,9 @@ type TopBar struct {
 	buttons    []*IconButton
 	// shown says how far each action's button shows, 0 folded into the menu and 1 on the bar.
 	shown []*anim.Float
+	// fresh marks the actions SetActions brought since the last layout, new or taking over another's button at its
+	// place: one the bar has no room for goes straight into the menu, and never shows on the bar.
+	fresh []bool
 	more  *MenuButton
 	moreV *anim.Float
 	// folded are the actions in the menu, by their place in actions, as the menu was last filled, and items what
@@ -176,17 +179,21 @@ func (b *TopBar) SetActions(actions []BarAction, u *gunim.UI) {
 	}
 	buttons := make([]*IconButton, len(actions))
 	shown := make([]*anim.Float, len(actions))
+	fresh := make([]bool, len(actions))
 	for i, a := range actions {
 		if j, ok := old[a.Key]; ok && a.Key != "" {
 			buttons[i], shown[i] = b.buttons[j], b.shown[j]
+			fresh[i] = j < len(b.fresh) && b.fresh[j]
 			delete(old, a.Key)
 			continue
 		}
 		if a.Key == "" && i < len(b.actions) && b.actions[i].Key == "" {
 			// An action with no key keeps the button of the one with no key at its place.
 			buttons[i], shown[i] = b.buttons[i], b.shown[i]
+			fresh[i] = i < len(b.fresh) && b.fresh[i] || a.Icon != b.actions[i].Icon || a.Label != b.actions[i].Label
 			continue
 		}
+		fresh[i] = true
 		buttons[i], shown[i] = b.newButton(), anim.NewFloat(0)
 		if !b.laid || u == nil {
 			shown[i].Jump(1)
@@ -201,7 +208,7 @@ func (b *TopBar) SetActions(actions []BarAction, u *gunim.UI) {
 			b.Remove(b.shown[i])
 		}
 	}
-	b.actions, b.buttons, b.shown = slices.Clone(actions), buttons, shown
+	b.actions, b.buttons, b.shown, b.fresh = slices.Clone(actions), buttons, shown, fresh
 	u.Invalidate()
 }
 
@@ -315,6 +322,12 @@ func (b *TopBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 		want := float32(0)
 		if !a.InMenu && put < on {
 			want, put = 1, put+1
+		}
+		if i < len(b.fresh) && b.fresh[i] && want == 0 {
+			b.shown[i].Jump(0)
+		}
+		if i < len(b.fresh) {
+			b.fresh[i] = false
 		}
 		b.glide(b.shown[i], want, jump, th)
 	}

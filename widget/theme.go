@@ -414,6 +414,7 @@ func Light() theme.Theme {
 		// Fills, lines and tracks.
 		theme.Set(ChipFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(ChipHover, color.NRGBA{R: 0xd2, G: 0xda, B: 0xe8, A: 0xff}),
+		theme.Set(ChipPress, color.NRGBA{R: 0xc3, G: 0xcd, B: 0xdf, A: 0xff}),
 		theme.Set(SplitLine, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressTrack, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressFillDisabled, color.NRGBA{R: 0xa0, G: 0xa7, B: 0xb4, A: 0xff}),

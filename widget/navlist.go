@@ -159,6 +159,9 @@ type NavList struct {
 	click  Clicker
 	tip    PartTip
 	shaped map[int]*navText
+	// wraps holds each row's label laid out at its room, where it takes more than one line, kept across paints so the rows'
+	// heights stay known for rows out of view.
+	wraps []navWrap
 	// size is the list's size from the last layout, and shown the rows painted last.
 	size     geom.Size
 	from, to int
@@ -190,6 +193,15 @@ type navPlaced struct {
 type navBadge struct {
 	shown *anim.Float
 	text  string
+}
+
+// navWrap is a row's label measured at the room the row gives it: shaped on one line, and where that is too long,
+// laid out on two at most. lines is how many it takes, and h the row's height for them, with their room.
+type navWrap struct {
+	one   shapedText
+	para  laidText
+	lines int
+	h     float32
 }
 
 // navText is a row's shaped words.
@@ -317,6 +329,7 @@ func (n *NavList) SetItems(items []NavItem, u *gunim.UI) {
 		}
 	}
 	clear(n.shaped)
+	n.wraps = n.wraps[:0]
 	n.stale = true
 	n.measure()
 	if n.laid {
@@ -502,8 +515,60 @@ func (n *NavList) height(i int) float32 {
 	case it.Caption:
 		return n.capH
 	}
+	if i < len(n.wraps) && n.wraps[i].lines > 1 {
+		return max(n.rowH, n.wraps[i].h)
+	}
 	return n.rowH
 }
+
+// labelFace is the face row i's label is set in.
+func (n *NavList) labelFace(i int, th *theme.Live) *text.Face {
+	if i == n.selected && NavSelectedBold.Get(th) {
+		return faceIn(BoldFont, th)
+	}
+	return faceIn(Font, th)
+}
+
+// wrapLabels measures each row's label at the room its row gives it, w wide: a label too long for one line takes two,
+// and its row grows to hold them, so "Kept on this phone" at twice the text size reads whole.
+func (n *NavList) wrapLabels(w float32, th *theme.Live) {
+	if len(n.wraps) != len(n.items) {
+		n.wraps = slices.Grow(n.wraps[:0], len(n.items))[:len(n.items)]
+		clear(n.wraps)
+		n.stale = true
+	}
+	ts, size, gap := TextSize.Get(th), IconSize.Get(th), ControlGap.Get(th)
+	for i := range n.items {
+		it, wr := &n.items[i], &n.wraps[i]
+		lines, h := 1, float32(0)
+		if it.Node == nil && !it.Caption && it.Label != "" {
+			room := w - 2*NavPadding.Get(th)
+			if it.Icon != nil {
+				room -= size + gap
+			}
+			switch words := it.words(); {
+			case words != "":
+				run := wr.one.shape(faceIn(it.BadgeFace, th), words, BadgeSize.Get(th))
+				room -= run.Advance + 2*BadgePadding.Get(th) + gap
+			case it.Trail != nil:
+				room -= size + gap
+			}
+			face := n.labelFace(i, th)
+			if room > 0 && wr.one.shape(face, it.Label, ts).Advance > room {
+				p := wr.para.layout(face, it.Label, text.Style{Size: ts, MaxLines: navLabelLines}, room)
+				lines, h = len(p.Lines), p.Size.H+NavRowRoom.Get(th)
+			}
+		}
+		if lines != wr.lines || h != wr.h {
+			wr.lines, wr.h = lines, h
+			n.stale = true
+		}
+	}
+}
+
+// navLabelLines is the most lines a row's label takes: a phone's narrow drawer at twice the text size holds a label
+// of three or four words on three.
+const navLabelLines = 3
 
 // measure works out where each row starts, where the rows or what sizes them changed.
 func (n *NavList) measure() {
@@ -705,6 +770,7 @@ func (n *NavList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	}
 	w = max(w, c.Min.W)
 	n.layoutNodes(kids, f, w)
+	n.wrapLabels(w, th)
 	n.measure()
 	h := n.rows()
 	if n.foot >= 0 && c.Max.H > 0 {
@@ -913,10 +979,14 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 		PaintIcon(p, th, it.Trail, geom.Rc(right-size, mid-size/2, size, size), quiet)
 		right -= size + ControlGap.Get(th)
 	}
-	face := faceIn(Font, th)
-	if i == n.selected && NavSelectedBold.Get(th) {
-		face = faceIn(BoldFont, th)
+	if i < len(n.wraps) && n.wraps[i].lines > 1 {
+		// A label too long for one line reads on two, laid out at the room the row gave it.
+		para := n.wraps[i].para.p
+		t.cut = para.Truncated
+		para.Paint(p, geom.Pt(x, mid-para.Size.H/2), ink)
+		return
 	}
+	face := n.labelFace(i, th)
 	run := t.label.shape(face, it.Label, TextSize.Get(th))
 	t.cut = run.Advance > right-x
 	if right > x {

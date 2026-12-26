@@ -168,7 +168,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{TopBarTint, TopBarTintInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
+			ChipHover, ChipPress, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed,
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},

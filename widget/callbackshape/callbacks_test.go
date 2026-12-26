@@ -74,6 +74,7 @@ var structs = []any{
 	(*widget.CellGrid)(nil),
 	(*widget.Checkbox)(nil),
 	(*widget.Chip)(nil),
+	(*widget.ChipRow)(nil),
 	(*widget.ChordInput)(nil),
 	(*widget.Control)(nil),
 	(*widget.Click[int])(nil),

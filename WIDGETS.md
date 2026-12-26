@@ -325,7 +325,7 @@ since their states only fade colours.
 under the pointer sits on `row.hover`, and one picked on `list.selected` or `tiles.selected`, which follow
 `row.select`; a run of rows picked next to each other is one band. A tile selected also gets a ring of `tiles.ring`
 over it, round the picture `TileGrid.Picture` names, and with `Checks` a check mark. A node that implements
-`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A
+`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor, Focused}`, to light its own text and icon. A
 `VirtualList` tells its rows the same, from the pointer and its `Picked` and `Cursor`. A row lifted in
 a drag sits on a body of its own (`reorder.lift`, `reorder.lift.edge`, `reorder.shadow`), and `reorder.slot` outlines
 where it lands. `SetEmpty` gives either one a node to show while it holds nothing.
@@ -652,6 +652,17 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   Escape and Back zoom out, then put the details away, then close, and pass on with none of that to do. With `Key`,
   `SetLen` after a delete or an insert keeps the picture shown. It can grow from the tile it was opened from (`Arrive`) and shrink back to
   it (`Home`). A screen reader hears each picture's name and place, and has Previous and Next.
+- **`Chip`** with `OnClick` is a button too, as a chip that opens a place: it lights, deepens as it is pressed
+  (`chip.press`) and glows from a finger, Enter and Space press it, the ring goes round it whole, and a screen reader
+  hears a button named by its label, with Remove beside while it shows its cross. `chip.box` gives it a taller box
+  for a finger round the chip: a phone's row of places sets `chip.height` 32 and `chip.box` 48 in a `Themed` scope.
+  **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
+  sideways, the wheel, and Tab, fading at the edges.
+- A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `BottomSheet`'s title
+  takes two lines too, and its close button's box is `sheet.close.box`, 48 in `Touch`. A `TopBar` puts an action it
+  has no room for straight into its menu: it never shows on the bar first.
+- `icon.Icon.Filled` paints an icon's closed shape filled, as a folder filled in, for a chosen or a strong state. An
+  icon with no closed shape, as a chevron, stays as it is.
 
 ## Checklist for a new widget
 

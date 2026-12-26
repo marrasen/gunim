@@ -43,6 +43,9 @@ var (
 	// Font and leaves BoldFont.
 	SheetTitleFont = theme.Choice[*text.Face]("sheet.title.font", nil)
 	SheetTitleSize = theme.FontSize("sheet.title.size", 15)
+	// SheetCloseBox is the size of the close button's box, square, centred where the cross stands: what a press
+	// lands on. Unset, 0, it is a small button's height. [Touch] sets it to 48, a finger's target.
+	SheetCloseBox = theme.Length("sheet.close.box", 0)
 	// SheetFill fills the sheet, SheetEdge draws a hairline along its top, and SheetShadow is the shadow it casts
 	// up over the page. SheetRadius rounds its top corners. Where a theme leaves them unset, the fill and the edge
 	// are [DialogFill] and [DialogBorder], and the shadow is cast in [DialogShadow]'s colour, as much fainter as that
@@ -114,6 +117,11 @@ type BottomSheet struct {
 	place windowPlace
 	// closeRoom is the room the close button took from the end of the title's row at the last layout.
 	closeRoom float32
+	// title is the title laid out on two lines at most at titleRoom, the room its row leaves it, and rowH the row's
+	// height, from the last layout.
+	titleText laidText
+	titleRoom float32
+	rowH      float32
 	outside   Clicker
 	ring      *anim.Float
 	head      panelHead
@@ -471,14 +479,43 @@ func (s *BottomSheet) headerHeight(th *theme.Live) float32 {
 	gap := SheetHandleTop.Get(th)
 	h := gap + SheetHandleHeight.Get(th)
 	if s.Title != "" {
-		h += gap + s.rowHeight(th) + gap + 1
+		h += gap + s.rowH + gap + 1
 	}
 	return h
 }
 
-// rowHeight is the height of the title's row.
+// rowHeight is the height of the title's row: the title on two lines at most, at the room the row leaves it, and
+// at least the close button's box.
 func (s *BottomSheet) rowHeight(th *theme.Live) float32 {
-	return s.head.rowHeight(th, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th))
+	h := s.head.rowHeight(th, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th))
+	if s.closes() {
+		h = max(h, s.closeBox(th))
+	}
+	if s.Title == "" || s.titleRoom <= 0 {
+		return h
+	}
+	p := s.titleText.layout(headFace(SheetTitleFont, th), s.Title, text.Style{Size: SheetTitleSize.Get(th), MaxLines: 2},
+		s.titleRoom)
+	return max(h, p.Size.H)
+}
+
+// closeBox is the close button's box, square, in th.
+func (s *BottomSheet) closeBox(th *theme.Live) float32 {
+	if b := SheetCloseBox.Get(th); b > 0 {
+		return b
+	}
+	return ButtonSmallHeight.Get(th)
+}
+
+// layTitle works out the room the title's row leaves the title in a panel w wide, and the row's height.
+func (s *BottomSheet) layTitle(w float32, th *theme.Live) {
+	pad := SheetPadding.Get(th)
+	s.titleRoom = w - 2*pad
+	if s.closes() {
+		s.titleRoom = w - pad - DialogCloseInset.Get(th) - ButtonSmallHeight.Get(th) - IconGap.Get(th)
+	}
+	s.titleRoom = max(s.titleRoom, 0)
+	s.rowH = s.rowHeight(th)
 }
 
 // Layout implements [gunim.Node]: the sheet fills the room it is given, for the shade over the page, and stands its
@@ -491,6 +528,7 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	room := max(size.H-kb, 0)
 	w := min(size.W, SheetWidth.Get(th))
 	x := (size.W - w) / 2
+	s.layTitle(w, th)
 	s.header = s.headerHeight(th)
 	pad := SheetPadding.Get(th)
 	// Under the keyboard the system's bars are covered already.
@@ -542,7 +580,7 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	// The close button at the end of the title's row.
 	gap := SheetHandleTop.Get(th)
 	rowTop := room - h + gap + SheetHandleHeight.Get(th) + gap
-	s.closeRoom = s.head.placeClose(kids, th, x+w-DialogCloseInset.Get(th), rowTop, s.rowHeight(th))
+	s.closeRoom = s.head.placeCloseBox(kids, th, x+w-DialogCloseInset.Get(th), rowTop, s.rowH, s.closeBox(th))
 	return size
 }
 
@@ -576,13 +614,11 @@ func (s *BottomSheet) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 	FocusRing(p, handle.Inset(geom.Uniform(-4)), hh/2+4, s.ring.Value(), th)
 	if s.Title != "" {
 		pad := SheetPadding.Get(th)
-		top, rowH := handle.Max.Y+gap, s.rowHeight(th)
-		end := panel.Max.X - pad
-		if s.closeRoom > 0 {
-			end = panel.Max.X - DialogCloseInset.Get(th) - s.closeRoom
+		top, rowH := handle.Max.Y+gap, s.rowH
+		// The title on two lines at most, laid out at the room its row leaves it, in the middle of the row.
+		if para := s.titleText.p; s.titleText.ok && s.titleRoom > 0 {
+			para.Paint(p, geom.Pt(panel.Min.X+pad, top+(rowH-para.Size.H)/2), Ink.Get(th))
 		}
-		x := panel.Min.X + pad
-		s.head.paintTitle(p, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th), x, top, rowH, end-x, Ink.Get(th))
 		// The rule under the header, across the panel.
 		rule := top + rowH + gap
 		p.RRect(geom.Rc(panel.Min.X, rule, panel.Size().W, devicePixels(p, 1)), 0, paint.Solid(DividerInk.Get(th)))
