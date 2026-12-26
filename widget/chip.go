@@ -18,6 +18,9 @@ import (
 // Chip tokens.
 var (
 	ChipHeight = theme.TextRow("chip.height", 24)
+	// ChipRadius rounds a chip's corners, its glow and its ring, at most half its height: the default, 999, makes it a
+	// pill. A theme whose chips are squarer, as 8 for a filter chip on a phone, sets it.
+	ChipRadius = theme.Length("chip.radius", 999)
 	ChipFill   = theme.Color("chip.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	ChipHover  = theme.Color("chip.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
 	// ChipPress fills a chip with OnClick while it is pressed.
@@ -255,10 +258,11 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if c.OnClick != nil {
 		fill = anim.Mix(anim.ColorCodec, fill, ChipPress.Get(th), min(max(c.squash.Value(), 0), 1))
 	}
-	edged(p, geom.Rect{Max: box.Point()}, box.H/2, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
+	radius := chipRadius(th, box.H)
+	edged(p, geom.Rect{Max: box.Point()}, radius, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
 	shift()
 	// The glow and the lead are where the press and the layout put them, in the whole box.
-	c.paintGlow(p, geom.Rc(0, top, box.W, box.H), box.H/2, th)
+	c.paintGlow(p, geom.Rc(0, top, box.W, box.H), radius, th)
 	for kid := range kids.All {
 		kid.Paint(p)
 	}
@@ -286,7 +290,7 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	// The ring goes round the cross, which is what the keys act on, or round the whole chip where it is a button.
 	r := box.H / 2.6
 	if c.OnClick != nil {
-		c.paintRing(p, geom.Rect{Max: box.Point()}, box.H/2, th)
+		c.paintRing(p, geom.Rect{Max: box.Point()}, radius, th)
 	}
 	if shown > 0.01 {
 		if c.OnClick == nil {
@@ -295,6 +299,9 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, fadedBy(c.crossInk(th, ink), shown))
 	}
 }
+
+// chipRadius is a chip's corners' radius in th, for a chip h high: [ChipRadius], at most h/2.
+func chipRadius(th *theme.Live, h float32) float32 { return max(min(ChipRadius.Get(th), h/2), 0) }
 
 // crossInk is the cross's ink on a chip whose words are in ink: quiet at rest, and brightening as the pointer comes
 // over it or the keyboard's ring comes round it.
