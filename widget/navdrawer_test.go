@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,6 +17,29 @@ func navStage(t *testing.T, size geom.Size) (*NavDrawer, *gunim.Window, *grab, f
 	d := navSample()
 	w, g, run := phoneStage(t, size, d)
 	return d, w, g, run
+}
+
+// navPanelEdge is where the end edge of the drawer's panel stands in the window, and whether the panel is in the tree.
+func navPanelEdge(d *NavDrawer, u *gunim.UI) (float32, bool) {
+	r, ok := u.Bounds(d.panel)
+	if !ok || u.Presence(d.panel) == gunim.Exiting {
+		return 0, false
+	}
+	return r.Min.X + d.panel.box.Max.X, true
+}
+
+// besidePage reports whether something stands beside the page where it has moved over, the rail or the panel, so
+// no empty strip shows.
+func besidePage(d *NavDrawer, u *gunim.UI) bool {
+	x := pageX(d, u)
+	if x < 0.5 {
+		return true
+	}
+	if e, ok := navPanelEdge(d, u); ok && e >= x-0.5 {
+		return true
+	}
+	r, ok := u.Bounds(d.railNode)
+	return ok && r.Max.X >= x-0.5
 }
 
 // pageX is where the drawer's page stands.
@@ -53,6 +77,11 @@ func TestANavDrawerTakesItsFormFromTheWidth(t *testing.T) {
 			x := pageX(d, g.ui)
 			if dx := x - last; dx > 80 || dx < -80 {
 				t.Fatalf("to %v, frame %d: the page jumped from %v to %v", step.width, f, last, x)
+			}
+			if !besidePage(d, g.ui) {
+				e, in := navPanelEdge(d, g.ui)
+				t.Fatalf("to %v, frame %d: the page stands at %v with nothing beside it (panel in %v to %v)",
+					step.width, f, x, in, e)
 			}
 			last = x
 		}
@@ -137,7 +166,7 @@ func TestASwipeFromTheEdgeOpensTheNavDrawer(t *testing.T) {
 	if d.Open() || d.shown() > 0.01 {
 		t.Fatalf("a short slow pull left the drawer at %v", d.shown())
 	}
-	// Follow the finger on every frame.
+	// Follow the finger on every frame, from where it left the slop, as anything a finger scrolls does.
 	t0 := time.Now()
 	w.Input(input.PointerMove{Pos: geom.Pt(5, 350), Touch: true, Time: t0})
 	w.Input(input.PointerDown{Pos: geom.Pt(5, 350), Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: t0})
@@ -146,7 +175,7 @@ func TestASwipeFromTheEdgeOpensTheNavDrawer(t *testing.T) {
 		x := 5 + float32(i)*25
 		w.Input(input.PointerMove{Pos: geom.Pt(x, 350), Touch: true, Time: t0.Add(time.Duration(i) * 50 * time.Millisecond)})
 		run(1)
-		if want := (x - 5) / d.panelW; abs32(d.open.Value()-min(want, 1)) > 0.02 {
+		if want := (x - 30) / d.panelW; abs32(d.open.Value()-min(want, 1)) > 0.02 {
 			t.Fatalf("the finger at %v has the drawer at %v, want %v", x, d.open.Value(), want)
 		}
 	}
@@ -261,7 +290,27 @@ func TestAnOpenNavDrawerStandsAsTheWindowWidens(t *testing.T) {
 	d.SetOpen(true, g.ui)
 	run(40)
 	w.Offscreen().Resize(geom.Sz(1100, 700))
-	run(40)
+	// On every frame the panel stays where it stood, the shade fades and never comes back, and the keyboard stays in
+	// the drawer.
+	shade := float32(1)
+	for f := range 40 {
+		run(1)
+		e, in := navPanelEdge(d, g.ui)
+		if !in || abs32(e-d.panelW) > 0.5 {
+			t.Fatalf("frame %d: the panel is in the tree %v with its edge at %v, want it at %v", f, in, e, d.panelW)
+		}
+		if v := d.shade.Value(); v > shade+1e-3 {
+			t.Fatalf("frame %d: the shade came back from %v to %v", f, shade, v)
+		} else {
+			shade = v
+		}
+		if !g.ui.HasFocus(d.panel) {
+			t.Fatalf("frame %d: the keyboard went to %v", f, g.ui.Focused())
+		}
+	}
+	if shade > 0.01 {
+		t.Errorf("the shade still lies at %v", shade)
+	}
 	if d.Open() || d.Form() != NavStand || d.panel.modal {
 		t.Fatalf("the drawer is open %v in form %v, modal %v", d.Open(), d.Form(), d.panel.modal)
 	}
@@ -272,5 +321,50 @@ func TestAnOpenNavDrawerStandsAsTheWindowWidens(t *testing.T) {
 	run(40)
 	if _, ok := g.ui.Bounds(d.panel); ok || d.Open() {
 		t.Fatal("the narrowed drawer is still shown")
+	}
+}
+
+// A finger's tap in the band along the edge presses what lies there on the page, and a swipe up there scrolls the
+// page; neither opens the drawer.
+func TestTheNavDrawersEdgeLeavesTapsAndScrollsToThePage(t *testing.T) {
+	clicks := 0
+	b := NewButton("Menu")
+	b.OnClick = func(*gunim.UI) gunim.Intent { clicks++; return nil }
+	rows := make([]gunim.Node, 0, 41)
+	rows = append(rows, b)
+	for i := range 40 {
+		rows = append(rows, NewLabel(fmt.Sprintf("Row %d", i)))
+	}
+	sc := NewScroll(Column(rows...))
+	d := navSample()
+	d.page = sc
+	w, g, run := phoneStage(t, geom.Sz(412, 700), d)
+	run(3)
+	r, _ := g.ui.Bounds(b)
+	if r.Min.X > 2 {
+		t.Fatalf("the button starts at %v, want it at the edge", r.Min.X)
+	}
+	tap(w, run, geom.Pt(6, r.Center().Y))
+	if clicks != 1 || d.Open() {
+		t.Fatalf("a tap in the band clicked %d times, and the drawer is open %v", clicks, d.Open())
+	}
+	fingerDrag(w, run, geom.Pt(8, 500), geom.Pt(10, 200), 10, 300*time.Millisecond, 200*time.Millisecond)
+	run(20)
+	if sc.Offset() < 100 || d.Open() || d.shown() > 0.01 {
+		t.Fatalf("a swipe up in the band scrolled the page %v, and the drawer is at %v", sc.Offset(), d.shown())
+	}
+}
+
+// A drawer made with no list holds an empty one.
+func TestANavDrawerWithNoListHoldsAnEmptyOne(t *testing.T) {
+	d := NewNavDrawer(NewLabel("page"), nil)
+	if d.Nav() == nil {
+		t.Fatal("no list")
+	}
+	_, g, run := phoneStage(t, geom.Sz(412, 700), d)
+	d.SetOpen(true, g.ui)
+	run(30)
+	if !d.Open() {
+		t.Error("the drawer with an empty list did not open")
 	}
 }

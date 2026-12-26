@@ -95,8 +95,11 @@ type NavDrawer struct {
 	// open runs from 0, closed, to 1, open over the page. side is the room the drawer takes beside the page:
 	// nothing, the rail's width or the panel's.
 	open, side *anim.Float
-	form       NavForm
-	laid       bool
+	// shade is how deep the shade still lies over the page, fading, after a drawer open over the page came to stand
+	// beside it as the window widened.
+	shade *anim.Float
+	form  NavForm
+	laid  bool
 	// opened says the drawer is open over the page, or on its way there.
 	opened bool
 	// size is the drawer's size, and panelW the panel's width, from the last layout.
@@ -104,19 +107,26 @@ type NavDrawer struct {
 	panelW float32
 	// edgeWidth and swipeHeight are NavDrawerEdge and NavDrawerSwipeHeight from the last layout.
 	edgeWidth, swipeHeight float32
-	// drag follows a finger's swipe in from the edge.
+	// drag follows a finger's swipe in from the edge: armed while a finger that landed in the band has yet to move,
+	// claimed once its first move went sideways, and on once the drawer follows it, moved as far as it has.
 	drag struct {
-		armed, on   bool
-		start, from float32
-		trail       anim.Trail
+		armed, claimed, on bool
+		moved              float32
+		// first is the time of the last scroll followed, which the drawer may hear twice: overheard as it claims
+		// the finger, and handled.
+		first time.Time
+		trail anim.Trail
 	}
 }
 
-// NewNavDrawer returns page with nav in a drawer at its start edge, closed.
+// NewNavDrawer returns page with nav in a drawer at its start edge, closed. A nil nav is an empty [NavList].
 func NewNavDrawer(page gunim.Node, nav *NavList) *NavDrawer {
-	d := &NavDrawer{page: page, nav: nav, open: anim.NewFloat(0), side: anim.NewFloat(0),
+	if nav == nil {
+		nav = NewNavList()
+	}
+	d := &NavDrawer{page: page, nav: nav, open: anim.NewFloat(0), side: anim.NewFloat(0), shade: anim.NewFloat(0),
 		RailFrom: NavDrawerRailFrom, StayFrom: NavDrawerStayFrom}
-	d.Add(d.open, d.side)
+	d.Add(d.open, d.side, d.shade)
 	d.panel = &navPanel{d: d, scroll: NewScroll(nav), ring: anim.NewFloat(0)}
 	d.panel.Add(d.panel.ring)
 	d.railNode = newNavRail(d)
@@ -154,7 +164,7 @@ func (d *NavDrawer) SetOpen(on bool, u *gunim.UI) {
 		return
 	}
 	d.opened = on
-	d.drag.armed, d.drag.on = false, false
+	d.drag.armed, d.drag.claimed, d.drag.on = false, false, false
 	if !d.laid || u == nil {
 		d.open.Jump(anim.OnOff(on))
 		return
@@ -221,12 +231,15 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	if form != d.form {
 		d.form = form
 		if form == NavStand && d.opened {
-			// Open over the page, it now stands beside it.
+			// Open over the page, it now stands beside it, where it is: the page moves over, and the shade fades.
 			d.opened = false
+			d.shade.Jump(d.shown())
+			d.shade.Animate(0, Settle.Get(th))
 			d.open.Jump(0)
+			d.side.Jump(d.panelW)
 		}
 		if form != NavOver {
-			d.drag.armed, d.drag.on = false, false
+			d.drag.armed, d.drag.claimed, d.drag.on = false, false, false
 		}
 	}
 	if !d.laid {
@@ -283,6 +296,9 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 		wantPanel = true
 	case d.opened || d.open.Value() > 0.002 || d.drag.on:
 		wantPanel, modal = true, true
+	case d.side.Active() && d.side.Value() > railW+0.5:
+		// A panel that stood beside the page stays as it slides away, with the page following its edge.
+		wantPanel = true
 	}
 	inRail := kids.Of(d.railNode).Node() != nil
 	switch {
@@ -294,10 +310,20 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 	}
 	in := kids.Of(d.panel).Node() != nil && u.Presence(d.panel) != gunim.Exiting
 	switch {
-	case in && d.panel.modal && (!wantPanel || !modal):
+	case in && wantPanel && d.panel.modal != modal:
+		// Over the page or beside it: the panel leaves and comes back as the other in the same frame, so it never
+		// leaves a gap, and the keyboard that was in it stays in the list.
+		had := u.HasFocus(d.panel)
+		kids.Drop(d.panel)
+		d.panel.modal, d.panel.arrived = modal, !modal
+		kids.Build(d.panel)
+		if had {
+			u.Focus(d.nav)
+		}
+	case in && d.panel.modal && !wantPanel:
 		// A modal leaving gives the keyboard back to where it was before.
 		kids.Drop(d.panel)
-	case in && (!wantPanel || d.panel.modal != modal):
+	case in && !wantPanel:
 		d.dropAll(u, kids, d.panel)
 	case !in && wantPanel:
 		d.panel.modal = modal
@@ -318,48 +344,30 @@ func (d *NavDrawer) dropAll(u *gunim.UI, kids gunim.Children, nodes ...gunim.Nod
 	}
 }
 
-// Paint implements [gunim.Node]: the page, then the rail and the panel beside it, the one of the form now on top,
-// then the panel over the page.
-func (d *NavDrawer) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gunim.Children) {
+// Paint implements [gunim.Node]: the page, the shade where it still fades from it, the rail, the panel beside the
+// page over the rail as it slides, then the panel over the page.
+func (d *NavDrawer) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	if k := kids.Of(d.page); k.Node() != nil {
 		k.Paint(p)
 	}
+	if t := clamp01(d.shade.Value()); t > 0.001 {
+		side := max(d.side.Value(), 0)
+		p.RRect(geom.Rc(side, 0, box.W-side, box.H), 0, paint.Solid(paint.Faded(Scrim.Get(f.Theme), t)))
+	}
 	rail, menu, panel := kids.Of(d.railNode), kids.Of(d.menu), kids.Of(d.panel)
-	side := func() {
-		if panel.Node() != nil && !d.panel.modal {
-			panel.Paint(p)
-		}
-	}
-	if d.form == NavStand {
-		defer side()
-	} else {
-		side()
-	}
 	if rail.Node() != nil {
 		rail.Paint(p)
 		if menu.Node() != nil {
 			menu.Paint(p)
 		}
 	}
-	if d.form == NavStand {
-		return
-	}
-	if panel.Node() != nil && d.panel.modal {
+	if panel.Node() != nil {
 		panel.Paint(p)
 	}
 }
 
-// ClaimsTouch implements [gunim.TouchClaimer]: a finger in the band along the start edge, for the swipe that opens
-// the drawer, while it hides.
-func (d *NavDrawer) ClaimsTouch(p geom.Point) bool {
-	return d.form == NavOver && !d.opened && d.laid && p.X >= 0 && p.X < d.band()
-}
-
 // band is the width of the band along the start edge that the swipe starts in.
 func (d *NavDrawer) band() float32 { return min(d.edgeWidth, d.size.W/4) }
-
-// DragsTouch implements [gunim.TouchDragger]: a finger that landed in the edge band drags the drawer.
-func (d *NavDrawer) DragsTouch() bool { return d.drag.armed }
 
 // EdgeSwipes implements [gunim.EdgeSwipeKeeper]: while the drawer hides, a band of the start edge is its own, not
 // the system's back gesture's.
@@ -371,37 +379,74 @@ func (d *NavDrawer) EdgeSwipes(size geom.Size) []geom.Rect {
 	return []geom.Rect{geom.Rc(0, (size.H-h)/2, d.band(), h)}
 }
 
-// Handle implements [gunim.Handler]: a finger's swipe in from the start edge.
-func (d *NavDrawer) Handle(e input.Event, u *gunim.UI) bool {
+// Overhear implements [gunim.Overhearer]: a finger that lands in the band along the start edge, while the drawer
+// hides, may begin the swipe that opens it. The finger stays the page's: a tap there presses what lies under it, and
+// a move up or down scrolls the page. Only a first move mostly sideways, away from the edge, makes it the drawer's.
+func (d *NavDrawer) Overhear(e input.Event, u *gunim.UI) {
 	switch e := e.(type) {
 	case input.PointerDown:
-		if !e.Touch || e.Button != input.ButtonPrimary || !d.ClaimsTouch(e.Pos) {
-			return false
+		d.drag.armed, d.drag.claimed = false, false
+		if !e.Touch || e.Button != input.ButtonPrimary || d.form != NavOver || d.opened || !d.laid {
+			return
 		}
-		d.drag.armed, d.drag.on = true, false
-		d.drag.start, d.drag.from = e.Pos.X, d.open.Value()
-		d.drag.trail = anim.Trail{}
-		d.drag.trail.Add(geom.Pt(e.Pos.X, 0), e.Time)
-		return true
-	case input.PointerMove:
-		if !d.drag.armed || d.panelW <= 0 {
-			return false
+		r, ok := u.Bounds(d)
+		if !ok {
+			return
 		}
-		d.drag.on = true
-		d.drag.trail.Add(geom.Pt(e.Pos.X, 0), e.Time)
-		d.open.Jump(clamp01(d.drag.from + (e.Pos.X-d.drag.start)/d.panelW))
-		u.Invalidate()
-		return true
-	case input.PointerUp:
-		if !d.drag.armed {
-			return false
+		x := e.Pos.X - r.Min.X
+		d.drag.armed = x >= 0 && x < d.band() && e.Pos.Y >= r.Min.Y && e.Pos.Y < r.Max.Y
+	case input.Scroll:
+		if !e.Touch || e.Fling || !d.drag.armed || d.drag.claimed {
+			return
 		}
+		// The first move decides: sideways away from the edge is the drawer's, and anything else the page's.
 		d.drag.armed = false
+		if e.Delta.X > 0 && e.Delta.X > 1.2*abs32(e.Delta.Y) {
+			// The claim takes the moves after this one; this one counts too.
+			d.drag.claimed, d.drag.on, d.drag.moved = true, true, 0
+			d.drag.trail = anim.Trail{}
+			d.follow(e, u)
+		}
+	}
+}
+
+// follow moves the drawer out with the finger's scroll e, as a finger scrolls anything: from where it left the slop,
+// with no jump for the slop.
+func (d *NavDrawer) follow(e input.Scroll, u *gunim.UI) {
+	d.drag.first = e.Time
+	d.drag.moved += e.Delta.X
+	d.drag.trail.Add(geom.Pt(d.drag.moved, 0), e.Time)
+	d.open.Jump(clamp01(d.drag.moved / max(d.panelW, 1)))
+	u.Invalidate()
+}
+
+// ClaimsPointer implements [gunim.PointerClaimer]: once a finger's swipe in from the edge has begun, its scrolls move
+// the drawer before anything on the page scrolls.
+func (d *NavDrawer) ClaimsPointer(geom.Point) bool { return d.drag.claimed }
+
+// Handle implements [gunim.Handler]: a finger's swipe in from the start edge, which the drawer follows.
+func (d *NavDrawer) Handle(e input.Event, u *gunim.UI) bool {
+	switch e := e.(type) {
+	case input.Scroll:
+		if !e.Touch || e.Fling || !d.drag.claimed || d.panelW <= 0 {
+			return false
+		}
+		if !e.Time.Equal(d.drag.first) {
+			d.follow(e, u)
+		}
+		return true
+	case input.ScrollEnd:
+		if !d.drag.claimed {
+			return false
+		}
+		d.drag.claimed = false
+		if !d.drag.on {
+			return false
+		}
+		d.drag.on = false
 		v := d.drag.trail.Velocity(e.Time).X / max(d.panelW, 1)
 		at := d.open.Value()
-		opens := d.drag.on && !away(e.Pos) && (at >= 0.5 || v > navFling) && v > -navFling
-		d.drag.on = false
-		d.settle(opens, v, u)
+		d.settle((at >= 0.5 || v > navFling) && v > -navFling, v, u)
 		return true
 	}
 	return false
