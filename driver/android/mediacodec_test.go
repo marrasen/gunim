@@ -162,3 +162,49 @@ func TestWhatBecameOfARowAtTheEndOfItsBytes(t *testing.T) {
 		t.Errorf("the flags are %b", f)
 	}
 }
+
+// The selection of a page holds the IDs asked for as arguments, never in its text, beside the kinds and the place the
+// page starts from; albums the same; and before Android 11, where there are no generations, the IDs and the rows by ID.
+func TestTheMediaStoresSelectionTakesIDsAsArguments(t *testing.T) {
+	bin := ""
+	if jh := os.Getenv("JAVA_HOME"); jh != "" {
+		bin = filepath.Join(jh, "bin")
+	} else if javac, err := exec.LookPath("javac"); err == nil {
+		bin = filepath.Dir(javac)
+	} else {
+		t.Skip(err)
+	}
+	classes := t.TempDir()
+	javac := exec.CommandContext(t.Context(), filepath.Join(bin, "javac"), "--release", "11", "-encoding", "UTF-8",
+		"-Xlint:all", "-Werror", "-d", classes, filepath.Join("java", "GunimMediaWhere.java"),
+		filepath.Join("testdata", "GunimMediaWhereRun.java"))
+	if out, err := javac.CombinedOutput(); err != nil {
+		t.Fatalf("javac: %v\n%s", err, out)
+	}
+	out, err := exec.CommandContext(t.Context(), filepath.Join(bin, "java"), "-cp", classes,
+		"gunim.android.GunimMediaWhereRun").Output()
+	if err != nil {
+		t.Fatalf("java: %v", err)
+	}
+	const gens = "generation_modified ASC, _id ASC"
+	want := []string{
+		"media_type = 1 AND _id IN (?,?,?)", "7,9000000000,3", gens,
+		"media_type IN (1,3) AND _id IN (?,?) AND (generation_modified > ? OR (generation_modified = ? AND _id > ?))",
+		"7,3,12,12,9", gens,
+		"media_type = 3 AND bucket_id IN (?,?) AND generation_modified > ?", "-77,5,5", gens,
+		"media_type IN (1,3) AND _id IN (?) AND _id > ?", "4,2", "_id ASC",
+	}
+	got := strings.Split(strings.TrimRight(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")
+	for i := range max(len(got), len(want)) {
+		var g, w string
+		if i < len(got) {
+			g = got[i]
+		}
+		if i < len(want) {
+			w = want[i]
+		}
+		if g != w {
+			t.Errorf("line %d: got  %s\nwant %s", i, g, w)
+		}
+	}
+}

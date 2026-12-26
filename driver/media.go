@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -87,6 +88,11 @@ type MediaStoreVersion struct {
 type MediaQuery struct {
 	// Albums are the albums to read, by [MediaAlbum.ID], all where it is empty. At most MaxMediaAlbums.
 	Albums []int64
+	// IDs, where it is not empty, reads only the rows of those IDs, as [MediaRow.ID] gives them, to look again at rows
+	// the application knows: of the kinds asked for, changed after After, a page at a time as any query. Rows not in
+	// the store are left out, and with access to the photos picked alone, so are those not picked. At most
+	// MaxMediaPage IDs, each above 0, and not with Albums, as a row's ID says its album; CheckMediaQuery refuses others.
+	IDs []int64
 	// Photos and Videos say which kinds to read, both where neither is set.
 	Photos, Videos bool
 	// After returns the rows changed after that generation: those whose GenerationModified is above it. AfterID, where
@@ -148,6 +154,8 @@ var (
 	// ErrMediaChanged is returned at the end of a row's bytes where the row changed while they were read, so that they
 	// may be neither the old file nor the new one.
 	ErrMediaChanged = errors.New("driver: the photo or video changed while it was read")
+	// ErrMediaQuery is returned for a query that can't be read; see [CheckMediaQuery].
+	ErrMediaQuery = errors.New("driver: the media query can't be read")
 )
 
 // A MediaReader reads a phone's media store: its photos and videos, as many as the user lets the application see; see
@@ -175,6 +183,23 @@ type MediaStream interface {
 	Size() int64
 	// Original says the bytes are the file's own, the place it was taken in them.
 	Original() bool
+}
+
+// CheckMediaQuery returns an error that wraps ErrMediaQuery and says what is wrong with q, or nil: its IDs are more than
+// MaxMediaPage, hold one not above 0, or come with Albums.
+func CheckMediaQuery(q MediaQuery) error {
+	switch {
+	case len(q.IDs) > MaxMediaPage:
+		return fmt.Errorf("%w: %d IDs, more than %d", ErrMediaQuery, len(q.IDs), MaxMediaPage)
+	case len(q.IDs) > 0 && len(q.Albums) > 0:
+		return fmt.Errorf("%w: IDs with Albums", ErrMediaQuery)
+	}
+	for _, id := range q.IDs {
+		if id <= 0 {
+			return fmt.Errorf("%w: the ID %d", ErrMediaQuery, id)
+		}
+	}
+	return nil
 }
 
 // LimitMedia returns q with its limit and albums held to bounds.
