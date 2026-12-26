@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/widget"
 )
 
@@ -281,6 +283,101 @@ func TestTheUploadsSwitchSaysWhatItDid(t *testing.T) {
 				}
 				gunimtest.WritePNG(t, filepath.Join(dir, "uploads-"+state+"-"+name+".png"), gunimtest.Pixels(t, w))
 			}
+		}
+	}
+}
+
+// cameraDriver is a phone's driver whose camera app a test plays.
+type cameraDriver struct{ driver.OffscreenPhotoTaker }
+
+func (d *cameraDriver) Run(ctx context.Context, ready func()) error {
+	ready()
+	<-ctx.Done()
+	return nil
+}
+
+func (d *cameraDriver) NewWindow(driver.Options) (driver.Window, error) {
+	return driver.Offscreen(geom.Sz(390, 800)), nil
+}
+
+func (d *cameraDriver) Monitors() []driver.Monitor { return nil }
+
+// The camera button reads the photo taken whole, and says where none was taken, or where there is no camera app; a
+// photo of a process Android ended reads the same.
+func TestTheProgramTakesAPhoto(t *testing.T) {
+	d := &cameraDriver{}
+	photo := []byte("\xff\xd8\xff\xe0 a photo")
+	var said []string
+	err := gunim.MainWith(context.Background(), d, func(a *gunim.App) error {
+		go func() { (<-d.Asks()).Take(photo) }()
+		said = append(said, takePhoto(context.Background(), a))
+		go func() { (<-d.Asks()).Cancel() }()
+		said = append(said, takePhoto(context.Background(), a))
+		go func() { (<-d.Asks()).Fail() }()
+		said = append(said, takePhoto(context.Background(), a))
+		d.SetNoCameraApp(true)
+		said = append(said, takePhoto(context.Background(), a))
+		d.TakeStray(photo)
+		strays := make(chan string, 1)
+		a.OnPhotoTaken(func(s *input.Stream) { strays <- readPhoto(s) })
+		said = append(said, <-strays)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{
+		`^Took IMG_\d{8}_\d{6}\.jpg, image/jpeg, 12 bytes\.$`,
+		`^No photo was taken\.$`,
+		`^The camera app failed: .*gave no photo$`,
+		`^There is no camera app`,
+		`^IMG_\d{8}_\d{6}\.jpg, image/jpeg, 12 bytes\.$`,
+	} {
+		if i >= len(said) {
+			t.Errorf("no answer %d, want %s", i, want)
+		} else if !regexp.MustCompile(want).MatchString(said[i]) {
+			t.Errorf("answer %d is %q, want %s", i, said[i], want)
+		}
+	}
+}
+
+// The page shows what came of a photo. With GUNIM_SHOTS set, it writes a picture of it there, in the dark theme and the
+// light one.
+func TestThePageShowsThePhotoTaken(t *testing.T) {
+	const took = "Took IMG_20261226_181502.jpg, image/jpeg, 3482113 bytes."
+	for _, dark := range []bool{true, false} {
+		th, name := widget.Light().With(widget.Touch()...), "light"
+		if dark {
+			th, name = widget.Dark().With(widget.Touch()...), "dark"
+		}
+		w := gunimtest.NewWith(t, gunim.WindowOptions{Size: geom.Sz(390, 800), Root: widget.NewSurface(), Theme: th})
+		var v *phone
+		gunim.RegisterView(w, "phone", func(answer) *phone { v = newPhone(); return v },
+			func(v *phone, s answer, u *gunim.UI) { v.answered(s, u) })
+		c := w.Client()
+		if err := c.Mount(gunim.Root, "phone", "phone", answer{}); err != nil {
+			t.Fatal(err)
+		}
+		w.TimeByFrames(true)
+		run := func(n int) {
+			for range n {
+				w.Frame(time.Second / 60)
+			}
+		}
+		run(2)
+		gunim.RegisterPatch(w, "phone", func(_ gunim.Node, p place, u *gunim.UI) { v.SetSelected(p.i, u) })
+		if err := c.Patch("phone", place{2}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Update("phone", answer{Taken: true, Took: took}); err != nil {
+			t.Fatal(err)
+		}
+		run(120)
+		if v.took.Text != took {
+			t.Errorf("the page shows %q", v.took.Text)
+		}
+		if dir := os.Getenv("GUNIM_SHOTS"); dir != "" {
+			gunimtest.WritePNG(t, filepath.Join(dir, "took-"+name+".png"), gunimtest.Pixels(t, w))
 		}
 	}
 }

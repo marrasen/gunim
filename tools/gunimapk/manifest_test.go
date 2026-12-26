@@ -129,7 +129,7 @@ func TestAProgramsOwnPartsJoinTheManifest(t *testing.T) {
 		authorities = append(authorities, p.Authorities)
 	}
 	if want := []string{"com.example.notes.debug.pages", "com.example.notes.debug.gunim.files",
-		"com.example.notes.debug.gunim.served", "com.example.notes.debug.gunim.watch"}; !slices.Equal(authorities, want) {
+		"com.example.notes.debug.gunim.photo", "com.example.notes.debug.gunim.served", "com.example.notes.debug.gunim.watch"}; !slices.Equal(authorities, want) {
 		t.Errorf("authorities %q, want %q", authorities, want)
 	}
 }
@@ -491,6 +491,12 @@ func checkAPK(t *testing.T, b *builder, apk string, o options) {
 	// serves it, so that one is not the program's, which ends.
 	check("provider", "name", "gunim.android.GunimFiles", "process", ":gunim.files")
 	check("provider", "name", "gunim.android.GunimFiles", "exported", "false")
+	// The camera app writes the photo while Android may have ended the
+	// program's process, and only by the grant of the one intent.
+	check("provider", "name", "gunim.android.GunimPhotoFile", "authorities", o.id+".gunim.photo")
+	check("provider", "name", "gunim.android.GunimPhotoFile", "process", ":gunim.files")
+	check("provider", "name", "gunim.android.GunimPhotoFile", "exported", "false")
+	check("provider", "name", "gunim.android.GunimPhotoFile", "grantUriPermissions", "true")
 	check("provider", "name", "gunim.android.GunimServed", "authorities", o.id+".gunim.served")
 	check("provider", "name", "gunim.android.GunimServed", "exported", "false")
 	check("provider", "name", "gunim.android.GunimServed", "process", "")

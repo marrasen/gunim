@@ -181,6 +181,10 @@ public final class Native {
 	static native void network(long run, long network, boolean online, boolean internet, boolean metered, boolean blocked,
 		boolean moved);
 	static native void confirmed(long run, int answer);
+	// The camera app's answer to the photo of run, 0 for one a process
+	// before this one asked for, with the photo's file where it took one,
+	// and -1 where not. See GunimPhoto.
+	static native void photo(long run, int answer, int fd);
 	static native void cameraFrame(long run, java.nio.ByteBuffer y, java.nio.ByteBuffer u, java.nio.ByteBuffer v, int width,
 		int height, int yStride, int uvStride, int uvPixel, int turn, boolean mirror);
 	static native void cameraStopped(long run, int why);
@@ -693,6 +697,14 @@ public final class Native {
 
 	static void cancelConfirm(long run) {
 		GunimConfirm.cancel(run);
+	}
+
+	static void takePhoto(long run) {
+		GunimPhoto.take(run);
+	}
+
+	static void cancelPhoto(long run) {
+		GunimPhoto.cancel(run);
 	}
 
 	static boolean hasScreenLock() {
