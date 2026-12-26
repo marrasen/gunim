@@ -8,6 +8,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
@@ -378,5 +379,58 @@ func TestATopBarCutsItsTitleAndKeepsInsideItsBox(t *testing.T) {
 	}
 	if !b.TitleCut() {
 		t.Fatal("the long title was not cut")
+	}
+}
+
+// Actions with no Key keep their buttons, and the keyboard, when the same actions are set again: the button at each
+// place stays, still showing.
+func TestATopBarKeepsTheButtonsOfActionsWithNoKey(t *testing.T) {
+	b := NewTopBar("Notes")
+	acts := []BarAction{{Icon: icon.Search, Label: "Search"}, {Icon: icon.Share2, Label: "Share"}}
+	b.SetActions(acts, nil)
+	_, g, run := phoneStage(t, geom.Sz(412, 600), Column(b, newSpot(10, 10)))
+	run(10)
+	first := b.buttons[0]
+	g.ui.Focus(first)
+	run(1)
+	b.SetActions(slices.Clone(acts), g.ui)
+	for range 20 {
+		run(1)
+		if b.buttons[0] != first || b.shown[0].Value() < 0.999 {
+			t.Fatalf("the first button changed, or shows %v, as the same actions were set again", b.shown[0].Value())
+		}
+	}
+	if g.ui.Focused() != gunim.Node(first) {
+		t.Errorf("the keyboard went to %v", g.ui.Focused())
+	}
+}
+
+// A disabled action folded into the menu keeps its reason, for a screen reader.
+func TestAFoldedActionKeepsItsWhy(t *testing.T) {
+	b := NewTopBar("Documents")
+	b.SetActions([]BarAction{{Key: "share", Icon: icon.Share2, Label: "Share", InMenu: true, Disabled: true,
+		Why: "Pick a file to share"}}, nil)
+	_, _, run := phoneStage(t, geom.Sz(412, 600), Column(b, newSpot(10, 10)))
+	run(5)
+	items := b.more.Items()
+	if len(items) != 1 || items[0].Why != "Pick a file to share" || !items[0].Disabled {
+		t.Fatalf("the menu holds %+v", items)
+	}
+	m := NewMenu(items)
+	if info := m.Access(); len(info.Parts) != 1 || info.Parts[0].Description != "Pick a file to share" {
+		t.Errorf("a screen reader hears %+v", info.Parts)
+	}
+}
+
+// A bar whose actions and fold stay the same allocates nothing to fill its menu or keep its buttons, as on every
+// frame a page under it scrolls.
+func TestATopBarAtRestAllocatesNothingInItsLayout(t *testing.T) {
+	b, _, _, run := topBarStage(t, 360, theme.Theme{})
+	run(30)
+	if n := testing.AllocsPerRun(50, b.fillMenu); n != 0 {
+		t.Errorf("filling the menu allocates %v times", n)
+	}
+	if n := testing.AllocsPerRun(50, func() { _ = b.wanted() }); n != 0 {
+		t.Errorf("counting the buttons the bar holds allocates %v times", n)
 	}
 }

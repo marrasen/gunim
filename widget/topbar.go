@@ -116,8 +116,10 @@ type TopBar struct {
 	shown []*anim.Float
 	more  *MenuButton
 	moreV *anim.Float
-	// folded are the actions in the menu, by their place in actions, as the menu was last filled.
+	// folded are the actions in the menu, by their place in actions, as the menu was last filled, and items what
+	// the menu was given for them.
 	folded []int
+	items  []menuLine
 	// tint glides from 0, plain, to 1, tinted, and lift from 0, flat, to 1, lifted.
 	tint, lift *anim.Float
 	tinted     bool
@@ -163,7 +165,8 @@ func NewTopBar(title string) *TopBar {
 func (b *TopBar) Actions() []BarAction { return slices.Clone(b.actions) }
 
 // SetActions makes actions the bar's actions, and sends no intent. An action keeps its button by Key, so the
-// keyboard stays on it; a new one fades in once the bar is laid out, and one that goes leaves.
+// keyboard stays on it, and one with no Key keeps the button of the one with no Key at its place; a new one fades in
+// once the bar is laid out, and one that goes leaves.
 func (b *TopBar) SetActions(actions []BarAction, u *gunim.UI) {
 	old := map[Key]int{}
 	for i, a := range b.actions {
@@ -177,6 +180,11 @@ func (b *TopBar) SetActions(actions []BarAction, u *gunim.UI) {
 		if j, ok := old[a.Key]; ok && a.Key != "" {
 			buttons[i], shown[i] = b.buttons[j], b.shown[j]
 			delete(old, a.Key)
+			continue
+		}
+		if a.Key == "" && i < len(b.actions) && b.actions[i].Key == "" {
+			// An action with no key keeps the button of the one with no key at its place.
+			buttons[i], shown[i] = b.buttons[i], b.shown[i]
 			continue
 		}
 		buttons[i], shown[i] = b.newButton(), anim.NewFloat(0)
@@ -368,26 +376,40 @@ func (b *TopBar) glide(v *anim.Float, want float32, jump bool, th *theme.Live) {
 
 // fillMenu fills the menu with the actions that are not on the bar, where they changed.
 func (b *TopBar) fillMenu() {
-	var folded []int
+	b.folded = b.folded[:0]
 	for i := range b.actions {
 		if b.shown[i].Target() < 0.5 {
-			folded = append(folded, i)
+			b.folded = append(b.folded, i)
 		}
 	}
-	items := make([]MenuItem, len(folded))
-	for n, i := range folded {
-		a := b.actions[i]
-		items[n] = MenuItem{Label: a.Label, Icon: a.Icon, Disabled: a.Disabled}
+	same := len(b.items) == len(b.folded)
+	for n := 0; same && n < len(b.folded); n++ {
+		same = b.items[n] == b.menuItem(b.actions[b.folded[n]])
 	}
-	old := b.more.Items()
-	same := len(old) == len(items)
-	for n := 0; same && n < len(items); n++ {
-		same = old[n].Label == items[n].Label && old[n].Icon == items[n].Icon && old[n].Disabled == items[n].Disabled
+	if same {
+		return
 	}
-	b.folded = folded
-	if !same {
-		b.more.SetItems(items)
+	b.items = b.items[:0]
+	items := make([]MenuItem, 0, len(b.folded))
+	for _, i := range b.folded {
+		l := b.menuItem(b.actions[i])
+		b.items = append(b.items, l)
+		items = append(items, MenuItem{Label: l.label, Icon: l.icon, Disabled: l.disabled, Why: l.why})
 	}
+	b.more.SetItems(items)
+}
+
+// menuItem is the menu's item for a, folded into it.
+func (b *TopBar) menuItem(a BarAction) menuLine {
+	return menuLine{label: a.Label, icon: a.Icon, disabled: a.Disabled, why: a.Why}
+}
+
+// menuLine is what the bar gives the menu for a folded action, comparable to tell whether the menu needs filling
+// again.
+type menuLine struct {
+	label, why string
+	icon       *icon.Icon
+	disabled   bool
 }
 
 // keep brings the buttons that show into the tree and takes those that have folded away out, and gives the bar's
@@ -397,29 +419,27 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 	if u == nil {
 		return
 	}
-	want := map[gunim.Node]bool{}
-	if b.Lead != LeadNone {
-		want[b.leadButton] = true
-	}
-	for i, ib := range b.buttons {
-		if b.shown[i].Value() > 0.01 || b.shown[i].Target() > 0.5 {
-			want[ib] = true
+	// Where every node the bar wants is there, and none else, the tree stays as it is: as on every frame a list
+	// under the bar scrolls.
+	n := 0
+	same := true
+	for k := range kids.All {
+		if u.Presence(k.Node()) == gunim.Exiting {
+			continue
 		}
+		if !b.wants(k.Node()) {
+			same = false
+			break
+		}
+		n++
 	}
-	if b.moreV.Value() > 0.01 || b.moreV.Target() > 0.5 {
-		want[b.more] = true
-	}
-	if b.Under != nil {
-		want[b.Under] = true
+	if same && n == b.wanted() {
+		return
 	}
 	var had gunim.Node
 	for k := range kids.All {
 		n := k.Node()
-		if want[n] {
-			delete(want, n)
-			continue
-		}
-		if u.Presence(n) == gunim.Exiting {
+		if b.wants(n) || u.Presence(n) == gunim.Exiting {
 			continue
 		}
 		if u.HasFocus(n) {
@@ -428,11 +448,11 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 		kids.Drop(n)
 	}
 	// Built in order, so Tab keeps to the order on screen.
-	for _, n := range b.Children() {
-		if want[n] {
+	b.order(func(n gunim.Node) {
+		if b.wants(n) && kids.Of(n).Node() == nil {
 			kids.Build(n)
 		}
-	}
+	})
 	if had != nil {
 		// The keyboard goes where the action went: to the menu's button.
 		if kids.Of(b.more).Node() != nil {
@@ -441,6 +461,48 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 			u.FocusFirst(b)
 		}
 	}
+}
+
+// order calls do with each node the bar can hold, in order on screen.
+func (b *TopBar) order(do func(n gunim.Node)) {
+	do(b.leadButton)
+	for _, ib := range b.buttons {
+		do(ib)
+	}
+	do(b.more)
+	if b.Under != nil {
+		do(b.Under)
+	}
+}
+
+// wants reports whether the bar holds n now: the lead where it has one, an action's button that shows or fades, the
+// menu's button likewise, and the row under.
+func (b *TopBar) wants(n gunim.Node) bool {
+	switch {
+	case n == gunim.Node(b.leadButton):
+		return b.Lead != LeadNone
+	case n == gunim.Node(b.more):
+		return b.moreV.Value() > 0.01 || b.moreV.Target() > 0.5
+	case b.Under != nil && n == b.Under:
+		return true
+	}
+	for i, ib := range b.buttons {
+		if n == gunim.Node(ib) {
+			return b.shown[i].Value() > 0.01 || b.shown[i].Target() > 0.5
+		}
+	}
+	return false
+}
+
+// wanted is how many nodes the bar holds now.
+func (b *TopBar) wanted() int {
+	n := 0
+	b.order(func(k gunim.Node) {
+		if b.wants(k) {
+			n++
+		}
+	})
+	return n
 }
 
 // dress gives the buttons their icons, names and inks for the bar as it is now.
