@@ -109,9 +109,9 @@ type TopBar struct {
 	// result is sent to the application as the bar's intent.
 	OnAction func(key Key, u *gunim.UI) gunim.Intent
 
-	lead    *IconButton
-	actions []BarAction
-	buttons []*IconButton
+	leadButton *IconButton
+	actions    []BarAction
+	buttons    []*IconButton
 	// shown says how far each action's button shows, 0 folded into the menu and 1 on the bar.
 	shown []*anim.Float
 	more  *MenuButton
@@ -124,11 +124,11 @@ type TopBar struct {
 	scroll     interface{ Offset() float32 }
 	laid       bool
 	// ink is the icons' colour as last handed to the buttons.
-	ink    color.NRGBA
-	inkOK  bool
-	inkTok theme.Token[color.NRGBA]
-	title  shapedText
-	ell    fitText
+	ink       color.NRGBA
+	inkOK     bool
+	inkTok    theme.Token[color.NRGBA]
+	titleText shapedText
+	ell       fitText
 	// row is the height of the bar's own row, and titleX and titleRoom where the title stands, from the last layout.
 	row, titleX, titleRoom float32
 	place                  windowPlace
@@ -138,8 +138,8 @@ type TopBar struct {
 func NewTopBar(title string) *TopBar {
 	b := &TopBar{Title: title, tint: anim.NewFloat(0), lift: anim.NewFloat(0), moreV: anim.NewFloat(0)}
 	b.Add(b.tint, b.lift, b.moreV)
-	b.lead = NewIconButton(icon.Menu, "")
-	b.lead.OnClick = func(u *gunim.UI) gunim.Intent {
+	b.leadButton = NewIconButton(icon.Menu, "")
+	b.leadButton.OnClick = func(u *gunim.UI) gunim.Intent {
 		if b.OnLead != nil {
 			return b.OnLead(u)
 		}
@@ -153,7 +153,7 @@ func NewTopBar(title string) *TopBar {
 		}
 		return b.OnAction(b.actions[b.folded[i]].Key, u)
 	}
-	for _, ib := range []*Button{&b.lead.Button, &b.more.Button} {
+	for _, ib := range []*Button{&b.leadButton.Button, &b.more.Button} {
 		ib.IconSize = TopBarIcon
 	}
 	return b
@@ -244,7 +244,7 @@ func (b *TopBar) MenuOpen() bool { return b.more.IsOpen() }
 func (b *TopBar) Children() []gunim.Node {
 	var out []gunim.Node
 	if b.Lead != LeadNone {
-		out = append(out, b.lead)
+		out = append(out, b.leadButton)
 	}
 	for i, ib := range b.buttons {
 		if b.shown[i].Value() > 0 || b.shown[i].Target() > 0 {
@@ -267,7 +267,7 @@ func (b *TopBar) Step(dt time.Duration) bool { return b.Group.Step(dt) }
 // room leaves, in order, the menu taking a button's room where any action goes into it.
 func (b *TopBar) fold(w float32, th *theme.Live) (on int, menu bool) {
 	size := TopBarTitleSize.Get(th)
-	run := b.title.shape(headFace(TopBarTitleFont, th), b.Title, size)
+	run := b.titleText.shape(headFace(TopBarTitleFont, th), b.Title, size)
 	titleMin := min(run.Advance, TopBarTitleRoom.Get(th)*size)
 	bw := TopBarButton.Get(th)
 	room := w - 2*TopBarPadding.Get(th) - 1.5*TopBarTitleGap.Get(th) - titleMin
@@ -297,7 +297,7 @@ func (b *TopBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	}
 	size := TopBarTitleSize.Get(th)
 	face := headFace(TopBarTitleFont, th)
-	b.row = max(TopBarHeight.Get(th), b.title.shape(face, b.Title, size).Height()+2*TopBarPadding.Get(th))
+	b.row = max(TopBarHeight.Get(th), b.titleText.shape(face, b.Title, size).Height()+2*TopBarPadding.Get(th))
 	on, menu := b.fold(w, th)
 	jump := !b.laid
 	b.laid = true
@@ -323,7 +323,7 @@ func (b *TopBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	top := (b.row - bw) / 2
 	tight := gunim.Tight(geom.Sz(bw, bw))
 	x := pad
-	if k := kids.Of(b.lead); k.Node() != nil && b.Lead != LeadNone {
+	if k := kids.Of(b.leadButton); k.Node() != nil && b.Lead != LeadNone {
 		k.Layout(tight)
 		k.Place(geom.Pt(x, top))
 		x += bw
@@ -399,7 +399,7 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 	}
 	want := map[gunim.Node]bool{}
 	if b.Lead != LeadNone {
-		want[b.lead] = true
+		want[b.leadButton] = true
 	}
 	for i, ib := range b.buttons {
 		if b.shown[i].Value() > 0.01 || b.shown[i].Target() > 0.5 {
@@ -447,11 +447,11 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 func (b *TopBar) dress(th *theme.Live) {
 	switch b.Lead {
 	case LeadBack:
-		b.lead.Icon, b.lead.Tooltip = icon.ArrowLeft, TopBarBackName.Get(th)
+		b.leadButton.Icon, b.leadButton.Tooltip = icon.ArrowLeft, TopBarBackName.Get(th)
 	case LeadClose:
-		b.lead.Icon, b.lead.Tooltip = icon.X, TopBarCloseName.Get(th)
+		b.leadButton.Icon, b.leadButton.Tooltip = icon.X, TopBarCloseName.Get(th)
 	default:
-		b.lead.Icon, b.lead.Tooltip = icon.Menu, TopBarMenuName.Get(th)
+		b.leadButton.Icon, b.leadButton.Tooltip = icon.Menu, TopBarMenuName.Get(th)
 	}
 	b.more.Tooltip = TopBarMoreName.Get(th)
 	for i, a := range b.actions {
@@ -464,7 +464,7 @@ func (b *TopBar) dress(th *theme.Live) {
 	if ink := b.inkNow(th); !b.inkOK || ink != b.ink {
 		b.ink, b.inkOK, b.inkTok = ink, true, theme.Fixed(ink)
 	}
-	b.lead.IconInk, b.more.IconInk = b.inkTok, b.inkTok
+	b.leadButton.IconInk, b.more.IconInk = b.inkTok, b.inkTok
 	for _, ib := range b.buttons {
 		ib.IconInk = b.inkTok
 	}
@@ -503,8 +503,8 @@ func (b *TopBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids guni
 		p.RRect(geom.Rc(0, box.H-hair, box.W, hair), 0, paint.Solid(paint.Faded(edge, lift*(1-clamp01(b.tint.Value())))))
 	}
 	if b.Title != "" && b.titleRoom > 0 {
-		b.title.shape(headFace(TopBarTitleFont, th), b.Title, TopBarTitleSize.Get(th))
-		run := b.ell.fit(&b.title, b.titleRoom)
+		b.titleText.shape(headFace(TopBarTitleFont, th), b.Title, TopBarTitleSize.Get(th))
+		run := b.ell.fit(&b.titleText, b.titleRoom)
 		run.Paint(p, geom.Pt(b.titleX, (b.row-run.Height())/2), b.inkNow(th))
 	}
 	for k := range kids.All {
@@ -535,16 +535,16 @@ func asIconButton(n gunim.Node) *IconButton {
 }
 
 // TitleCut reports whether the title was cut short with "…" at the last paint.
-func (b *TopBar) TitleCut() bool { return b.title.ok && b.title.run.Advance > b.titleRoom }
+func (b *TopBar) TitleCut() bool { return b.titleText.ok && b.titleText.run.Advance > b.titleRoom }
 
 // Access implements [gunim.Accessible]: a group named by the title, which it holds as a heading, round the bar's
 // buttons.
 func (b *TopBar) Access() access.Info {
 	info := access.Info{Role: access.RoleGroup, Name: b.Title}
 	if b.Title != "" {
-		h := b.title.run.Height()
+		h := b.titleText.run.Height()
 		info.Parts = []access.Info{{Role: access.RoleHeading, Name: b.Title, Level: 1,
-			Bounds: geom.Rc(b.titleX, (b.row-h)/2, min(b.title.run.Advance, b.titleRoom), h)}}
+			Bounds: geom.Rc(b.titleX, (b.row-h)/2, min(b.titleText.run.Advance, b.titleRoom), h)}}
 	}
 	return info
 }

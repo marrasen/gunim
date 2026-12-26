@@ -66,7 +66,7 @@ func TestATopBarFoldsTheActionsThatHaveNoRoomIntoItsMenu(t *testing.T) {
 				}
 				live := g.ui.Theme()
 				size := TopBarTitleSize.Get(live)
-				want := min(b.title.run.Advance, TopBarTitleRoom.Get(live)*size)
+				want := min(b.titleText.run.Advance, TopBarTitleRoom.Get(live)*size)
 				if b.titleRoom+0.5 < want && len(keys) > 0 {
 					t.Fatalf("the title has %v, want %v with %d actions on the bar", b.titleRoom, want, len(keys))
 				}
@@ -106,7 +106,7 @@ func TestATopBarsActionFoldsAway(t *testing.T) {
 		shown := make([]float32, len(b.shown))
 		for i, v := range b.shown {
 			shown[i] = clamp01(v.Value())
-			if lastShown != nil && shown[i] > lastShown[i]+1e-3 && v.Target() == 0 {
+			if i < len(lastShown) && shown[i] > lastShown[i]+1e-3 && v.Target() == 0 {
 				t.Fatalf("frame %d: action %d went back from %v to %v as it folds", f, i, lastShown[i], shown[i])
 			}
 		}
@@ -160,7 +160,7 @@ func TestATopBarsMenuRunsTheFoldedAction(t *testing.T) {
 	if !slices.Equal(got, []Key{"search"}) {
 		t.Fatalf("a tap on Search ran %v", got)
 	}
-	r, _ = g.ui.Bounds(b.lead)
+	r, _ = g.ui.Bounds(b.leadButton)
 	tap(w, run, r.Center())
 	if led != 1 {
 		t.Fatalf("a tap on the lead ran OnLead %d times", led)
@@ -190,7 +190,8 @@ func TestTabWalksATopBarsButtonsInOrder(t *testing.T) {
 	}
 	run(5)
 	keys, _ := onBar(b, g.ui)
-	want := []gunim.Node{b.lead}
+	want := make([]gunim.Node, 0, len(keys)+2)
+	want = append(want, b.leadButton)
 	for i := range keys {
 		want = append(want, b.buttons[i])
 	}
