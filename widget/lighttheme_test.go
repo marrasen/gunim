@@ -16,6 +16,11 @@ var bothThemes = map[string]bool{
 	"select.check.off": true, "select.check.edge": true,
 	// The ground under a header held at the top, which follows Background unless a theme sets it.
 	"sticky.fill": true,
+	// A photo viewer stands its pictures on black in both, as a camera's does, and writes light on it.
+	"photo.ground":  true,
+	"photo.loading": true,
+	"photo.ink":     true,
+	"photo.shade":   true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.

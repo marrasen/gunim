@@ -147,6 +147,8 @@ var structs = []any{
 	(*widget.Panel)(nil),
 	(*widget.PaletteItem)(nil),
 	(*widget.PartTip)(nil),
+	(*widget.Photo)(nil),
+	(*widget.PhotoPager)(nil),
 	(*widget.PinPad)(nil),
 	(*widget.ProgressBar)(nil),
 	(*widget.ProgressDialog)(nil),

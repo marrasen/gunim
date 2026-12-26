@@ -784,6 +784,9 @@ drag selects a run, and a tap adds or takes away.
 A `VirtualList` with `Sticky` and a
 `TileGrid` with `StickyHeaders` hold the header of what is at the top
 there while it scrolls under it.
+`widget.PhotoPager` swipes through a
+program's pictures, zooms them and closes with a drag down, decoding only
+the three about the one shown at the size they stand.
 
 ![phone](example/phone/phone.png)
 

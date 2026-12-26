@@ -625,6 +625,14 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
   it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
   way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
+- **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
+  the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
+  three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
+  A swipe goes on, a pinch, a double tap, Ctrl with the wheel and + and − zoom (`photo.zoom.*`), a drag moves a picture
+  zoomed in and on past its edge goes on, a drag down closes (`OnDismiss`), and a drag up and Up pull up the details.
+  Escape and Back zoom out, then put the details away, then close, and pass on with none of that to do. With `Key`,
+  `SetLen` after a delete or an insert keeps the picture shown. It can grow from the tile it was opened from (`Arrive`) and shrink back to
+  it (`Home`). A screen reader hears each picture's name and place, and has Previous and Next.
 
 ## Checklist for a new widget
 
