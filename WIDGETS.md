@@ -588,6 +588,11 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
+- **`ListRow`** is a row a press opens, as a file in a folder: a lead (`Lead`, an icon on the soft ground
+  `listrow.lead.fill`, or a `Picture`), a `Title` with an optional `Detail` line under it, and `End` words and an
+  `EndIcon` at the end, all in the middle of its height. It draws its hover, press, glow and keyboard ring with
+  `PaintRow`, and the selection and cursor a `VirtualList` tells it. With large text the end's words go under the
+  title where it would keep less than `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`.
 
 ## Checklist for a new widget
 

@@ -176,7 +176,7 @@ func chosenStates() []chosenState {
 		rows("List, Multi: selected row without the keyboard", func(th *theme.Live) color.NRGBA {
 			return ListSelected.GetOr(th, rowIdleInk(th))
 		}),
-		rows("Table, DataGrid, Tree, PaintRow: selected row", focused),
+		rows("Table, DataGrid, Tree, PaintRow, ListRow: selected row", focused),
 		rows("Table, DataGrid, Tree, PaintRow: selected row without the keyboard", idle),
 		rows("Table: marked row", func(th *theme.Live) color.NRGBA { return TableMark.GetOr(th, focused(th)) }),
 		{name: "Row cursor: List, Table, Tree, DataGrid", grounds: rowGrounds,
