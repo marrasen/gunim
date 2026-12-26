@@ -250,3 +250,62 @@ func TestEmptyCrumbsTakeNoRoom(t *testing.T) {
 		t.Errorf("the empty row is %v tall", r.Size().H)
 	}
 }
+
+// A place's own icon shows before its name, in the place's ink, and with IconOnly in place of it; a screen reader
+// hears the name either way. A path set again takes the icons of the places it keeps.
+func TestACrumbsIconShowsBeforeOrInPlaceOfItsName(t *testing.T) {
+	cs := longPath()[:3]
+	cs[0].Icon = icon.House
+	cs[1].Icon, cs[1].IconOnly = icon.Folder, true
+	c := NewCrumbs(cs)
+	w, g, run := crumbsAt(t, c)
+	w.Offscreen().ListenForAccess()
+	run(30)
+	home, docs, trips := c.bar.crumbs[0].btn, c.bar.crumbs[1].btn, c.bar.crumbs[2].btn
+	if home.Icon != icon.House || home.folded || home.IconInk.Key() != home.Ink.Key() {
+		t.Errorf("the first place shows icon %v, folded %v, in %v of %v", home.Icon, home.folded, home.IconInk.Key(),
+			home.Ink.Key())
+	}
+	if docs.Icon != icon.Folder || !docs.folded || trips.Icon != nil {
+		t.Errorf("the icon alone: %v folded %v; the third has icon %v", docs.Icon, docs.folded, trips.Icon)
+	}
+	label, folded := home.Widths(g.ui.Theme())
+	if r, _ := g.ui.Bounds(home); r.Size().W < label-0.5 || label <= folded {
+		t.Errorf("the first place is %v wide, want its icon and name, %v", r.Size().W, label)
+	}
+	// The icon alone is as narrow as a finger's place lets it be.
+	label, _ = docs.Widths(g.ui.Theme())
+	if r, _ := g.ui.Bounds(docs); r.Size().W > max(label-20, 48)+0.5 {
+		t.Errorf("the icon alone is %v wide; with its name it is %v", r.Size().W, label)
+	}
+	tree := w.Offscreen().AccessTree()
+	grp := find(tree.Root, access.RoleGroup, "Path")
+	var names []string
+	for _, n := range grp.Children {
+		var walk func(n *access.Node)
+		walk = func(n *access.Node) {
+			if n.Role == access.RoleButton {
+				names = append(names, n.Name)
+			}
+			for _, k := range n.Children {
+				walk(k)
+			}
+		}
+		walk(n)
+	}
+	if fmt.Sprint(names) != "[Home Documents Field trips]" {
+		t.Errorf("the path reads %v", names)
+	}
+	cs[1].Icon, cs[1].IconOnly = nil, false
+	c.SetItems(cs, g.ui)
+	run(30)
+	if docs.Icon != nil || docs.folded {
+		t.Errorf("set again with no icon, the place shows %v, folded %v", docs.Icon, docs.folded)
+	}
+	// A row's Home takes the place of the first place's own icon.
+	c.Home = icon.Inbox
+	run(30)
+	if home.Icon != icon.Inbox || !home.folded {
+		t.Errorf("with Home, the first place shows %v, folded %v", home.Icon, home.folded)
+	}
+}

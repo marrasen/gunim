@@ -619,7 +619,8 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
   shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
 - **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
-  `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). It shares
+  `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). A `Crumb`'s
+  own `Icon` shows before its name, or with `IconOnly` in place of it, the name still read out. It shares
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
   and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
   to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
@@ -630,10 +631,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
 - **`Snackbars`** holds the part of the window above its bottom bars, and `Show` puts a short notice at its bottom:
-  a line of words, wrapped to two at most, and an action such as Undo. The card stands centred, `SnackWidth` wide at
+  a line of words, wrapped to two at most (`snack.lines`), and to as many more as the text is larger, up to four
+  (`snack.lines.most`), and an action such as Undo, which stays whole at its end. The card stands centred, `SnackWidth` wide at
   most, above the keyboard, in the page's opposite colours (`snack.*`); a floating button in the page stands `Lift`
   higher. It slides up and fades in, stands for `SnackFor` or the snack's own time, and slides away by itself; it asks
-  for no frames while it stands. A new notice cuts the one showing to `SnackMin`. A finger's swipe sideways sends it
+  for no frames while it stands. A new notice cuts the one showing to `SnackMin`, unless it is `Whole`, which stands
+  its whole time, for an Undo a person must have the time to press. A finger's swipe sideways sends it
   off that side. A press on it, or the keyboard on its action, holds it, and a press begun in time counts. It takes no
   keyboard as it shows, Tab reaches its action, and the keyboard goes back as it goes; a program's key presses it with
   `PressAction`. A screen reader hears a status, once; while one reads the window (`UI.ScreenReader`) a notice stands

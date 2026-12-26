@@ -25,7 +25,8 @@ var (
 )
 
 // Crumbs shows a path as a row of the places along it, as a phone's file manager shows it under its top bar: a home
-// icon, where Home is set, then each folder, with the last tinted on a pill. A tap or a click on a place goes there. The row
+// icon, where Home is set, then each folder, with the last tinted on a pill. A [Crumb] may have an icon of its own,
+// before its name or in place of it. A tap or a click on a place goes there. The row
 // shows its end, and where the places are wider than it, a finger's drag, or the wheel, slides them along, and they
 // fade at the edge more lie past.
 //
@@ -95,7 +96,7 @@ func (c *Crumbs) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children
 	if c.bar.home != c.Home {
 		c.bar.home = c.Home
 		for i, n := range c.bar.crumbs {
-			n.setHome(i == 0 && c.Home != nil)
+			n.setIcon(i == 0 && c.Home != nil)
 		}
 	}
 	w := cs.Max.W
