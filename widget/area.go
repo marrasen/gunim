@@ -437,7 +437,6 @@ func (a *TextArea) style(f gunim.Frame) text.Style {
 // or the theme's [AreaWidth], and is Rows lines tall.
 func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
-	a.trouble.follow(a.Problem, a.laid, th)
 	a.follow(th)
 	a.caretW = FieldCaretWidth.Get(th)
 	pad := FieldPadding.Get(th)
@@ -446,6 +445,7 @@ func (a *TextArea) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) 
 	if w <= 0 {
 		w = AreaWidth.Get(th)
 	}
+	a.trouble.follow(a.Problem, a.laid, f, w)
 	a.paraW = w - 2*pad
 	a.laidStyle = a.style(f)
 	a.reflow(th, a.paraW)
@@ -567,7 +567,7 @@ func (a *TextArea) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim
 	paintFieldBox(p, th, geom.Rect{Max: field.Point()}, fieldLook{hover: a.hover.Value(), focus: focus,
 		problem: a.trouble.shown(), dim: a.dim.Value()})
 	defer a.faint(p, box)()
-	a.trouble.paint(p, th, field.H, box.W, box)
+	a.trouble.paint(p, th, field.H, box)
 	box = field
 
 	pad := a.pad

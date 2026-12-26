@@ -268,7 +268,7 @@ func TestAProblemShowsUnderTheField(t *testing.T) {
 	u := stageUI(t, w, run)
 	th := u.Theme()
 	r, _ := u.Bounds(f)
-	words := FieldErrorGap.Get(th) + f.trouble.run(th).Height()
+	words := FieldErrorGap.Get(th) + f.trouble.para.p.Size.H
 	if h := r.Size().H; abs(int(h-FieldHeight.Get(th)-words+0.5)) > 0 {
 		t.Fatalf("the field is %v tall on its first frame, want %v and the words' %v", h, FieldHeight.Get(th), words)
 	}

@@ -4,10 +4,10 @@ import (
 	"image/color"
 	"time"
 
+	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/paint"
-	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -83,30 +83,45 @@ func quietEdge(th *theme.Live) color.NRGBA {
 	return anim.Mix(anim.ColorCodec, FieldBorder.Get(th), FieldFill.Get(th), 0.4)
 }
 
-// fieldProblem is the problem a text field shows: a red edge, and the words under the field. It grows in as the
-// problem is set and shrinks away as it is cleared, keeping the last words while they fade.
+// fieldProblem is the problem a text field shows: a red edge, and the words under the field, wrapped to its width on
+// up to fieldProblemLines lines, and cut with "…" past them. It grows in as the problem is set and shrinks away as it
+// is cleared, keeping the last words while they fade. Words of another height that come while it shows glide to it.
 type fieldProblem struct {
 	// on runs from 0 to 1 as the problem shows. words are the words shown, kept while they fade out.
 	on    *anim.Float
 	words string
-	// room is how tall the words' row is, taken under the field, and grew how far the last step moved on.
+	// tall is how tall the words' rows are, with the gap above them, gliding as the words change while they show.
+	tall *anim.Float
+	// room is tall's value, taken under the field as far as on shows, and grew how far the last step moved the field's
+	// height on.
 	room, grew float32
-	shaped     shapedText
-	ell        fitText
+	para       laidText
 }
 
-func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0)} }
+// fieldProblemLines is the most lines a problem's words take under a field: enough for a sentence of help at twice
+// the text size in a phone's narrow field.
+const fieldProblemLines = 4
 
-// step moves the problem's spring and reports whether it moved.
+func newFieldProblem() fieldProblem {
+	return fieldProblem{on: anim.NewFloat(0), tall: anim.NewFloat(0)}
+}
+
+// step moves the problem's springs and reports whether they moved.
 func (f *fieldProblem) step(dt time.Duration) bool {
-	was := f.on.Value()
+	was := f.below()
 	moving := f.on.Step(dt)
-	f.grew = (f.on.Value() - was) * f.room
+	if f.tall.Step(dt) {
+		moving = true
+	}
+	f.room = f.tall.Value()
+	f.grew = f.below() - was
 	return moving
 }
 
-// follow aims the problem at problem, from Layout: at once on the first layout, and gliding after.
-func (f *fieldProblem) follow(problem string, laid bool, th *theme.Live) {
+// follow aims the problem at problem, from Layout, its words laid out w wide: at once on the first layout, and
+// gliding after.
+func (f *fieldProblem) follow(problem string, laid bool, fr gunim.Frame, w float32) {
+	th := fr.Theme
 	if problem != "" {
 		f.words = problem
 	}
@@ -120,15 +135,23 @@ func (f *fieldProblem) follow(problem string, laid bool, th *theme.Live) {
 	if f.on.Value() <= 0 && to == 0 {
 		f.words = ""
 	}
-	f.room = 0
-	if f.words != "" {
-		f.room = FieldErrorGap.Get(th) + f.run(th).Height()
+	if f.words == "" {
+		f.tall.Jump(0)
+		f.room = 0
+		return
 	}
-}
-
-// run returns the problem's words shaped.
-func (f *fieldProblem) run(th *theme.Live) text.Run {
-	return f.shaped.shape(Font.Get(th), f.words, FieldErrorSize.Get(th))
+	st := fr.TextStyle(FieldErrorSize.Get(th))
+	st.MaxLines = fieldProblemLines
+	tall := FieldErrorGap.Get(th) + f.para.layout(faceIn(Font, th), f.words, st, max(w, 1)).Size.H
+	switch {
+	case !laid || f.on.Value() <= 0:
+		// The words come in with the height they have: on grows them in.
+		f.tall.Jump(tall)
+	case f.tall.Target() != tall:
+		// Other words while they show: the field glides to their height, at once with less motion.
+		f.tall.Animate(tall, Quick.Get(th))
+	}
+	f.room = f.tall.Value()
 }
 
 // below is how much room the words take under the field now.
@@ -137,23 +160,28 @@ func (f *fieldProblem) below() float32 { return f.room * min(max(f.on.Value(), 0
 // shown is how far the problem shows, from 0 to 1.
 func (f *fieldProblem) shown() float32 { return min(max(f.on.Value(), 0), 1) }
 
-// paint draws the words under a field top tall and w wide, in a node box tall, cut to fit.
-func (f *fieldProblem) paint(p *paint.Painter, th *theme.Live, top, w float32, box geom.Size) {
+// paint draws the words under a field top tall, in a node box tall, as far as it reaches.
+func (f *fieldProblem) paint(p *paint.Painter, th *theme.Live, top float32, box geom.Size) {
 	on := f.shown()
 	if f.words == "" || on <= 0.01 || box.H-top < 1 {
 		return
 	}
-	f.run(th)
-	run := f.ell.fit(&f.shaped, w)
+	if !f.para.ok {
+		return
+	}
+	para := f.para.p
 	ink := FieldErrorInk.Get(th)
 	ink.A = uint8(float32(ink.A)*on + 0.5)
 	at := geom.Pt(0, top+FieldErrorGap.Get(th)*on)
-	if at.Y+run.Height() > box.H+0.5 {
+	if at.Y+para.Size.H > box.H+0.5 {
 		// Short of room, as while the row grows in: the words show as far as it reaches.
 		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: geom.Pt(0, top), Max: box.Point()}, Opacity: 1, Clip: true})()
 	}
-	run.Paint(p, at, ink)
+	para.Paint(p, at, ink)
 }
+
+// cut reports whether the words were cut with "…", past the lines they may take.
+func (f *fieldProblem) cut() bool { return f.para.ok && f.para.p.Truncated }
 
 // paintIcon draws the problem's icon in r, fading with it.
 func (f *fieldProblem) paintIcon(p *paint.Painter, th *theme.Live, r geom.Rect) {

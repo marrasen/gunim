@@ -113,9 +113,10 @@ type TextField struct {
 	// field scrolls as it always does.
 	Align text.Align
 	// Problem, when set, says what is wrong with the text, such as "Enter a whole address.": the field's edge turns
-	// [FieldError], an alert shows at its end, and the words show under the field in [FieldErrorInk], where its
-	// height leaves room. The field grows to hold them, and shrinks back as Problem is cleared. A screen reader reads
-	// them as the field's description.
+	// [FieldError], an alert shows at its end, and the words show under the field in [FieldErrorInk], wrapped to its
+	// width on up to four lines, where its height leaves room. The field grows to hold them, glides to the height of
+	// other words while they show, and shrinks back as Problem is cleared. A screen reader reads them as the field's
+	// description.
 	Problem string
 
 	editor
@@ -656,7 +657,7 @@ func (t *TextField) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		h = t.Height.Get(th)
 	}
 	first := !t.laid
-	t.trouble.follow(t.Problem, t.laid, th)
+	t.trouble.follow(t.Problem, t.laid, f, w)
 	t.follow(th)
 	whole := c.Constrain(geom.Sz(w, h+t.trouble.below()))
 	// The words of a problem take the room under the field that the constraints leave.
@@ -757,7 +758,7 @@ func (t *TextField) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids g
 		paintFieldBox(p, th, geom.Rect{Max: field.Point()}, look)
 	}
 	defer t.faint(p, box)()
-	t.trouble.paint(p, th, field.H, box.W, box)
+	t.trouble.paint(p, th, field.H, box)
 
 	pad := FieldPadding.Get(th)
 	lead, trail := t.room(th)

@@ -260,9 +260,10 @@ and to `link.ink.disabled` as it is disabled, as a browser greys a link, with it
 draws `FocusRing`. Selection uses `Accent`. A text field shows its
 states on its edge instead, as a browser's input does: hover lights it (`field.border.hover`), focus turns it `Accent`
 with a halo outside (`field.focus.halo`, `field.focus.width`), a `Problem` turns it red (`field.error`) with the words
-under the field, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while what it holds fades. A
-press that drags a number lights the edge over `field.pressed` and holds the halo back until it lets go. As an empty
-field takes the keyboard, its placeholder slides `field.placeholder.gap` clear of the caret.
+under the field, wrapped to its width on up to four lines and the field as tall as they need, gliding to the
+height of other words while they show, and disabled gives it `field.disabled.fill` and `field.disabled.edge` while
+what it holds fades. A press that drags a number lights the edge over `field.pressed` and holds the halo back until it
+lets go. As an empty field takes the keyboard, its placeholder slides `field.placeholder.gap` clear of the caret.
 
 **Rows.** Every view of rows draws its rows alike, from the row tokens in `widget/rowlook.go`. The row under the
 pointer lights with `row.hover`, faded on `Quick`. A selected row sits on a band `row.inset` in from the view's sides
@@ -667,6 +668,8 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   (`chip.press`) and glows from a finger, Enter and Space press it, the ring goes round it whole, and a screen reader
   hears a button named by its label, with Remove beside while it shows its cross. `chip.box` gives it a taller box
   for a finger round the chip: a phone's row of places sets `chip.height` 32 and `chip.box` 48 in a `Themed` scope.
+  `chip.radius` rounds a chip's corners, at most half its height: its default makes a pill, and a theme sets 8 for
+  squarer chips.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
   sideways, the wheel, and Tab, fading at the edges.
 - A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
