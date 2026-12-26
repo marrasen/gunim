@@ -30,6 +30,7 @@ func TestFloatingButtonPictures(t *testing.T) {
 		{"fab-open-contrast.png", ForLook(Dark(), gunim.SystemLook{TextScale: 1, Contrast: &blackContrast}).With(Touch()...),
 			geom.Sz(412, 640), true, false},
 		{"fab-desktop.png", Light(), geom.Sz(1000, 560), true, false},
+		{"fab-sideways-large-dark.png", theme.ScaleText(Dark().With(Touch()...), 2), geom.Sz(800, 360), true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rows := make([]gunim.Node, 0, 30)
@@ -41,7 +42,7 @@ func TestFloatingButtonPictures(t *testing.T) {
 			if c.shrunk {
 				b.Shrinks(&fixedOffset{v: 100})
 			}
-			g := &grab{child: NewOverlay(NewPad(Column(rows...))).Add(b, Align{}, geom.Point{})}
+			g := &grab{child: NewOverlay(NewScroll(NewPad(Column(rows...)))).Add(b, Align{}, geom.Point{})}
 			w := gunimtest.NewWith(t, gunim.WindowOptions{Size: c.size, Root: NewSurface(), Theme: c.th})
 			gunim.RegisterView(w, "page", func(struct{}) gunim.Node { return g }, nil)
 			if err := w.Client().Mount(gunim.Root, "page", "page", struct{}{}); err != nil {

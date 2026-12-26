@@ -45,13 +45,15 @@ var (
 // with its label beside it, and a press on one, or its label, runs OnAction with its Key.
 //
 // Stand it over the page in an [Overlay], at the zero Align, in the part of the window above any bar at the bottom:
-// it fills that box, and takes the pointer only on its buttons, and on the shade while open. It keeps above the keyboard on the screen,
-// and above a [Snackbars] card given to Clears. Shrinks folds the label away while a view scrolls down from its top,
-// leaving the icon alone; open, the button folds to a cross that closes.
+// it fills that box, and takes the pointer only on its buttons, and on the shade while open. It keeps above the
+// keyboard and the system's bars on the screen, and above a [Snackbars] card given to Clears. Shrinks folds the label
+// away while a view scrolls down from its top, leaving the icon alone; open, the button folds to a cross that closes.
+// The small buttons keep below the status bar: on a short screen, as a phone held sideways, they close up, and then
+// stand in more columns side by side, their labels cut to share the width.
 //
 // Tab reaches the button, and Enter or Space presses it. Open, the arrow keys move between the button and the small
 // buttons, and Escape, a phone's Back, a tap on the shade and the button itself close it. A screen reader hears the
-// button and, open, each small button by its label.
+// button as one that opens more, and, open, as [FabCloseName], expanded, and each small button by its label.
 type FloatingButton struct {
 	anim.Group
 	// OnClick runs on the UI goroutine as the button is pressed with no More; a non-nil result is sent as the button's
@@ -63,7 +65,7 @@ type FloatingButton struct {
 
 	icon   *icon.Icon
 	label  string
-	main   *Button
+	main   *fabMain
 	themed *Themed
 	more   []BarAction
 	items  []*fabItem
@@ -80,13 +82,41 @@ type FloatingButton struct {
 	place    windowPlace
 	// sized is the size, radius and padding the button's theme holds.
 	sized [3]float32
+	// closeName is what the button is called while open, from the last layout.
+	closeName string
+	// sizes and spots are the small buttons' sizes and places at the last layout, kept for the next.
+	sizes []geom.Size
+	spots []geom.Point
+}
+
+// fabMain is the floating button's main button: a screen reader hears it as the button that opens the small
+// buttons, and while they show as the one that closes them.
+type fabMain struct {
+	Button
+	fab *FloatingButton
+}
+
+// Access implements [gunim.Accessible]: the button's own, named [FabCloseName] and expanded while open, and saying it
+// opens something while it has More.
+func (m *fabMain) Access() access.Info {
+	info := m.Button.Access()
+	if len(m.fab.more) == 0 {
+		return info
+	}
+	info.State |= access.StateExpandable | access.StateHasPopup
+	if m.fab.opened {
+		info.Name, info.Description = m.fab.closeName, ""
+		info.State |= access.StateExpanded
+	}
+	return info
 }
 
 // NewFloatingButton returns a button with ic and label, which may be empty for the icon alone.
 func NewFloatingButton(ic *icon.Icon, label string) *FloatingButton {
-	b := &FloatingButton{icon: ic, label: label, open: anim.NewFloat(0)}
+	b := &FloatingButton{icon: ic, label: label, open: anim.NewFloat(0), closeName: FabCloseName.Default()}
 	b.Add(b.open)
-	b.main = NewButton(label)
+	b.main = &fabMain{Button: *NewButton(label), fab: b}
+	b.main.self = b.main
 	b.main.Icon, b.main.Kind, b.main.KeepFocus = ic, ButtonPrimary, true
 	b.main.OnClick = func(u *gunim.UI) gunim.Intent {
 		if len(b.more) > 0 {
@@ -268,13 +298,14 @@ func (b *FloatingButton) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.C
 	}
 	// The label folds away while the page is scrolled from its top, and while open, the cross alone closing.
 	b.main.SetLabelFolded(b.opened || b.scroll != nil && b.scroll.Offset() > 0.5, f.UI())
+	b.closeName = FabCloseName.Get(th)
 	b.main.Icon, b.main.Tooltip = b.icon, ""
 	if b.opened {
-		b.main.Icon, b.main.Tooltip = icon.X, FabCloseName.Get(th)
+		b.main.Icon, b.main.Tooltip = icon.X, b.closeName
 	}
 	b.keep(f.UI(), kids)
 	margin := FabMargin.Get(th)
-	_, kb := b.place.under(f)
+	safe, kb := b.place.under(f)
 	lift := float32(0)
 	if b.clears != nil {
 		lift = b.clears.Lift()
@@ -282,28 +313,78 @@ func (b *FloatingButton) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.C
 	mk := kids.Of(b.themed)
 	ms := mk.Layout(gunim.Loose(geom.Sz(max(size.W-2*margin, 0), FabSize.Get(th))))
 	right := size.W - margin
-	bottom := size.H - kb - margin - lift
+	bottom := size.H - max(safe, kb) - margin - lift
 	b.mainRect = geom.Rc(right-ms.W, bottom-ms.H, ms.W, ms.H)
 	mk.Place(b.mainRect.Min)
 
-	// The small buttons, centred on the button's end square, the first nearest it.
+	b.layItems(kids, size, b.place.over(f)+margin, th)
+	return size
+}
+
+// layItems lays out the small buttons and places them over the button, centred on its end square, the first
+// nearest it, each slid out as far as it has opened. They keep below top. Where the column would reach past it, the
+// gap between them shrinks, to a quarter at least; then the buttons that still don't fit start a new column, before
+// the last and down to the button's foot, and the labels are cut to share the width.
+func (b *FloatingButton) layItems(kids gunim.Children, size geom.Size, top float32, th *theme.Live) {
 	is, gap := FabItemSize.Get(th), FabItemGap.Get(th)
-	cx := right - FabSize.Get(th)/2
-	y := b.mainRect.Min.Y
+	margin := FabMargin.Get(th)
+	b.sizes, b.spots = b.sizes[:0], b.spots[:0]
+	lay := func(w float32) {
+		b.sizes = b.sizes[:0]
+		for _, it := range b.items {
+			s := geom.Size{}
+			if k := b.child(kids, it); k.Node() != nil {
+				s = k.Layout(gunim.Loose(geom.Sz(max(w, is), size.H)))
+			}
+			b.sizes = append(b.sizes, s)
+		}
+	}
+	lay(size.W - 2*margin)
+	sum := float32(0)
+	for _, s := range b.sizes {
+		sum += max(is, s.H)
+	}
+	if n := float32(len(b.sizes)); n > 0 && sum+n*gap > b.mainRect.Min.Y-top {
+		gap = max(gap/4, (b.mainRect.Min.Y-top-sum)/n)
+	}
+	right := b.mainRect.Max.X - FabSize.Get(th)/2 + is/2
+	// stack places the buttons in columns, and returns how many it took and how far left they reach.
+	stack := func() (cols int, left float32) {
+		b.spots = b.spots[:0]
+		colRight, left, y, in := right, right, b.mainRect.Min.Y, 0
+		cols = 1
+		for _, s := range b.sizes {
+			h := max(is, s.H)
+			if in > 0 && y-gap-h < top {
+				colRight, y, in = left-gap, b.mainRect.Max.Y+gap, 0
+				cols++
+			}
+			y -= gap + h
+			in++
+			b.spots = append(b.spots, geom.Pt(colRight-s.W, y+(h-s.H)/2))
+			left = min(left, colRight-s.W)
+		}
+		return cols, left
+	}
+	if cols, left := stack(); left < margin && cols > 0 {
+		// The columns share the width, their labels cut to fit.
+		lay((right - margin - float32(cols-1)*gap) / float32(cols))
+		stack()
+	}
 	t := b.shown()
+	from := geom.Pt(right, b.mainRect.Min.Y)
 	for i, it := range b.items {
 		k := b.child(kids, it)
 		if k.Node() == nil {
 			continue
 		}
-		s := k.Layout(gunim.Loose(geom.Sz(max(size.W-2*margin, 0), size.H)))
-		y -= gap + max(is, s.H)
-		// Each slides up from behind the button as it opens, the nearer first.
+		// Each slides out from behind the button as it opens, the nearer first.
 		at := clamp01(t*float32(len(b.items)+1) - float32(i))
 		it.t = at
-		k.Place(geom.Pt(cx+is/2-s.W, y+(1-at)*(b.mainRect.Min.Y-y)))
+		to := b.spots[i]
+		start := geom.Pt(from.X-b.sizes[i].W, from.Y)
+		k.Place(geom.Pt(start.X+(to.X-start.X)*at, start.Y+(to.Y-start.Y)*at))
 	}
-	return size
 }
 
 // keep brings the small buttons into the tree as they open, and takes them out once shut, and those taken away.

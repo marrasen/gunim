@@ -8,8 +8,10 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/theme"
 )
 
 // fabMore is a folder page's small buttons.
@@ -214,5 +216,93 @@ func TestAScreenReaderHearsAFloatingButton(t *testing.T) {
 			t.Errorf("%q is heard %d times", a.Label, count[a.Label])
 		}
 	}
-	_ = time.Second
+	// Open, the button is heard as the one that closes, expanded; shut, as New, which opens something.
+	tree := w.Offscreen().AccessTree().Root
+	open := access.StateExpandable | access.StateHasPopup | access.StateExpanded
+	if n := find(tree, access.RoleButton, "Close"); n == nil || n.State&open != open || n.Description != "" {
+		t.Fatalf("open, the button reads %+v", n)
+	}
+	if find(tree, access.RoleButton, "New") != nil {
+		t.Fatal("open, a button is still heard as New")
+	}
+	b.SetOpen(false, g.ui)
+	run(40)
+	tree = w.Offscreen().AccessTree().Root
+	n := find(tree, access.RoleButton, "New")
+	if n == nil || n.State&access.StateHasPopup == 0 || n.State&access.StateExpanded != 0 {
+		t.Fatalf("shut, the button reads %+v", n)
+	}
+}
+
+// shortStage stands b over a page in a window of size, its text scaled by scale in the window's theme, as the phone's
+// text size setting scales it, with a status bar statusBar high and the keyboard cover high.
+func shortStage(t *testing.T, b *FloatingButton, size geom.Size, scale, statusBar, cover float32) (*gunim.Window, *grab, func(int)) {
+	t.Helper()
+	g := &grab{child: NewOverlay(NewScroll(Column(NewLabel("Field notes")))).Add(b, Align{}, geom.Point{})}
+	th := theme.ScaleText(Dark().With(Touch()...), scale)
+	w := gunimtest.NewWith(t, gunim.WindowOptions{Size: size, Root: NewSurface(), Theme: th})
+	w.PaintWhenLooked(false)
+	gunim.RegisterView(w, "phone", func(struct{}) gunim.Node { return g }, nil)
+	if err := w.Client().Mount(gunim.Root, "phone", "phone", struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	w.TimeByFrames(true)
+	w.Offscreen().SetSafeArea(geom.Insets{Top: statusBar})
+	w.Offscreen().SetKeyboardCover(cover)
+	run := func(n int) {
+		for range n {
+			w.Frame(time.Second / 60)
+		}
+	}
+	run(3)
+	return w, g, run
+}
+
+// Open in a short window, as a phone held sideways, the small buttons all stand on the screen, under the status bar
+// and above the button and the keyboard, apart from each other and the button, each its full size: with large text,
+// with the keyboard up, and with four of them. Where one column has no room they stand in more, side by side.
+func TestAFloatingButtonsSmallButtonsStayOnAShortScreen(t *testing.T) {
+	four := append(fabMore(), BarAction{Key: "scan", Icon: icon.ScanLine, Label: "Scan a page"})
+	for _, c := range []struct {
+		name                    string
+		size                    geom.Size
+		scale, statusBar, cover float32
+		more                    []BarAction
+	}{
+		{"upright", geom.Sz(412, 800), 1, 24, 0, fabMore()},
+		{"sideways, large text", geom.Sz(800, 360), 2, 24, 0, fabMore()},
+		{"sideways, keyboard up", geom.Sz(800, 360), 1, 24, 150, fabMore()},
+		{"sideways, four, tall status bar", geom.Sz(800, 360), 1, 40, 0, four},
+		{"sideways, large text, keyboard up", geom.Sz(800, 360), 2, 24, 150, four},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := NewFloatingButton(icon.Plus, "New")
+			b.SetMore(c.more, nil)
+			_, g, run := shortStage(t, b, c.size, c.scale, c.statusBar, c.cover)
+			b.SetOpen(true, g.ui)
+			run(60)
+			main, _ := g.ui.Bounds(b.main)
+			placed := make([]geom.Rect, 0, len(b.items)+1)
+			placed = append(placed, main)
+			top := c.statusBar
+			for i, it := range b.items {
+				r, ok := g.ui.Bounds(it)
+				ir, _ := g.ui.Bounds(it.icon)
+				switch {
+				case !ok:
+					t.Fatalf("small button %d is not on the screen", i)
+				case r.Min.Y < top-0.5 || r.Min.X < -0.5 || r.Max.X > c.size.W+0.5 || r.Max.Y > c.size.H-c.cover+0.5:
+					t.Fatalf("small button %d stands at %v, off the room from %v down to %v", i, r, top, c.size.H-c.cover)
+				case ir.Size().H < FabItemSize.Default()-0.5:
+					t.Fatalf("small button %d is %v", i, ir)
+				}
+				for j, o := range placed {
+					if min(r.Max.X, o.Max.X)-max(r.Min.X, o.Min.X) > 0.5 && min(r.Max.Y, o.Max.Y)-max(r.Min.Y, o.Min.Y) > 0.5 {
+						t.Fatalf("small button %d at %v stands over %v, part %d", i, r, o, j)
+					}
+				}
+				placed = append(placed, r)
+			}
+		})
+	}
 }

@@ -587,8 +587,10 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   over the page in an `Overlay`. A press runs `OnClick`; with `SetMore` it opens small buttons over a shade instead,
   `FabItemSize` square with their labels before them, a press on either running `OnAction` with the `BarAction`'s
   Key. Open, the button folds to a cross; `Shrinks` folds its label while a view is scrolled from its top. It keeps
-  above the keyboard and above a `Snackbars` card given to `Clears`. Tab reaches it, Enter opens, the arrows move
-  among the small buttons, and Escape, Back, the shade and the cross close, the keyboard coming back to the button.
+  above the keyboard and above a `Snackbars` card given to `Clears`, and its small buttons keep below the status bar,
+  closing up and then standing in more columns on a short screen. Tab reaches it, Enter opens, the arrows move among
+  the small buttons, and Escape, Back, the shade and the cross close, the keyboard coming back to the button. A
+  screen reader hears it named `fab.close.name` and expanded while open.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
