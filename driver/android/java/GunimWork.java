@@ -25,9 +25,11 @@ import java.util.Set;
 // gunimapk declares for -permissions work. Android starts the program's
 // process for a run where it is not running; the run goes to Go, which
 // says when it is done. Work that waits for photos or videos to change
-// waits for the next change as each run ends, as such a job runs once;
-// it is kept, so that it waits again after the phone restarts, as soon
-// as any of the program's work runs or the program starts.
+// waits for the next change as each run ends, as such a job runs once.
+// It is persisted where Android allows it and the program may hear the
+// phone start; where not, it waits again after the phone restarts only
+// once any of the program's work runs or the program starts. All work is
+// kept, so that what a force stop took comes back as the program starts.
 public final class GunimWork extends JobService {
 	// What call does, as work.go numbers it, and what it answers, as
 	// workcodec.go reads it.
@@ -78,31 +80,65 @@ public final class GunimWork extends JobService {
 		return c.getSharedPreferences(KEPT, Context.MODE_PRIVATE);
 	}
 
+	private static boolean mayBoot(Context c) {
+		return c.checkSelfPermission("android.permission.RECEIVE_BOOT_COMPLETED") == PackageManager.PERMISSION_GRANTED;
+	}
+
+	// schedule schedules w, unless the same is scheduled already: a
+	// program schedules its work as it starts, and JobScheduler would stop
+	// the run it started the program for, and start a period anew.
 	private static int schedule(Context c, GunimWorkSpec w) {
 		if (!w.valid()) {
 			return FAILED;
 		}
-		if (w.every > 0 && c.checkSelfPermission("android.permission.RECEIVE_BOOT_COMPLETED")
-				!= PackageManager.PERMISSION_GRANTED) {
+		if (w.every > 0 && !mayBoot(c)) {
 			return NO_BOOT;
+		}
+		String was = kept(c).getString(Integer.toString(w.id), null);
+		if (GunimWorkSpec.same(was, w, pending(c).contains(w.id))) {
+			return OK;
 		}
 		int r = submit(c, w);
 		if (r == OK) {
-			SharedPreferences.Editor e = kept(c).edit();
-			if (w.content()) {
-				e.putString(Integer.toString(w.id), w.encode());
-			} else {
-				e.remove(Integer.toString(w.id));
-			}
-			e.apply();
+			kept(c).edit().putString(Integer.toString(w.id), w.encode()).apply();
 		}
 		return r;
 	}
 
-	// submit hands JobScheduler the job of w.
+	// pending returns the IDs of gunim's work JobScheduler holds, running
+	// or waiting to run.
+	private static Set<Integer> pending(Context c) {
+		Set<Integer> ids = new HashSet<>();
+		for (JobInfo j : c.getSystemService(JobScheduler.class).getAllPendingJobs()) {
+			int id = GunimWorkSpec.idOf(j.getId());
+			if (id != 0) {
+				ids.add(id);
+			}
+		}
+		return ids;
+	}
+
+	// submit hands JobScheduler the job of w, persisted where the program
+	// may hear the phone start, which for work that waits for changes not
+	// every Android allows.
 	private static int submit(Context c, GunimWorkSpec w) {
+		JobInfo job;
 		try {
-			return c.getSystemService(JobScheduler.class).schedule(build(c, w)) == JobScheduler.RESULT_SUCCESS ? OK : REFUSED;
+			job = build(c, w, mayBoot(c));
+		} catch (IllegalArgumentException e) {
+			if (!w.content()) {
+				return REFUSED;
+			}
+			// This Android persists no job that waits for changes: it
+			// waits again once the program runs after a restart.
+			try {
+				job = build(c, w, false);
+			} catch (IllegalArgumentException e2) {
+				return REFUSED;
+			}
+		}
+		try {
+			return c.getSystemService(JobScheduler.class).schedule(job) == JobScheduler.RESULT_SUCCESS ? OK : REFUSED;
 		} catch (IllegalArgumentException | SecurityException e) {
 			// As where the service is not declared, or a network is asked
 			// for without ACCESS_NETWORK_STATE.
@@ -110,7 +146,7 @@ public final class GunimWork extends JobService {
 		}
 	}
 
-	private static JobInfo build(Context c, GunimWorkSpec w) {
+	private static JobInfo build(Context c, GunimWorkSpec w, boolean persisted) {
 		JobInfo.Builder b = new JobInfo.Builder(w.jobID(), new ComponentName(c, GunimWork.class));
 		if (w.content()) {
 			if (w.has(GunimWorkSpec.PHOTOS)) {
@@ -129,19 +165,22 @@ public final class GunimWork extends JobService {
 			}
 		} else {
 			b.setPeriodic(w.every, w.flex > 0 ? w.flex : w.every);
-			b.setPersisted(true);
 		}
+		b.setPersisted(persisted);
 		String net = w.networkRequest();
 		if (net.equals("type-any")) {
 			b.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+		} else if (net.equals("type-unmetered")) {
+			b.setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED);
 		} else if (net.startsWith("request")) {
+			// A network without the internet, through a VPN or not, as
+			// the type does not ask.
 			NetworkRequest.Builder r = new NetworkRequest.Builder();
 			if (w.has(GunimWorkSpec.UNMETERED)) {
 				r.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
 			}
-			if (w.has(GunimWorkSpec.LOCAL)) {
-				r.removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-			}
+			r.removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+			r.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
 			b.setRequiredNetwork(r.build());
 		}
 		b.setRequiresBatteryNotLow(w.has(GunimWorkSpec.BATTERY_NOT_LOW));
@@ -149,8 +188,9 @@ public final class GunimWork extends JobService {
 		return b.build();
 	}
 
-	// restore schedules again the work kept that waits for changes and that
-	// JobScheduler has let go of, as on a restart. It runs on the UI thread.
+	// restore schedules again the work kept that JobScheduler has let go
+	// of: work that waits for changes after a restart where it was not
+	// persisted, and any after a force stop. It runs on the UI thread.
 	static void restore(Context c) {
 		if (Build.VERSION.SDK_INT < 34 || c == null) {
 			return;
@@ -159,14 +199,7 @@ public final class GunimWork extends JobService {
 		if (all.isEmpty()) {
 			return;
 		}
-		JobScheduler js = c.getSystemService(JobScheduler.class);
-		Set<Integer> pending = new HashSet<>();
-		for (JobInfo j : js.getAllPendingJobs()) {
-			int id = GunimWorkSpec.idOf(j.getId());
-			if (id != 0) {
-				pending.add(id);
-			}
-		}
+		Set<Integer> pending = pending(c);
 		Set<String> saved = new HashSet<>();
 		for (Object v : all.values()) {
 			if (v instanceof String) {

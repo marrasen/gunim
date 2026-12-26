@@ -33,28 +33,37 @@ const (
 // window and with the program out of sight. It waits for photos or videos to change, or for its time to come round
 // again; for a network and the battery, as it says; and the system may still hold it back, as to save the battery.
 // A run reaches the program through [Worker.OnWork].
+//
+// Scheduling the same Work again changes nothing, so a program schedules its work each time it starts. Scheduling a
+// changed one in its place stops a run of it under way and, for periodic work, starts its period anew.
 type Work struct {
 	// ID is the program's own number for it, 1 to MaxWorkID; scheduling one with the ID of another replaces it.
 	ID int
 	// Photos and Videos run it as the user's photos or videos change: as one is added, changed or deleted. Delay waits
 	// that long after the last change, so that a burst of photos is one run, and MaxDelay runs it no later than that
 	// after the first, however the changes go on; 0 leaves each to the system. Once a run ends, the work waits for the
-	// next change, and it waits again after the phone restarts once the program runs, as from its periodic work.
+	// next change.
+	//
+	// After the phone restarts, the work goes on waiting only on the Android releases that keep such work over a
+	// restart, and with gunimapk's -permissions boot. Elsewhere it doesn't run for new photos until the user opens the
+	// program or another of its Work runs: schedule a periodic Work too where photos taken after a restart must not
+	// wait for that.
 	Photos, Videos  bool
 	Delay, MaxDelay time.Duration
 	// Every runs it again and again, at most once in that time, MinWorkEvery or more, at any time in the last Flex of
 	// it, MinWorkFlex or more, all of it where Flex is 0. It goes on after the phone restarts, for which gunimapk needs
 	// -permissions boot. A Work waits for changes or runs every so often, not both.
 	Every, Flex time.Duration
-	// Network is the network it waits for. Local takes one that does not reach the internet too, as a home's Wi-Fi
-	// with a server on it and no way out; it needs a Network.
+	// Network is the network it waits for, through a VPN or not. Local takes one that does not reach the internet too,
+	// as a home's Wi-Fi with a server on it and no way out; it needs a Network.
 	Network WorkNetwork
 	Local   bool
 	// BatteryNotLow waits for the battery not to be low, and Charging for the phone to charge.
 	BatteryNotLow, Charging bool
 }
 
-// WorkRun is a run of a [Work].
+// WorkRun is a run of a [Work]. The system gives a run about 10 minutes, and less where it holds the program to a
+// smaller share, as one the user seldom opens. Runs of two Works may be under way at once.
 type WorkRun struct {
 	// ID is the Work's.
 	ID int
@@ -64,8 +73,8 @@ type WorkRun struct {
 	// Changed is how many photos and videos the system said changed, for work that waits for changes, and -1 where it
 	// said too many to count or none in particular.
 	Changed int
-	// Stopped is closed as the system stops the run before it is done, as where the network went: the program ends
-	// its work soon, and calls Done. The system runs it again later.
+	// Stopped is closed as the system stops the run before it is done, as where the network went or its time is up:
+	// the program ends its work at once. The system runs it again later, and Done does nothing after.
 	Stopped <-chan struct{}
 	// Done tells the system the run is over. again asks it to run the work again later, as after a failure; the system
 	// waits longer each time. Work that waits for changes waits for the next either way. Only the first call counts.

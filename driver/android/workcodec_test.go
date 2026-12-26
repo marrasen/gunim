@@ -16,8 +16,10 @@ import (
 // The jobs GunimWork builds for work as Go sends it, on the JVM of the SDK's Java: work that waits for photos, videos
 // or both, with its delays; periodic work, kept over a restart, with its window or the whole period; each network as
 // JobScheduler takes it, an unmetered one or one that need not reach the internet as a request of its own; and the
-// battery's conditions. Each comes back the same once kept. A restore schedules again only the work that waits for
-// changes and is neither pending nor running, and a job not gunim's is none of its work.
+// battery's conditions. Each comes back the same once kept. A restore schedules again the work kept that is neither
+// pending nor running, periodic work too, as after a force stop; scheduling work again is left out only where the same
+// is pending, so that a program that schedules its work as it starts doesn't stop the run it was started for. A job not
+// gunim's is none of its work.
 func TestTheJobsGunimWorkBuilds(t *testing.T) {
 	bin := ""
 	if jh := os.Getenv("JAVA_HOME"); jh != "" {
@@ -60,16 +62,17 @@ func TestTheJobsGunimWorkBuilds(t *testing.T) {
 	}
 	const base = 0x47000000
 	want := []string{
-		fmt.Sprintf("1:57:30000:600000:0:0: job %d content photos delay=30000 max=600000 network=request +not-metered -internet battery-not-low", base+1),
-		fmt.Sprintf("2:2:0:0:0:0: job %d content videos delay=0 max=0 network=none", base+2),
-		fmt.Sprintf("3:71:0:0:0:0: job %d content photos videos delay=0 max=0 network=type-any charging", base+3),
-		fmt.Sprintf("4:8:0:0:3600000:1200000: job %d every=3600000 flex=1200000 persisted network=request +not-metered", base+4),
-		fmt.Sprintf("5:116:0:0:21600000:0: job %d every=21600000 flex=21600000 persisted network=request -internet battery-not-low charging", base+5),
-		fmt.Sprintf("%d:5:0:0:0:0: job %d content photos delay=0 max=0 network=type-any", driver.MaxWorkID, base+driver.MaxWorkID),
+		fmt.Sprintf("1:57:30000:600000:0:0: job %d content photos delay=30000 max=600000 persisted-where-allowed network=request +not-metered -internet -not-vpn battery-not-low", base+1),
+		fmt.Sprintf("2:2:0:0:0:0: job %d content videos delay=0 max=0 persisted-where-allowed network=none", base+2),
+		fmt.Sprintf("3:71:0:0:0:0: job %d content photos videos delay=0 max=0 persisted-where-allowed network=type-any charging", base+3),
+		fmt.Sprintf("4:8:0:0:3600000:1200000: job %d every=3600000 flex=1200000 persisted network=type-unmetered", base+4),
+		fmt.Sprintf("5:116:0:0:21600000:0: job %d every=21600000 flex=21600000 persisted network=request -internet -not-vpn battery-not-low charging", base+5),
+		fmt.Sprintf("%d:5:0:0:0:0: job %d content photos delay=0 max=0 persisted-where-allowed network=type-any", driver.MaxWorkID, base+driver.MaxWorkID),
 		"0:1:0:0:0:0: invalid",
 		"6:1:0:0:900000:0: invalid",
 		"7:0:0:0:0:0: invalid",
-		fmt.Sprintf("restore 1 %d", driver.MaxWorkID),
+		fmt.Sprintf("restore 1 4 5 %d", driver.MaxWorkID),
+		"same true false false false",
 		"not gunim's 0 0 0",
 	}
 	got := strings.Split(strings.TrimRight(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")

@@ -174,6 +174,9 @@ func (d *workDriver) Monitors() []driver.Monitor { return nil }
 // nothing more for and with the battery not low, and a run of either uploads and says it is done; off, it cancels
 // both. On a desktop the switch says the system runs no such work.
 func TestTheUploadsSwitchSchedulesTheWork(t *testing.T) {
+	was := uploadTakes
+	uploadTakes = 0
+	defer func() { uploadTakes = was }()
 	d := &workDriver{}
 	err := gunim.MainWith(context.Background(), d, func(a *gunim.App) error {
 		on := setUploads(a, true)

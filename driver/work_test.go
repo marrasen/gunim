@@ -112,3 +112,41 @@ func TestAnOffscreenWorkersRunsReachTheProgram(t *testing.T) {
 		t.Fatalf("finished %v", f)
 	}
 }
+
+// Work scheduled again the same, as a program does each time it starts, leaves the run it was started for alone;
+// changed, it stops that run, as Android does, and stays scheduled as changed.
+func TestWorkScheduledAgainStopsItsRunOnlyWhereChanged(t *testing.T) {
+	var o OffscreenWorker
+	w := Work{ID: 1, Photos: true, Delay: time.Second, Network: WorkUnmetered}
+	if err := o.ScheduleWork(w); err != nil {
+		t.Fatal(err)
+	}
+	runs := make(chan WorkRun, 2)
+	o.OnWork(func(r WorkRun) { runs <- r })
+	o.RunWork(1, 0, 1)
+	r := <-runs
+	if err := o.ScheduleWork(w); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.Stopped:
+		t.Fatal("the same work scheduled again stopped its run")
+	default:
+	}
+	if !o.WorkRunning(1) {
+		t.Fatal("the run is no longer under way")
+	}
+	w.Delay = 2 * time.Second
+	if err := o.ScheduleWork(w); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.Stopped:
+	case <-time.After(time.Second):
+		t.Fatal("the work changed didn't stop its run")
+	}
+	r.Done(false)
+	if s := o.ScheduledWork(); len(s) != 1 || s[0].Delay != 2*time.Second || len(o.WorkFinished()) != 0 {
+		t.Fatalf("scheduled %+v, finished %v", s, o.WorkFinished())
+	}
+}

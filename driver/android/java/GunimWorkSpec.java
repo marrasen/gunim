@@ -77,39 +77,39 @@ final class GunimWorkSpec {
 		}
 	}
 
-	// toRestore returns those of saved that wait for changes and are
-	// neither pending with JobScheduler nor running, by their work's IDs:
-	// those a restart, or a run that ended without its next, let go of.
+	// same reports whether scheduling w may be left out: the same is kept
+	// as was, and JobScheduler holds it, pending or running.
+	static boolean same(String was, GunimWorkSpec w, boolean pending) {
+		return pending && w.encode().equals(was);
+	}
+
+	// toRestore returns those of saved that are neither pending with
+	// JobScheduler nor running, by their work's IDs: those a restart, a
+	// force stop, or a run that ended without its next, let go of.
 	static List<GunimWorkSpec> toRestore(Collection<String> saved, Set<Integer> pending, Set<Integer> running) {
 		List<GunimWorkSpec> out = new ArrayList<>();
 		for (String s : saved) {
 			GunimWorkSpec w = decode(s);
-			if (w != null && w.content() && !pending.contains(w.id) && !running.contains(w.id)) {
+			if (w != null && !pending.contains(w.id) && !running.contains(w.id)) {
 				out.add(w);
 			}
 		}
 		return out;
 	}
 
-	// networkRequest says how GunimWork asks for the network: "none",
-	// "type-any" for JobInfo.NETWORK_TYPE_ANY, or "request" with the
-	// capabilities it adds and takes away, for one that is unmetered or
-	// need not reach the internet.
+	// networkRequest says how GunimWork asks for the network: "none";
+	// "type-any" or "type-unmetered" for JobInfo's NETWORK_TYPE_ANY and
+	// NETWORK_TYPE_UNMETERED, which take a VPN too; or "request" with the
+	// capabilities it adds and takes away, for one that need not reach the
+	// internet, through a VPN or not.
 	String networkRequest() {
 		if (!has(ANY) && !has(UNMETERED)) {
 			return "none";
 		}
-		if (!has(UNMETERED) && !has(LOCAL)) {
-			return "type-any";
+		if (!has(LOCAL)) {
+			return has(UNMETERED) ? "type-unmetered" : "type-any";
 		}
-		StringBuilder b = new StringBuilder("request");
-		if (has(UNMETERED)) {
-			b.append(" +not-metered");
-		}
-		if (has(LOCAL)) {
-			b.append(" -internet");
-		}
-		return b.toString();
+		return has(UNMETERED) ? "request +not-metered -internet -not-vpn" : "request -internet -not-vpn";
 	}
 
 	// describe says what the job GunimWork builds holds, for the tests.
@@ -123,7 +123,7 @@ final class GunimWorkSpec {
 			if (has(VIDEOS)) {
 				b.append(" videos");
 			}
-			b.append(" delay=").append(delay).append(" max=").append(maxDelay);
+			b.append(" delay=").append(delay).append(" max=").append(maxDelay).append(" persisted-where-allowed");
 		} else {
 			b.append(" every=").append(every).append(" flex=").append(flex > 0 ? flex : every).append(" persisted");
 		}

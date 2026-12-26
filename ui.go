@@ -298,6 +298,8 @@ var (
 
 // ScheduleWork has the system run the program for w when what it waits for comes: as the user's photos or videos
 // change, or every so often, over the network and with the battery as w says, in the place of the work with its ID.
+// The same w scheduled again changes nothing, so schedule it each time the program starts; a changed one stops a run
+// of it under way.
 // The system starts the program for a run where it is not running, with no window; [App.OnWork] hears the run. It
 // works on Android 14 and later, for which gunimapk needs -permissions work, and boot for work that runs every so
 // often, which goes on after the phone restarts. It returns an error that says what is wrong with w, ErrWorkRefused
@@ -322,11 +324,15 @@ func (a *App) CancelWork(id int) error {
 	return ErrNoWork
 }
 
-// OnWork has fn hear each run of the program's work, on a goroutine of gunim's, one at a time, those that came before
-// it was called too, as the run the system started the program for. fn does the work, or starts it, and calls the
-// run's Done once it is over: the system holds the program running until then, or until it closes the run's Stopped,
-// as where the network went. Call OnWork early in Main, before waiting for a window, as the system may have started
-// the program for the work alone. Where the system runs no such work, fn hears nothing.
+// OnWork has fn hear each run of the program's work, on a goroutine of gunim's, those that came before it was called
+// too, as the run the system started the program for. The calls of fn come one at a time, but runs of two Works may
+// be under way at once, where fn starts the work and returns. fn does the work, or starts it, and calls the run's Done
+// once it is over: the system holds the program running until then, about 10 minutes at most, or until it closes the
+// run's Stopped, as where the network went.
+//
+// Call OnWork early in Main, before NewWindow: the system may have started the program for the work alone, and
+// NewWindow waits until the user opens the program. What Main does before that runs at each such start, so keep it
+// light. Where the system runs no such work, fn hears nothing.
 func (a *App) OnWork(fn func(WorkRun)) {
 	if wk, ok := a.drv.(driver.Worker); ok {
 		wk.OnWork(fn)

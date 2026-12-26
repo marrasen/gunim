@@ -21,6 +21,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -129,11 +130,26 @@ func setUploads(a *gunim.App, on bool) answer {
 		Says: "New photos upload by themselves over Wi-Fi, a moment after you take them, while the battery isn't low."}
 }
 
+// uploadTakes is how long an upload takes, which stands for the program's own.
+var uploadTakes = 2 * time.Second
+
+// uploading lets one run upload at a time: the work for new photos and the hourly one may run at once, and would
+// send the same photos twice.
+var uploading sync.Mutex
+
 // upload is a run of the uploads: a moment's work, unless the system stops it first, as where the Wi-Fi went. It
 // counts the runs done.
 func upload(r gunim.WorkRun, done *atomic.Int64) {
+	uploading.Lock()
+	defer uploading.Unlock()
 	select {
-	case <-time.After(2 * time.Second):
+	case <-r.Stopped:
+		log.Printf("Work %d was stopped", r.ID)
+		return
+	default:
+	}
+	select {
+	case <-time.After(uploadTakes):
 		log.Printf("Work %d uploaded, after %d changes", r.ID, r.Changed)
 		done.Add(1)
 		r.Done(false)

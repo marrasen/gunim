@@ -37,17 +37,22 @@ func (o *OffscreenWorker) init() {
 	})
 }
 
-// ScheduleWork implements [Worker].
+// ScheduleWork implements [Worker]. The same work scheduled again changes nothing; changed, it stops a run under way,
+// as Android does.
 func (o *OffscreenWorker) ScheduleWork(w Work) error {
 	if err := CheckWork(w); err != nil {
 		return err
 	}
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	if o.scheduled == nil {
 		o.scheduled = map[int]Work{}
 	}
+	was, ok := o.scheduled[w.ID]
 	o.scheduled[w.ID] = w
+	o.mu.Unlock()
+	if ok && was != w {
+		o.runs.Stopped(w.ID)
+	}
 	return nil
 }
 
