@@ -591,6 +591,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
+  node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
+  the root. It stays above the keyboard, scrolls its words and node where they are too tall, and stacks its buttons
+  where they don't fit side by side. The field takes the keyboard first, or else the main button unless it is red.
+  Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
+  shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
 - **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
   `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). It shares
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,

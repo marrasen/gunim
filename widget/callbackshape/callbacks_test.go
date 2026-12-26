@@ -95,6 +95,8 @@ var structs = []any{
 	(*widget.Draggable)(nil),
 	(*widget.Desk)(nil),
 	(*widget.Drawer)(nil),
+	(*widget.AlertDialog)(nil),
+	(*widget.DialogButton)(nil),
 	(*widget.BottomBar)(nil),
 	(*widget.BottomSheet)(nil),
 	(*widget.PullRefresh)(nil),
