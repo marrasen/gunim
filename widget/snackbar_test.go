@@ -216,6 +216,37 @@ func TestAPressOnASnackbarsActionThatBeganInTimeCounts(t *testing.T) {
 	}
 }
 
+// Dismiss sends the snackbar away at once, with a press held on its action: the press, let go, runs nothing, and the
+// snack waiting shows.
+func TestDismissSendsASnackbarAwayWithAPressHeld(t *testing.T) {
+	for _, finger := range []bool{true, false} {
+		s, w, g, wait := snackStage(t, geom.Sz(390, 700))
+		undos := 0
+		s.Show(Snack{Text: "Deleted", Action: "Undo", OnAction: func(*gunim.UI) gunim.Intent { undos++; return nil }}, g.ui)
+		s.Show(Snack{Text: "Saved"}, g.ui)
+		wait(time.Second / 2)
+		r, _ := g.ui.Bounds(s.card.action)
+		p := r.Center()
+		if finger {
+			touchDown(w, p)
+		} else {
+			w.Input(input.PointerMove{Pos: p})
+			w.Input(input.PointerDown{Pos: p, Button: input.ButtonPrimary, Clicks: 1})
+		}
+		wait(time.Second / 10)
+		s.Dismiss(g.ui)
+		if finger {
+			touchUp(w, p)
+		} else {
+			w.Input(input.PointerUp{Pos: p, Button: input.ButtonPrimary})
+		}
+		wait(time.Second)
+		if undos != 0 || s.card == nil || s.card.snack.Text != "Saved" {
+			t.Errorf("finger %v: Undo ran %d times, and the card shows %+v", finger, undos, s.card)
+		}
+	}
+}
+
 // Once the snackbar goes with the keyboard on its action, the keyboard goes back to where it was.
 func TestTheKeyboardGoesBackAsASnackbarGoes(t *testing.T) {
 	field := NewTextField()

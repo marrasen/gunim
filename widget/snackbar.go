@@ -119,7 +119,8 @@ func (s *Snackbars) Showing() bool { return s.card != nil && !s.card.going }
 // Waiting returns how many snacks wait for the one showing to go.
 func (s *Snackbars) Waiting() int { return len(s.queue) }
 
-// Dismiss sends the snackbar showing away, and sends no intent. The next waiting shows once it has gone.
+// Dismiss sends the snackbar showing away at once, and sends no intent, even with a press held on its action. The
+// next waiting shows once it has gone.
 func (s *Snackbars) Dismiss(u *gunim.UI) {
 	if s.card != nil {
 		s.card.leave(0, u)
@@ -235,8 +236,8 @@ type snackCard struct {
 	// in slides the card up and fades it in, from 0 to 1, and dx is how far it stands aside, swiped.
 	in, dx *anim.Float
 	// going says it is on its way out, until when it is to go, from since, when it first stood, and forever that
-	// it stands until it is used or sent away. pressed says a press on its action was held as it began to go.
-	going, forever, pressed bool
+	// it stands until it is used or sent away.
+	going, forever bool
 	until, since            time.Time
 	// lift is how far up from the box's bottom, or the keyboard's top, the card reaches, as far as it has come in.
 	lift float32
@@ -266,12 +267,12 @@ func newSnackCard(s *Snackbars, snack Snack) *snackCard {
 	return c
 }
 
-// press runs the action and sends the card away. A press held as the card began to go still counts.
+// press runs the action and sends the card away. A card on its way out takes no press: its time waits for a press
+// held on its action to be let go, but Dismiss and a swipe send it away at once, and a press held then runs nothing.
 func (c *snackCard) press(u *gunim.UI) {
-	if c.going && !c.pressed {
+	if c.going {
 		return
 	}
-	c.pressed = false
 	c.leave(0, u)
 	if c.snack.OnAction != nil {
 		send(u, c.s, c.snack.OnAction(u))
@@ -284,7 +285,6 @@ func (c *snackCard) leave(side float32, u *gunim.UI) {
 		return
 	}
 	c.going = true
-	c.pressed = c.action != nil && c.action.held
 	th := u.Theme()
 	if side != 0 {
 		c.dx.Retarget(side*(c.card.Size().W+c.card.Min.X+SnackMargin.Get(th)), Settle.Get(th))
