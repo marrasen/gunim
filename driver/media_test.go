@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,6 +300,79 @@ func TestLimitedAccessFindsNoNewPhotos(t *testing.T) {
 	m.SetMediaAccess(AccessAll)
 	if p, err := m.MediaRows(ctx, q); err != nil || len(p.Rows) != 1 {
 		t.Fatalf("with all granted the new photo: %+v, %v", p.Rows, err)
+	}
+}
+
+// A query of IDs reads the rows of those IDs alone, those not in the store left out, of the kinds asked for and a
+// page at a time; with the photos picked alone, only the picked ones. With After it reads those of the IDs changed
+// since, the two holding at once. More IDs than a page, an ID not above 0, and IDs with Albums are refused.
+func TestAQueryOfIDsReadsThoseRowsAlone(t *testing.T) {
+	ctx := context.Background()
+	var m OffscreenMedia
+	rows := make([]MediaRow, 0, 10)
+	for i := range 10 {
+		kind := MediaPhoto
+		if i%2 == 1 {
+			kind = MediaVideo
+		}
+		rows = append(rows, m.AddMedia(MediaRow{Kind: kind, Album: int64(i % 3)}, []byte{byte(i)}))
+	}
+	ids := func(p MediaPage) []int64 {
+		out := make([]int64, 0, len(p.Rows))
+		for _, r := range p.Rows {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	gone := rows[9].ID + 100
+	ask := []int64{rows[7].ID, gone, rows[2].ID, rows[4].ID, rows[1].ID}
+	p, err := m.MediaRows(ctx, MediaQuery{IDs: ask})
+	if err != nil || !slices.Equal(ids(p), []int64{rows[1].ID, rows[2].ID, rows[4].ID, rows[7].ID}) || p.More {
+		t.Fatalf("the IDs read %v, more %v, %v", ids(p), p.More, err)
+	}
+	p, err = m.MediaRows(ctx, MediaQuery{IDs: ask, Photos: true})
+	if err != nil || !slices.Equal(ids(p), []int64{rows[2].ID, rows[4].ID}) {
+		t.Fatalf("the IDs' photos read %v, %v", ids(p), err)
+	}
+	// A page of two, then the rest.
+	p, err = m.MediaRows(ctx, MediaQuery{IDs: ask, Limit: 2})
+	if err != nil || !slices.Equal(ids(p), []int64{rows[1].ID, rows[2].ID}) || !p.More || !slices.Equal(p.Next.IDs, ask) {
+		t.Fatalf("the first page of two read %v, more %v, next %+v, %v", ids(p), p.More, p.Next, err)
+	}
+	p, err = m.MediaRows(ctx, p.Next)
+	if err != nil || !slices.Equal(ids(p), []int64{rows[4].ID, rows[7].ID}) || p.More {
+		t.Fatalf("the second page read %v, more %v, %v", ids(p), p.More, err)
+	}
+	// After and IDs hold at once: of the IDs, those changed since.
+	since := rows[9].GenerationModified
+	m.ChangeMedia(rows[2].ID, []byte("edited"))
+	m.ChangeMedia(rows[3].ID, []byte("edited"))
+	p, err = m.MediaRows(ctx, MediaQuery{IDs: ask, After: since})
+	if err != nil || !slices.Equal(ids(p), []int64{rows[2].ID}) {
+		t.Fatalf("the IDs changed since read %v, %v", ids(p), err)
+	}
+	m.SetMediaAccess(AccessLimited, rows[1].ID, rows[7].ID, rows[8].ID)
+	p, err = m.MediaRows(ctx, MediaQuery{IDs: ask})
+	if err != nil || !slices.Equal(ids(p), []int64{rows[1].ID, rows[7].ID}) {
+		t.Fatalf("with the photos picked, the IDs read %v, %v", ids(p), err)
+	}
+	m.SetMediaAccess(AccessAll)
+	for _, q := range []MediaQuery{
+		{IDs: make([]int64, MaxMediaPage+1)},
+		{IDs: []int64{rows[0].ID, 0}},
+		{IDs: []int64{-4}},
+		{IDs: []int64{rows[0].ID}, Albums: []int64{1}},
+	} {
+		if _, err := m.MediaRows(ctx, q); !errors.Is(err, ErrMediaQuery) {
+			t.Errorf("a query of %d IDs, with %d albums, read: %v", len(q.IDs), len(q.Albums), err)
+		}
+	}
+	full := make([]int64, MaxMediaPage)
+	for i := range full {
+		full[i] = int64(i + 1)
+	}
+	if p, err := m.MediaRows(ctx, MediaQuery{IDs: full, Limit: MaxMediaPage}); err != nil || len(p.Rows) != len(rows) {
+		t.Errorf("a query of %d IDs read %d rows, %v", len(full), len(p.Rows), err)
 	}
 }
 

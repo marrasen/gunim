@@ -116,7 +116,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	jclass mc = (*env)->FindClass(env, "gunim/android/GunimMedia");
 	if (mc != NULL) {
 		mediaClass = (*env)->NewGlobalRef(env, mc);
-		midMediaCall = (*env)->GetStaticMethodID(env, mc, "call", "(IJ[JJJJII)[B");
+		midMediaCall = (*env)->GetStaticMethodID(env, mc, "call", "(IJ[J[JJJJII)[B");
 	} else {
 		(*env)->ExceptionClear(env);
 	}
@@ -290,21 +290,38 @@ void gunim_ask(int p, int code) {
 
 // gunim_media has GunimMedia.call do what, and returns its answer in
 // memory the caller frees, n bytes long, or NULL where there is none.
-unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, long long a, long long b,
-	int flags, int limit, int *n) {
+// longArray returns a Java array of the n longs of p, NULL where n is 0;
+// *failed is set where it could not be made.
+static jlongArray longArray(JNIEnv *env, const long long *p, int n, int *failed) {
+	if (n <= 0) {
+		return NULL;
+	}
+	jlongArray a = (*env)->NewLongArray(env, n);
+	if (a == NULL) {
+		(*env)->ExceptionClear(env);
+		*failed = 1;
+		return NULL;
+	}
+	(*env)->SetLongArrayRegion(env, a, 0, n, (const jlong *)p);
+	return a;
+}
+
+unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, const long long *ids,
+	int nids, long long a, long long b, int flags, int limit, int *n) {
 	*n = 0;
 	if (mediaClass == NULL || midMediaCall == NULL) {
 		return NULL;
 	}
 	int at;
 	JNIEnv *env = envGet(&at);
-	jlongArray ja = NULL;
-	if (nalbums > 0) {
-		ja = (*env)->NewLongArray(env, nalbums);
-		(*env)->SetLongArrayRegion(env, ja, 0, nalbums, (const jlong *)albums);
+	int failed = 0;
+	jlongArray ja = longArray(env, albums, nalbums, &failed);
+	jlongArray ji = longArray(env, ids, nids, &failed);
+	jbyteArray r = NULL;
+	if (!failed) {
+		r = (jbyteArray)(*env)->CallStaticObjectMethod(env, mediaClass, midMediaCall, (jint)what, (jlong)handle, ja, ji,
+			(jlong)a, (jlong)b, (jlong)0, (jint)flags, (jint)limit);
 	}
-	jbyteArray r = (jbyteArray)(*env)->CallStaticObjectMethod(env, mediaClass, midMediaCall, (jint)what, (jlong)handle,
-		ja, (jlong)a, (jlong)b, (jlong)0, (jint)flags, (jint)limit);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionClear(env);
 		r = NULL;
@@ -321,6 +338,9 @@ unsigned char *gunim_media(int what, long long handle, const long long *albums, 
 	}
 	if (ja != NULL) {
 		(*env)->DeleteLocalRef(env, ja);
+	}
+	if (ji != NULL) {
+		(*env)->DeleteLocalRef(env, ji);
 	}
 	envPut(at);
 	return out;

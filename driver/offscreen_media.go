@@ -207,7 +207,17 @@ func (o *OffscreenMedia) MediaRows(ctx context.Context, q MediaQuery) (MediaPage
 	if err := ctx.Err(); err != nil {
 		return MediaPage{}, err
 	}
+	if err := CheckMediaQuery(q); err != nil {
+		return MediaPage{}, err
+	}
 	q = LimitMedia(q)
+	var ids map[int64]bool
+	if len(q.IDs) > 0 {
+		ids = make(map[int64]bool, len(q.IDs))
+		for _, id := range q.IDs {
+			ids[id] = true
+		}
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.deniedLocked() {
@@ -231,6 +241,7 @@ func (o *OffscreenMedia) MediaRows(ctx context.Context, q MediaQuery) (MediaPage
 		case !o.seesLocked(row.ID):
 		case row.Pending && !q.Pending, row.Trashed && !q.Trashed:
 		case len(q.Albums) > 0 && !slices.Contains(q.Albums, row.Album):
+		case ids != nil && !ids[row.ID]:
 		case (q.Photos || q.Videos) && (row.Kind == MediaPhoto && !q.Photos || row.Kind == MediaVideo && !q.Videos):
 		case row.GenerationModified == q.After && (q.AfterID == 0 || row.ID <= q.AfterID) && (q.After != 0 || q.AfterID != 0):
 			// At the place the page starts from, but the first read takes every row, those of generation 0 too.
