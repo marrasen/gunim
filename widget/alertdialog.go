@@ -102,6 +102,17 @@ type AlertDialog struct {
 	cast  [4]paint.Shadow
 	place windowPlace
 	live  *theme.Live
+	// wordsIn says the words are in the column.
+	wordsIn bool
+	// gone are buttons and spinners taken away, for the next layout to take out of the tree.
+	gone []gunim.Node
+	// widths and order are the buttons' widths and the order they stack in, kept from layout to layout.
+	widths []float32
+	order  []int
+	// bare says the panel is shorter than its title and buttons: the icon goes, and the title is cut above the
+	// buttons, which stand at the panel's foot; clip is where the title and the words show then.
+	bare bool
+	clip geom.Rect
 }
 
 // NewAlertDialog returns a dialog titled title holding body, which may be nil, with one button, OK.
@@ -125,13 +136,10 @@ func (d *AlertDialog) Body() gunim.Node { return d.body }
 // Buttons returns a copy of the dialog's buttons.
 func (d *AlertDialog) Buttons() []DialogButton { return slices.Clone(d.specs) }
 
-// SetButtons makes buttons the dialog's buttons, from the start to the end of its row, and sends no intent. Set them
-// before mounting the dialog; once mounted, a button keeps its place and its label and state change.
+// SetButtons makes buttons the dialog's buttons, from the start to the end of its row, and sends no intent. It may be
+// called before the dialog is mounted or while it is open: a button keeps its place, and so the keyboard, as its
+// words and state change, a new one arrives at the row's end, and one past the new count leaves.
 func (d *AlertDialog) SetButtons(buttons []DialogButton, u *gunim.UI) {
-	if d.buttons != nil && len(buttons) != len(d.buttons) && u != nil {
-		// Mounted, the row keeps its buttons: only their words and states change.
-		buttons = buttons[:min(len(buttons), len(d.buttons))]
-	}
 	d.specs = slices.Clone(buttons)
 	for len(d.buttons) < len(buttons) {
 		i := len(d.buttons)
@@ -146,8 +154,12 @@ func (d *AlertDialog) SetButtons(buttons []DialogButton, u *gunim.UI) {
 		sp.Spin = true
 		d.spin = append(d.spin, sp)
 	}
-	if u == nil || d.live == nil {
-		d.buttons, d.busy, d.spin = d.buttons[:len(buttons)], d.busy[:len(buttons)], d.spin[:len(buttons)]
+	if n := len(buttons); n < len(d.buttons) {
+		// Those past the count leave the tree at the next layout, where they are in it.
+		for i := n; i < len(d.buttons); i++ {
+			d.gone = append(d.gone, d.buttons[i], d.spin[i])
+		}
+		d.buttons, d.busy, d.spin = d.buttons[:n], d.busy[:n], d.spin[:n]
 	}
 	d.dress()
 	u.Invalidate()
@@ -247,6 +259,41 @@ func (d *AlertDialog) Close(u *gunim.UI) {
 // Stacked reports whether the buttons stand one over the other, as laid out last.
 func (d *AlertDialog) Stacked() bool { return d.stacked }
 
+// keep brings the tree in line with the dialog: buttons set since the last layout arrive and those taken away
+// leave, and the words come into the column as Text is set and leave as it empties. Without a UI, as a dialog painted
+// alone, the tree stays as it was.
+func (d *AlertDialog) keep(u *gunim.UI, kids gunim.Children) {
+	if u == nil {
+		return
+	}
+	for _, n := range d.gone {
+		if !slices.Contains(d.buttons, asButton(n)) && !slices.Contains(d.spin, asIcon(n)) {
+			kids.Drop(n)
+		}
+	}
+	d.gone = d.gone[:0]
+	for i, b := range d.buttons {
+		if kids.Of(b).Node() == nil {
+			kids.Build(b)
+			kids.Build(d.spin[i])
+		}
+	}
+	if want := d.Text != ""; want != d.wordsIn {
+		d.wordsIn = want
+		if want {
+			u.InsertAt(d.content, 0, d.words)
+		} else {
+			u.Remove(d.words)
+		}
+	}
+}
+
+// asButton is n as a [Button], or nil.
+func asButton(n gunim.Node) *Button {
+	b, _ := n.(*Button)
+	return b
+}
+
 // Children implements [gunim.Composite]: the title, the words and the body in their scroll, the buttons and their
 // spinners.
 func (d *AlertDialog) Children() []gunim.Node {
@@ -256,6 +303,7 @@ func (d *AlertDialog) Children() []gunim.Node {
 		if d.Text != "" {
 			kids = append(kids, d.words)
 		}
+		d.wordsIn = d.Text != ""
 		if d.body != nil {
 			kids = append(kids, d.body)
 		}
@@ -362,10 +410,12 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	d.words.Size = TextSize
 	d.titleLabel.Text = d.Title
 	d.dress()
+	d.keep(f.UI(), kids)
 
 	// The buttons, at their own widths.
 	bgap := AlertButtonGap.Get(th)
-	widths := make([]float32, len(d.buttons))
+	d.widths = slices.Grow(d.widths[:0], len(d.buttons))[:len(d.buttons)]
+	widths := d.widths
 	total, bh := float32(0), float32(0)
 	for i, b := range d.buttons {
 		s := kids.Of(b).Layout(gunim.Loose(geom.Sz(iw, size.H)))
@@ -387,8 +437,10 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	}
 
 	head := float32(0)
+	iconH := float32(0)
 	if d.Icon != nil {
-		head += AlertIconSize.Get(th) + gap
+		iconH = AlertIconSize.Get(th) + gap
+		head += iconH
 	}
 	tk := kids.Of(d.titleLabel)
 	titleH := float32(0)
@@ -398,7 +450,7 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	}
 	sk := kids.Of(d.scroll)
 	natural := float32(0)
-	if len(d.content.Children()) > 0 {
+	if d.wordsIn || d.body != nil {
 		natural = sk.Layout(gunim.Constraints{Max: geom.Sz(iw, 0)}).H
 	}
 	fixed := 2*pad + head + buttonsH
@@ -408,15 +460,26 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	if buttonsH > 0 {
 		fixed += gap + gap/2
 	}
-	view := max(min(natural, room.Size().H-2*margin-fixed), 0)
+	avail := max(room.Size().H-2*margin, 0)
+	// Too short for the title and the buttons, the icon goes first.
+	d.bare = fixed > avail
+	if d.bare {
+		fixed -= iconH
+	}
+	view := max(min(natural, avail-fixed), 0)
 	h := fixed + view
 	x := (size.W - w) / 2
-	y := max((room.Size().H-h)/2, min(margin, (room.Size().H-h)/2))
+	// Still too short, the panel fills the room, its buttons at its foot and its title cut above them. Where the
+	// buttons alone are taller than the room, its top stays on the screen, with the main button, stacked first, under
+	// it, and the rest run on under the keyboard.
+	h = min(h, max(room.Size().H, 2*pad+buttonsH))
+	y := max((room.Size().H-h)/2, min(margin, (room.Size().H-h)/2), 0)
 	d.panel = geom.Rc(x, y, w, h)
+	d.clip = d.panel
 
 	at := y + pad
-	if d.Icon != nil {
-		at += AlertIconSize.Get(th) + gap
+	if d.Icon != nil && !d.bare {
+		at += iconH
 	}
 	if d.Title != "" {
 		tk.Place(geom.Pt(x+pad, at))
@@ -436,6 +499,10 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	if buttonsH > 0 {
 		at += gap + gap/2
 	}
+	if foot := d.panel.Max.Y - pad - buttonsH; at > foot {
+		d.clip.Max.Y = max(foot-gap, d.panel.Min.Y)
+		at = foot
+	}
 	d.placeButtons(kids, widths, bh, x+w-pad, at, th)
 	d.focusFirst(f.UI())
 	return size
@@ -446,7 +513,8 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 func (d *AlertDialog) placeButtons(kids gunim.Children, widths []float32, bh, right, top float32, th *theme.Live) {
 	bgap := AlertButtonGap.Get(th)
 	spin := min(bh, IconSize.Get(th))
-	order := make([]int, 0, len(d.buttons))
+	order := d.order[:0]
+	defer func() { d.order = order }()
 	if d.stacked {
 		if m := d.main(); m >= 0 {
 			order = append(order, m)
@@ -550,7 +618,7 @@ func (d *AlertDialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 		top = shadows[0]
 	}
 	p.ShadowRRect(panel, radius, paint.Solid(DialogFill.Get(th)), top)
-	if d.Icon != nil {
+	if d.Icon != nil && !d.bare {
 		s := AlertIconSize.Get(th)
 		pad := AlertPadding.Get(th)
 		disc := geom.Rc(panel.Min.X+pad, panel.Min.Y+pad, s, s)
@@ -565,7 +633,15 @@ func (d *AlertDialog) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 		PaintIcon(p, th, d.Icon, geom.Rc(disc.Min.X+(s-is)/2, disc.Min.Y+(s-is)/2, is, is), ink)
 	}
 	for k := range kids.All {
-		if i := slices.Index(d.spin, asIcon(k.Node())); i >= 0 && !d.busy[i] {
+		if i := slices.Index(d.spin, asIcon(k.Node())); i >= 0 && (i >= len(d.busy) || !d.busy[i]) {
+			continue
+		}
+		if n := k.Node(); d.clip != d.panel && (n == gunim.Node(d.titleLabel) || n == gunim.Node(d.scroll)) {
+			// Cut above the buttons, in a panel too short for its title.
+			func() {
+				defer p.Layer(paint.LayerOpts{Bounds: d.clip, Opacity: 1, Clip: true})()
+				k.Paint(p)
+			}()
 			continue
 		}
 		k.Paint(p)

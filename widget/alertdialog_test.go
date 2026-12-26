@@ -231,3 +231,117 @@ func TestAScreenReaderHearsAnAlertDialog(t *testing.T) {
 		}
 	}
 }
+
+// Buttons set with a live UI before the dialog is mounted all show, as a dialog built in a callback sets them.
+func TestAnAlertDialogsButtonsSetBeforeMountingAllShow(t *testing.T) {
+	w, g, run := phoneStage(t, geom.Sz(412, 700), alertPage())
+	_ = w
+	d := NewAlertDialog("Delete 2 items?", nil)
+	d.SetButtons([]DialogButton{{Label: "Cancel"}, {Label: "Delete", Danger: true}}, g.ui)
+	g.ui.Insert(g.ui.Root(), d)
+	run(40)
+	if len(d.Buttons()) != 2 || len(d.buttons) != 2 {
+		t.Fatalf("the dialog holds %d specs and %d buttons, want 2", len(d.Buttons()), len(d.buttons))
+	}
+	for i, b := range d.buttons {
+		if _, ok := g.ui.Bounds(b); !ok {
+			t.Errorf("button %d (%s) is not in the tree", i, b.Label)
+		}
+	}
+}
+
+// An open dialog takes fewer buttons, and the one past the count leaves; it takes more, and the new one arrives
+// and answers.
+func TestAnOpenAlertDialogsButtonsChange(t *testing.T) {
+	d := deleteDialog()
+	pressed := -1
+	d.StayOpen = true
+	d.OnButton = func(i int, _ *gunim.UI) gunim.Intent { pressed = i; return nil }
+	w, g, run := alertStage(t, geom.Sz(412, 700), d)
+	second := d.buttons[1]
+	d.SetButtons([]DialogButton{{Label: "OK", Main: true}}, g.ui)
+	run(30)
+	if _, ok := g.ui.Bounds(second); ok {
+		t.Fatalf("the button %q past the count stays in the tree", second.Label)
+	}
+	d.SetButtons([]DialogButton{{Label: "Cancel"}, {Label: "Retry", Main: true}}, g.ui)
+	run(30)
+	r, ok := g.ui.Bounds(d.buttons[1])
+	if !ok || d.buttons[1].Label != "Retry" {
+		t.Fatal("the new button did not arrive")
+	}
+	tap(w, run, r.Center())
+	if pressed != 1 {
+		t.Errorf("a tap on Retry ran OnButton(%d)", pressed)
+	}
+}
+
+// Words set once the dialog is open show under its title, as a check's answer under a field.
+func TestAnOpenAlertDialogShowsWordsSetLater(t *testing.T) {
+	f := NewTextField()
+	d := NewAlertDialog("Rename", f)
+	d.StayOpen = true
+	_, g, run := alertStage(t, geom.Sz(412, 700), d)
+	before := d.panel.Size().H
+	d.Text = "That name is taken."
+	run(10)
+	r, ok := g.ui.Bounds(d.words)
+	if !ok || r.Size().H < 10 {
+		t.Fatalf("the words are in the tree %v at %v", ok, r)
+	}
+	if d.panel.Size().H <= before {
+		t.Errorf("the panel stayed %v tall with the words", d.panel.Size().H)
+	}
+	d.Text = ""
+	run(10)
+	if d.panel.Size().H > before+0.5 {
+		t.Errorf("the panel stayed %v tall with the words gone, want %v", d.panel.Size().H, before)
+	}
+}
+
+// At twice the text size with the keyboard up, a dialog whose title and buttons are taller than the room stays on
+// the screen with its buttons in it, the title cut above them; one whose stacked buttons alone are taller keeps its
+// top on the screen and its main button above the keyboard.
+func TestAnAlertDialogTallerThanTheRoomStaysOnTheScreen(t *testing.T) {
+	t.Run("title and buttons", func(t *testing.T) {
+		alertTooTall(t, []DialogButton{{Label: "Cancel"}, {Label: "Rename", Main: true}}, 330, true)
+	})
+	t.Run("buttons alone", func(t *testing.T) {
+		alertTooTall(t, []DialogButton{{Label: "Cancel"}, {Label: "Keep both"}, {Label: "Replace the old one", Main: true}},
+			330, false)
+	})
+}
+
+// alertTooTall opens a rename dialog with long words and buttons at twice the text size over a keyboard cover high,
+// and checks that its panel stays on the screen, and its buttons inside it where all fits.
+func alertTooTall(t *testing.T, buttons []DialogButton, cover float32, fits bool) {
+	d, _ := renameDialog()
+	d.Title = "Rename Field trip notes from the spring meadow survey"
+	d.SetButtons(buttons, nil)
+	w, g, run := phoneStage(t, geom.Sz(412, 640), alertPage())
+	th := theme.ScaleText(Light().With(Touch()...), 2)
+	w.RegisterTheme(th)
+	if err := w.Client().SetTheme(th.Name); err != nil {
+		t.Fatal(err)
+	}
+	w.Offscreen().SetKeyboardCover(cover)
+	g.ui.Insert(g.ui.Root(), d)
+	run(60)
+	room := 640 - cover
+	if d.panel.Min.Y < -0.5 || fits && d.panel.Max.Y > room+0.5 {
+		t.Fatalf("the panel %v runs off the room 0 to %v", d.panel, room)
+	}
+	if !d.bare {
+		t.Error("the icon stays in a panel too short for it")
+	}
+	main, _ := g.ui.Bounds(d.buttons[d.main()])
+	if main.Min.Y < d.panel.Min.Y-0.5 || main.Max.Y > room+0.5 {
+		t.Errorf("the main button at %v is off the screen above the keyboard at %v", main, room)
+	}
+	for i, b := range d.buttons {
+		r, _ := g.ui.Bounds(b)
+		if fits && (r.Min.Y < d.panel.Min.Y-0.5 || r.Max.Y > d.panel.Max.Y+0.5) {
+			t.Errorf("button %d at %v runs out of the panel %v", i, r, d.panel)
+		}
+	}
+}
