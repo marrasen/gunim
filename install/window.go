@@ -220,13 +220,13 @@ func openStage(app *gunim.App, a *App, title string, height float32, sc scene) (
 
 // stageIcon makes a's icon from IconFunc where only that is set, and returns it as the stage draws it and as the
 // window's icons, or nil for none.
-func stageIcon(a *App) (*paint.Image, []image.Image) {
+func stageIcon(a *App) (img *paint.Image, icons []image.Image) {
 	a.makeIcon()
 	if a.Icon == nil {
 		return nil, nil
 	}
 	b := a.Icon.Bounds()
-	img := paint.NewImage(square(a.Icon, min(512, max(b.Dx(), b.Dy(), 128))))
+	img = paint.NewImage(square(a.Icon, min(512, max(b.Dx(), b.Dy(), 128))))
 	return img, []image.Image{square(a.Icon, 256), square(a.Icon, 64), square(a.Icon, 32)}
 }
 
