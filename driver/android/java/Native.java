@@ -400,7 +400,9 @@ public final class Native {
 	// answer goes to Go as answered(code, granted), at once where there
 	// is no activity to ask over.
 	static void ask(int p, int code) {
-		askAll(1 << p, code);
+		// A shift by p would wrap from 32, and ask for another; one it
+		// doesn't know asks for nothing.
+		askAll(p > 0 && p < 31 ? 1 << p : 0, code);
 	}
 
 	// askAll asks the user for all the permissions of mask, by the bits of

@@ -333,6 +333,88 @@ func (a *App) OnWork(fn func(WorkRun)) {
 	}
 }
 
+// MediaKind is a kind of row of the phone's media store; see [driver.MediaKind].
+type MediaKind = driver.MediaKind
+
+// MediaRow is a photo or a video in the phone's media store; see [driver.MediaRow].
+type MediaRow = driver.MediaRow
+
+// MediaAlbum is a folder of photos and videos in the media store; see [driver.MediaAlbum].
+type MediaAlbum = driver.MediaAlbum
+
+// MediaStoreVersion says which store the rows belong to; see [driver.MediaStoreVersion].
+type MediaStoreVersion = driver.MediaStoreVersion
+
+// MediaQuery says which rows [App.MediaRows] returns; see [driver.MediaQuery].
+type MediaQuery = driver.MediaQuery
+
+// MediaPage is a page of rows; see [driver.MediaPage].
+type MediaPage = driver.MediaPage
+
+// MediaStream is the bytes of a row; see [driver.MediaStream].
+type MediaStream = driver.MediaStream
+
+// The kinds of the media store's rows.
+const (
+	MediaPhoto = driver.MediaPhoto
+	MediaVideo = driver.MediaVideo
+)
+
+// The errors of the media store; see [driver.ErrNoMedia], [driver.ErrMediaPermission], [driver.ErrMediaGone] and
+// [driver.ErrMediaChanged].
+var (
+	ErrNoMedia         = driver.ErrNoMedia
+	ErrMediaPermission = driver.ErrMediaPermission
+	ErrMediaGone       = driver.ErrMediaGone
+	ErrMediaChanged    = driver.ErrMediaChanged
+)
+
+// mediaReader returns the driver's media store, or nil where it has none.
+func (a *App) mediaReader() driver.MediaReader {
+	m, _ := a.drv.(driver.MediaReader)
+	return m
+}
+
+// MediaVersion returns the version and newest generation of the phone's media store, which says whether rows kept
+// from before still hold; see [driver.MediaStoreVersion]. It returns ErrNoMedia where there is none, as on a desktop,
+// and ErrMediaPermission where the user lets the application see none of their photos. Like the other calls of the
+// media store it blocks, so call it from a goroutine of the application's; it works with no window too, as from a
+// job.
+func (a *App) MediaVersion(ctx context.Context) (MediaStoreVersion, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaVersion(ctx)
+	}
+	return MediaStoreVersion{}, ErrNoMedia
+}
+
+// MediaAlbums returns the albums of the phone's photos and videos that the application may see, the fullest first,
+// each with its count and its newest row as its cover.
+func (a *App) MediaAlbums(ctx context.Context) ([]MediaAlbum, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaAlbums(ctx)
+	}
+	return nil, ErrNoMedia
+}
+
+// MediaRows returns a page of the rows of the phone's media store that q asks for: of the albums it names, changed
+// after the generation it gives, at most a page's worth. Read the next page with the page's Next while its More is
+// set. With access to the photos the user picked alone, only those are there.
+func (a *App) MediaRows(ctx context.Context, q MediaQuery) (MediaPage, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaRows(ctx, q)
+	}
+	return MediaPage{}, ErrNoMedia
+}
+
+// OpenMedia opens the bytes of a row of the phone's media store; see [driver.MediaReader.OpenMedia]. Read them to
+// their end to know they are whole: a row that changed meanwhile ends in ErrMediaChanged, not io.EOF.
+func (a *App) OpenMedia(ctx context.Context, kind MediaKind, id int64) (MediaStream, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.OpenMedia(ctx, kind, id)
+	}
+	return nil, ErrNoMedia
+}
+
 // Notification is a message the system shows apart from the application's window; see [driver.Notification].
 type Notification = driver.Notification
 

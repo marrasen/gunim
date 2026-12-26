@@ -33,6 +33,9 @@ static jmethodID midCameraStart, midCameraStop;
 static jmethodID midConfirm, midCancelConfirm, midHasScreenLock;
 static jmethodID midBackLeaves, midLeaveApp, midLook, midWatchLook;
 static jclass audioClass;
+// mediaClass is GunimMedia, which reads the media store; see gunim_media.
+static jclass mediaClass;
+static jmethodID midMediaCall;
 static jmethodID midAudioRoute, midAudioProbe, midAudioWatch;
 static jclass workClass;
 static jmethodID midWorkCall;
@@ -107,6 +110,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 		midAudioRoute = (*env)->GetStaticMethodID(env, ac, "route", "(I)[I");
 		midAudioProbe = (*env)->GetStaticMethodID(env, ac, "probe", "(I)[I");
 		midAudioWatch = (*env)->GetStaticMethodID(env, ac, "watch", "()Z");
+	} else {
+		(*env)->ExceptionClear(env);
+	}
+	jclass mc = (*env)->FindClass(env, "gunim/android/GunimMedia");
+	if (mc != NULL) {
+		mediaClass = (*env)->NewGlobalRef(env, mc);
+		midMediaCall = (*env)->GetStaticMethodID(env, mc, "call", "(IJ[JJJJII)[B");
 	} else {
 		(*env)->ExceptionClear(env);
 	}
@@ -275,6 +285,44 @@ void gunim_ask(int p, int code) {
 	JNIEnv *env = envGet(&a);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midAsk, p, code);
 	envPut(a);
+}
+
+// gunim_media has GunimMedia.call do what, and returns its answer in
+// memory the caller frees, n bytes long, or NULL where there is none.
+unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, long long a, long long b,
+	int flags, int limit, int *n) {
+	*n = 0;
+	if (mediaClass == NULL || midMediaCall == NULL) {
+		return NULL;
+	}
+	int at;
+	JNIEnv *env = envGet(&at);
+	jlongArray ja = NULL;
+	if (nalbums > 0) {
+		ja = (*env)->NewLongArray(env, nalbums);
+		(*env)->SetLongArrayRegion(env, ja, 0, nalbums, (const jlong *)albums);
+	}
+	jbyteArray r = (jbyteArray)(*env)->CallStaticObjectMethod(env, mediaClass, midMediaCall, (jint)what, (jlong)handle,
+		ja, (jlong)a, (jlong)b, (jlong)0, (jint)flags, (jint)limit);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		r = NULL;
+	}
+	unsigned char *out = NULL;
+	if (r != NULL) {
+		jsize len = (*env)->GetArrayLength(env, r);
+		out = malloc(len > 0 ? (size_t)len : 1);
+		if (out != NULL) {
+			(*env)->GetByteArrayRegion(env, r, 0, len, (jbyte *)out);
+			*n = len;
+		}
+		(*env)->DeleteLocalRef(env, r);
+	}
+	if (ja != NULL) {
+		(*env)->DeleteLocalRef(env, ja);
+	}
+	envPut(at);
+	return out;
 }
 
 int gunim_access(int p) {

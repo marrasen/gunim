@@ -4,8 +4,9 @@
 // third refresh fails. The second place opens a bottom sheet with a field and a long list, which drags between half
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
 // system's settings. The third place shows how much of the user's photos the program may see, and asks for them, or
-// for others where the user picked some, as Android 14 and later let them. Its switch has the system run the program as
-// new photos or videos come, over a network the user pays nothing more for, and every hour too, from Android 14.
+// for others where the user picked some, as Android 14 and later let them; it reads the phone's media store, a page of
+// rows at a time, and the bytes of the newest photo. Its switch has the system run the program as new photos or videos
+// come, over a network the user pays nothing more for, and every hour too, from Android 14.
 //
 //	go run ./example/phone -size 390x800
 //	go run ./tools/gunimapk -run -name Phone -permissions photos,media-location,work,boot ./example/phone
@@ -16,6 +17,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -26,6 +28,7 @@ import (
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/icon"
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -64,6 +67,9 @@ type answer struct {
 	// Photos says the answer is how much of the user's photos the program may see, and of their places.
 	Photos         bool
 	Access, Places gunim.Access
+	// Store says the answer is what the program read of the media store.
+	Store bool
+	Read  string
 	// Uploads says the answer is what the switch to upload by themselves did, in Says.
 	Uploads bool
 	On      bool
@@ -74,6 +80,8 @@ type answer struct {
 type (
 	photoAsk  struct{}
 	photoRead struct{}
+	// storeRead is the user asking the program to read the media store.
+	storeRead struct{}
 )
 
 // uploads is the user turning the uploads by themselves on or off.
@@ -142,7 +150,8 @@ func run(size geom.Size) error {
 		var uploaded atomic.Int64
 		a.OnWork(func(r gunim.WorkRun) { go upload(r, &uploaded) })
 		w, err := a.NewWindow(gunim.WindowOptions{
-			Title: "gunim phone", Size: size, Root: widget.NewSurface(), Theme: look(a.SystemLook()), LeaveOnBack: true,
+			Title: "gunim phone", Size: size, Root: front{widget.NewSurface()}, Theme: look(a.SystemLook()),
+			LeaveOnBack: true,
 		})
 		if err != nil {
 			return err
@@ -171,6 +180,9 @@ func run(size geom.Size) error {
 			case photoAsk:
 				// The prompt waits for the user, off the loop.
 				go func() { photos(a.AskAccess(driver.PermissionPhotos, driver.PermissionMediaLocation)) }()
+				continue
+			case storeRead:
+				go func() { _ = c.Update("phone", answer{Store: true, Read: readStore(ctx, a)}) }()
 				continue
 			case uploads:
 				s := setUploads(a, it.On)
@@ -202,6 +214,18 @@ func run(size geom.Size) error {
 	return err
 }
 
+// front is the window's root: a surface that tells the program as the window comes back to the front, as from the
+// system's settings, where the user may have changed what it sees of their photos.
+type front struct{ *widget.Surface }
+
+// Handle implements [gunim.Handler].
+func (f front) Handle(e input.Event, u *gunim.UI) bool {
+	if _, ok := e.(input.WindowFocusGained); ok {
+		u.Send(f, photoRead{})
+	}
+	return false
+}
+
 // phone is the program's one view: the places and their pages.
 type phone struct {
 	*widget.BottomBar
@@ -209,6 +233,7 @@ type phone struct {
 	when   *widget.Label
 	photos *widget.Label
 	pick   *widget.Button
+	store  *widget.Label
 	upload *widget.Switch
 	says   *widget.Label
 }
@@ -239,12 +264,15 @@ func newPhone() *phone {
 	v.photos = widget.NewLabel("")
 	v.pick = widget.NewButton("Choose photos")
 	v.pick.OnClick = func(*gunim.UI) gunim.Intent { return photoAsk{} }
+	v.store = widget.NewLabel("")
+	read := widget.NewButton("Read the photos")
+	read.OnClick = func(*gunim.UI) gunim.Intent { return storeRead{} }
 	v.upload = widget.NewSwitch("Upload new photos by themselves")
 	v.upload.OnChange = func(on bool, _ *gunim.UI) gunim.Intent { return uploads{on} }
 	v.says = widget.NewLabel("New photos wait for you to open the program.")
 	you := widget.NewPad(widget.Column(
 		widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."),
-		v.photos, v.pick, v.upload, v.says))
+		v.photos, v.pick, read, v.store, v.upload, v.says))
 	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
@@ -328,6 +356,11 @@ func (v *phone) answered(s answer, u *gunim.UI) {
 		v.showPhotos(s, u)
 		return
 	}
+	if s.Store {
+		v.store.Text = s.Read
+		u.Invalidate()
+		return
+	}
 	if s.Uploads {
 		// Where the system refused, the switch goes back off.
 		v.upload.SetChecked(s.On, u)
@@ -345,6 +378,61 @@ func (v *phone) answered(s answer, u *gunim.UI) {
 	v.when.Text = "Refreshed at " + s.At.Format("15:04:05")
 	v.inbox.Done(s.N, u)
 	u.Invalidate()
+}
+
+// readStore reads the phone's media store as a program that keeps its rows would: its version, its albums, every row a
+// page at a time, and the bytes of the newest photo to their end. It returns what it read, in words.
+func readStore(ctx context.Context, a *gunim.App) string {
+	v, err := a.MediaVersion(ctx)
+	if err != nil {
+		return "The media store: " + err.Error()
+	}
+	albums, err := a.MediaAlbums(ctx)
+	if err != nil {
+		return "The albums: " + err.Error()
+	}
+	rows, pages := 0, 0
+	var newest gunim.MediaRow
+	q := gunim.MediaQuery{}
+	for {
+		p, err := a.MediaRows(ctx, q)
+		if err != nil {
+			return "The rows: " + err.Error()
+		}
+		pages++
+		rows += len(p.Rows)
+		for _, r := range p.Rows {
+			if r.Kind == gunim.MediaPhoto && r.Added.After(newest.Added) {
+				newest = r
+			}
+		}
+		if !p.More {
+			break
+		}
+		q = p.Next
+	}
+	said := fmt.Sprintf("Store %q at generation %d: %d albums, %d photos and videos in %d pages.", v.Version,
+		v.Generation, len(albums), rows, pages)
+	if len(albums) > 0 {
+		said += fmt.Sprintf(" The fullest is %s, with %d.", albums[0].Name, albums[0].Count)
+	}
+	if newest.ID == 0 {
+		return said
+	}
+	s, err := a.OpenMedia(ctx, gunim.MediaPhoto, newest.ID)
+	if err != nil {
+		return said + " The newest photo: " + err.Error()
+	}
+	defer func() { _ = s.Close() }()
+	n, err := io.Copy(io.Discard, s)
+	if err != nil {
+		return said + fmt.Sprintf(" The newest photo, %s: %v after %d bytes.", newest.Name, err, n)
+	}
+	kind := "with its place taken out"
+	if s.Original() {
+		kind = "as it was taken"
+	}
+	return said + fmt.Sprintf(" The newest photo, %s, read whole: %d bytes, %s.", newest.Name, n, kind)
 }
 
 // noteSheet is a sheet with a field to write a note in and a long list of people to share it with.
