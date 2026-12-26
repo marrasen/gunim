@@ -38,8 +38,10 @@ var (
 	SnackShadow = theme.Blended("snack.shadow", paint.Shadow{Offset: geom.Pt(0, 3), Blur: 10, Color: color.NRGBA{A: 0x40}},
 		mixShadow)
 	// SnackFor is how long a snackbar stands where its Snack gives no time. It stands twice as long while a screen
-	// reader reads the window.
+	// reader reads the window, and one with an action stands until it is used or sent away then.
 	SnackFor = theme.Choice("snack.for", 4*time.Second)
+	// SnackMin is the least a snackbar stands once another waits to show: a new notice cuts the one showing to it.
+	SnackMin = theme.Choice("snack.min", time.Second)
 )
 
 // snackFling is the speed, in logical pixels a second, past which a snackbar let go goes on the way it was swiped.
@@ -69,22 +71,35 @@ type Snack struct {
 }
 
 // Snackbars holds a page, and shows short notices at its bottom, one at a time: a line of words and an action, such
-// as "Deleted 2 items" and Undo. A snackbar slides up and fades in, stands for a few seconds, twice as long while a
-// screen reader reads the window, and slides away by itself. A finger's swipe sideways sends it away. A snack shown
-// while another stands waits until that one has gone.
+// as "Deleted 2 items" and Undo. A snackbar slides up and fades in, stands for a few seconds, and slides away by
+// itself. A finger's swipe sideways sends it away. A snack shown while another stands waits, and cuts the one showing
+// to [SnackMin].
 //
 // Snackbars keeps them above the bottom of the page it holds, and above the keyboard on the screen: hold in it the
-// part of the window above any bar at the bottom, as a [BottomBar]'s page or a player's bar. A snackbar never takes
-// the keyboard as it shows, and Tab still reaches its action. A screen reader hears it as a status, once. A program's
-// key, such as Ctrl+Z for Undo, can press the action with PressAction. It stands on while a finger holds it or the
-// keyboard is on its action.
+// part of the window above any bar at the bottom, as a [BottomBar]'s page or a player's bar. A floating button in the
+// page stands [Snackbars.Lift] higher, so the card never covers it.
+//
+// A snackbar never takes the keyboard as it shows, and Tab still reaches its action; once it goes, the keyboard goes
+// back to where it was. It stands on while a finger or the pointer presses it, or the keyboard is on its action, and a
+// press that began while it stood counts. A program's key, such as Ctrl+Z for Undo, can press the action with
+// PressAction. A screen reader hears it as a status, once. While one reads the window, a snackbar stands twice as
+// long, and one with an action stands until it is used, swiped away, dismissed or cut by the next.
 type Snackbars struct {
 	page  gunim.Node
 	queue []Snack
 	card  *snackCard
 	// now is the time of the last frame.
 	now time.Time
+	// outside is the node that last had the keyboard outside the card, to give it back to.
+	outside gunim.Node
+	// lift is how far up from the page's bottom the card reaches, from the last layout.
+	lift float32
 }
+
+// Lift returns how far up the snackbar showing reaches now, as it slides in and out, from the page's bottom or the
+// keyboard's top where the keyboard is up, and 0 with none: a floating button in the page stands that much higher,
+// so the card never covers it. It is from the last layout, a frame behind at most.
+func (s *Snackbars) Lift() float32 { return s.lift }
 
 // NewSnackbars returns page with no notices over it.
 func NewSnackbars(page gunim.Node) *Snackbars { return &Snackbars{page: page} }
@@ -132,7 +147,7 @@ func (s *Snackbars) Children() []gunim.Node {
 // WakeIn implements [gunim.Waker]: the frame the snackbar showing is to go.
 func (s *Snackbars) WakeIn() time.Duration {
 	c := s.card
-	if c == nil || c.going || c.until.IsZero() {
+	if c == nil || c.going || c.until.IsZero() || c.forever {
 		if c == nil && len(s.queue) > 0 {
 			return time.Millisecond
 		}
@@ -157,26 +172,49 @@ func (s *Snackbars) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		k.Layout(gunim.Tight(size))
 		k.Place(geom.Point{})
 	}
-	if k := kids.Of(s.page); k.Node() != nil {
-		k.Layout(gunim.Tight(size))
-		k.Place(geom.Point{})
+	if u != nil {
+		if fo := u.Focused(); fo != nil && (s.card == nil || !u.HasFocus(s.card)) {
+			s.outside = fo
+		}
 	}
+	// The card first, so the page lays out with its lift.
+	s.lift = 0
 	if s.card != nil {
 		if k := kids.Of(s.card); k.Node() != nil {
 			k.Layout(gunim.Tight(size))
 			k.Place(geom.Point{})
+			s.lift = s.card.lift
 		}
 		c := s.card
-		if held := c.swipe.on || (c.action != nil && u != nil && u.Focused() == gunim.Node(c.action)); held &&
+		if len(s.queue) > 0 && !c.going && !c.until.IsZero() {
+			// Another waits: this one stands SnackMin from when it came, at most.
+			if end := c.since.Add(SnackMin.Get(f.Theme)); c.forever || c.until.After(end) {
+				c.until, c.forever = end, false
+			}
+		}
+		if held := c.swipe.on || (c.action != nil && (c.action.held || u != nil && u.Focused() == gunim.Node(c.action))); held &&
 			!c.going && !c.until.IsZero() {
-			// A finger on the card, or the keyboard on its action, holds it a moment past.
+			// A finger or the pointer on the card, or the keyboard on its action, holds it a moment past.
 			c.until = later(c.until, f.Now.Add(snackHold))
 		}
-		if !c.going && !c.until.IsZero() && !f.Now.Before(c.until) && u != nil {
+		if !c.going && !c.forever && !c.until.IsZero() && !f.Now.Before(c.until) && u != nil {
 			c.leave(0, u)
 		}
 	}
+	if k := kids.Of(s.page); k.Node() != nil {
+		k.Layout(gunim.Tight(size))
+		k.Place(geom.Point{})
+	}
 	return size
+}
+
+// giveBack gives the keyboard, which was on the card as it went, back to where it was before, or else to the page.
+func (s *Snackbars) giveBack(u *gunim.UI) {
+	if n := s.outside; n != nil && u.Presence(n) != gunim.Exiting {
+		u.Focus(n)
+		return
+	}
+	u.FocusFirst(s.page)
 }
 
 // Paint implements [gunim.Node].
@@ -192,13 +230,16 @@ type snackCard struct {
 	anim.Group
 	s      *Snackbars
 	snack  Snack
-	words  *Label
+	words  *snackWords
 	action *Button
 	// in slides the card up and fades it in, from 0 to 1, and dx is how far it stands aside, swiped.
 	in, dx *anim.Float
-	// going says it is on its way out, and until when it is to go, from when it first stood.
-	going bool
-	until time.Time
+	// going says it is on its way out, until when it is to go, from since, when it first stood, and forever that
+	// it stands until it is used or sent away. pressed says a press on its action was held as it began to go.
+	going, forever, pressed bool
+	until, since            time.Time
+	// lift is how far up from the box's bottom, or the keyboard's top, the card reaches, as far as it has come in.
+	lift float32
 	// card is the card's place, from the last layout.
 	card geom.Rect
 	// swipe follows a finger's swipe sideways.
@@ -212,7 +253,7 @@ type snackCard struct {
 func newSnackCard(s *Snackbars, snack Snack) *snackCard {
 	c := &snackCard{s: s, snack: snack, in: anim.NewFloat(0), dx: anim.NewFloat(0)}
 	c.Add(c.in, c.dx)
-	c.words = NewLabel(snack.Text)
+	c.words = &snackWords{NewLabel(snack.Text)}
 	c.words.Color, c.words.MaxLines = SnackInk, 2
 	if snack.Action != "" {
 		c.action = NewButton(snack.Action)
@@ -225,11 +266,12 @@ func newSnackCard(s *Snackbars, snack Snack) *snackCard {
 	return c
 }
 
-// press runs the action and sends the card away.
+// press runs the action and sends the card away. A press held as the card began to go still counts.
 func (c *snackCard) press(u *gunim.UI) {
-	if c.going {
+	if c.going && !c.pressed {
 		return
 	}
+	c.pressed = false
 	c.leave(0, u)
 	if c.snack.OnAction != nil {
 		send(u, c.s, c.snack.OnAction(u))
@@ -242,13 +284,24 @@ func (c *snackCard) leave(side float32, u *gunim.UI) {
 		return
 	}
 	c.going = true
+	c.pressed = c.action != nil && c.action.held
 	th := u.Theme()
 	if side != 0 {
 		c.dx.Retarget(side*(c.card.Size().W+c.card.Min.X+SnackMargin.Get(th)), Settle.Get(th))
 	}
+	had := u.HasFocus(c)
 	u.Remove(c)
+	if had {
+		c.s.giveBack(u)
+	}
 	u.Invalidate()
 }
+
+// snackWords are a snackbar's words, which a screen reader hears as the card's status, and not again.
+type snackWords struct{ *Label }
+
+// Access implements [gunim.Accessible]: nothing of its own.
+func (w *snackWords) Access() access.Info { return access.Info{Role: access.RoleNone} }
 
 // KeepsFocus implements [gunim.FocusKeeper]: a snackbar takes no keyboard as it is shown or pressed.
 func (c *snackCard) KeepsFocus() {}
@@ -354,6 +407,7 @@ func (c *snackCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 	h := max(SnackHeight.Get(th), ws.H+pad.Top+pad.Bottom, actionH)
 	t := clamp01(c.in.Value())
 	y := size.H - kb - margin - h + (1-t)*(h+margin)
+	c.lift = max(size.H-kb-y, 0)
 	c.card = geom.Rc((size.W-w)/2, y, w, h)
 	dx := c.dx.Value()
 	wk.Place(geom.Pt(c.card.Min.X+pad.Left+dx, y+(h-ws.H)/2))
@@ -367,9 +421,11 @@ func (c *snackCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 			d = SnackFor.Get(th)
 		}
 		if f.UI().ScreenReader() {
+			// A reader has to hear it and reach the action: one with an action waits for it.
 			d *= 2
+			c.forever = c.snack.Action != ""
 		}
-		c.until = f.Now.Add(d)
+		c.since, c.until = f.Now, f.Now.Add(d)
 	}
 	return size
 }

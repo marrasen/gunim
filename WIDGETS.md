@@ -584,11 +584,13 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   spinner stands still.
 - **`Snackbars`** holds the part of the window above its bottom bars, and `Show` puts a short notice at its bottom:
   a line of words, wrapped to two at most, and an action such as Undo. The card stands centred, `SnackWidth` wide at
-  most, above the keyboard, in the page's opposite colours (`snack.*`). It slides up and fades in, stands for
-  `SnackFor` or the snack's own time, twice as long while a screen reader reads the window (`UI.ScreenReader`), and
-  slides away by itself; it asks for no frames while it stands. One shown while another stands waits its turn. A
-  finger's swipe sideways sends it off that side. It takes no keyboard as it shows, Tab reaches its action, a
-  program's key presses it with `PressAction`, and a screen reader hears a status.
+  most, above the keyboard, in the page's opposite colours (`snack.*`); a floating button in the page stands `Lift`
+  higher. It slides up and fades in, stands for `SnackFor` or the snack's own time, and slides away by itself; it asks
+  for no frames while it stands. A new notice cuts the one showing to `SnackMin`. A finger's swipe sideways sends it
+  off that side. A press on it, or the keyboard on its action, holds it, and a press begun in time counts. It takes no
+  keyboard as it shows, Tab reaches its action, and the keyboard goes back as it goes; a program's key presses it with
+  `PressAction`. A screen reader hears a status, once; while one reads the window (`UI.ScreenReader`) a notice stands
+  twice as long, and one with an action until it is used or sent away.
 
 ## Checklist for a new widget
 

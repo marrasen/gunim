@@ -7,6 +7,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/input"
 )
 
 type snackIntent struct{ name string }
@@ -136,8 +137,9 @@ func TestASwipeSendsASnackbarAway(t *testing.T) {
 	}
 }
 
-// A snackbar takes no keyboard focus as it shows, and a screen reader hears it as a status; while one reads the
-// window, it stands twice as long.
+// A snackbar takes no keyboard focus as it shows, and a screen reader hears it as a status, its words once. While one
+// reads the window, a snackbar with an action stands until it is used or sent away, and one without stands twice as
+// long.
 func TestASnackbarIsAStatusAndStandsLongerForAScreenReader(t *testing.T) {
 	s, w, g, wait := snackStage(t, geom.Sz(390, 700))
 	w.Offscreen().ListenForAccess()
@@ -149,28 +151,119 @@ func TestASnackbarIsAStatusAndStandsLongerForAScreenReader(t *testing.T) {
 	if f := g.ui.Focused(); f != nil {
 		t.Errorf("focus went to %T", f)
 	}
-	var found bool
+	w.Frame(time.Second / 60)
+	heard := 0
 	var walk func(n *access.Node)
 	walk = func(n *access.Node) {
-		if n.Role == access.RoleStatus && n.Name == "Note archived" {
-			found = true
+		if n.Name == "Note archived" {
+			heard++
+			if n.Role != access.RoleStatus {
+				t.Errorf("the words are heard as %v too", n.Role)
+			}
 		}
 		for _, k := range n.Children {
 			walk(k)
 		}
 	}
-	w.Frame(time.Second / 60)
 	walk(w.Offscreen().AccessTree().Root)
-	if !found {
-		t.Error("no status named by the snack's words")
+	if heard != 1 {
+		t.Errorf("a screen reader meets the words %d times, want once", heard)
 	}
+	wait(time.Minute)
+	if !s.Showing() {
+		t.Fatal("the snackbar with an action went by itself while a screen reader reads")
+	}
+	s.Dismiss(g.ui)
 	wait(time.Second)
+	s.Show(Snack{Text: "Saved", For: time.Second}, g.ui)
+	wait(time.Second + time.Second/2)
 	if !s.Showing() {
 		t.Error("the snackbar went after its own time while a screen reader reads")
 	}
 	wait(time.Second)
 	if s.Showing() {
 		t.Error("the snackbar stayed past twice its time")
+	}
+}
+
+// A press on the action that begins before the time runs out counts, held past it, with a finger and with the
+// mouse.
+func TestAPressOnASnackbarsActionThatBeganInTimeCounts(t *testing.T) {
+	for _, finger := range []bool{true, false} {
+		s, w, g, wait := snackStage(t, geom.Sz(390, 700))
+		undos := 0
+		s.Show(Snack{Text: "Deleted", Action: "Undo", For: time.Second,
+			OnAction: func(*gunim.UI) gunim.Intent { undos++; return nil }}, g.ui)
+		wait(time.Second - time.Second/10)
+		r, _ := g.ui.Bounds(s.card.action)
+		p := r.Center()
+		if finger {
+			touchDown(w, p)
+		} else {
+			w.Input(input.PointerMove{Pos: p})
+			w.Input(input.PointerDown{Pos: p, Button: input.ButtonPrimary, Clicks: 1})
+		}
+		wait(time.Second / 4)
+		if finger {
+			touchUp(w, p)
+		} else {
+			w.Input(input.PointerUp{Pos: p, Button: input.ButtonPrimary})
+		}
+		wait(time.Second / 30)
+		if undos != 1 {
+			t.Errorf("finger %v: Undo ran %d times", finger, undos)
+		}
+	}
+}
+
+// Once the snackbar goes with the keyboard on its action, the keyboard goes back to where it was.
+func TestTheKeyboardGoesBackAsASnackbarGoes(t *testing.T) {
+	field := NewTextField()
+	s := NewSnackbars(Column(field))
+	w, g, run := phoneStage(t, geom.Sz(390, 700), s)
+	g.ui.Focus(field)
+	run(1)
+	s.Show(Snack{Text: "Deleted", Action: "Undo"}, g.ui)
+	run(30)
+	key(w, run, input.KeyTab, 0)
+	if g.ui.Focused() != gunim.Node(s.card.action) {
+		t.Fatalf("Tab went to %v, not Undo", g.ui.Focused())
+	}
+	key(w, run, input.KeyEnter, 0)
+	run(30)
+	if g.ui.Focused() != gunim.Node(field) {
+		t.Errorf("the keyboard went to %v, not back to the field", g.ui.Focused())
+	}
+}
+
+// A notice shown while another stands cuts that one to SnackMin from when it came, and shows next.
+func TestANewSnackCutsTheOneShowing(t *testing.T) {
+	s, _, g, wait := snackStage(t, geom.Sz(390, 700))
+	s.Show(Snack{Text: "one", For: time.Minute}, g.ui)
+	wait(time.Second / 4)
+	s.Show(Snack{Text: "two", For: time.Minute}, g.ui)
+	wait(SnackMin.Get(g.ui.Theme()) + time.Second)
+	if s.card == nil || s.card.snack.Text != "two" {
+		t.Fatalf("showing %v, want two", s.card)
+	}
+}
+
+// Lift follows the card in, so a floating button can stand above it, and goes back to 0 as it leaves.
+func TestSnackbarsLiftFollowsTheCard(t *testing.T) {
+	s, w, g, wait := snackStage(t, geom.Sz(390, 700))
+	w.Offscreen().SetKeyboardCover(300)
+	if s.Lift() != 0 {
+		t.Fatalf("lift %v with no card", s.Lift())
+	}
+	s.Show(Snack{Text: "Saved", For: time.Second}, g.ui)
+	wait(time.Second / 2)
+	c := s.card.card
+	if want := 400 - c.Min.Y; abs32(s.Lift()-want) > 1 {
+		t.Errorf("lift %v, want %v up from the keyboard", s.Lift(), want)
+	}
+	wait(2 * time.Second)
+	if s.Lift() != 0 {
+		t.Errorf("lift %v once the card went", s.Lift())
 	}
 }
 
