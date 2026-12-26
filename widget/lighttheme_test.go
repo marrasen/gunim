@@ -10,6 +10,10 @@ import (
 
 // bothThemes are the colour tokens whose dark default suits the light theme too.
 var bothThemes = map[string]bool{
+	// A check box over a picture: a shade in a white ring, which reads on any picture.
+	"tiles.check.off": true, "tiles.check.off.edge": true,
+	// A row's check box, which follows a field's fill and border unless a theme sets it.
+	"select.check.off": true, "select.check.edge": true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.
