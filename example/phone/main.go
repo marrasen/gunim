@@ -1,5 +1,6 @@
 // Command phone is a program laid out for a phone held upright: a bar of three places along the bottom, which
-// stands as a rail down the left in a window 600 or more wide. The inbox refreshes as it is pulled down, and every
+// stands as a rail down the left in a window 600 or more wide. The inbox has a top bar whose actions fold into a menu
+// in a narrow window, which lifts as the list scrolls and tints as messages are selected. The inbox refreshes as it is pulled down, and every
 // third refresh fails. The second place opens a bottom sheet with a field and a long list, which drags between half
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
 // system's settings.
@@ -119,9 +120,11 @@ func newPhone() *phone {
 	for i := range 40 {
 		rows = append(rows, widget.NewLabel(fmt.Sprintf("Message %d", i+1)))
 	}
-	v.inbox = widget.NewPullRefresh(widget.NewScroll(widget.NewPad(widget.Column(rows...))))
+	list := widget.NewScroll(widget.NewPad(widget.Column(rows...)))
+	v.inbox = widget.NewPullRefresh(list)
 	v.inbox.Label = "Inbox"
 	v.inbox.OnRefresh = func(n int, _ *gunim.UI) gunim.Intent { return asked{n} }
+	inbox := widget.Column(inboxBar(list), v.inbox).Grow(v.inbox, 1)
 
 	share := widget.NewButton("Share a note")
 	share.OnClick = func(u *gunim.UI) gunim.Intent {
@@ -134,7 +137,7 @@ func newPhone() *phone {
 		{Key: "you", Label: "You", Icon: icon.User, Dot: true},
 	}
 	you := widget.NewPad(widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."))
-	v.BottomBar = widget.NewBottomBar(places, v.inbox, widget.NewPad(widget.Column(share)), you)
+	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
 		if i == 0 {
@@ -146,6 +149,47 @@ func newPhone() *phone {
 		return nil
 	}
 	return v
+}
+
+// inboxBar is the inbox's top bar: its actions fold into a menu where the window is narrow, and it lifts as the
+// list scrolls. Select tints it, and its × takes the tint away.
+func inboxBar(list *widget.Scroll) *widget.TopBar {
+	bar := widget.NewTopBar("Inbox")
+	plain := []widget.BarAction{
+		{Key: "search", Icon: icon.Search, Label: "Search"},
+		{Key: "select", Icon: icon.SquareCheck, Label: "Select"},
+		{Key: "read", Icon: icon.MailOpen, Label: "Mark all read"},
+		{Key: "settings", Icon: icon.Settings, Label: "Settings", InMenu: true},
+	}
+	picked := []widget.BarAction{
+		{Key: "archive", Icon: icon.Archive, Label: "Archive"},
+		{Key: "delete", Icon: icon.Trash2, Label: "Delete"},
+	}
+	bar.SetActions(plain, nil)
+	bar.Lifts(list)
+	plainMode := func(u *gunim.UI) {
+		bar.Title, bar.Lead = "Inbox", widget.LeadNone
+		bar.SetActions(plain, u)
+		bar.SetTinted(false, u)
+	}
+	bar.OnLead = func(u *gunim.UI) gunim.Intent {
+		plainMode(u)
+		return nil
+	}
+	bar.OnAction = func(k widget.Key, u *gunim.UI) gunim.Intent {
+		switch k {
+		case "select":
+			bar.Title, bar.Lead = "3 selected", widget.LeadClose
+			bar.SetActions(picked, u)
+			bar.SetTinted(true, u)
+		case "archive", "delete":
+			plainMode(u)
+		default:
+			log.Printf("The bar's %s", k)
+		}
+		return nil
+	}
+	return bar
 }
 
 // answered ends a refresh as the program answers it.

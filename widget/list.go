@@ -91,6 +91,21 @@ type List struct {
 	// OnSelect, with Multi, runs as the user changes the rows picked, with
 	// them in the order shown.
 	OnSelect func(keys []Key, u *gunim.UI) gunim.Intent
+	// TouchSelect, with Multi, works the list as a phone's list does. A
+	// finger's tap opens a row, through OnActivate, and picks nothing, and a
+	// long press starts selecting and picks its row. A drag on from the long
+	// press picks the run of rows from there to the finger, and scrolls what
+	// holds the list near its ends. While selecting, the rows move aside for
+	// a round check box at their left, [SelectCheckSize] across, and a tap or
+	// a click adds a row or takes it away. Taking the last one away, Escape
+	// and Back stop selecting. With the mouse, a click with Ctrl or Shift
+	// that picks starts selecting too. A screen reader hears how many rows
+	// are picked as that changes. Unset, a long press goes on to what holds
+	// the list, as a right click does.
+	TouchSelect bool
+	// OnSelecting reports, with TouchSelect, that the user started selecting
+	// or stopped, as to show a bar of what to do with the rows picked.
+	OnSelecting func(on bool, u *gunim.UI) gunim.Intent
 	// NoHover leaves the hover to rows that light themselves: the list
 	// draws no fill under the row under the pointer. A [RowStater] row is
 	// still told it is Hot.
@@ -145,6 +160,26 @@ type List struct {
 	// empty stands in the list while it has no rows, faded in by emptyIn.
 	empty   gunim.Node
 	emptyIn *anim.Float
+	// selecting says the list is selecting, with TouchSelect, and checksIn
+	// carries the check boxes in and out. run is the drag after a long press,
+	// hook takes Back while selecting, and said is the count a screen reader
+	// heard last.
+	selecting bool
+	// pickedWas is how many rows still in the list were picked at the last layout.
+	pickedWas int
+	checksIn  *anim.Float
+	run       listRun
+	hook      *backHook
+	said      int
+}
+
+// listRun is a finger's drag after a long press, which picks the rows from
+// the one pressed, from, to the one under it, as well as base, the rows
+// picked as it started.
+type listRun struct {
+	active bool
+	from   Key
+	base   map[Key]bool
 }
 
 // RowState is what a [List] shows of one of its rows: picked, under the
@@ -170,8 +205,9 @@ type RowStater interface {
 func NewList() *List {
 	l := &List{rows: map[Key]*row{}, slots: map[Key][2]float32{}, lift: anim.NewFloat(0), ring: anim.NewFloat(0),
 		walk: anim.NewFloat(0), mark: anim.NewRect(geom.Rect{}), sel: anim.NewRect(geom.Rect{}), selShown: anim.NewFloat(0),
-		picked: map[Key]bool{}, land: anim.NewRect(geom.Rect{}), lone: anim.NewFloat(0), emptyIn: anim.NewFloat(0), keyed: anim.NewFloat(0)}
-	l.Add(l.lift, l.ring, l.walk, l.mark, l.sel, l.selShown, l.land, l.lone, l.emptyIn, l.keyed)
+		picked: map[Key]bool{}, land: anim.NewRect(geom.Rect{}), lone: anim.NewFloat(0), emptyIn: anim.NewFloat(0), keyed: anim.NewFloat(0),
+		checksIn: anim.NewFloat(0)}
+	l.Add(l.lift, l.ring, l.walk, l.mark, l.sel, l.selShown, l.land, l.lone, l.emptyIn, l.keyed, l.checksIn)
 	return l
 }
 
@@ -409,11 +445,15 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		delete(l.picked, k)
 		return true
 	})
+	l.leaveGone()
 	lights := l.OnActivate != nil || l.OnReorder != nil || l.Multi
 	showsCursor := (l.ring.Target() > 0 || l.walk.Target() > 0) && !l.drag.active
 	rows := 0
 
 	width := c.Max.W
+	// While selecting, the rows move aside for their check boxes.
+	l.layChecks(kids, f)
+	gutter := l.gutter(f.Theme)
 	y := float32(0)
 	order := l.order
 	if l.drag.active {
@@ -448,8 +488,8 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		}, f)
 
 		size := kid.Layout(gunim.Constraints{
-			Min: geom.Sz(width, 0),
-			Max: geom.Sz(width, c.Max.H),
+			Min: geom.Sz(width-gutter, 0),
+			Max: geom.Sz(width-gutter, c.Max.H),
 		})
 
 		// The target is where the row belongs; the spring says where it
@@ -474,7 +514,7 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 			markShift = shift
 		}
 		r.placed = true
-		kid.Place(geom.Pt(0, r.y.Value()))
+		kid.Place(geom.Pt(gutter, r.y.Value()))
 		l.slots[k] = [2]float32{y, size.H}
 
 		adv := size.H + closing(spacing, size.H, r)
@@ -612,6 +652,7 @@ func (l *List) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	l.paintHover(p, box, th)
 	if l.Multi {
 		l.paintRuns(p, box, th)
+		l.paintChecks(p, box, th)
 	} else if t := l.selShown.Value(); t > 0.001 {
 		c := paint.Faded(l.selectInk(th), t)
 		still := func() {}
@@ -823,7 +864,8 @@ func (l *List) SelectedKeys() []Key {
 }
 
 // SetSelectedKeys picks the rows with keys, for a list with Multi, and
-// sends no intent. Keys not in the list are left out. Once laid out, the
+// sends no intent. Keys not in the list are left out. Letting every row
+// go ends selecting, without OnSelecting. Once laid out, the
 // rows' fills fade in and out; before, they are there at once. u may be
 // nil.
 func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
@@ -833,12 +875,19 @@ func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
 			l.picked[k] = true
 		}
 	}
+	if l.selecting && len(l.picked) == 0 && l.pickedWas > 0 {
+		// Every row let go: selecting ends now, without OnSelecting, so a SetSelecting(true) after it holds.
+		l.selecting, l.run, l.said = false, listRun{}, 0
+	}
+	l.notePicked()
 	u.Invalidate()
 }
 
 // TakesEscape implements [gunim.EscapeTaker]: with Multi, while Escape
 // lets go of rows picked.
-func (l *List) TakesEscape(*gunim.UI) bool { return l.Multi && len(l.SelectedKeys()) > 0 }
+func (l *List) TakesEscape(*gunim.UI) bool {
+	return l.Multi && (l.selecting || len(l.SelectedKeys()) > 0)
+}
 
 // pick changes the rows picked with Multi for a click on row k with
 // mods, or for keys that moved the cursor to k with Shift, and tells
@@ -879,9 +928,16 @@ func (l *List) tellPicked(was []Key, u *gunim.UI) {
 	if slices.Equal(was, now) {
 		return
 	}
+	if l.selecting && len(now) > 0 {
+		sayCount(u, len(now), &l.said)
+	}
 	u.Invalidate()
 	if l.OnSelect != nil {
 		act(u, l, gunim.CueSelect, l.OnSelect, now)
+	}
+	if l.selecting && len(was) > 0 && len(now) == 0 {
+		// The last one let go, however: selecting ends.
+		l.stopSelecting(u)
 	}
 }
 
@@ -905,12 +961,9 @@ func (l *List) multiKey(e input.KeyPress, u *gunim.UI) bool {
 			l.pick(l.cursor, input.ModControl, u)
 		}
 	case e.Mods == 0 && e.Key == input.KeyEscape:
-		was := l.SelectedKeys()
-		if len(was) == 0 {
+		if !l.back(u) {
 			return false
 		}
-		clear(l.picked)
-		l.tellPicked(was, u)
 	case shift && !ctrl && (e.Key == input.KeyUp || e.Key == input.KeyDown || e.Key == input.KeyHome || e.Key == input.KeyEnd):
 		if len(keys) == 0 {
 			return false

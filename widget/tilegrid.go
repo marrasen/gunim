@@ -69,8 +69,11 @@ type TileGrid struct {
 	OnView func(first, count int, u *gunim.UI) gunim.Intent
 	// OnSelect reports the selection, as runs of tiles, and the tile the keyboard is on.
 	OnSelect func(sel [][2]int, cursor int, u *gunim.UI) gunim.Intent
-	// OnActivate reports a double click on a tile, or Enter.
+	// OnActivate reports a double click on a tile, or Enter, and with TouchSelect a finger's tap while not selecting.
 	OnActivate func(i int, u *gunim.UI) gunim.Intent
+	// OnSelecting reports, with TouchSelect, that the user started selecting or stopped, as to show a bar of what to
+	// do with the tiles selected while selecting.
+	OnSelecting func(on bool, u *gunim.UI) gunim.Intent
 	// OnType, when set, turns the text typed at the grid into an intent, to find the tile it names: text typed close
 	// together adds up, as [TypeAhead] gathers it, and [FindTyped] finds it.
 	OnType func(text string, u *gunim.UI) gunim.Intent
@@ -114,11 +117,24 @@ type TileGrid struct {
 	// group's first row. Zero HeaderHeight is 40.
 	Header       func(group int) gunim.Node
 	HeaderHeight float32
+	// StickyHeaders holds the header of the group at the top of the view there while its tiles scroll under it, on
+	// [StickyFill], and the next group's header pushes it up and out. A tile the keys or JumpToTile bring into view
+	// comes to rest under it, and a screen reader reads each header before its group's tiles.
+	StickyHeaders bool
 	// Picture, when set, names where tile i's picture lies in the tile, size big, and how round its corners are,
 	// so the ring of a tile selected goes round the picture and its check mark sits on it.
 	Picture func(i int, size geom.Size) (r geom.Rect, radius float32)
 	// Checks shows a check mark on each tile selected, at the top left of its picture.
 	Checks bool
+	// TouchSelect works the grid as a phone's gallery does. A finger's tap opens a tile, through OnActivate, and a
+	// long press starts selecting and selects its tile. A drag on from the long press selects the run of tiles from
+	// there to the finger, across rows and groups, and scrolls the grid near its ends. While selecting, each tile
+	// shows a round check box, [SelectCheckSize] across, and a tap or a click adds a tile or takes it away. Taking the
+	// last one away, Escape and Back stop selecting. With the mouse, the check box shows on the tile under the
+	// pointer, and a click on it starts selecting, as does a click with Ctrl or Shift that selects. A screen reader
+	// hears how many are selected as that changes. Unset, a long press goes on to what holds the grid, as a right
+	// click does.
+	TouchSelect bool
 	// Pace is how fast the tiles arrive and depart, from Arrive and Depart, and fade in and out, from Reorder, as a
 	// multiple of their usual pace: 2 is twice as fast. Zero is 1.
 	Pace float32
@@ -173,6 +189,36 @@ type TileGrid struct {
 	empty, gone gunim.Node
 	emptyIn     *anim.Float
 	laid        bool
+	// selecting says the grid is selecting, with TouchSelect, and checksIn carries the check boxes in and out. run
+	// is the drag after a long press, tap a tap on a tile waiting to be let go, and hook takes Back while selecting.
+	// said is the count a screen reader heard last.
+	selecting bool
+	checksIn  *anim.Float
+	run       tileRun
+	tap       tileTap
+	hook      *backHook
+	said      int
+	// stuck is the header held at the top, nil for none, and stuckK its group.
+	stuck  *headerCell
+	stuckK int
+	stuckY float32
+	// layShapes is shapes as the rows of one size were last laid out.
+	layShapes int
+}
+
+// tileRun is a finger's drag after a long press, which selects the run of tiles from the one pressed, from, to the
+// one under it, as well as base, the tiles selected as it started.
+type tileRun struct {
+	active bool
+	from   int
+	base   [][2]int
+}
+
+// tileTap is a press on a tile that acts as it is let go on it: it adds the tile or takes it away while selecting,
+// starts selecting from its check box, and opens it as a finger's tap otherwise.
+type tileTap struct {
+	tile         int
+	armed, check bool
 }
 
 // tileLift is a press on a tile that may become a drag of the tiles selected.
@@ -189,17 +235,26 @@ type tileLift struct {
 func NewTileGrid(size geom.Size) *TileGrid {
 	return &TileGrid{scrolling: newScrolling(), Size: size, live: map[int]*tileCell{}, headers: map[int]*headerCell{}, cursor: -1, anchor: -1,
 		hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1, jumpRow: -1,
-		emptyIn: anim.NewFloat(0)}
+		emptyIn: anim.NewFloat(0), checksIn: anim.NewFloat(0)}
 }
 
 // Len returns how many tiles the grid holds.
 func (g *TileGrid) Len() int { return g.n }
 
-// SetLen makes the grid hold n tiles, keeping the selection that is still inside.
+// SetLen makes the grid hold n tiles, keeping the selection that is still inside. A finger dragging a selection
+// stops there, and selecting ends where no tile it held is left.
 func (g *TileGrid) SetLen(n int, u *gunim.UI) {
 	g.n = max(0, n)
 	g.shapes++
+	had := len(g.runs) > 0
 	g.runs = clipRuns(g.runs, g.n)
+	g.endRun()
+	if g.tap.tile >= g.n {
+		g.tap = tileTap{}
+	}
+	if had && len(g.runs) == 0 {
+		g.endSelecting()
+	}
 	if g.cursor >= g.n {
 		g.cursor = -1
 	}
@@ -213,6 +268,9 @@ func (g *TileGrid) SetLen(n int, u *gunim.UI) {
 // next layout builds those in view anew from Tile, and tells OnView again. Pair it with Arrive for the new tiles to
 // come in, and with Depart before it for the old ones to leave first.
 func (g *TileGrid) Rebuild(u *gunim.UI) {
+	// The tiles are other items now: a finger's drag or tap on one stops.
+	g.endRun()
+	g.tap = tileTap{}
 	g.rebuild = true
 	g.shapes++
 	u.Invalidate()
@@ -222,7 +280,7 @@ func (g *TileGrid) Rebuild(u *gunim.UI) {
 // from[j] is where item j was before, or -1 for an item new to the grid. The tiles of items that stay glide from
 // where they were to their new places, those of items gone fade out where they are, and those of new items fade in
 // at theirs as the others make room. The grid then holds len(from) tiles, tells OnView again, and lets the
-// selection go. Tile builds the new items' tiles; the tiles that stay are kept, so the application must know them
+// selection go, ending a finger's drag and selecting. Tile builds the new items' tiles; the tiles that stay are kept, so the application must know them
 // by their new places.
 func (g *TileGrid) Reorder(from []int, u *gunim.UI) {
 	if g.reorder != nil {
@@ -245,6 +303,9 @@ func (g *TileGrid) Reorder(from []int, u *gunim.UI) {
 	g.n = len(from)
 	g.shapes++
 	g.runs, g.cursor, g.anchor, g.hover = nil, -1, -1, -1
+	g.endRun()
+	g.tap = tileTap{}
+	g.endSelecting()
 	g.built = [2]int{}
 	u.Invalidate()
 }
@@ -268,10 +329,15 @@ func (g *TileGrid) Selected() (sel [][2]int, cursor int) { return slices.Clone(g
 // IsSelected reports whether tile i is selected.
 func (g *TileGrid) IsSelected(i int) bool { return hasRun(g.runs, i) }
 
-// SetSelected selects runs, with the keyboard on cursor, without telling OnSelect. Call it from a view's update
-// function.
+// SetSelected selects runs, with the keyboard on cursor, without telling OnSelect. Letting every tile go ends
+// selecting, without OnSelecting. Call it from a view's update function.
 func (g *TileGrid) SetSelected(runs [][2]int, cursor int, u *gunim.UI) {
+	had := len(g.runs) > 0
 	g.runs = clipRuns(slices.Clone(runs), g.n)
+	if had && len(g.runs) == 0 {
+		g.endRun()
+		g.endSelecting()
+	}
 	g.cursor = cursor
 	if cursor >= g.n {
 		g.cursor = -1
@@ -345,7 +411,7 @@ func (g *TileGrid) Focusable() bool { return !g.departing }
 func (g *TileGrid) ZoomsWithWheel() bool { return g.OnZoom != nil }
 
 // DragHeld implements [gunim.DragHolder]: a band held near an edge scrolls the grid.
-func (g *TileGrid) DragHeld() bool { return g.banding }
+func (g *TileGrid) DragHeld() bool { return g.banding || g.run.active }
 
 // EdgeScroll implements [gunim.EdgeScroller].
 func (g *TileGrid) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.Point {
@@ -353,7 +419,7 @@ func (g *TileGrid) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.
 }
 
 // Reveal implements [gunim.Revealer].
-func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(r, u) }
+func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(g.underHeld(r, u), u) }
 
 // Step implements [gunim.Animator].
 func (g *TileGrid) Step(dt time.Duration) bool {
@@ -361,7 +427,8 @@ func (g *TileGrid) Step(dt time.Duration) bool {
 	b := g.band.Step(dt)
 	c := g.bandIn.Step(dt)
 	d := g.emptyIn.Step(dt)
-	return a || b || c || d
+	e := g.checksIn.Step(dt)
+	return a || b || c || d || e
 }
 
 // SetEmpty has n stand in the grid while it holds no tiles, centred in it, or nil for none. It fades in as the
@@ -386,6 +453,9 @@ func (g *TileGrid) TileAt(p geom.Point) int { return g.at(p) }
 // at returns the tile drawn at p, in the grid's space, or -1 over empty space. While the tiles spring to new places,
 // or fly in, a tile is found where it is drawn now.
 func (g *TileGrid) at(p geom.Point) int {
+	if g.onStuck(p) {
+		return -1
+	}
 	// Where two tiles cross on their way, the later one is found.
 	in, hit := p.Add(geom.Pt(0, g.offset.Value())), -1
 	for i, tc := range g.live {
@@ -482,6 +552,10 @@ func (g *TileGrid) Handle(e input.Event, u *gunim.UI) bool {
 		g.keyed = false
 		return g.press(e, u)
 	case input.PointerMove:
+		if g.run.active {
+			g.runTo(e.Pos, u)
+			return true
+		}
 		if g.banding {
 			g.drawBand(e.Pos, u)
 			return true
@@ -502,6 +576,19 @@ func (g *TileGrid) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		return false
 	case input.PointerUp:
+		if g.run.active && e.Button == input.ButtonSecondary {
+			g.run = tileRun{}
+			u.Invalidate()
+			return true
+		}
+		if g.tap.armed && e.Button == input.ButtonPrimary {
+			t := g.tap
+			g.tap = tileTap{}
+			if g.at(e.Pos) == t.tile {
+				g.tapped(t, u)
+			}
+			return true
+		}
 		if g.lift.armed {
 			l := g.lift
 			g.lift = tileLift{}
@@ -549,8 +636,16 @@ func (g *TileGrid) startDrag(u *gunim.UI) {
 }
 
 func (g *TileGrid) press(e input.PointerDown, u *gunim.UI) bool {
+	if g.onStuck(e.Pos) {
+		// The header held at the top takes its own presses.
+		return false
+	}
 	i := g.at(e.Pos)
 	if e.Button == input.ButtonSecondary {
+		if g.TouchSelect && e.Touch && i >= 0 && !g.departing {
+			g.holdToSelect(i, u)
+			return true
+		}
 		// A context menu around the grid acts on the tile pressed.
 		if i >= 0 && !g.IsSelected(i) {
 			g.pick(i, 0, u)
@@ -560,8 +655,16 @@ func (g *TileGrid) press(e input.PointerDown, u *gunim.UI) bool {
 	if e.Button != input.ButtonPrimary || g.departing {
 		return false
 	}
+	if g.TouchSelect && i >= 0 && g.pressTap(e, i, u) {
+		return true
+	}
+	mods := e.Mods
+	if g.selecting && mods.Has(input.ModShift) {
+		// While selecting, Shift adds the run to the tiles selected.
+		mods |= input.ModControl
+	}
 	if i < 0 {
-		ctrl := e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModShift)
+		ctrl := e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModShift) || g.selecting
 		g.bandBase = nil
 		if ctrl {
 			g.bandBase = slices.Clone(g.runs)
@@ -584,13 +687,13 @@ func (g *TileGrid) press(e input.PointerDown, u *gunim.UI) bool {
 	}
 	if g.DragTiles != nil {
 		// A press on a tile selected may start a drag of the selection, so the release changes the selection instead
-		g.lift = tileLift{tile: i, at: e.Pos, mods: e.Mods, armed: true}
+		g.lift = tileLift{tile: i, at: e.Pos, mods: mods, armed: true}
 		if g.IsSelected(i) && !e.Mods.Has(input.ModShift) {
 			g.lift.later = true
 			return true
 		}
 	}
-	g.pick(i, e.Mods, u)
+	g.pick(i, mods, u)
 	return true
 }
 
@@ -611,7 +714,9 @@ func (g *TileGrid) drawBand(p geom.Point, u *gunim.UI) {
 }
 
 // TakesEscape implements [gunim.EscapeTaker]: while Escape lets go of a selection.
-func (g *TileGrid) TakesEscape(*gunim.UI) bool { return g.cursor >= 0 || len(g.runs) > 0 }
+func (g *TileGrid) TakesEscape(*gunim.UI) bool {
+	return g.cursor >= 0 || len(g.runs) > 0 || g.selecting
+}
 
 func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 	if e.Mods.Has(input.ModAlt) {
@@ -655,6 +760,7 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 		}
 		g.setCursor(-1, u)
 		g.setRuns(nil, u)
+		g.stopSelecting(u)
 		return true
 	default:
 		return false
@@ -803,6 +909,9 @@ func (g *TileGrid) pick(i int, mods input.Mods, u *gunim.UI) {
 		g.anchor = i
 		g.setRuns([][2]int{{i, i + 1}}, u)
 	}
+	if g.TouchSelect && (mods.Has(input.ModControl) || mods.Has(input.ModShift)) && len(g.runs) > 0 {
+		g.startSelecting(u)
+	}
 	u.Invalidate()
 }
 
@@ -821,9 +930,17 @@ func (g *TileGrid) setRuns(runs [][2]int, u *gunim.UI) {
 	if slices.Equal(runs, g.runs) && !g.moved {
 		return
 	}
+	had := len(g.runs) > 0
 	g.runs, g.moved = runs, false
+	if g.selecting && len(runs) > 0 {
+		sayCount(u, runsLen(g.runs), &g.said)
+	}
 	if g.OnSelect != nil {
 		send(u, g, g.OnSelect(slices.Clone(g.runs), g.cursor, u))
+	}
+	if g.selecting && had && len(runs) == 0 {
+		// The last one let go, however: selecting ends.
+		g.stopSelecting(u)
 	}
 	u.Invalidate()
 }
@@ -855,7 +972,14 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	} else {
 		g.cols = max(1, int((own.W-2*pad+gap)/g.step.W))
 		g.left = max(pad, (own.W-float32(g.cols)*g.step.W+gap)/2)
-		g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, g.Size, g.groups, head)
+		// The rows of many groups take time in their count to lay out: they are laid out again only as what they
+		// depend on changes.
+		if !old.laid() || old.just != nil || regrouped || g.layShapes != g.shapes || old.n != g.n || old.cols != g.cols ||
+			old.left != g.left || old.pad != pad || old.gap != gap || old.step != g.step || old.size != g.Size ||
+			old.head != head && len(g.groups) > 0 {
+			g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, g.Size, g.groups, head)
+			g.layShapes = g.shapes
+		}
 	}
 	content := g.lay.content(gap)
 	relaid := old.laid() && (!old.same(g.lay) || regrouped)
@@ -867,6 +991,9 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		if r, c := g.lay.rowCol(i); c == 0 && r == g.lay.rowBase[g.lay.groupOf(i)] {
 			// The first row of a group shows its header too.
 			y -= g.lay.head
+		} else if g.sticks() {
+			// The header held at the top would cover it: it comes to rest under it.
+			y = g.target(i).Min.Y - gap - g.lay.head
 		}
 		g.jumpToY(max(0, y))
 	}
@@ -875,9 +1002,13 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if i := g.revealNext; i >= 0 && i < g.n {
 		g.revealNext = -1
 		r := g.target(i)
+		under := float32(0)
+		if g.sticks() {
+			under = g.lay.head
+		}
 		switch at := g.offset.Value(); {
-		case r.Min.Y-gap < at:
-			g.ScrollTo(r.Min.Y-gap, Quick.Get(th))
+		case r.Min.Y-gap-under < at:
+			g.ScrollTo(r.Min.Y-gap-under, Quick.Get(th))
 		case r.Max.Y+gap > at+own.H:
 			g.ScrollTo(r.Max.Y+gap-own.H, Quick.Get(th))
 		}
@@ -899,6 +1030,16 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 	}
 	g.gone = nil
+	g.checksIn.Animate(oneIf(g.selecting), Quick.Get(th))
+	if !g.laid {
+		g.checksIn.Jump(g.checksIn.Target())
+	}
+	if g.hook == nil && g.selecting {
+		g.hook = &backHook{back: g.back}
+	}
+	if g.hook != nil {
+		holdHook(g.hook, g.selecting, kids)
+	}
 	g.layEmpty(empty, own, kids, th)
 	for i, tc := range g.live {
 		if _, ok := children[tc]; !ok {
@@ -1029,6 +1170,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			place(i, tc)
 		}
 	}
+	g.raiseStuck(kids, f.UI())
 	if g.OnType != nil {
 		chip := g.typed.Chip()
 		kid := kids.Of(chip)
@@ -1189,14 +1331,17 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		}
 	}()
 	func() {
-		defer g.layer(p, geom.Rect{Max: box.Point()}, f.Theme)()
+		defer g.layerUnder(p, geom.Rect{Max: box.Point()}, f.Theme, g.stuck != nil)()
 		offset := g.offset.Value()
 		for kid := range kids.All {
-			if _, ok := kid.Node().(*headerCell); ok {
+			if h, ok := kid.Node().(*headerCell); ok && h != g.stuck {
 				kid.Paint(p)
 			}
 			if kid.Node() == g.empty {
 				g.paintEmpty(p, box, kid)
+			}
+			if g.hook != nil && kid.Node() == g.hook {
+				kid.Paint(p)
 			}
 		}
 		for kid := range kids.All {
@@ -1210,6 +1355,7 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 			}
 			kid.Paint(p)
 		}
+		g.paintStuck(p, f, box, kids)
 		if t := g.bandIn.Value(); t > 0.01 {
 			b := g.band.Value().Add(geom.Pt(0, -offset))
 			fill, edge := BandFill.Get(th), BandEdge.Get(th)
@@ -1352,6 +1498,9 @@ func (c *tileCell) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	if sel > 0.01 {
 		c.paintPicked(p, r, sel, th)
 	}
+	if shown := c.checkShown(); shown > 0.01 {
+		paintSelectCheck(p, c.g.checkRect(c.i, r, th), shown, sel, tileCheckLook(th), th)
+	}
 	if cur := min(c.cur.Value(), 1); cur > 0.01 {
 		w := FocusWidth.Get(th)
 		p.RRectStroke(r.Inset(geom.Uniform(w/2)), max(radius-w/2, 0), paint.Fill{},
@@ -1375,7 +1524,7 @@ func (c *tileCell) paintPicked(p *paint.Painter, tile geom.Rect, t float32, th *
 		}
 		p.RRectStroke(pic.Inset(geom.Uniform(out)), max(radius-out, 0), paint.Fill{}, paint.Stroke{Width: w, Color: ring})
 	}
-	if c.g == nil || !c.g.Checks {
+	if c.g == nil || !c.g.Checks || c.checkShown() > 0.01 {
 		return
 	}
 	s, in := TileCheckSize.Get(th), TileCheckInset.Get(th)
