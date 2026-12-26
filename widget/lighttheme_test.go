@@ -10,6 +10,8 @@ import (
 
 // bothThemes are the colour tokens whose dark default suits the light theme too.
 var bothThemes = map[string]bool{
+	// The ground under a header held at the top, which follows Background unless a theme sets it.
+	"sticky.fill": true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.

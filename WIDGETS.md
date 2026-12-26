@@ -582,6 +582,10 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
+- **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
+  `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
+  it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
+  way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
 
 ## Checklist for a new widget
 

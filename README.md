@@ -777,7 +777,9 @@ popups, as on the desktop.
 bottom, which stands as a rail down the left where the window is wide.
 `widget.BottomSheet` slides up from the bottom over the page, and
 `widget.PullRefresh` refreshes a list pulled down from its top.
-`example/phone` shows the three.
+`example/phone` shows the three. A `VirtualList` with `Sticky` and a
+`TileGrid` with `StickyHeaders` hold the header of what is at the top
+there while it scrolls under it.
 
 ![phone](example/phone/phone.png)
 
