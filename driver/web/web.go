@@ -32,6 +32,10 @@
 // zooming, and gunim never hears those. Every other key with Control or Command
 // is gunim's alone, so the browser's own find and print don't run in a program.
 // Cut, copy and paste in a text field stay the browser's, which edits the mirror.
+// A page served without HTTPS has no navigator.clipboard. A copy there runs the
+// browser's copy command, as the browser handles the click or the key that made
+// it, and [gunim.UI.Paste] opens a field over the window, with the mirror laid over
+// it for the browser's own menu: see copy.go and systemfield.go.
 // A node that claims the keys, as a terminal does, has nearly all of the browser's
 // list too while it has the keyboard: see [driver.KeyClaimer] and claim.go.
 //
@@ -151,6 +155,12 @@ type Driver struct {
 	paste      *keyPaste
 	keysLocked bool
 	lentFocus  bool
+	// copyOnClick is a copy the browser refused as a press was let go, waiting for the
+	// click that follows: see copyByCommand.
+	copyOnClick *pendingCopy
+	// overlaid says the mirror lies over a field, for the browser's own menu there: see
+	// layMirror. pasteEdit says the browser's edit of the mirror being sent is a paste.
+	overlaid, pasteEdit bool
 	// altCode says a key of the number pad went down with Alt, which on Windows types a
 	// character by its number as Alt is let go.
 	altCode bool
@@ -656,6 +666,7 @@ func (d *Driver) closed(w *Window) {
 	d.mu.Unlock()
 	if typing {
 		d.leaveMirror()
+		d.layMirror()
 	}
 	d.askBeforeClosing()
 	d.lockKeys()
@@ -1063,6 +1074,7 @@ func (d *Driver) listen(doc js.Value) {
 		}
 	}
 	d.on(c, "pointerup", true, func(e js.Value) { up(e, false) })
+	d.on(c, "click", true, func(js.Value) { d.clicked() })
 	d.on(c, "pointercancel", true, func(e js.Value) { up(e, true) })
 	d.on(c, "pointerleave", true, func(e js.Value) {
 		if e.Get("pointerType").String() != "mouse" {

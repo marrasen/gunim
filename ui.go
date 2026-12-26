@@ -997,6 +997,7 @@ func (a *App) NewWindow(o WindowOptions) (*Window, error) {
 	w.ui.fixed = o.Fixed
 	w.ui.minSize = noNegative(o.MinSize)
 	w.ui.startChrome(o.TitleBar)
+	w.ui.startPaste()
 	if o.Pinned {
 		if err := w.ui.SetPinned(true); err != nil {
 			return nil, errors.Join(err, dw.Close())
@@ -2754,6 +2755,8 @@ type UI struct {
 	// chrome is the title bar of a chromeless window, nil for a window
 	// with the system's.
 	chrome *titleBar
+	// pasting is the field [UI.Paste] opened, while it is open.
+	pasting Node
 	// titleBar is the title bar the engine gave the window, or nil; see giveTitleBar.
 	titleBar TitleBar
 	// underBar says the application draws under the title bar; see [WindowOptions.UnderTitleBar].
@@ -3362,13 +3365,18 @@ func (u *UI) Clipboard() string {
 // A browser asks the user before a page reads the clipboard. Read as a
 // node that claims the keys handles a paste key of the browser's, such
 // as Ctrl+Shift+V, it is what the browser pastes, and nothing is asked;
-// see [KeyClaimer].
+// see [KeyClaimer]. A page a browser serves without HTTPS can't read the
+// clipboard at all: for a paste the user asks for by a button or a menu,
+// use [UI.Paste], which opens a field to paste into there.
 func (u *UI) ReadClipboard() (string, error) { return u.w.dw.Clipboard() }
 
 // SetClipboard puts s on the system clipboard. Where it cannot, as on
 // Windows with text that holds a NUL, the application is sent a
 // [ClipboardFailed], so a copy that did nothing can be said, wherever in
-// the window it was made.
+// the window it was made. A page a browser serves without HTTPS copies
+// only while the browser handles the user's click or key: call it from
+// the handler of the press or the key, as a button's OnClick, and not
+// from a patch, a timer or another goroutine.
 func (u *UI) SetClipboard(s string) {
 	if err := u.w.dw.SetClipboard(s); err != nil {
 		u.report(ClipboardFailed{Reason: err.Error()})

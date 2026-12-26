@@ -26,3 +26,11 @@ func AsIOS(t testing.TB, on bool) {
 	onIOS = on
 	t.Cleanup(func() { onIOS = was })
 }
+
+// CopyByFieldOnly has a copy skip the copy event and go straight to the hidden field, as in a browser that fires no
+// copy event with nothing selected.
+func CopyByFieldOnly(t testing.TB, on bool) {
+	was := copyByFieldOnly
+	copyByFieldOnly = on
+	t.Cleanup(func() { copyByFieldOnly = was })
+}

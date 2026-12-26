@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"errors"
 	"image/color"
 	"slices"
 	"sync"
@@ -60,6 +61,8 @@ type OffscreenWindow struct {
 	clipImage []byte
 	// clipErr is what reading the clipboard fails with, for a test.
 	clipErr error
+	// sealed says the program may not read the clipboard, as a page a browser serves without HTTPS.
+	sealed bool
 	// chooser answers ChooseFiles; see SetChooser.
 	chooser func(ChooseOptions) ([]string, error)
 	// opener does OpenServed; see SetOpener.
@@ -753,7 +756,25 @@ func (w *OffscreenWindow) Clipboard() (string, error) {
 	if w.clipErr != nil {
 		return "", w.clipErr
 	}
+	if w.sealed {
+		return "", errors.ErrUnsupported
+	}
 	return w.clip, nil
+}
+
+// SealClipboard keeps the program from reading the clipboard, or lets it read it again, as a test's stand-in for a
+// page a browser serves without HTTPS. The program still writes it, and reading fails with [errors.ErrUnsupported].
+func (w *OffscreenWindow) SealClipboard(on bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sealed = on
+}
+
+// ClipboardSealed implements [SealedClipboard].
+func (w *OffscreenWindow) ClipboardSealed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sealed
 }
 
 // SetClipboardError makes reading and writing the clipboard fail with

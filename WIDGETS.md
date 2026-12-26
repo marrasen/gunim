@@ -619,6 +619,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   where they don't fit side by side. The field takes the keyboard first, or else the main button unless it is red.
   Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
   shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
+- **The paste field.** Where the program can't read the clipboard, as a page a browser serves without HTTPS,
+  `gunim.UI.Paste` opens an `AlertDialog` over the whole window, with a line on how to paste (`paste.text`) and a
+  `TextArea` to paste into. Its text state asks for the system's menu (`input.TextState.SystemMenu`), so the web
+  driver lays its own field over it and a long press or a right click there is the browser's, with its Paste. The
+  paste goes where it was asked for and the field closes; Cancel, Escape, Back and a tap outside close it. A widget's
+  own Paste, as the edit menu's, goes through `UI.Paste`; a paste key in a field stays the platform's.
 - **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
   `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). A `Crumb`'s
   own `Icon` shows before its name, or with `IconOnly` in place of it, the name still read out. It shares

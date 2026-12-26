@@ -202,7 +202,7 @@ func (d *Driver) domEdited(composing bool) {
 	if was == now && !moved && sameComposing {
 		return
 	}
-	edit := input.TextEdit{Replace: [2]int{old.Start + from, old.Start + to}, With: with, Selection: sel, Composing: comp, Time: time.Now()}
+	edit := input.TextEdit{Replace: [2]int{old.Start + from, old.Start + to}, With: with, Selection: sel, Composing: comp, Pasted: d.pasteEdit && was != now, Time: time.Now()}
 	d.mu.Lock()
 	w.editSeq++
 	edit.Seq = w.editSeq
@@ -352,7 +352,9 @@ func (d *Driver) listenText(doc js.Value) {
 		})
 		d.on(t, "input", false, func(e js.Value) {
 			is := e.Get("isComposing")
+			d.pasteEdit = e.Get("inputType").String() == "insertFromPaste"
 			d.domEdited(d.composing || (!is.IsUndefined() && is.Bool()))
+			d.pasteEdit = false
 		})
 	}
 	d.on(doc, "selectionchange", true, func(js.Value) {

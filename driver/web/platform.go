@@ -148,9 +148,14 @@ func (w *Window) Clipboard() (string, error) {
 }
 
 // SetClipboard writes the system's clipboard, if the browser allows it. It waits
-// clipboardWait at most for the browser's answer.
+// clipboardWait at most for the browser's answer. A page with no navigator.clipboard,
+// as one served without HTTPS, copies with the browser's copy command, which the
+// browser runs only while it handles a click or a key of the user's: see copy.go.
 func (w *Window) SetClipboard(s string) error {
 	w.d.clipboardChanges()
+	if sealed("writeText") {
+		return w.d.copyByCommand(s)
+	}
 	_, err := clipboardCall("writeText", s)
 	return err
 }
@@ -182,7 +187,12 @@ func (w *Window) ShowKeyboard() {
 }
 
 // SetTextBox says where the text being edited is.
-func (w *Window) SetTextBox(r geom.Rect) { w.d.mu.Lock(); w.textBox = r; w.d.mu.Unlock() }
+func (w *Window) SetTextBox(r geom.Rect) {
+	w.d.mu.Lock()
+	w.textBox = r
+	w.d.mu.Unlock()
+	w.d.layMirror()
+}
 
 // SafeArea returns what a phone's notch and corners take from the canvas.
 func (w *Window) SafeArea() geom.Insets {
@@ -215,6 +225,10 @@ func (w *Window) ContentOrigin() (image.Point, error) {
 
 // SetTextCaret puts what takes text at the caret, so input methods open beside it.
 func (w *Window) SetTextCaret(r geom.Rect) {
+	if w.d.mirrorOverlaid() {
+		// It lies over the whole field.
+		return
+	}
 	w.d.mu.Lock()
 	at := w.rectLocked().Min
 	w.d.mu.Unlock()
@@ -325,6 +339,8 @@ func (d *Driver) readViewport(keepField bool) {
 			win.Call("scrollBy", 0, delta)
 		}
 	}
+	// The canvas may have moved on the page.
+	d.layMirror()
 	d.resized()
 }
 
@@ -393,4 +409,5 @@ var (
 	_ driver.Shooter         = (*Window)(nil)
 	_ driver.Positioner      = (*Window)(nil)
 	_ driver.Titler          = (*Window)(nil)
+	_ driver.SealedClipboard = (*Window)(nil)
 )

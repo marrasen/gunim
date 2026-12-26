@@ -60,6 +60,8 @@ type TextArea struct {
 	Problem string
 
 	editor
+	// onPasted runs after a paste of the user's has reached the text, for the field [gunim.UI.Paste] opens.
+	onPasted func(u *gunim.UI)
 
 	focus   *anim.Float
 	caretAt *anim.Point
@@ -279,6 +281,9 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 			a.closeCompletion()
 		} else {
 			a.complete(u)
+		}
+		if e.Pasted && a.onPasted != nil {
+			a.onPasted(u)
 		}
 	case input.KeyPress:
 		if a.completionKey(e, u) {
