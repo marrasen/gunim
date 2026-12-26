@@ -208,6 +208,8 @@ var structs = []any{
 	(*widget.ToneCurve)(nil),
 	(*widget.Toolbar)(nil),
 	(*widget.TopBar)(nil),
+	(*widget.SearchBar)(nil),
+	(*widget.SearchPage)(nil),
 	(*widget.BarAction)(nil),
 	(*widget.Tooltip)(nil),
 	(*widget.Tip)(nil),

@@ -46,6 +46,9 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		},
 		"AlertDialog.SetButtons": func() { NewAlertDialog("a", nil).SetButtons([]DialogButton{{Label: "OK"}}, u) },
 		"AlertDialog.SetBusy":    func() { NewAlertDialog("a", nil).SetBusy(0, true, u) },
+		"SearchBar.Open":         func() { NewSearchBar("a", nil).Open(u) },
+		"SearchPage.SetQuery":    func() { NewSearchPage(nil).SetQuery("a", u) },
+		"SearchPage.Close":       func() { NewSearchPage(nil).Close(u) },
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},
