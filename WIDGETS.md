@@ -593,6 +593,14 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   it, and `OnDismiss` runs. It sinks as Android's back gesture goes (`sheet.back.follow`), and comes back up where the
   gesture is called off. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`FloatingButton`** is a raised button in the end corner of the page, `FabSize` high, with an icon and a label,
+  over the page in an `Overlay`. A press runs `OnClick`; with `SetMore` it opens small buttons over a shade instead,
+  `FabItemSize` square with their labels before them, a press on either running `OnAction` with the `BarAction`'s
+  Key. Open, the button folds to a cross; `Shrinks` folds its label while a view is scrolled from its top. It keeps
+  above the keyboard and above a `Snackbars` card given to `Clears`, and its small buttons keep below the status bar,
+  closing up and then standing in more columns on a short screen. Tab reaches it, Enter opens, the arrows move among
+  the small buttons, and Escape, Back, the shade and the cross close, the keyboard coming back to the button. A
+  screen reader hears it named `fab.close.name` and expanded while open.
 - **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
   node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
   the root. It stays above the keyboard, scrolls its words and node where they are too tall, and stacks its buttons

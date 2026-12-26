@@ -52,6 +52,17 @@ func (w *windowPlace) under(f gunim.Frame) (safe, keyboard float32) {
 	return max(f.Safe.Bottom-gap, 0), max(f.Keyboard-gap, 0)
 }
 
+// over returns how far down into the node's box from its top edge the system's status bar reaches. A node that a
+// [Surface] keeps clear of the bar stands Safe.Top down from the window's edge, so before it has been painted it
+// counts from there.
+func (w *windowPlace) over(f gunim.Frame) float32 {
+	top := f.Safe.Top
+	if w.ok {
+		top = w.top
+	}
+	return max(f.Safe.Top-top, 0)
+}
+
 // runsUnder is how far the node's ground may run on below its box, under the system's bars: as far as they reach
 // where the node stands right on them, as a [Surface] keeps it, and 0 elsewhere.
 func (w *windowPlace) runsUnder(f gunim.Frame) float32 {
