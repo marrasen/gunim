@@ -115,6 +115,20 @@ type VirtualList struct {
 	// frame it changes and once as the row is built. Set them from a view's update function, which brings a layout.
 	Picked func(key Key) bool
 	Cursor Key
+	// keys says the keyboard is on the list or inside it, at this layout, for its rows' [RowState].
+	keys bool
+
+	// Sticky, when set, says which rows head the rows after them, as a day's heading over its messages. The header
+	// of the rows at the top of the view stays there while they scroll under it, on [StickyFill], and the next header
+	// pushes it up and out. It is asked once for each key as the keys come; set it before SetKeys, or call
+	// Restick after it changes its answers.
+	Sticky func(key Key) bool
+	// stick says, in order, which rows are headers, and heads holds their places, ascending. pinned is the header
+	// held at the top at the last layout, nil for none, and pinY its top in the view.
+	stick  []bool
+	heads  []int
+	pinned *row
+	pinY   float32
 
 	// entry holds each row's height and the spacing after it, in
 	// order, and tops sums them, so finding the row at an offset and
@@ -245,6 +259,7 @@ func closing(spacing, h float32, r *row) float32 {
 // index builds entry and tops from the order and the known heights: the entries SetKeys left to count, or all of
 // them when whole.
 func (l *VirtualList) index() {
+	l.indexHeads()
 	if l.whole || len(l.entry) != len(l.order) {
 		l.indexed++
 		l.entry = l.entry[:0]
@@ -276,6 +291,11 @@ func (l *VirtualList) splice(lo, hi int, mid []Key, left []bool) {
 	copy(l.order[lo:], mid)
 	l.left = reroom(l.left, lo, hi, len(mid))
 	copy(l.left[lo:], left)
+	if len(l.stick) == len(l.order)-d && aligned {
+		l.stick = reroom(l.stick, lo, hi, len(mid))
+	} else {
+		l.stick = nil
+	}
 	if aligned {
 		l.entry = reroom(l.entry, lo, hi, len(mid))
 		switch {
@@ -656,7 +676,8 @@ func (l *VirtualList) keepRevealed(u *gunim.UI) {
 	if r, ok := l.live[l.revealKey]; ok {
 		top, h = r.y.Value(), r.inner
 	}
-	l.revealContent(geom.Rc(0, top, 1, h), u)
+	room := l.pinRoom(i)
+	l.revealContent(geom.Rc(0, top-room, 1, h+room), u)
 	if l.settled() {
 		l.revealKey = ""
 	}
@@ -826,12 +847,16 @@ func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
 			y += l.entryFor(k, spacing)
 		}
 	}
-	l.ScrollTo(y, Quick.Get(u.Theme()))
+	// A header held at the top would cover the row: it goes under the header.
+	l.ScrollTo(max(0, y-l.pinRoom(i)), Quick.Get(u.Theme()))
 }
 
 // drawnAt returns the row drawn at y in the view, leaving rows aside. A row springing to a new place is found where
 // it is drawn now, and where two cross, the lower one.
 func (l *VirtualList) drawnAt(y float32) (key Key, ok bool) {
+	if k, on := l.pinnedAt(y); on {
+		return k, true
+	}
 	off := l.offset.Value()
 	var top float32
 	for k, r := range l.live {
@@ -918,7 +943,7 @@ func (l *VirtualList) Handle(e input.Event, u *gunim.UI) bool { return l.handle(
 
 // Reveal implements [gunim.Revealer]: it scrolls just far enough to
 // bring r, in the list's own space, into view.
-func (l *VirtualList) Reveal(r geom.Rect, u *gunim.UI) { l.reveal(r, u) }
+func (l *VirtualList) Reveal(r geom.Rect, u *gunim.UI) { l.reveal(l.underHeld(r, u), u) }
 
 // EdgeScroll implements [gunim.EdgeScroller]: a drag held near the top
 // or the bottom scrolls the list.
@@ -932,6 +957,7 @@ func (l *VirtualList) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) ge
 // key in view that has none, drops the rows that have scrolled away,
 // and lays out and places the rest.
 func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	l.keys = holdsKeys(f.UI(), l)
 	own := c.Max
 	width := own.W
 	spacing := l.Spacing.Get(f.Theme)
@@ -1094,6 +1120,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		kid.Place(geom.Pt(0, r.y.Value()-onPixels(offset, f.Scale)))
 		y += l.entry[i]
 	}
+	offset = l.pin(offset, width, keep, children, kids, f)
 	// Rows that have scrolled away go at once. One dropped as it grew or shrank takes the room of its whole height
 	// from the next layout, which holds what is in view still.
 	for k, r := range l.live {
@@ -1145,7 +1172,8 @@ func (l *VirtualList) tell(r *row) {
 	}
 	var s RowState
 	if k := r.key; !l.gone[k] {
-		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k)}
+		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k),
+			Focused: l.keys}
 	}
 	if s != r.state || !r.told {
 		r.state, r.told = s, true
@@ -1165,7 +1193,7 @@ func (l *VirtualList) AccessOrder(child gunim.Node) int {
 // Paint implements [gunim.Node].
 func (l *VirtualList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	func() {
-		defer l.layer(p, geom.Rect{Max: box.Point()}, f.Theme)()
+		defer l.layerUnder(p, geom.Rect{Max: box.Point()}, f.Theme, l.pinned != nil)()
 		offset := l.offset.Value()
 		if l.swapRun != (paint.Run{}) {
 			if !l.swapRun.Keep(&l.swapRec) {
@@ -1190,7 +1218,7 @@ func (l *VirtualList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 		for kid := range kids.All {
 			// A row dropped as out of view stands where it was, which the order no longer holds.
 			r, ok := kid.Node().(*row)
-			if !ok || l.live[r.key] != r {
+			if !ok || l.live[r.key] != r || r == l.pinned {
 				continue
 			}
 			// Only what reaches the view is drawn; the rows built
@@ -1201,6 +1229,7 @@ func (l *VirtualList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 			}
 			kid.Paint(p)
 		}
+		l.paintPinned(p, f, box, kids)
 	}()
 	l.paintBar(p, f)
 }

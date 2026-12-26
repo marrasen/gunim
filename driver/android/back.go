@@ -49,3 +49,15 @@ func (d *Driver) back() {
 
 //export goBack
 func goBack() { theDriver.back() }
+
+// backProgress hands the back gesture under way to the window that takes the keyboard.
+func (d *Driver) backProgress(phase, edge int, progress float32) {
+	if w := d.keyWindow(); w != nil {
+		w.in.Push(backProgressEvent(phase, edge, progress, time.Now()))
+	}
+}
+
+//export goBackProgress
+func goBackProgress(phase C.int, progress C.float, edge C.int) {
+	theDriver.backProgress(int(phase), int(edge), float32(progress))
+}

@@ -525,6 +525,7 @@ func (WindowShown) isEvent()       {}
 func (MediaSeek) isEvent()         {}
 func (FilesOpened) isEvent()       {}
 func (StreamsOpened) isEvent()     {}
+func (BackGesture) isEvent()       {}
 
 // Button identifies a pointer button.
 type Button uint8
@@ -539,6 +540,44 @@ const (
 	// hear them as [HistoryStep], never as a press.
 	ButtonBack
 	ButtonForward
+)
+
+// BackGesture follows the user's back gesture while the finger is still on the screen, on a phone whose system shows
+// where Back leads as it goes (Android 14 and later). It goes to the node a Back would go to now: the one that takes
+// Escape, as [gunim.EscapeTaker] says, or else the last [gunim.BackTaker] that takes Back, which may follow it, as a
+// sheet sliding down or a page moving aside with Progress, from 0 as the gesture starts to 1. A node that follows it
+// reports true for BackStarted, and then hears each move and the end: BackCancelled, where it puts back what it moved,
+// or the Back itself, as Escape or a [HistoryStep], where it goes on from where the gesture left it. A node that
+// reports false hears nothing more of the gesture. Where the system shows no progress, as before Android 14 and for
+// the system's button, only the Back comes.
+type BackGesture struct {
+	// Progress is how far the gesture has gone, from 0 to 1, as the system eases it.
+	Progress float32
+	// Edge is the edge of the screen the finger came from.
+	Edge  BackEdge
+	Phase BackPhase
+	Time  time.Time
+}
+
+// BackPhase says where a [BackGesture] is.
+type BackPhase uint8
+
+// The phases of a back gesture. BackStarted comes as the finger leaves the edge, BackMoved as it moves, and
+// BackCancelled where it goes back to the edge, or the system calls the gesture off.
+const (
+	BackStarted BackPhase = iota
+	BackMoved
+	BackCancelled
+)
+
+// BackEdge is the edge of the screen a back gesture comes from.
+type BackEdge uint8
+
+// The edges a back gesture comes from: none, for a gesture with no edge, as from a button that shows its way back.
+const (
+	BackEdgeNone BackEdge = iota
+	BackEdgeLeft
+	BackEdgeRight
 )
 
 // HistoryStep asks to go back through where the user has been, or forward with Forward set: from a mouse's side

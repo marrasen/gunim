@@ -20,6 +20,9 @@ var (
 	StackEdge = theme.Length("stack.edge", 20)
 	// StackBack is the name a screen reader gives the action of a [Stack] that goes back.
 	StackBack = theme.Choice("stack.back", "Back")
+	// StackBackFollow is how far, as a share of its width, the top screen moves aside as a phone's back gesture
+	// goes, showing the screen under it, before the Back slides it the rest of the way.
+	StackBackFollow = theme.Number("stack.back.follow", 0.3)
 )
 
 // stackBelow is how far the screen under the top one sits to the left, as a share of the width, while the top one
@@ -49,7 +52,10 @@ type Stack struct {
 	// gone are screens on their way off, which the engine holds until they have slid away.
 	gone []*stackFrame
 	// drag follows a swipe from the edge: whether one is under way, where it started and the finger's trail.
-	drag struct {
+	// following says the top screen follows a phone's back gesture under way. spent says the program pushed or
+	// popped a screen while it did, which spends the Back the gesture ends in: the screen the user moved is gone.
+	following, spent bool
+	drag             struct {
 		on, armed bool
 		from      float32
 		start     float32
@@ -104,6 +110,8 @@ func (s *Stack) Push(screen gunim.Node, u *gunim.UI) {
 	s.z++
 	f.z = s.z
 	s.endDrag(u)
+	s.spent = s.spent || s.following
+	s.endFollow(u)
 	inside := u != nil && u.HasFocus(s)
 	s.screens = append(s.screens, f)
 	if u == nil || !s.laid {
@@ -135,7 +143,11 @@ func (s *Stack) Pop(u *gunim.UI) bool {
 		return false
 	}
 	s.endDrag(u)
+	// A Pop in the middle of a back gesture goes on from where the screen stands, the way it stands aside.
+	s.spent = s.spent || s.following
+	s.following = false
 	f := s.front()
+	f.left = f.left && f.off.Value() > 0.001
 	s.screens = s.screens[:len(s.screens)-1]
 	if u == nil || !s.laid {
 		return true
@@ -154,6 +166,11 @@ func (s *Stack) Pop(u *gunim.UI) bool {
 
 // back goes back for the user, and runs OnPop.
 func (s *Stack) back(u *gunim.UI) bool {
+	if s.spent {
+		s.spent = false
+		return true
+	}
+	s.following = false
 	if !s.Pop(u) {
 		return false
 	}
@@ -177,7 +194,9 @@ func (s *Stack) ClaimsPointer(p geom.Point) bool {
 }
 
 // TakesBack implements [gunim.BackTaker]: while there is a screen to go back to.
-func (s *Stack) TakesBack() bool { return len(s.screens) > 1 }
+// It takes the Back a gesture ends in as well, where the program pushed or popped a screen while the gesture went, and
+// that Back does nothing.
+func (s *Stack) TakesBack() bool { return len(s.screens) > 1 || s.spent }
 
 // DragsTouch implements [gunim.TouchDragger]: a finger that landed in the edge band drags the top screen.
 func (s *Stack) DragsTouch() bool { return s.drag.armed }
@@ -192,6 +211,11 @@ func (s *Stack) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		s.drag.armed, s.drag.on = true, false
 		s.drag.start = e.Pos.X
+		if top := s.front(); top.left {
+			// The swipe from the left edge drags the screen to the right, from where it stood aside to the left.
+			top.left = false
+			top.off.Jump(0)
+		}
 		s.drag.from = s.front().off.Value()
 		s.drag.trail = anim.Trail{}
 		s.drag.trail.Add(geom.Pt(e.Pos.X, 0), e.Time)
@@ -235,8 +259,49 @@ func (s *Stack) Handle(e input.Event, u *gunim.UI) bool {
 		if !e.Forward {
 			return s.back(u)
 		}
+	case input.BackGesture:
+		return s.follow(e, u)
 	}
 	return false
+}
+
+// follow moves the top screen aside as a phone's back gesture goes, and back where it is called off, and reports
+// whether it follows it.
+func (s *Stack) follow(e input.BackGesture, u *gunim.UI) bool {
+	top := s.front()
+	switch e.Phase {
+	case input.BackStarted:
+		s.spent = false
+		if len(s.screens) < 2 || s.drag.armed || !s.laid {
+			return false
+		}
+		s.following = true
+		// The screen moves toward the finger: from the right edge, to the left, as Android's own screens do.
+		top.left = e.Edge == input.BackEdgeRight
+	case input.BackMoved:
+		if !s.following {
+			return false
+		}
+	case input.BackCancelled:
+		s.spent = false
+		s.endFollow(u)
+		return true
+	}
+	top.off.Jump(clamp01(e.Progress) * StackBackFollow.Get(u.Theme()))
+	u.Invalidate()
+	return true
+}
+
+// endFollow ends a back gesture followed, the top screen springing back into place.
+func (s *Stack) endFollow(u *gunim.UI) {
+	if !s.following {
+		return
+	}
+	s.following = false
+	if top := s.front(); top != nil && u != nil {
+		top.off.Animate(0, Settle.Get(u.Theme()))
+		u.Invalidate()
+	}
 }
 
 // endDrag stops a swipe under way, the top screen springing back into place.
@@ -330,12 +395,17 @@ func (s *Stack) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 		if !ok {
 			continue
 		}
-		left, right := min(max(fr.off.Value(), 0), 1)*box.W, box.W
-		for _, above := range layers[i+1:] {
-			right = min(right, min(max(above.off.Value(), 0), 1)*box.W)
-		}
+		left, right := fr.covers(box.W)
 		if i == 0 {
-			left = 0
+			left, right = 0, box.W
+		}
+		// A screen above covers this one from its right edge, or from its left one where it stands aside to the left.
+		for _, above := range layers[i+1:] {
+			if lo, hi := above.covers(box.W); lo > 0 {
+				right = min(right, lo)
+			} else {
+				left = max(left, hi)
+			}
 		}
 		if right-left < 0.5 {
 			continue
@@ -347,10 +417,15 @@ func (s *Stack) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 				k.Paint(p)
 				return
 			}
-			// The bottom one, as covered as the strip left of the screens over it is narrow.
-			t := 1 - right/box.W
+			// The bottom one, as covered as the strip the screens over it leave is narrow, slid the way the screen over it
+			// goes.
+			t := 1 - (right-left)/box.W
+			dir := float32(-1)
+			if left > 0 {
+				dir = 1
+			}
 			func() {
-				defer p.Push(paint.Translate(geom.Pt(-stackBelow*t*box.W, 0)))()
+				defer p.Push(paint.Translate(geom.Pt(dir*stackBelow*t*box.W, 0)))()
 				k.Paint(p)
 			}()
 			if scrim := Scrim.Get(f.Theme); t > 0.001 {
@@ -382,11 +457,13 @@ func (s *Stack) AccessAct(r access.Request, u *gunim.UI) bool {
 	return s.back(u)
 }
 
-// stackFrame holds one screen of a [Stack], slid off to the right by off widths.
+// stackFrame holds one screen of a [Stack], slid off to the right by off widths, or to the left where left is set, as
+// by a back gesture from the right edge.
 type stackFrame struct {
 	anim.Group
 	child gunim.Node
 	off   *anim.Float
+	left  bool
 	// focus says the keyboard is to go into the screen once it is laid out.
 	focus bool
 	// z orders the screens, those going among them: a screen pushed lies over every one pushed before it.
@@ -395,6 +472,23 @@ type stackFrame struct {
 	// a new one was pushed stays where it is under the new one, until it reports the new one has covered it.
 	poppedAt time.Time
 	replaced func() bool
+}
+
+// shift returns how far the screen stands aside, in widths: to the right, or to the left, below 0.
+func (f *stackFrame) shift() float32 {
+	x := min(max(f.off.Value(), 0), 1)
+	if f.left {
+		return -x
+	}
+	return x
+}
+
+// covers returns the part of a width w the screen covers, from lo to hi.
+func (f *stackFrame) covers(w float32) (lo, hi float32) {
+	if x := f.shift(); x < 0 {
+		return 0, (1 + x) * w
+	}
+	return f.shift() * w, w
 }
 
 func newStackFrame(child gunim.Node, off float32) *stackFrame {
@@ -423,7 +517,7 @@ func (f *stackFrame) Children() []gunim.Node { return []gunim.Node{f.child} }
 func (f *stackFrame) Layout(c gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
 	k := kids.At(0)
 	size := k.Layout(c)
-	k.Place(geom.Pt(min(max(f.off.Value(), 0), 1)*size.W, 0))
+	k.Place(geom.Pt(f.shift()*size.W, 0))
 	return size
 }
 

@@ -949,11 +949,14 @@ func (d *Dialog) shadows(th *theme.Live) []paint.Shadow {
 
 // recast is the default of [DialogShadows] in [DialogShadow]'s colour, each as much fainter as that colour is than
 // its default, made in d.cast.
-func (d *Dialog) recast(th *theme.Live) []paint.Shadow {
+func (d *Dialog) recast(th *theme.Live) []paint.Shadow { return recastDialog(th, d.cast[:0]) }
+
+// recastDialog appends to out the default of [DialogShadows] in [DialogShadow]'s colour, each as much fainter as
+// that colour is than its default, up to out's capacity, and returns it.
+func recastDialog(th *theme.Live, out []paint.Shadow) []paint.Shadow {
 	c, was := DialogShadow.Get(th), DialogShadow.Default().A
-	out := d.cast[:0]
 	for _, sh := range DialogShadows.Default() {
-		if len(out) == len(d.cast) {
+		if len(out) == cap(out) {
 			break
 		}
 		a := float32(sh.Color.A) * float32(c.A) / float32(max(was, 1))

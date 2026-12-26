@@ -14,6 +14,13 @@ var bothThemes = map[string]bool{
 	"tiles.check.off": true, "tiles.check.off.edge": true,
 	// A row's check box, which follows a field's fill and border unless a theme sets it.
 	"select.check.off": true, "select.check.edge": true,
+	// The ground under a header held at the top, which follows Background unless a theme sets it.
+	"sticky.fill": true,
+	// A photo viewer stands its pictures on black in both, as a camera's does, and writes light on it.
+	"photo.ground":  true,
+	"photo.loading": true,
+	"photo.ink":     true,
+	"photo.shade":   true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.
@@ -110,6 +117,8 @@ var bothThemes = map[string]bool{
 	// them.
 	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	// An alert dialog's icon and its words, which follow Accent and CaptionInk unless a theme sets them.
+	"alert.icon.fill": true, "alert.icon.ink": true, "alert.text.ink": true,
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
 	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,

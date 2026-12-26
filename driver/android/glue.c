@@ -583,6 +583,11 @@ JNIEXPORT void JNICALL Java_gunim_android_Native_back(JNIEnv *env, jclass c) {
 	goBack();
 }
 
+JNIEXPORT void JNICALL Java_gunim_android_Native_backProgress(JNIEnv *env, jclass c, jint phase, jfloat progress,
+	jint edge) {
+	goBackProgress(phase, progress, edge);
+}
+
 JNIEXPORT void JNICALL Java_gunim_android_Native_look(JNIEnv *env, jclass c) {
 	goLook();
 }

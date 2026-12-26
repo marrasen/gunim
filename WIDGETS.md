@@ -490,7 +490,8 @@ A widget that shows a spinner reads `StateBusy` while it turns: `StatusSwitch` w
 refreshes and a named `Icon` that spins. The engine has a screen reader hear the change once as it starts and once as
 it ends, as "Connecting, busy" and "Connected, done" (`gunim.AccessBusy` and `gunim.AccessDone`). A widget that says
 its own words at the change through `UI.Announce`, as `PullRefresh` does, sets `access.Info.TellsBusy`, and the engine
-says nothing of that node's change. A `ProgressBar` whose amount is unknown reads no value, as ARIA's does, and is not
+says nothing of that node's change. A `ProgressBar` reads its `Label` as its name, so a person hears what is in progress, as "Uploading 3 photos, 40
+percent". One whose amount is unknown reads no value, as ARIA's does, and is not
 busy: the work goes on once it knows its size.
 
 ## Tests
@@ -547,7 +548,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
 The kit's own widgets:
 
 - `Stack` pushes and pops screens. A swipe from the left edge drags the top one off, and lets go on a spring with
-  the finger's speed.
+  the finger's speed. On Android 14 and later the top screen follows the system's back gesture too, moving aside as
+  far as `stack.back.follow` of its width, and back where the gesture is called off.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
   are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
   take `pinpad.key.font`, and Delete is a plain icon until it is held.
@@ -588,8 +590,15 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
   up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
-  it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
+  it, and `OnDismiss` runs. It sinks as Android's back gesture goes (`sheet.back.follow`), and comes back up where the
+  gesture is called off. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
+  node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
+  the root. It stays above the keyboard, scrolls its words and node where they are too tall, and stacks its buttons
+  where they don't fit side by side. The field takes the keyboard first, or else the main button unless it is red.
+  Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
+  shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
 - **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
   `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). It shares
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
@@ -610,6 +619,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   keyboard as it shows, Tab reaches its action, and the keyboard goes back as it goes; a program's key presses it with
   `PressAction`. A screen reader hears a status, once; while one reads the window (`UI.ScreenReader`) a notice stands
   twice as long, and one with an action until it is used or sent away.
+- **`ListRow`** is a row a press opens, as a file in a folder: a lead (`Lead`, an icon on the soft ground
+  `listrow.lead.fill`, or a `Picture`), a `Title` with an optional `Detail` line under it, and `End` words and an
+  `EndIcon` at the end, all in the middle of its height. It draws its hover, press, glow and keyboard ring with
+  `PaintRow`, and the selection and cursor a `VirtualList` tells it, the selection pale while the keyboard is
+  elsewhere (`RowState.Focused`). With large text the end's words go under the title where it would keep less than
+  `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`.
 - **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
   long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
   at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),
@@ -617,6 +632,18 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   (`SetLen`, `Reorder`, `Rebuild`, rows taken away) end it, so the selection never holds an item that isn't there.
   `OnSelecting` tells the program, as to tint its top bar; `SetSelecting`, `SelectAll` and `ClearSelection` are its
   setters, and `SetSelecting(true)` does nothing without `TouchSelect`. A screen reader hears the count. With the mouse, a click with Ctrl or Shift starts selecting, and a tile's check box shows under the pointer.
+- **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
+  `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
+  it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
+  way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
+- **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
+  the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
+  three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
+  A swipe goes on, a pinch, a double tap, Ctrl with the wheel and + and − zoom (`photo.zoom.*`), a drag moves a picture
+  zoomed in and on past its edge goes on, a drag down closes (`OnDismiss`), and a drag up and Up pull up the details.
+  Escape and Back zoom out, then put the details away, then close, and pass on with none of that to do. With `Key`,
+  `SetLen` after a delete or an insert keeps the picture shown. It can grow from the tile it was opened from (`Arrive`) and shrink back to
+  it (`Home`). A screen reader hears each picture's name and place, and has Previous and Next.
 
 ## Checklist for a new widget
 

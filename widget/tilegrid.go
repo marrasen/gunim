@@ -117,6 +117,10 @@ type TileGrid struct {
 	// group's first row. Zero HeaderHeight is 40.
 	Header       func(group int) gunim.Node
 	HeaderHeight float32
+	// StickyHeaders holds the header of the group at the top of the view there while its tiles scroll under it, on
+	// [StickyFill], and the next group's header pushes it up and out. A tile the keys or JumpToTile bring into view
+	// comes to rest under it, and a screen reader reads each header before its group's tiles.
+	StickyHeaders bool
 	// Picture, when set, names where tile i's picture lies in the tile, size big, and how round its corners are,
 	// so the ring of a tile selected goes round the picture and its check mark sits on it.
 	Picture func(i int, size geom.Size) (r geom.Rect, radius float32)
@@ -194,6 +198,12 @@ type TileGrid struct {
 	tap       tileTap
 	hook      *backHook
 	said      int
+	// stuck is the header held at the top, nil for none, and stuckK its group.
+	stuck  *headerCell
+	stuckK int
+	stuckY float32
+	// layShapes is shapes as the rows of one size were last laid out.
+	layShapes int
 }
 
 // tileRun is a finger's drag after a long press, which selects the run of tiles from the one pressed, from, to the
@@ -409,7 +419,7 @@ func (g *TileGrid) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.
 }
 
 // Reveal implements [gunim.Revealer].
-func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(r, u) }
+func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(g.underHeld(r, u), u) }
 
 // Step implements [gunim.Animator].
 func (g *TileGrid) Step(dt time.Duration) bool {
@@ -443,6 +453,9 @@ func (g *TileGrid) TileAt(p geom.Point) int { return g.at(p) }
 // at returns the tile drawn at p, in the grid's space, or -1 over empty space. While the tiles spring to new places,
 // or fly in, a tile is found where it is drawn now.
 func (g *TileGrid) at(p geom.Point) int {
+	if g.onStuck(p) {
+		return -1
+	}
 	// Where two tiles cross on their way, the later one is found.
 	in, hit := p.Add(geom.Pt(0, g.offset.Value())), -1
 	for i, tc := range g.live {
@@ -623,6 +636,10 @@ func (g *TileGrid) startDrag(u *gunim.UI) {
 }
 
 func (g *TileGrid) press(e input.PointerDown, u *gunim.UI) bool {
+	if g.onStuck(e.Pos) {
+		// The header held at the top takes its own presses.
+		return false
+	}
 	i := g.at(e.Pos)
 	if e.Button == input.ButtonSecondary {
 		if g.TouchSelect && e.Touch && i >= 0 && !g.departing {
@@ -930,6 +947,7 @@ func (g *TileGrid) setRuns(runs [][2]int, u *gunim.UI) {
 
 // Layout implements [gunim.Node].
 func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	keys := holdsKeys(f.UI(), g)
 	own := c.Max
 	th := f.Theme
 	g.th, g.viewport = th, own.H
@@ -955,7 +973,14 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	} else {
 		g.cols = max(1, int((own.W-2*pad+gap)/g.step.W))
 		g.left = max(pad, (own.W-float32(g.cols)*g.step.W+gap)/2)
-		g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, g.Size, g.groups, head)
+		// The rows of many groups take time in their count to lay out: they are laid out again only as what they
+		// depend on changes.
+		if !old.laid() || old.just != nil || regrouped || g.layShapes != g.shapes || old.n != g.n || old.cols != g.cols ||
+			old.left != g.left || old.pad != pad || old.gap != gap || old.step != g.step || old.size != g.Size ||
+			old.head != head && len(g.groups) > 0 {
+			g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, g.Size, g.groups, head)
+			g.layShapes = g.shapes
+		}
 	}
 	content := g.lay.content(gap)
 	relaid := old.laid() && (!old.same(g.lay) || regrouped)
@@ -967,6 +992,9 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		if r, c := g.lay.rowCol(i); c == 0 && r == g.lay.rowBase[g.lay.groupOf(i)] {
 			// The first row of a group shows its header too.
 			y -= g.lay.head
+		} else if g.sticks() {
+			// The header held at the top would cover it: it comes to rest under it.
+			y = g.target(i).Min.Y - gap - g.lay.head
 		}
 		g.jumpToY(max(0, y))
 	}
@@ -975,9 +1003,13 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if i := g.revealNext; i >= 0 && i < g.n {
 		g.revealNext = -1
 		r := g.target(i)
+		under := float32(0)
+		if g.sticks() {
+			under = g.lay.head
+		}
 		switch at := g.offset.Value(); {
-		case r.Min.Y-gap < at:
-			g.ScrollTo(r.Min.Y-gap, Quick.Get(th))
+		case r.Min.Y-gap-under < at:
+			g.ScrollTo(r.Min.Y-gap-under, Quick.Get(th))
 		case r.Max.Y+gap > at+own.H:
 			g.ScrollTo(r.Max.Y+gap-own.H, Quick.Get(th))
 		}
@@ -1088,7 +1120,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		tc.hot.Animate(oneIf(i == g.hover && !g.banding), Quick.Get(th))
 		tc.cursor = (g.cue.on || g.keyed) && i == g.cursor
 		tc.cur.Animate(oneIf(tc.cursor), Quick.Get(th))
-		tc.tell(RowState{Selected: tc.selected, Hot: i == g.hover && !g.banding, Cursor: tc.cursor})
+		tc.tell(RowState{Selected: tc.selected, Hot: i == g.hover && !g.banding, Cursor: tc.cursor, Focused: keys})
 		r := tc.rect()
 		kid.Layout(gunim.Tight(geom.Sz(max(r.Size().W, 0), max(r.Size().H, 0))))
 		kid.Place(geom.Pt(r.Min.X, r.Min.Y-placed))
@@ -1139,6 +1171,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			place(i, tc)
 		}
 	}
+	g.raiseStuck(kids, f.UI())
 	if g.OnType != nil {
 		chip := g.typed.Chip()
 		kid := kids.Of(chip)
@@ -1299,10 +1332,10 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 		}
 	}()
 	func() {
-		defer g.layer(p, geom.Rect{Max: box.Point()}, f.Theme)()
+		defer g.layerUnder(p, geom.Rect{Max: box.Point()}, f.Theme, g.stuck != nil)()
 		offset := g.offset.Value()
 		for kid := range kids.All {
-			if _, ok := kid.Node().(*headerCell); ok {
+			if h, ok := kid.Node().(*headerCell); ok && h != g.stuck {
 				kid.Paint(p)
 			}
 			if kid.Node() == g.empty {
@@ -1323,6 +1356,7 @@ func (g *TileGrid) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 			}
 			kid.Paint(p)
 		}
+		g.paintStuck(p, f, box, kids)
 		if t := g.bandIn.Value(); t > 0.01 {
 			b := g.band.Value().Add(geom.Pt(0, -offset))
 			fill, edge := BandFill.Get(th), BandEdge.Get(th)
