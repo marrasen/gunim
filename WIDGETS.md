@@ -658,9 +658,11 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   for a finger round the chip: a phone's row of places sets `chip.height` 32 and `chip.box` 48 in a `Themed` scope.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
   sideways, the wheel, and Tab, fading at the edges.
-- A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `BottomSheet`'s title
-  takes two lines too, and its close button's box is `sheet.close.box`, 48 in `Touch`. A `TopBar` puts an action it
-  has no room for straight into its menu: it never shows on the bar first.
+- A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
+  `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
+  keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is
+  `sheet.close.box`, 48 in `Touch`. A `TopBar` puts an action it has no room for straight into its menu: it never
+  shows on the bar first.
 - `icon.Icon.Filled` paints an icon's closed shape filled, as a folder filled in, for a chosen or a strong state. An
   icon with no closed shape, as a chevron, stays as it is.
 

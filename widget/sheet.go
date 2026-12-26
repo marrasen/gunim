@@ -486,7 +486,8 @@ func (s *BottomSheet) headerHeight(th *theme.Live) float32 {
 
 // rowHeight is the height of the title's row: the title on two lines at most, at the room the row leaves it, and
 // at least the close button's box.
-func (s *BottomSheet) rowHeight(th *theme.Live) float32 {
+func (s *BottomSheet) rowHeight(f gunim.Frame) float32 {
+	th := f.Theme
 	h := s.head.rowHeight(th, headFace(SheetTitleFont, th), s.Title, SheetTitleSize.Get(th))
 	if s.closes() {
 		h = max(h, s.closeBox(th))
@@ -494,8 +495,9 @@ func (s *BottomSheet) rowHeight(th *theme.Live) float32 {
 	if s.Title == "" || s.titleRoom <= 0 {
 		return h
 	}
-	p := s.titleText.layout(headFace(SheetTitleFont, th), s.Title, text.Style{Size: SheetTitleSize.Get(th), MaxLines: 2},
-		s.titleRoom)
+	st := f.TextStyle(SheetTitleSize.Get(th))
+	st.MaxLines = 2
+	p := s.titleText.layout(headFace(SheetTitleFont, th), s.Title, st, s.titleRoom)
 	return max(h, p.Size.H)
 }
 
@@ -508,14 +510,15 @@ func (s *BottomSheet) closeBox(th *theme.Live) float32 {
 }
 
 // layTitle works out the room the title's row leaves the title in a panel w wide, and the row's height.
-func (s *BottomSheet) layTitle(w float32, th *theme.Live) {
+func (s *BottomSheet) layTitle(w float32, f gunim.Frame) {
+	th := f.Theme
 	pad := SheetPadding.Get(th)
 	s.titleRoom = w - 2*pad
 	if s.closes() {
 		s.titleRoom = w - pad - DialogCloseInset.Get(th) - ButtonSmallHeight.Get(th) - IconGap.Get(th)
 	}
 	s.titleRoom = max(s.titleRoom, 0)
-	s.rowH = s.rowHeight(th)
+	s.rowH = s.rowHeight(f)
 }
 
 // Layout implements [gunim.Node]: the sheet fills the room it is given, for the shade over the page, and stands its
@@ -528,7 +531,7 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	room := max(size.H-kb, 0)
 	w := min(size.W, SheetWidth.Get(th))
 	x := (size.W - w) / 2
-	s.layTitle(w, th)
+	s.layTitle(w, f)
 	s.header = s.headerHeight(th)
 	pad := SheetPadding.Get(th)
 	// Under the keyboard the system's bars are covered already.
