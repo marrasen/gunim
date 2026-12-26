@@ -582,7 +582,7 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
   and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
   to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
-  the places, and a screen reader hears a group named Path.
+  the places, and a screen reader hears a group named Path. An empty path takes no room.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the

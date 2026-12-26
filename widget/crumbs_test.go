@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -181,5 +182,71 @@ func TestCrumbsSetBeforeMountingAndAfter(t *testing.T) {
 			t.Fatalf("place %d is in the tree %v at %v, after %v", i, ok, r, prev)
 		}
 		prev = r.Min.X
+	}
+}
+
+// Places with names alone are kept by place and take the new names; a place kept by its path takes its new name.
+func TestCrumbsShowTheNewNames(t *testing.T) {
+	names := func(ns ...string) []Crumb {
+		cs := make([]Crumb, len(ns))
+		for i, n := range ns {
+			cs[i] = Crumb{Name: n}
+		}
+		return cs
+	}
+	c := NewCrumbs(names("Music", "Rock", "1970s"))
+	_, g, run := crumbsAt(t, c)
+	c.SetItems(names("Photos", "2026"), g.ui)
+	run(30)
+	labels := func() []string {
+		out := make([]string, 0, len(c.bar.crumbs))
+		for _, n := range c.bar.crumbs {
+			out = append(out, n.btn.Label)
+		}
+		return out
+	}
+	if got := fmt.Sprint(labels()); got != "[Photos 2026]" {
+		t.Errorf("the row shows %v, want [Photos 2026]", got)
+	}
+	c.SetItems([]Crumb{{Name: "Home", Path: "/"}, {Name: "Docs", Path: "/d"}}, g.ui)
+	run(30)
+	c.SetItems([]Crumb{{Name: "Home", Path: "/"}, {Name: "Documents", Path: "/d"}}, g.ui)
+	run(30)
+	if got := fmt.Sprint(labels()); got != "[Home Documents]" {
+		t.Errorf("the renamed folder shows %v", got)
+	}
+}
+
+// A swipe mostly up on the row scrolls the page it sits in, and leaves the row where it was.
+func TestASwipeUpOnCrumbsScrollsThePage(t *testing.T) {
+	c := NewCrumbs(longPath())
+	rows := make([]gunim.Node, 0, 41)
+	rows = append(rows, c)
+	for i := range 40 {
+		rows = append(rows, NewLabel(fmt.Sprintf("Row %d", i)))
+	}
+	sc := NewScroll(Column(rows...))
+	w, g, run := phoneStage(t, geom.Sz(390, 700), NewThemed(sc, Dark().With(Touch()...)))
+	run(5)
+	r, _ := g.ui.Bounds(c)
+	shift := c.bar.shift.Value()
+	y := r.Center().Y
+	fingerDrag(w, run, geom.Pt(194, y), geom.Pt(200, y-300), 10, 300*time.Millisecond, 200*time.Millisecond)
+	run(20)
+	if sc.Offset() < 100 {
+		t.Errorf("a swipe up on the row scrolled the page %v", sc.Offset())
+	}
+	if v := c.bar.shift.Value(); abs32(v-shift) > 0.5 {
+		t.Errorf("the row slid from %v to %v under a swipe up", shift, v)
+	}
+}
+
+// With no places, the row takes no room.
+func TestEmptyCrumbsTakeNoRoom(t *testing.T) {
+	c := NewCrumbs(nil)
+	_, g, run := crumbsAt(t, c)
+	run(2)
+	if r, _ := g.ui.Bounds(c); r.Size().H != 0 {
+		t.Errorf("the empty row is %v tall", r.Size().H)
 	}
 }

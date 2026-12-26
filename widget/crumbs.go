@@ -31,7 +31,7 @@ var (
 //
 // Each place is as tall as the row to the touch, [CrumbsHeight], and keeps its name on one line. Tab reaches the row
 // as one stop, the arrow keys, Home and End move between the places, and Enter or Space goes. A screen reader hears a
-// group named Path, holding the places in order. To type a path, as a desktop does, use an [AddressBar], which shows
+// group named Path, holding the places in order. With no places, the row takes no room. To type a path, as a desktop does, use an [AddressBar], which shows
 // the same places.
 type Crumbs struct {
 	// Home, where set, shows in place of the first place's name, which still names it to a screen reader.
@@ -102,7 +102,12 @@ func (c *Crumbs) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children
 	if !bounded(w) {
 		w = max(cs.Min.W, crumbsUnbounded)
 	}
-	size := cs.Constrain(geom.Sz(w, CrumbsHeight.Get(th)))
+	h := CrumbsHeight.Get(th)
+	if len(c.items) == 0 {
+		// An empty path takes no room.
+		h = 0
+	}
+	size := cs.Constrain(geom.Sz(w, h))
 	k := kids.At(0)
 	k.Layout(gunim.Tight(size))
 	k.Place(geom.Point{})

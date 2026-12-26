@@ -269,6 +269,10 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	}
 	// The tree follows at the next layout: the places that went leave it, and the new ones arrive. Before the bar is
 	// mounted, it mounts the places it holds then.
+	// A place kept takes the new name, as a folder renamed; places with no path are kept by their place alone.
+	for i, n := range c.crumbs[:keep] {
+		n.btn.Label = cs[i].Name
+	}
 	c.gone = append(c.gone, c.crumbs[keep:]...)
 	c.crumbs = c.crumbs[:keep]
 	for i := keep; i < len(cs); i++ {
@@ -442,10 +446,13 @@ func (c *crumbBar) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		return e.Button == input.ButtonPrimary
 	case input.Scroll:
-		// A wheel turns either way along the places, which overflow; a
-		// finger drags them.
+		// A wheel turns either way along the places, which overflow; a finger drags them only with a move mostly
+		// sideways, and leaves one up or down to the page round them.
 		d := e.Delta.X
-		if d == 0 {
+		switch {
+		case e.Touch && abs32(e.Delta.X) <= abs32(e.Delta.Y):
+			return false
+		case d == 0:
 			d = e.Delta.Y
 		}
 		to := min(max(c.shift.Target()+d, 0), c.most)
