@@ -37,6 +37,8 @@ static jclass audioClass;
 static jclass mediaClass;
 static jmethodID midMediaCall;
 static jmethodID midAudioRoute, midAudioProbe, midAudioWatch;
+static jclass workClass;
+static jmethodID midWorkCall;
 
 // JNI_OnLoad runs on the thread that loads the library, which has the
 // application's class loader, so it looks up the class Go calls back.
@@ -115,6 +117,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	if (mc != NULL) {
 		mediaClass = (*env)->NewGlobalRef(env, mc);
 		midMediaCall = (*env)->GetStaticMethodID(env, mc, "call", "(IJ[JJJJII)[B");
+	} else {
+		(*env)->ExceptionClear(env);
+	}
+	jclass wc = (*env)->FindClass(env, "gunim/android/GunimWork");
+	if (wc != NULL) {
+		workClass = (*env)->NewGlobalRef(env, wc);
+		midWorkCall = (*env)->GetStaticMethodID(env, wc, "call", "(IIIJJJJ)I");
 	} else {
 		(*env)->ExceptionClear(env);
 	}
@@ -1244,4 +1253,34 @@ JNIEXPORT void JNICALL Java_gunim_android_GunimAudio_devicesChanged(JNIEnv *env,
 	if (in) {
 		__atomic_fetch_add(&audioIns, 1, __ATOMIC_RELEASE);
 	}
+}
+
+// gunim_work has GunimWork do what for Go: schedule, cancel or finish
+// work. It returns GunimWork's answer, and -1 where Java is not ready.
+int gunim_work(int what, int id, int flags, long long delay, long long maxDelay, long long every, long long flex) {
+	if (!javaReady() || workClass == NULL || midWorkCall == NULL) {
+		return -1;
+	}
+	int a;
+	JNIEnv *env = envGet(&a);
+	jint r = (*env)->CallStaticIntMethod(env, workClass, midWorkCall, (jint)what, (jint)id, (jint)flags, (jlong)delay,
+		(jlong)maxDelay, (jlong)every, (jlong)flex);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		r = -1;
+	}
+	envPut(a);
+	return r;
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_workStarted(JNIEnv *env, jclass c, jint id, jlong network, jint changed) {
+	(void)env;
+	(void)c;
+	goWorkStarted(id, network, changed);
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_workStopped(JNIEnv *env, jclass c, jint id) {
+	(void)env;
+	(void)c;
+	goWorkStopped(id);
 }

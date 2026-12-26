@@ -5,10 +5,11 @@
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
 // system's settings. The third place shows how much of the user's photos the program may see, and asks for them, or
 // for others where the user picked some, as Android 14 and later let them; it reads the phone's media store, a page of
-// rows at a time, and the bytes of the newest photo.
+// rows at a time, and the bytes of the newest photo. Its switch has the system run the program as new photos or videos
+// come, over a network the user pays nothing more for, and every hour too, from Android 14.
 //
 //	go run ./example/phone -size 390x800
-//	go run ./tools/gunimapk -run -name Phone -permissions photos,media-location ./example/phone
+//	go run ./tools/gunimapk -run -name Phone -permissions photos,media-location,work,boot ./example/phone
 package main
 
 import (
@@ -20,6 +21,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -68,6 +71,10 @@ type answer struct {
 	// Store says the answer is what the program read of the media store.
 	Store bool
 	Read  string
+	// Uploads says the answer is what the switch to upload by themselves did, in Says.
+	Uploads bool
+	On      bool
+	Says    string
 }
 
 // photoAsk is the user asking to let the program see their photos, and photoRead the program reading how much it may.
@@ -78,10 +85,86 @@ type (
 	storeRead struct{}
 )
 
+// uploads is the user turning the uploads by themselves on or off.
+type uploads struct{ On bool }
+
+// The program's work: newPhotos runs as photos or videos come, a while after the last, and hourly every hour, in case
+// one was missed, as where the phone was off a network for long.
+const (
+	newPhotos = 1
+	hourly    = 2
+)
+
+// uploadWork is the work the switch schedules.
+var uploadWork = []gunim.Work{
+	{ID: newPhotos, Photos: true, Videos: true, Delay: 10 * time.Second, MaxDelay: 2 * time.Minute,
+		Network: gunim.WorkUnmetered, BatteryNotLow: true},
+	{ID: hourly, Every: time.Hour, Network: gunim.WorkUnmetered, BatteryNotLow: true},
+}
+
+// setUploads schedules the uploads by themselves, or cancels them, and returns what that did.
+func setUploads(a *gunim.App, on bool) answer {
+	for _, w := range uploadWork {
+		var err error
+		if on {
+			err = a.ScheduleWork(w)
+		} else {
+			err = a.CancelWork(w.ID)
+		}
+		switch {
+		case errors.Is(err, gunim.ErrNoWork):
+			return answer{Uploads: true, Says: "This system doesn't run the program for new photos; Android 14 and later do."}
+		case err != nil:
+			log.Print(err)
+			// Half of it is no use: the work scheduled goes too.
+			for _, w := range uploadWork {
+				_ = a.CancelWork(w.ID)
+			}
+			return answer{Uploads: true, Says: "The system refused to run the program for new photos."}
+		}
+	}
+	if !on {
+		return answer{Uploads: true, Says: "New photos wait for you to open the program."}
+	}
+	return answer{Uploads: true, On: true,
+		Says: "New photos upload by themselves over Wi-Fi, a moment after you take them, while the battery isn't low."}
+}
+
+// uploadTakes is how long an upload takes, which stands for the program's own.
+var uploadTakes = 2 * time.Second
+
+// uploading lets one run upload at a time: the work for new photos and the hourly one may run at once, and would
+// send the same photos twice.
+var uploading sync.Mutex
+
+// upload is a run of the uploads: a moment's work, unless the system stops it first, as where the Wi-Fi went. It
+// counts the runs done.
+func upload(r gunim.WorkRun, done *atomic.Int64) {
+	uploading.Lock()
+	defer uploading.Unlock()
+	select {
+	case <-r.Stopped:
+		log.Printf("Work %d was stopped", r.ID)
+		return
+	default:
+	}
+	select {
+	case <-time.After(uploadTakes):
+		log.Printf("Work %d uploaded, after %d changes", r.ID, r.Changed)
+		done.Add(1)
+		r.Done(false)
+	case <-r.Stopped:
+		log.Printf("Work %d was stopped", r.ID)
+	}
+}
+
 func run(size geom.Size) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	err := gunim.Main(ctx, func(a *gunim.App) error {
+		// The system may have started the program for its work alone, with no window: it hears the run first.
+		var uploaded atomic.Int64
+		a.OnWork(func(r gunim.WorkRun) { go upload(r, &uploaded) })
 		w, err := a.NewWindow(gunim.WindowOptions{
 			Title: "gunim phone", Size: size, Root: front{widget.NewSurface()}, Theme: look(a.SystemLook()),
 			LeaveOnBack: true,
@@ -106,7 +189,7 @@ func run(size geom.Size) error {
 			_ = c.Update("phone", answer{Photos: true, Access: got[0], Places: got[1]})
 		}
 		for in := range c.Intents() {
-			switch in.Intent.(type) {
+			switch it := in.Intent.(type) {
 			case photoRead:
 				photos([]gunim.Access{a.Access(driver.PermissionPhotos), a.Access(driver.PermissionMediaLocation)})
 				continue
@@ -116,6 +199,13 @@ func run(size geom.Size) error {
 				continue
 			case storeRead:
 				go func() { _ = c.Update("phone", answer{Store: true, Read: readStore(ctx, a)}) }()
+				continue
+			case uploads:
+				s := setUploads(a, it.On)
+				if n := uploaded.Load(); n > 0 {
+					s.Says += fmt.Sprintf(" It has uploaded %d times since it started.", n)
+				}
+				_ = c.Update("phone", s)
 				continue
 			}
 			q, ok := in.Intent.(asked)
@@ -160,6 +250,8 @@ type phone struct {
 	photos *widget.Label
 	pick   *widget.Button
 	store  *widget.Label
+	upload *widget.Switch
+	says   *widget.Label
 }
 
 func newPhone() *phone {
@@ -191,9 +283,12 @@ func newPhone() *phone {
 	v.store = widget.NewLabel("")
 	read := widget.NewButton("Read the photos")
 	read.OnClick = func(*gunim.UI) gunim.Intent { return storeRead{} }
+	v.upload = widget.NewSwitch("Upload new photos by themselves")
+	v.upload.OnChange = func(on bool, _ *gunim.UI) gunim.Intent { return uploads{on} }
+	v.says = widget.NewLabel("New photos wait for you to open the program.")
 	you := widget.NewPad(widget.Column(
 		widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."),
-		v.photos, v.pick, read, v.store))
+		v.photos, v.pick, read, v.store, v.upload, v.says))
 	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
@@ -279,6 +374,13 @@ func (v *phone) answered(s answer, u *gunim.UI) {
 	}
 	if s.Store {
 		v.store.Text = s.Read
+		u.Invalidate()
+		return
+	}
+	if s.Uploads {
+		// Where the system refused, the switch goes back off.
+		v.upload.SetChecked(s.On, u)
+		v.says.Text = s.Says
 		u.Invalidate()
 		return
 	}

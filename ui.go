@@ -274,6 +274,71 @@ func (a *App) AskAccess(ps ...driver.Permission) []Access {
 	return out
 }
 
+// Work is a job the system runs the program for when what it waits for comes; see [driver.Work].
+type Work = driver.Work
+
+// WorkRun is a run of a [Work]; see [driver.WorkRun].
+type WorkRun = driver.WorkRun
+
+// WorkNetwork is the network a [Work] waits for; see [driver.WorkNetwork].
+type WorkNetwork = driver.WorkNetwork
+
+// The networks a [Work] waits for.
+const (
+	WorkNoNetwork  = driver.WorkNoNetwork
+	WorkAnyNetwork = driver.WorkAnyNetwork
+	WorkUnmetered  = driver.WorkUnmetered
+)
+
+// The errors of [App.ScheduleWork]; see [driver.ErrNoWork] and [driver.ErrWorkRefused].
+var (
+	ErrNoWork      = driver.ErrNoWork
+	ErrWorkRefused = driver.ErrWorkRefused
+)
+
+// ScheduleWork has the system run the program for w when what it waits for comes: as the user's photos or videos
+// change, or every so often, over the network and with the battery as w says, in the place of the work with its ID.
+// The same w scheduled again changes nothing, so schedule it each time the program starts; a changed one stops a run
+// of it under way.
+// The system starts the program for a run where it is not running, with no window; [App.OnWork] hears the run. It
+// works on Android 14 and later, for which gunimapk needs -permissions work, and boot for work that runs every so
+// often, which goes on after the phone restarts. It returns an error that says what is wrong with w, ErrWorkRefused
+// where the system refused it, and ErrNoWork elsewhere, as on a desktop.
+func (a *App) ScheduleWork(w Work) error {
+	if err := driver.CheckWork(w); err != nil {
+		return err
+	}
+	if wk, ok := a.drv.(driver.Worker); ok {
+		return wk.ScheduleWork(w)
+	}
+	return ErrNoWork
+}
+
+// CancelWork ends the work of id, which the system runs no more, and stops a run of it under way: its Stopped closes,
+// and its Done tells the system nothing. It returns ErrNoWork where
+// the system runs no such work.
+func (a *App) CancelWork(id int) error {
+	if wk, ok := a.drv.(driver.Worker); ok {
+		return wk.CancelWork(id)
+	}
+	return ErrNoWork
+}
+
+// OnWork has fn hear each run of the program's work, on a goroutine of gunim's, those that came before it was called
+// too, as the run the system started the program for. The calls of fn come one at a time, but runs of two Works may
+// be under way at once, where fn starts the work and returns. fn does the work, or starts it, and calls the run's Done
+// once it is over: the system holds the program running until then, about 10 minutes at most, or until it closes the
+// run's Stopped, as where the network went.
+//
+// Call OnWork early in Main, before NewWindow: the system may have started the program for the work alone, and
+// NewWindow waits until the user opens the program. What Main does before that runs at each such start, so keep it
+// light. Where the system runs no such work, fn hears nothing.
+func (a *App) OnWork(fn func(WorkRun)) {
+	if wk, ok := a.drv.(driver.Worker); ok {
+		wk.OnWork(fn)
+	}
+}
+
 // MediaKind is a kind of row of the phone's media store; see [driver.MediaKind].
 type MediaKind = driver.MediaKind
 
