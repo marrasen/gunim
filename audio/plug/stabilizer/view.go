@@ -71,20 +71,23 @@ func speedParam(m int) plug.Param {
 // The knobs' tooltips, by mode, where they differ.
 var (
 	amountTips = [modes]string{
-		"How far the balance is drawn toward the target: at 100% all the way, within the range",
-		"How much of a resonance's rise over the pitches round it is cut: at 100% all of it, within the range",
+		"How far the balance is drawn toward the target, within Range. At 100% it is drawn all the way.",
+		"How much of a resonance's rise over the pitches round it is cut, within Range. At 100% all of a strong " +
+			"resonance's rise is cut.",
 	}
 	speedTips = [modes]string{
-		"How long the balance is heard over: slow follows the whole song, fast each passage",
-		"How quickly a cut comes as a resonance rings out, and lets go after it",
+		"How long the balance is heard over, from 20 s to 0.5 s. Slow follows the whole song, and fast follows " +
+			"each passage.",
+		"How quickly a cut comes as a resonance rings out, from 200 ms to 5 ms. The cut eases off three times " +
+			"more slowly.",
 	}
 	rangeTips = [modes]string{
-		"The most any pitch is lifted or cut",
-		"The most any pitch is cut",
+		"The most any pitch is lifted or cut.",
+		"The most any pitch is cut.",
 	}
 	smoothTips = [modes]string{
-		"How broad the lifts and cuts are, in octaves: broad is gentle, narrow follows the balance closely",
-		"How wide the pitches round a resonance are, in octaves, that it is heard against",
+		"How broad the lifts and cuts are, in octaves. Wide is gentle, and narrow follows the balance closely.",
+		"How wide a stretch of nearby pitches a resonance is compared with, in octaves.",
 	}
 )
 
@@ -619,10 +622,6 @@ func newPanel(h plug.Host, full bool) *panel {
 			p.knobs[k.Param().ID] = k
 		}
 	}
-	p.knobs[LowID].Tooltip = "Where the stabilizer starts: under it, the gain fades to none within half an octave"
-	p.knobs[HighID].Tooltip = "Where the stabilizer stops: over it, the gain fades to none within half an octave"
-	p.knobs[OutputID].Tooltip = "The level of the sound coming out"
-	p.knobs[KneeID].Tooltip = "Where the music slope stops running level and starts to fall 6 dB an octave"
 	p.toMode(v.mode(), nil)
 	return p
 }

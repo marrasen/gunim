@@ -24,7 +24,7 @@ func NewIconButton(ic *icon.Icon, tooltip string) *IconButton {
 
 // Access implements [gunim.Accessible].
 func (b *IconButton) Access() access.Info {
-	name := b.Tooltip
+	name := TipText(b.Tooltip)
 	if name == "" {
 		name = iconName(b.Icon)
 	}

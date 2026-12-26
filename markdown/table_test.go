@@ -23,10 +23,13 @@ func TestParseReadsATable(t *testing.T) {
 	}
 }
 
-func TestFitColumnsNarrowsTheWidest(t *testing.T) {
-	got := fitColumns([]float32{50, 300, 100}, 250, 20)
-	if got[0] != 50 || got[2] != 100 || got[1] < 99 || got[1] > 100.5 {
-		t.Fatalf("fitColumns = %v, want the widest narrowed to about 100", got)
+func TestColumnsGiveUpRoomByHowMuchTheyHaveToGive(t *testing.T) {
+	widths, least := []float32{50, 300, 100}, []float32{50, 100, 50}
+	if got := fitColumns(widths, least, 325); !reflect.DeepEqual(got, []float32{50, 200, 75}) {
+		t.Errorf("in 325: %v, want the two that can to give up half of what they have to give", got)
+	}
+	if got := fitColumns(widths, least, 100); !reflect.DeepEqual(got, least) {
+		t.Errorf("in 100: %v, want the least, for the table to scroll", got)
 	}
 }
 
@@ -67,13 +70,13 @@ func TestALongCodeLineScrollsSideways(t *testing.T) {
 	v := New("```\n" + long + "\n```")
 	w, run := stage(t, v)
 	lp := v.paras[0]
-	if lp.over <= 0 {
+	if v.over(lp.pane) <= 0 {
 		t.Fatal("the long line wrapped, or fits, and does not scroll")
 	}
 	if len(lp.p.Lines) != 1 {
 		t.Fatalf("the code has %d lines, want its one line unwrapped", len(lp.p.Lines))
 	}
-	in := lp.clip.Center()
+	in := v.panes[0].clip.Center()
 	w.Input(input.Scroll{Pos: in, Delta: geom.Pt(0, -80)})
 	run(1)
 	if v.scrolls[0] != 0 {
@@ -86,8 +89,8 @@ func TestALongCodeLineScrollsSideways(t *testing.T) {
 	}
 	w.Input(input.Scroll{Pos: in, Delta: geom.Pt(0, -1e5), Mods: input.ModShift})
 	run(1)
-	if v.scrolls[0] != lp.over {
-		t.Fatalf("Shift and the wheel scrolled to %v, want the end at %v", v.scrolls[0], lp.over)
+	if v.scrolls[0] != v.over(lp.pane) {
+		t.Fatalf("Shift and the wheel scrolled to %v, want the end at %v", v.scrolls[0], v.over(lp.pane))
 	}
 }
 

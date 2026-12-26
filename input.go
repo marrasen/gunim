@@ -30,7 +30,7 @@ func (u *UI) handleOn(root *state, ev any) {
 		u.tellBack()
 		return
 	}
-	if !u.touchEvent(root, ev) {
+	if !u.spentTouch(ev) && !u.touchEvent(root, ev) {
 		u.handleRaw(root, ev)
 	}
 	// A driver that keeps a copy of the text hears what a key or a press did at
@@ -65,6 +65,9 @@ func (u *UI) handleRaw(root *state, ev any) {
 	// The input asks for a frame, and stirs it: what it reaches is drawn
 	// anew, and every Steady node that is no SteadyApart.
 	u.poked, u.stirred = true, true
+	was := u.byFinger
+	u.byFinger = isTouch(ev)
+	defer func() { u.byFinger = was }()
 	if !u.onlyMoves(ev) {
 		u.pressed = true
 	}
@@ -86,7 +89,8 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 	}
-	if root == u.root {
+	// A finger beyond the first is overheard by none: its press beside another's calls nothing off.
+	if root == u.root && u.finger == 0 {
 		switch ev.(type) {
 		case input.PointerMove, input.PointerDown, input.Scroll, input.KeyPress:
 			if e, ok := ev.(input.Event); ok {
@@ -133,8 +137,11 @@ func (u *UI) handleRaw(root *state, ev any) {
 		}
 		return
 	case driver.BackAsked:
+		u.backEnded(e)
+		return
+	case driver.BackProgress:
 		if !u.behind {
-			u.back(e)
+			u.backGesture(e)
 		}
 		return
 	case input.MediaSeek:
@@ -142,7 +149,12 @@ func (u *UI) handleRaw(root *state, ev any) {
 		if target == nil {
 			target = u.appRoot()
 		}
-		u.bubble(target, e)
+		// As a media key does, one nothing focused took goes to the
+		// KeyCatchers: with nothing focused, as on a phone as a rule, it
+		// bubbles from the root alone, above an application's view.
+		if !u.bubble(target, e) {
+			u.catchKey(e)
+		}
 		return
 	case driver.FilesOpened:
 		if root != u.root {
@@ -249,7 +261,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			// lights nothing as it passes, nor as what is under it
 			// scrolls.
 			u.pointer, u.pointerIn = e.Pos, !e.Touch
-			if u.drag != nil {
+			if u.drag != nil && u.drag.finger == u.finger {
 				u.drag.mods = e.Mods
 				u.dragTo(e.Pos)
 				return
@@ -259,7 +271,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			u.updateHover(root, e.Pos, e.Time)
 		}
 		mk := func(local geom.Point) input.Event {
-			return input.PointerMove{Pos: local, Mods: e.Mods, Touch: e.Touch, Time: e.Time}
+			return input.PointerMove{Pos: local, Mods: e.Mods, Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}
 		if u.capture != nil {
 			if !u.capture.within(root) {
@@ -316,8 +328,9 @@ func (u *UI) handleRaw(root *state, ev any) {
 		focusing := u.focus != was
 		held := u.capture
 		// Whoever takes the press keeps the pointer until the release.
-		u.capture = u.dispatchTouch(root, e.Pos, func(local geom.Point) input.Event {
-			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind, Touch: e.Touch, Time: e.Time}
+		u.capture = u.dispatchPress(root, e.Pos, func(local geom.Point) input.Event {
+			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind,
+				Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}, e.Touch)
 		if pointerDebug {
 			pointerf("press %d at %.1f,%.1f in the %s: under it %s, taken by %s; held before %s, %d popups, drag %v, focus %s",
@@ -343,7 +356,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 				u.ToFront()
 			}
 		}
-		if root == u.root && u.drag != nil {
+		if root == u.root && u.drag != nil && u.drag.finger == u.finger {
 			u.drag.mods = e.Mods
 			u.capture = nil
 			u.dragDrop(e.Pos)
@@ -351,7 +364,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 		mk := func(local geom.Point) input.Event {
-			return input.PointerUp{Pos: local, Button: e.Button, Mods: e.Mods, Touch: e.Touch, Time: e.Time}
+			return input.PointerUp{Pos: local, Button: e.Button, Mods: e.Mods, Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}
 		if root == u.root {
 			// Asked once the press is handled, which may have the node
@@ -390,7 +403,13 @@ func (u *UI) handleRaw(root *state, ev any) {
 	case input.Pinch:
 		u.pinchEvent(root, e)
 	case input.Finger:
+		if u.takesTouches.Load() || len(u.hand.down) > 0 {
+			u.touchFinger(root, e)
+			return
+		}
 		u.fingerEvent(root, e)
+	case input.PadFinger:
+		u.padFingerEvent(root, e)
 	case input.PointerLeave:
 		if root == u.root {
 			u.pointerIn = false
@@ -1309,8 +1328,25 @@ func (u *UI) dispatchAt(root *state, p geom.Point, mk func(local geom.Point) inp
 // may take the event, and it and those around it hear the finger as
 // [input.Finger] alone.
 func (u *UI) dispatchTouch(root *state, p geom.Point, mk func(local geom.Point) input.Event, touch bool) *state {
+	return u.dispatchUntil(root, p, mk, func(s *state) bool { return touch && u.holdsFinger(s) })
+}
+
+// dispatchPress is dispatchTouch for a press, which stops as well at a
+// node another finger holds that takes no more than one.
+func (u *UI) dispatchPress(root *state, p geom.Point, mk func(local geom.Point) input.Event, touch bool) *state {
+	return u.dispatchUntil(root, p, mk, func(s *state) bool {
+		if u.heldByOther(s) {
+			u.pressStopped = true
+			return true
+		}
+		return touch && u.holdsFinger(s)
+	})
+}
+
+// dispatchUntil is dispatchAt, which stops at a node stop names.
+func (u *UI) dispatchUntil(root *state, p geom.Point, mk func(local geom.Point) input.Event, stop func(*state) bool) *state {
 	for s := u.hit(root, p); s != nil; s = s.parent {
-		if touch && u.holdsFinger(s) {
+		if stop(s) {
 			return nil
 		}
 		if h, ok := s.node.(Handler); ok {
@@ -1421,7 +1457,8 @@ func (u *UI) deliver(s *state, e input.Event) {
 // behind a fading dialog reaches it.
 func (u *UI) hit(s *state, p geom.Point) *state {
 	at := u.hitBox(s, p)
-	if u.overhang <= 0 {
+	reach := u.byFinger && u.touchReach > 0
+	if u.overhang <= 0 && !reach {
 		return at
 	}
 	from := at
@@ -1431,8 +1468,15 @@ func (u *UI) hit(s *state, p geom.Point) *state {
 	if c, ok := from.node.(PointerClaimer); ok && from != s && c.ClaimsPointer(u.local(from, p)) {
 		return at
 	}
-	if o := u.overhangAt(from, p); o != nil {
-		return o
+	if u.overhang > 0 {
+		if o := u.overhangAt(from, p); o != nil {
+			return o
+		}
+	}
+	if reach {
+		if o, _ := u.touchReachAt(from, p); o != nil {
+			return o
+		}
 	}
 	return at
 }
@@ -1446,6 +1490,9 @@ func (u *UI) hitBox(s *state, p geom.Point) *state {
 		local := u.local(k, p)
 		if !(geom.Rect{Max: k.drawnSize().Point()}).Contains(local) || !k.clip.Contains(p) {
 			continue
+		}
+		if c, ok := k.node.(TouchClaimer); ok && u.byFinger && c.ClaimsTouch(local) {
+			return k
 		}
 		if sh, ok := k.node.(Shaped); ok && !sh.Covers(local) {
 			continue
@@ -1492,6 +1539,57 @@ func (u *UI) overhangAt(s *state, p geom.Point) *state {
 		}
 	}
 	return nil
+}
+
+// touchReachAt finds the [TouchReacher] below s nearest p, a point in window space, whose reach holds p, and how far p
+// is from its box, as overhangAt finds an overhang.
+func (u *UI) touchReachAt(s *state, p geom.Point) (best *state, far float32) {
+	far = float32(math.Inf(1))
+	for _, k := range slices.Backward(s.kids) {
+		if k.presence == Exiting || k.drawn != u.seq || !k.clip.Contains(p) {
+			continue
+		}
+		local := u.local(k, p)
+		box := geom.Rect{Max: k.drawnSize().Point()}
+		if !box.Inset(geom.Uniform(-u.touchReach)).Contains(local) {
+			continue
+		}
+		if deep, d := u.touchReachAt(k, p); deep != nil && d < far {
+			best, far = deep, d
+		}
+		r, ok := k.node.(TouchReacher)
+		if !ok {
+			continue
+		}
+		in := r.TouchReach()
+		if !box.Inset(geom.Insets{Top: -in.Top, Right: -in.Right, Bottom: -in.Bottom, Left: -in.Left}).Contains(local) {
+			continue
+		}
+		dx := max(box.Min.X-local.X, local.X-box.Max.X, 0)
+		dy := max(box.Min.Y-local.Y, local.Y-box.Max.Y, 0)
+		if d := float32(math.Hypot(float64(dx), float64(dy))); d < far {
+			best, far = k, d
+		}
+	}
+	return best, far
+}
+
+// noteTouchReach widens how far past a box hit testing looks for a [TouchReacher] to a finger's press.
+func (u *UI) noteTouchReach(in geom.Insets) {
+	u.touchReach = max(u.touchReach, in.Top, in.Right, in.Bottom, in.Left)
+}
+
+// isTouch reports whether ev is a finger's.
+func isTouch(ev any) bool {
+	switch e := ev.(type) {
+	case input.PointerDown:
+		return e.Touch
+	case input.PointerMove:
+		return e.Touch
+	case input.PointerUp:
+		return e.Touch
+	}
+	return false
 }
 
 // noteOverhang widens how far past a box hit testing looks for an [Overhanger] to hold in.

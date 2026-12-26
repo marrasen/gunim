@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -23,6 +24,9 @@ import (
 // label's size gliding from the one to the other, and a new Color fades
 // in from the one before, all on [Quick]. Without it, a change shows at
 // once, as for a counter or a clock.
+//
+// Flash lights the text from behind in its own colour and fades it back,
+// for the same words said again, as a second failure like the first.
 type Label struct {
 	Text string
 	// Size and Color default to the theme's [TextSize] and [Ink]; set
@@ -85,6 +89,9 @@ type Label struct {
 	// is the text before laid out.
 	swap    *textSwap
 	wasLaid laidText
+	// flash runs from 1 down to 0 after Flash, lighting the text from
+	// behind; nil until the first Flash.
+	flash *anim.Float
 	// room is the width the label was last laid out in, which a fading
 	// label's texts are set to while its box glides.
 	room float32
@@ -176,10 +183,51 @@ func (l *Label) wasParagraph(f gunim.Frame, width float32) text.Paragraph {
 // Step implements [gunim.Animator]: a label with Fades moves while its
 // text or colour fades.
 func (l *Label) Step(dt time.Duration) bool {
+	moving := l.flash != nil && l.flash.Step(dt)
 	if l.swap == nil {
-		return false
+		return moving
 	}
-	return l.swap.Step(dt)
+	return l.swap.Step(dt) || moving
+}
+
+// Flash lights the text from behind in its own colour, by [LabelFlash],
+// and fades it back over flashTime: for the same words said again, which
+// would otherwise show no change. u may be nil, before the label is laid
+// out; it flashes all the same.
+func (l *Label) Flash(u *gunim.UI) {
+	if l.flash == nil {
+		l.flash = anim.NewFloat(0)
+	}
+	l.flash.Jump(1)
+	l.flash.Animate(0, anim.Tween{Duration: flashTime, Ease: anim.EaseInOut})
+	if u != nil {
+		u.Invalidate()
+	}
+}
+
+// paintFlash lights the paragraph para wide and high at x from behind
+// while a flash fades, inside the box.
+func (l *Label) paintFlash(p *paint.Painter, f gunim.Frame, box, para geom.Size, x float32) {
+	if l.flash == nil {
+		return
+	}
+	t := clamp01(l.flash.Value())
+	if t <= 0.001 || para.W <= 0 {
+		return
+	}
+	c := l.color(f.Theme)
+	c.A = uint8(float32(c.A)*LabelFlash.Get(f.Theme)*t + 0.5)
+	// The light reaches up to LabelFlashPad past either end of the text,
+	// as far as the box has room for at both, so it stays even about
+	// the text and inside the box.
+	pad := LabelFlashPad.Get(f.Theme)
+	across := max(min(pad, x, box.W-x-para.W), 0)
+	r := geom.Rc(x-across, 0, para.W+2*across, para.H)
+	r.Min.X, r.Max.X, r.Max.Y = max(r.Min.X, 0), min(r.Max.X, box.W), min(r.Max.Y, box.H)
+	if r.Empty() {
+		return
+	}
+	p.RRect(r, min(pad/2, r.Size().H/2), paint.Solid(c))
 }
 
 // SizeMoved implements [gunim.SizeMover]: a label with Fades glides to
@@ -222,17 +270,51 @@ func (l *Label) placeX(w, para float32) float32 {
 // paintFade paints the text before fading out under the text now fading
 // in, inside the box as it glides between their sizes. Each is set in
 // the room the label was laid out in, so neither wraps afresh as the box
-// glides.
+// glides. A NoWrap label keeps where it is scrolled sideways, and each
+// text fades out where it is cut, as when it rests.
 func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 	ink := l.swap.ink(l.color(f.Theme))
 	if a := l.swap.wasShown(); a > 0 {
 		was := l.wasParagraph(f, l.room)
-		was.Paint(p, geom.Pt(l.placeX(box.W, was.Size.W), 0), faded(ink, a))
+		across := l.across
+		x, end := l.cut(p, f, box, was.Size.W, &across)
+		was.Paint(p, geom.Pt(x, 0), faded(ink, a))
+		end()
 	}
 	para := l.paragraph(f, l.room)
-	l.sel.x = l.placeX(box.W, para.Size.W)
-	para.Paint(p, geom.Pt(l.sel.x, 0), faded(ink, l.swap.nowShown()))
+	if l.NoWrap {
+		l.over = max(para.Size.W-box.W, 0)
+	}
+	// Each text is held to its own end here, and the scroll is left as
+	// it is, for Paint to hold once the box rests.
+	across := l.across
+	x, end := l.cut(p, f, box, para.Size.W, &across)
+	defer end()
+	l.sel.x = x
+	l.paintFlash(p, f, box, para.Size, x)
+	para.Paint(p, geom.Pt(x, 0), faded(ink, l.swap.nowShown()))
+}
+
+// cut is where a paragraph w wide starts in the box, by the label's
+// alignment. A NoWrap paragraph wider than the box starts across to the
+// left of it, across held to how far it can scroll, and fades out over
+// TextFade at either end it is cut, in a layer that end closes.
+func (l *Label) cut(p *paint.Painter, f gunim.Frame, box geom.Size, w float32, across *float32) (x float32, end func()) {
+	if !l.NoWrap {
+		return l.placeX(box.W, w), func() {}
+	}
+	over := max(w-box.W, 0)
+	*across = min(*across, over)
+	if over <= 0 {
+		return l.placeX(box.W, w), func() {}
+	}
+	fade := TextFade.Get(f.Theme)
+	// Cut at either end, it fades out there over TextFade, so it reads
+	// as going on rather than broken off.
+	end = p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
+		Fade: geom.Insets{Left: fadeFor(*across, fade), Right: fadeFor(over-*across, fade)}})
+	return -*across, end
 }
 
 // sizeIn is the text's size in th: sized's, where it is set, and else Size's.
@@ -267,20 +349,13 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 		return
 	}
 	para := l.paragraph(f, box.W)
-	x := l.placeX(box.W, para.Size.W)
 	if l.NoWrap {
 		l.over = max(para.Size.W-box.W, 0)
-		l.across = min(l.across, l.over)
-		if l.over > 0 {
-			// Cut at either end, it fades out there over TextFade, so it
-			// reads as going on rather than broken off.
-			x = -l.across
-			fade := TextFade.Get(f.Theme)
-			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
-				Fade: geom.Insets{Left: fadeFor(l.across, fade), Right: fadeFor(l.over-l.across, fade)}})()
-		}
 	}
+	x, end := l.cut(p, f, box, para.Size.W, &l.across)
+	defer end()
 	l.sel.x = x
+	l.paintFlash(p, f, box, para.Size, x)
 	if start, end := l.Selection(); start != end {
 		sel := NewSelectionShape(p, f.Theme, Selection.Get(f.Theme))
 		paraSpans(para, start, end, func(r geom.Rect) { sel.Line(r.Add(geom.Pt(x, 0))) })

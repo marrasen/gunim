@@ -371,6 +371,15 @@ func Light() theme.Theme {
 		theme.Set(FocusRadius, 8),
 		theme.Set(CheckRadius, 6),
 		theme.Set(ControlHeight, 32),
+		theme.Set(FabItemFill, color.NRGBA{R: 0xe0, G: 0xe7, B: 0xfb, A: 0xff}),
+		theme.Set(FabItemInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
+		theme.Set(FabLabelFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),
+		theme.Set(FabLabelInk, color.NRGBA{R: 0x1c, G: 0x20, B: 0x28, A: 0xff}),
+		theme.Set(SnackFill, color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff}),
+		theme.Set(SnackInk, color.NRGBA{R: 0xf1, G: 0xf3, B: 0xf7, A: 0xff}),
+		theme.Set(SnackActionInk, color.NRGBA{R: 0xa9, G: 0xc7, B: 0xff, A: 0xff}),
+		theme.Set(ListRowLeadFill, color.NRGBA{R: 0xe0, G: 0xe7, B: 0xfb, A: 0xff}),
+		theme.Set(ListRowLeadInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
 		theme.Set(ToastInfoInk, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(ToastSuccessInk, color.NRGBA{R: 0x1f, G: 0x8a, B: 0x4c, A: 0xff}),
 		theme.Set(ToastWarningInk, color.NRGBA{R: 0xb7, G: 0x79, B: 0x1f, A: 0xff}),
@@ -381,6 +390,12 @@ func Light() theme.Theme {
 		theme.Set(CodeFill, color.NRGBA{A: 0x0b}),
 		theme.Set(InlineCodeEdge, color.NRGBA{A: 0x14}),
 		theme.Set(QuoteBar, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
+		theme.Set(TopBarTint, color.NRGBA{R: 0xe4, G: 0xe9, B: 0xfb, A: 0xff}),
+		theme.Set(SearchBarFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
+		theme.Set(SearchBarHover, color.NRGBA{R: 0xda, G: 0xdf, B: 0xe9, A: 0xff}),
+		theme.Set(SearchBarPress, color.NRGBA{R: 0xcc, G: 0xd3, B: 0xdf, A: 0xff}),
+		theme.Set(SearchBarHintInk, color.NRGBA{R: 0x4f, G: 0x56, B: 0x64, A: 0xff}),
+		theme.Set(TopBarTintInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
 		// The window's chrome.
 		theme.Set(MenubarFill, color.NRGBA{R: 0xe1, G: 0xe5, B: 0xec, A: 0xff}),
 		theme.Set(MenubarHot, color.NRGBA{A: 0x10}),
@@ -394,6 +409,8 @@ func Light() theme.Theme {
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressChevron, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
+		theme.Set(CrumbsLastInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
+		theme.Set(CrumbsLastFill, color.NRGBA{R: 0xe4, G: 0xe9, B: 0xfb, A: 0xff}),
 		// Text and marks that say something is wrong.
 		theme.Set(DialogProblem, color.NRGBA{R: 0xb4, G: 0x2a, B: 0x22, A: 0xff}),
 		theme.Set(DialogDangerInk, color.NRGBA{R: 0xc8, G: 0x34, B: 0x2c, A: 0xff}),
@@ -401,6 +418,7 @@ func Light() theme.Theme {
 		// Fills, lines and tracks.
 		theme.Set(ChipFill, color.NRGBA{R: 0xe4, G: 0xe8, B: 0xf0, A: 0xff}),
 		theme.Set(ChipHover, color.NRGBA{R: 0xd2, G: 0xda, B: 0xe8, A: 0xff}),
+		theme.Set(ChipPress, color.NRGBA{R: 0xc3, G: 0xcd, B: 0xdf, A: 0xff}),
 		theme.Set(SplitLine, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressTrack, color.NRGBA{R: 0xd5, G: 0xdb, B: 0xe5, A: 0xff}),
 		theme.Set(ProgressFillDisabled, color.NRGBA{R: 0xa0, G: 0xa7, B: 0xb4, A: 0xff}),
@@ -454,6 +472,14 @@ func Dark() theme.Theme { return theme.Make("dark") }
 var (
 	// Gap is the space between the children of a row or column.
 	Gap = theme.Length("layout.gap", 8)
+	// TitleGap is the room under a page's title, before its first group.
+	TitleGap = theme.Length("layout.title.gap", 24)
+	// GroupGap is the room round a group, a heading with what it holds, such as a question and its answers.
+	GroupGap = theme.Length("layout.group.gap", 24)
+	// FieldGap is the room between a field and the label of the field under it, well over [LabelGap].
+	FieldGap = theme.Length("layout.field.gap", 16)
+	// LabelGap is the room between a label and the field it names, under it.
+	LabelGap = theme.Length("layout.label.gap", 4)
 	// Reflow is the motion children spring to new places with when a
 	// row or column gains or loses one.
 	Reflow = theme.Spring("motion.reflow", anim.Snappy)
@@ -492,6 +518,11 @@ var (
 	// TextFade is how far before its end text cut short fades out, where
 	// a table's cell or a tab has less room than its text takes.
 	TextFade = theme.Length("text.fade", 28)
+	// LabelFlash is how strongly a label's Flash lights its text from
+	// behind, as a part of the text's own colour, and LabelFlashPad how
+	// far the light reaches past the text.
+	LabelFlash    = theme.Number("label.flash", 0.22)
+	LabelFlashPad = theme.Length("label.flash.pad", 6)
 )
 
 // Surface tokens.
@@ -677,6 +708,11 @@ var (
 	DropdownFill    = theme.Color("dropdown.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	DropdownHover   = theme.Color("dropdown.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
 	DropdownChevron = theme.Foreground("dropdown.chevron", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
+	// DropdownNone is the line a [Dropdown]'s list shows, and a screen reader hears, where the text typed finds no
+	// choice, and DropdownFound what a screen reader hears where it finds some: %d is how many. See
+	// [Dropdown.TypeToFind].
+	DropdownNone  = theme.Choice("dropdown.none", "No matches")
+	DropdownFound = theme.Choice("dropdown.found", "Matches: %d")
 )
 
 // Crossfade is the motion an [Image] fades with.

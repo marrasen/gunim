@@ -29,6 +29,9 @@ func (t *Table) Access() access.Info {
 		if c >= len(t.xs) {
 			break
 		}
+		if !t.ColumnShown(c) {
+			continue
+		}
 		h := access.Info{Role: access.RoleColumnHeader, Name: col.Title,
 			Bounds: geom.Rc(t.xs[c][0]-t.left, 0, t.xs[c][1], t.headH)}
 		if t.OnSort != nil {
@@ -63,6 +66,9 @@ func (t *Table) Access() access.Info {
 		for c, s := range row.Cells {
 			if c >= len(t.xs) {
 				break
+			}
+			if !t.ColumnShown(c) {
+				continue
 			}
 			if s = strings.TrimSpace(s); s != "" {
 				names = append(names, s)

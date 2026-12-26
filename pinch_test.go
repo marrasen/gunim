@@ -106,11 +106,15 @@ func TestAPinchElsewhereIsCtrlWithTheWheel(t *testing.T) {
 	w, _, hand := pinchStage(t, taker)
 	hand(input.PinchStart, geom.Pt(150, 50), geom.Point{}, 1)
 	hand(input.PinchMove, geom.Pt(150, 50), geom.Point{}, 1.25*1.25)
-	hand(input.PinchMove, geom.Pt(150, 50), geom.Point{}, 1)
-	hand(input.PinchMove, geom.Pt(150, 50), geom.Point{}, 1/1.25)
-	hand(input.PinchEnd, geom.Pt(150, 50), geom.Point{}, 1)
+	hand(input.PinchMove, geom.Pt(155, 47), geom.Pt(5, -3), 1)
+	hand(input.PinchMove, geom.Pt(155, 47), geom.Point{}, 1/1.25)
+	hand(input.PinchEnd, geom.Pt(155, 47), geom.Point{}, 1)
 	if taker.scroll != 2 || w.ui.Zoom() != 1 {
 		t.Fatalf("over a wheel zoomer a pinch gave %d scrolls and zoomed the window to %v, want 2 and none", taker.scroll, w.ui.Zoom())
+	}
+	// The fingers going together pan what is under them.
+	if taker.pan != geom.Pt(5, -3) {
+		t.Fatalf("fingers that went 5, -3 together panned %v", taker.pan)
 	}
 	// Over the window, a quarter wider is a notch, and a step of zoom.
 	hand(input.PinchStart, geom.Pt(50, 50), geom.Point{}, 1)
@@ -125,16 +129,20 @@ func TestAPinchElsewhereIsCtrlWithTheWheel(t *testing.T) {
 	}
 }
 
+// A pinch zooms about where the fingers were, and then pans as far as they went together.
 func TestAPinchesNotchesAreTheLogOfItsScale(t *testing.T) {
 	r := &notches{}
 	_, _, hand := pinchStage(t, r)
 	hand(input.PinchStart, geom.Pt(150, 50), geom.Point{}, 1)
 	hand(input.PinchMove, geom.Pt(160, 40), geom.Pt(10, -10), 1.1)
-	if len(r.got) != 1 || math.Abs(float64(r.got[0].Notches.Y)-math.Log(1.1)/math.Log(1.25)) > 1e-5 || r.got[0].Pos != geom.Pt(60, 40) {
-		t.Fatalf("a pinch a tenth wider scrolled %+v, want log 1.1 over log 1.25 of a notch with Ctrl at the fingers", r.got)
+	if len(r.got) != 2 || math.Abs(float64(r.got[0].Notches.Y)-math.Log(1.1)/math.Log(1.25)) > 1e-5 || r.got[0].Pos != geom.Pt(50, 50) {
+		t.Fatalf("a pinch a tenth wider scrolled %+v, want log 1.1 over log 1.25 of a notch with Ctrl where the fingers were", r.got)
 	}
 	if !r.got[0].Mods.Has(input.ModControl) {
 		t.Errorf("the scroll had mods %v, want Ctrl", r.got[0].Mods)
+	}
+	if pan := r.got[1]; pan.Delta != geom.Pt(10, -10) || pan.Pos != geom.Pt(60, 40) || pan.Mods != 0 || pan.Notches != (geom.Point{}) {
+		t.Errorf("the fingers going together scrolled %+v, want a plain scroll of 10, -10 at them", pan)
 	}
 }
 

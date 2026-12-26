@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unsafe"
 )
 
 func openFake(t *testing.T, f *fakeServer, cfg Config) *Client {
@@ -517,14 +516,7 @@ func TestOutputsOfAnyChannelsPlayFrameByFrame(t *testing.T) {
 		cl.Write(framesOf(0, 100, ch))
 		p := f.stream(t, directionOutput)
 		// Room for 64 frames in the buffer, of ch channels, and a guard.
-		b := &fakeBuffer{samples: make([]float32, 64*ch+1)}
-		b.data.maxSize = uint32(64 * ch * 4)
-		b.data.data = uintptr(unsafe.Pointer(&b.samples[0]))
-		b.data.chunk = uintptr(unsafe.Pointer(&b.chunk))
-		b.buf.nDatas = 1
-		b.buf.datas = uintptr(unsafe.Pointer(&b.data))
-		b.pw.buffer = uintptr(unsafe.Pointer(&b.buf))
-		b.pw.requested = 40
+		b := newFakeBufferOf(64*ch, 1, 40)
 		if q := f.run(p, at48k(0), b); q != 1 {
 			t.Fatalf("%d channels: queued %d", ch, q)
 		}
@@ -561,14 +553,7 @@ func TestABufferTooSmallForWhatItAsksPlaysWholeFrames(t *testing.T) {
 	cl := openFake(t, f, Config{OutPositions: []uint32{channelFL, channelFR, 12}})
 	cl.Write(framesOf(0, 100, 3))
 	p := f.stream(t, directionOutput)
-	b := &fakeBuffer{samples: make([]float32, 3*10+2+1)}
-	b.data.maxSize = uint32((3*10 + 2) * 4) // ten frames, and part of another
-	b.data.data = uintptr(unsafe.Pointer(&b.samples[0]))
-	b.data.chunk = uintptr(unsafe.Pointer(&b.chunk))
-	b.buf.nDatas = 1
-	b.buf.datas = uintptr(unsafe.Pointer(&b.data))
-	b.pw.buffer = uintptr(unsafe.Pointer(&b.buf))
-	b.pw.requested = 64
+	b := newFakeBufferOf(3*10+2, 1, 64) // ten frames, and part of another
 	f.run(p, at48k(0), b)
 	if b.pw.size != 10 || b.samples[30] != 0 || b.samples[32] != 0 {
 		t.Fatalf("size %d, samples past it %v", b.pw.size, b.samples[30:])
@@ -587,13 +572,7 @@ func TestInputsOfAnyChannelsRecordFrameByFrame(t *testing.T) {
 		cl.Write(make([]float32, 2*100))
 		f.play(t, 10, at48k(0))
 		p := f.stream(t, directionInput)
-		fb := &fakeBuffer{samples: make([]float32, (20+7)*ch)}
-		fb.data.maxSize = uint32((20 + 7) * ch * 4)
-		fb.data.data = uintptr(unsafe.Pointer(&fb.samples[0]))
-		fb.data.chunk = uintptr(unsafe.Pointer(&fb.chunk))
-		fb.buf.nDatas = 1
-		fb.buf.datas = uintptr(unsafe.Pointer(&fb.data))
-		fb.pw.buffer = uintptr(unsafe.Pointer(&fb.buf))
+		fb := newFakeBufferOf((20+7)*ch, 0, 0)
 		fb.chunk.offset = uint32(7 * ch * 4)
 		fb.chunk.size = uint32(20 * ch * 4)
 		copy(fb.samples[7*ch:], framesOf(0, 20, ch))

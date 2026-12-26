@@ -37,6 +37,8 @@ const progressSweep = 1400 * time.Millisecond
 // there is, the bar is Indeterminate: a stripe that fades in and out at
 // its ends slides along it, to say the work is alive. A Disabled bar,
 // as for paused work, fades and turns grey, and its stripe stands still.
+//
+// A screen reader hears a progress bar named by its Label, with its share as the value.
 type ProgressBar struct {
 	anim.Group
 	// Indeterminate is set while the amount of work is unknown.
@@ -46,6 +48,10 @@ type ProgressBar struct {
 	Disabled bool
 	// Fill colours this bar's fill, as green for work done. Unset, it is [ProgressFill].
 	Fill theme.Token[color.NRGBA]
+	// Label names the work for a screen reader, as "Uploading 3 photos", so a person hears what is in progress
+	// and not only how far it has got: "Uploading 3 photos, 40 percent". Unset, a label beside the bar in a [Form]
+	// names it.
+	Label string
 
 	value *anim.Float
 	// dim runs from 0 to 1 as Disabled turns on.

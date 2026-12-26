@@ -505,31 +505,15 @@ type panel struct {
 	plug.Room
 }
 
-// The knobs' tooltips.
-const (
-	punchTip  = "Above zero, each hit in the band stands out more against what follows it; below, it is smoothed into it"
-	lengthTip = "About how long a hit lasts: the punch works on changes over about this long"
-	mixTip    = "How much of the change is heard: none leaves the sound as the bands split it"
-	outputTip = "The level out, after the bands"
-	splitTip  = "Where the bands part: drag the lines on the display too"
-)
-
 func newPanel(h plug.Host) *panel {
 	v := valuesOf(h)
 	p := &panel{v: v, disp: newDisplay(h, v), tuner: plugui.NewTuner("Tune how the sound shows behind the controls")}
-	xs := plugui.NewSection(h, &Descriptor, "CROSSOVERS", 0, CrossoverID, CrossoverID+1, CrossoverID+2)
-	for _, k := range xs.Knobs {
-		k.Tooltip = splitTip
-	}
-	p.sections = append(p.sections, xs)
+	p.sections = append(p.sections,
+		plugui.NewSection(h, &Descriptor, "CROSSOVERS", 0, CrossoverID, CrossoverID+1, CrossoverID+2))
 	for b := range bands {
-		s := plugui.NewSection(h, &Descriptor, bandNames[b], 0, PunchID+uint32(b))
-		s.Knobs[0].Tooltip = punchTip
-		p.sections = append(p.sections, s)
+		p.sections = append(p.sections, plugui.NewSection(h, &Descriptor, bandNames[b], 0, PunchID+uint32(b)))
 	}
-	out := plugui.NewSection(h, &Descriptor, "OUTPUT", 0, LengthID, MixID, OutputID)
-	out.Knobs[0].Tooltip, out.Knobs[1].Tooltip, out.Knobs[2].Tooltip = lengthTip, mixTip, outputTip
-	p.sections = append(p.sections, out)
+	p.sections = append(p.sections, plugui.NewSection(h, &Descriptor, "OUTPUT", 0, LengthID, MixID, OutputID))
 	return p
 }
 

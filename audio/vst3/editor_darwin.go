@@ -42,6 +42,7 @@ var (
 	selSetDelegate          = objc.RegisterName("setDelegate:")
 	selCenter               = objc.RegisterName("center")
 	selMakeKeyAndOrderFront = objc.RegisterName("makeKeyAndOrderFront:")
+	selOrderOut             = objc.RegisterName("orderOut:")
 	selClose                = objc.RegisterName("close")
 	selNew                  = objc.RegisterName("new")
 )
@@ -192,8 +193,17 @@ func (w *window) place(px, py int) {
 	w.view.Send(selSetHidden, false)
 }
 
-// hide hides a child.
-func (w *window) hide() { w.view.Send(selSetHidden, true) }
+// handFocusBack does nothing here: a hidden view gives up being the first responder.
+func (w *window) handFocusBack() {}
+
+// hide hides a child, or a window of the editor's own.
+func (w *window) hide() {
+	if w.own != 0 {
+		w.own.Send(selOrderOut, objc.ID(0))
+		return
+	}
+	w.view.Send(selSetHidden, true)
+}
 
 func (w *window) destroy() {
 	if w.own != 0 {
@@ -237,3 +247,6 @@ func (w *window) scale() float64 {
 	}
 	return 1
 }
+
+// quietDead does nothing here: a plugin's crash ends the program.
+func quietDead() {}

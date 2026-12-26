@@ -114,3 +114,55 @@ func TestTheTitlesFadeWhereMoreLiePastTheEdge(t *testing.T) {
 		t.Fatalf("in the middle the titles fade by %v, want both sides by %v", fade, full)
 	}
 }
+
+func TestTheChevronsScrollToTheTitlesPastTheEdge(t *testing.T) {
+	tabs, run, in := newWideTabs(t)
+	click := func(x float32) {
+		in(input.PointerDown{Pos: geom.Pt(x, 10), Clicks: 1})
+		in(input.PointerUp{Pos: geom.Pt(x, 10)})
+	}
+	if left, right := tabs.more(); left != 0 || right != 1 {
+		t.Fatalf("at the start the chevrons show by %v and %v, want only the right", left, right)
+	}
+	// Each click brings the title cut at the right edge whole into view, and chooses nothing.
+	end := tabs.wide - tabs.room
+	for n := 0; tabs.offTo < end; n++ {
+		if n > 20 {
+			t.Fatalf("20 clicks took the row to %v of %v", tabs.offTo, end)
+		}
+		cut := 0
+		for tabs.spans[cut][1]-tabs.off.Value() <= tabs.room-tabsMore {
+			cut++
+		}
+		click(tabs.room - 5)
+		last := tabs.off.Value()
+		for f := range 40 {
+			run(1)
+			at := tabs.off.Value()
+			if at < last-overshoot(end) || at > end+overshoot(end) {
+				t.Fatalf("click %d, frame %d: the row at %v after %v", n, f, at, last)
+			}
+			if f == 0 && at >= tabs.offTo-1 {
+				t.Fatalf("click %d: the row jumped to %v", n, at)
+			}
+			last = at
+		}
+		tabShown(t, tabs, cut, fmt.Sprintf("after click %d", n))
+	}
+	if left, right := tabs.more(); left != 1 || right > 0.05 {
+		t.Fatalf("at the end the chevrons show by %v and %v, want only the left", left, right)
+	}
+	click(5)
+	run(40)
+	if tabs.offTo >= end || tabs.Selected() != 0 {
+		t.Fatalf("the left chevron left the row at %v with tab %d chosen", tabs.offTo, tabs.Selected())
+	}
+	// A press on a chevron let go on a title does nothing.
+	at := tabs.offTo
+	in(input.PointerDown{Pos: geom.Pt(5, 10), Clicks: 1})
+	in(input.PointerUp{Pos: geom.Pt(150, 10)})
+	run(10)
+	if tabs.offTo != at || tabs.Selected() != 0 {
+		t.Fatalf("a press dragged off the chevron moved the row to %v and chose tab %d", tabs.offTo, tabs.Selected())
+	}
+}

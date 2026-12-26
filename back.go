@@ -18,6 +18,10 @@ import (
 // TakesBack after each frame and each event, as the system wants to know ahead whose the next Back is, and to show
 // where it leads. A node that takes Escape alone is an [EscapeTaker]. A popup that a press outside closes, a drag and a
 // modal take it themselves.
+//
+// On a phone that shows where Back leads while the finger is still on the screen, the node a Back would go to hears
+// [input.BackGesture] as it goes, and may follow it, as package widget's Stack moves its top screen aside and its
+// BottomSheet sinks.
 type BackTaker interface {
 	Handler
 	TakesBack() bool
@@ -34,17 +38,96 @@ type EscapeTaker interface {
 }
 
 // takesEscape reports whether a node that Escape reaches takes it now.
-func (u *UI) takesEscape() bool {
+func (u *UI) takesEscape() bool { return u.escapeTaker() != nil }
+
+// escapeTaker returns the node Escape reaches that takes it now, or nil.
+func (u *UI) escapeTaker() *state {
 	s := u.focus
 	if s == nil {
 		s = u.appRoot()
 	}
 	for ; s != nil; s = s.parent {
 		if e, ok := s.node.(EscapeTaker); ok && !s.leaving() && e.TakesEscape(u) {
-			return true
+			return s
 		}
 	}
-	return false
+	return nil
+}
+
+// backGesture hands a back gesture under way to the node a Back would go to now, which may follow it: at its start,
+// the node that takes Escape, or else the last that takes Back; and then to that node, for as long as it follows.
+// Nothing follows it where a drag or a popup a press outside closes would take the Back.
+func (u *UI) backGesture(e driver.BackProgress) {
+	ev := input.BackGesture{Progress: e.Progress, Edge: e.Edge, Phase: e.Phase, Time: e.Time}
+	if e.Phase != input.BackStarted {
+		s := u.backFollower
+		if e.Phase == input.BackCancelled {
+			u.backFollower, u.backGone = nil, false
+		}
+		if s == nil {
+			return
+		}
+		if s.leaving() {
+			u.backFollower, u.backGone = nil, e.Phase != input.BackCancelled
+			return
+		}
+		if h, ok := s.node.(Handler); ok {
+			u.on(s, func() { h.Handle(ev, u) })
+		}
+		return
+	}
+	if f := u.backFollower; f != nil && !f.leaving() {
+		// A gesture started without the end of the one before: that one is called off.
+		if h, ok := f.node.(Handler); ok {
+			u.on(f, func() { h.Handle(input.BackGesture{Edge: e.Edge, Phase: input.BackCancelled, Time: e.Time}, u) })
+		}
+	}
+	u.backFollower, u.backGone = nil, false
+	if u.drag != nil || u.closable() {
+		return
+	}
+	s := u.escapeTaker()
+	if s == nil {
+		for _, t := range slices.Backward(u.backTakers()) {
+			if !t.leaving() {
+				s = t
+				break
+			}
+		}
+	}
+	if s == nil {
+		return
+	}
+	h, ok := s.node.(Handler)
+	if !ok {
+		return
+	}
+	follows := false
+	u.on(s, func() { follows = h.Handle(ev, u) })
+	if follows {
+		u.backFollower = s
+	}
+}
+
+// backEnded handles the Back that ends a back gesture, or that comes alone. Where the node that followed the gesture
+// left before it ended, as a sheet the program closed, the Back is spent on it and goes nowhere: the user let go of
+// what they saw move. Where the Back goes to another node, as one opened while the finger was down, the one that
+// followed hears the gesture called off, and goes back into place.
+func (u *UI) backEnded(e driver.BackAsked) {
+	f, gone := u.backFollower, u.backGone
+	u.backFollower, u.backGone = nil, false
+	if gone || f != nil && f.leaving() {
+		return
+	}
+	if !u.behind {
+		u.back(e)
+	}
+	if f == nil || f.leaving() {
+		return
+	}
+	if h, ok := f.node.(Handler); ok {
+		u.on(f, func() { h.Handle(input.BackGesture{Phase: input.BackCancelled, Time: e.Time}, u) })
+	}
 }
 
 // noteBackNode notes s while its node can take Back, so a frame walks the tree for one only while it holds some.

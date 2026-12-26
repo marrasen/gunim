@@ -41,7 +41,7 @@ func TestWhatsNew(t *testing.T) {
 	if !slices.Equal(got, []string{"v1.3.0:thirteen", "v1.2.0:twelve"}) {
 		t.Fatalf("what's new is %q", got)
 	}
-	if doc := joinNotes(notes); !strings.HasPrefix(doc, "## 1.3.0\n\nthirteen\n\n## 1.2.0") {
+	if doc := joinNotes(notes, a.said); !strings.HasPrefix(doc, "## 1.3.0\n\nthirteen\n\n## 1.2.0") {
 		t.Fatalf("the notes read %q", doc)
 	}
 }
@@ -135,9 +135,9 @@ func TestUpdateWindowUpdatesAndRestarts(t *testing.T) {
 	var quits atomic.Int32
 	w, r := offscreenUpdate(t, a, Update{Release: rel, Quit: func() error { quits.Add(1); return nil }}, pageUpdate)
 	var started []string
-	r.launch = func(exe string, _ []string, env ...string) error {
+	r.launch = func(exe string, _ []string, env ...string) (func(), error) {
 		started = append(started, exe+" "+strings.Join(env, " "))
-		return nil
+		return nil, nil
 	}
 	r.pid = 4242
 	r.readNotes("v1.0.0", "v2.0.0")
@@ -180,7 +180,7 @@ func TestUpdateWindowSaysAnotherCopyRuns(t *testing.T) {
 	var asked []string
 	r.others = func(exe string) int { asked = append(asked, exe); return 1 }
 	var started int
-	r.launch = func(string, []string, ...string) error { started++; return nil }
+	r.launch = func(string, []string, ...string) (func(), error) { started++; return nil, nil }
 	updateFrames(w, r, 5)
 
 	r.handle(updateNow{})
@@ -211,9 +211,9 @@ func TestUpdateWindowReadyAndNoRestart(t *testing.T) {
 	a := App{Name: "studio", Version: "v1.0.0", Dir: func() (string, error) { return t.TempDir(), nil },
 		Updates: GitHub{Repo: "marrasen/studio", API: "http://127.0.0.1:1"}, UpdateKey: testKey}
 	w, r := offscreenUpdate(t, a, Update{Release: Release{Version: "v2.0.0"}, Ready: true}, pageUpdate)
-	r.launch = func(string, []string, ...string) error {
+	r.launch = func(string, []string, ...string) (func(), error) {
 		t.Error("started a copy with no way to end this one")
-		return nil
+		return nil, nil
 	}
 	r.readNotes("v1.0.0", "v2.0.0")
 	until(t, func() bool { updateFrames(w, r, 1); return !r.sc.NotesLoading })
@@ -490,5 +490,40 @@ func TestNotesAreKeptAWhile(t *testing.T) {
 	notesFor = 0
 	if _, err := WhatsNew(context.Background(), a, "v1.0.0", "v1.1.0"); err != nil || reads != 2 {
 		t.Fatalf("kept past their time, the notes were read %d times, %v", reads, err)
+	}
+}
+
+// A program that says it ends and stays is said to run still, each time
+// the user asks.
+func TestRestarterSaysTheProgramStays(t *testing.T) {
+	fastWatch(t)
+	closeWait = 10 * time.Millisecond
+	a := App{Name: "studio", Version: "v2.0.0", Quit: func(context.Context) error { return nil }}
+	said := 0
+	a.Words.NotClosed = func(error) string { said++; return "It stays." }
+	w := gunimtest.New(t, geom.Sz(640, 600), &gunim.Box{})
+	sc := updateScene(&a, pageRestarting, "", a.Version)
+	c, err := mountStage(w, &a, nil, accentFor(&a), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &restarter{a: a, c: c, sc: sc, events: make(chan func(), 16), alive: func() bool { return true },
+		adopted: make(chan struct{}), ctx: t.Context()}
+	r.watch()
+	stays := func() bool {
+		select {
+		case fn := <-r.events:
+			fn()
+		case <-time.After(time.Millisecond):
+		}
+		return r.sc.Page == pageRunning
+	}
+	until(t, stays)
+	for n := 1; n <= 2; n++ {
+		r.handle(quitThem{})
+		until(t, stays)
+		if said != n || r.sc.Problem != "It stays." {
+			t.Fatalf("after ask %d, NotClosed was called %d times, and the window says %q", n, said, r.sc.Problem)
+		}
 	}
 }

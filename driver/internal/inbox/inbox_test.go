@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -119,5 +120,33 @@ func TestInboxWaitingCountsWhatIsNotYetRead(t *testing.T) {
 		if time.Now().After(give) {
 			t.Fatal("still waiting with everything read")
 		}
+	}
+}
+
+// Two fingers moving at once, the first as the pointer too, leave no more waiting than one move of each, and no move
+// passes a finger coming down or lifting.
+func TestInboxMergesEachFingersMoves(t *testing.T) {
+	finger := func(id int, x float32, ph input.FingerPhase) input.Finger {
+		return input.Finger{ID: id, Pos: geom.Pt(x, 0), Phase: ph}
+	}
+	pointer := func(x float32) input.PointerMove { return input.PointerMove{Pos: geom.Pt(x, 0), Touch: true} }
+	q := &Inbox{}
+	for x := range 50 {
+		q.items = append(q.items, finger(1, float32(x), input.FingerMove), pointer(float32(x)), finger(2, float32(-x), input.FingerMove))
+	}
+	q.items = append(q.items, finger(2, -49, input.FingerUp), finger(1, 60, input.FingerMove), pointer(60))
+
+	var got []any
+	for len(q.items) > 0 {
+		ev := q.items[0]
+		q.items = q.items[1:]
+		got = append(got, q.lastMove(ev))
+	}
+	want := []any{
+		finger(1, 49, input.FingerMove), pointer(49), finger(2, -49, input.FingerMove),
+		finger(2, -49, input.FingerUp), finger(1, 60, input.FingerMove), pointer(60),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

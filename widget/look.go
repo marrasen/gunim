@@ -99,20 +99,20 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill, StatusSwitchKnobOff,
-			ToastHover, TypeAheadFill, PinDeleteFill),
-		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
-		// A chip's fill is a button's face, so its words take the button's text.
-		set(c.ButtonText, ButtonInk, ChipInk),
+			ToastHover, TypeAheadFill, PinDeleteFill, FabItemFill, FabLabelFill, SnackFill, ListRowLeadFill),
+		set(c.ButtonFace, ButtonFill, ChipFill, SearchBarFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
+		// A chip's and a search bar's fill is a button's face, so their words take the button's text.
+		set(c.ButtonText, ButtonInk, ChipInk, SearchBarHintInk),
 		// Text, lines and status.
 		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
-			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
+			AddressChevron, CrumbsLastInk, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack, SwatchRing,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk, KeyboardEdge, PinWaitInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
-			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk, FabItemInk, FabLabelInk, SnackInk, SnackEdge, ListRowLeadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
@@ -130,21 +130,27 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge, PinKeyEdge),
 		set(c.WindowText, ButtonQuietInk),
+		// An alert dialog's icon and words take the window text, and the icon's disc goes.
+		set(c.WindowText, AlertIconInk, AlertTextInk), set(none, AlertIconFill),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
 		set(c.HotLight, LinkInk, LinkHover, LinkPress, LinkVisited),
 		// The word being completed stands out as a link does.
 		set(c.HotLight, CompleteTriggerInk),
+		// A snackbar's action reads as a link does.
+		set(c.HotLight, SnackActionInk),
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill,
 			ReorderShadow),
-		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
-		set(none, DialogDangerTint, DrawerCountFill),
+		// The danger mark's tile, a count's pill and the last crumb's pill go: the mark, the count and the crumb stand in
+		// the window text alone.
+		set(none, DialogDangerTint, DrawerCountFill, CrumbsLastFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(ToastShadows, []paint.Shadow(nil)),
 			theme.Set(ToolbarShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
-			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
+			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(FabShadow, paint.Shadow{}), theme.Set(SnackShadow, paint.Shadow{}),
+			theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
 		// A scroll bar's track and its edge are the window under the thumb.
 		set(none, ScrollbarTrack, ScrollbarTrackEdge),
 		set(scrim, Scrim),
@@ -158,15 +164,18 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonPrimaryFill, ButtonPrimaryInk}, {ButtonPrimaryHover, ButtonPrimaryInk},
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 			{KeyboardShiftFill, KeyboardShiftInk},
+			// A tinted top bar stands in the highlight, its title and icons on it.
+			{TopBarTint, TopBarTintInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
+			ChipHover, ChipPress, SearchBarHover, SearchBarPress, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover,
+			OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed,
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
 		hovers: []theme.Token[color.NRGBA]{RowHover, RowPress, TreeHover},
 		marks: []theme.Token[color.NRGBA]{OverviewMark, OverviewBoxEdge, TableStrong, SplitHot, SplitHandle, ScrollbarHover,
-			GridRule, BandEdge, TileCursor, RowCursor, RowMarkInk, GridMark, ColorPickerKnobHalo, ButtonActiveEdge,
+			GridRule, BandEdge, TileCursor, RowCursor, RowMarkInk, TreeMarkInk, GridMark, ColorPickerKnobHalo, ButtonActiveEdge,
 			// A tint of the highlight is too faint to show a chosen row or an active toolbar button on its own.
 			RowSelectEdge, ToolbarActiveEdge},
 		inverse: []contrastPair{{PaletteChipFill, PaletteChipInk}},

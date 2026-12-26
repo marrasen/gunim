@@ -48,6 +48,17 @@ func TestADriveKeepsItsColon(t *testing.T) {
 	}
 }
 
+func TestALineEndsInNoSchemeAndNoFirstSlash(t *testing.T) {
+	for s, not := range map[string]string{
+		"see https://example.com/one/two": "see https://",
+		"see /varied/lib/harbour/export":  "see /",
+	} {
+		if got := lines(s, 66); got[0] == not {
+			t.Errorf("%q sets as %q", s, got)
+		}
+	}
+}
+
 func TestALongPartOfAPathStillBreaks(t *testing.T) {
 	long := strings.Repeat("x", 80)
 	got := lines(`/tmp/`+long, 100)

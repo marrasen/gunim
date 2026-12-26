@@ -18,8 +18,19 @@ func breakText(runes []rune) []rune {
 			if out == nil {
 				out = append([]rune(nil), runes...)
 			}
+			// A line does not end in a path's first slash, nor in the slashes after an address's scheme.
+			lead := true
 			for i := start; i < end; i++ {
-				out[i] = pathBreakRune(runes[i])
+				r := runes[i]
+				out[i] = pathBreakRune(r)
+				switch {
+				case isSeparator(r) && lead:
+					out[i] = 'a'
+				case r == ':' && i+2 < end && runes[i+1] == '/' && runes[i+2] == '/':
+					lead = true
+				default:
+					lead = false
+				}
 			}
 		}
 		start = end + 1

@@ -25,7 +25,7 @@ static JavaVM *vm;
 // own as the library loads, and may call before then. What an init can
 // call asks javaReady first.
 static jclass nativeClass;
-static jmethodID midPermitted, midAsk, midUserFolder, midChooseFolder, midChooseFiles;
+static jmethodID midPermitted, midAsk, midAccess, midAskAll, midUserFolder, midChooseFolder, midChooseFiles;
 static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
 static jmethodID midHasCompass, midWatchHeading, midNoBackupDir, midRun, midEnded, midStreamEnd, midCloseStream, midOpenServed, midStopServed, midCreateDocument, midSaveFolder, midSave, midNotify, midNotifyOn, midNotifyEnd, midWatchNetwork;
 static jmethodID midSetClipboardSensitive, midClearClipboardIf, midSecure;
@@ -33,7 +33,12 @@ static jmethodID midCameraStart, midCameraStop;
 static jmethodID midConfirm, midCancelConfirm, midHasScreenLock;
 static jmethodID midBackLeaves, midLeaveApp, midLook, midWatchLook;
 static jclass audioClass;
+// mediaClass is GunimMedia, which reads the media store; see gunim_media.
+static jclass mediaClass;
+static jmethodID midMediaCall;
 static jmethodID midAudioRoute, midAudioProbe, midAudioWatch;
+static jclass workClass;
+static jmethodID midWorkCall;
 
 // JNI_OnLoad runs on the thread that loads the library, which has the
 // application's class loader, so it looks up the class Go calls back.
@@ -49,7 +54,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	}
 	midShowKeyboard = (*env)->GetStaticMethodID(env, c, "showKeyboard", "(Z)V");
 	midNowPlaying = (*env)->GetStaticMethodID(env, c, "nowPlaying",
-		"(ZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ[B)V");
+		"(ZZZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JJJ[B)V");
 	midCaret = (*env)->GetStaticMethodID(env, c, "caret", "(IIII)V");
 	midBuzz = (*env)->GetStaticMethodID(env, c, "buzz", "()V");
 	midFingers = (*env)->GetStaticMethodID(env, c, "takeFingers", "(Z)V");
@@ -79,7 +84,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midOpenLink = (*env)->GetStaticMethodID(env, c, "openLink", "(Ljava/lang/String;)Z");
 	midHasCompass = (*env)->GetStaticMethodID(env, c, "hasCompass", "()Z");
 	midWatchHeading = (*env)->GetStaticMethodID(env, c, "watchHeading", "(Z)V");
-	midTextState = (*env)->GetStaticMethodID(env, c, "textState", "([CIIIIIZZZJ)V");
+	midTextState = (*env)->GetStaticMethodID(env, c, "textState", "([CIIIIIZZZZZJ)V");
 	midClearTextState = (*env)->GetStaticMethodID(env, c, "clearTextState", "()V");
 	midGetClipboard = (*env)->GetStaticMethodID(env, c, "getClipboard", "()Ljava/lang/String;");
 	midSetClipboard = (*env)->GetStaticMethodID(env, c, "setClipboard", "(Ljava/lang/String;)V");
@@ -90,6 +95,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midEnded = (*env)->GetStaticMethodID(env, c, "ended", "()V");
 	midPermitted = (*env)->GetStaticMethodID(env, c, "permitted", "(I)Z");
 	midAsk = (*env)->GetStaticMethodID(env, c, "ask", "(II)V");
+	midAccess = (*env)->GetStaticMethodID(env, c, "access", "(I)I");
+	midAskAll = (*env)->GetStaticMethodID(env, c, "askAll", "(II)V");
 	midUserFolder = (*env)->GetStaticMethodID(env, c, "userFolder", "(I)Ljava/lang/String;");
 	midNoBackupDir = (*env)->GetStaticMethodID(env, c, "noBackupDir", "()Ljava/lang/String;");
 	midRun = (*env)->GetStaticMethodID(env, c, "run", "(J)Ljava/lang/String;");
@@ -103,6 +110,20 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 		midAudioRoute = (*env)->GetStaticMethodID(env, ac, "route", "(I)[I");
 		midAudioProbe = (*env)->GetStaticMethodID(env, ac, "probe", "(I)[I");
 		midAudioWatch = (*env)->GetStaticMethodID(env, ac, "watch", "()Z");
+	} else {
+		(*env)->ExceptionClear(env);
+	}
+	jclass mc = (*env)->FindClass(env, "gunim/android/GunimMedia");
+	if (mc != NULL) {
+		mediaClass = (*env)->NewGlobalRef(env, mc);
+		midMediaCall = (*env)->GetStaticMethodID(env, mc, "call", "(IJ[J[JJJJII)[B");
+	} else {
+		(*env)->ExceptionClear(env);
+	}
+	jclass wc = (*env)->FindClass(env, "gunim/android/GunimWork");
+	if (wc != NULL) {
+		workClass = (*env)->NewGlobalRef(env, wc);
+		midWorkCall = (*env)->GetStaticMethodID(env, wc, "call", "(IIIJJJJ)I");
 	} else {
 		(*env)->ExceptionClear(env);
 	}
@@ -152,8 +173,8 @@ void gunim_show_keyboard(int show) {
 	envPut(a);
 }
 
-void gunim_now_playing(int on, int playing, const uint16_t *title, int nt, const uint16_t *artist, int na,
-	const uint16_t *album, int nl, long long length, long long position, const void *art, int nart) {
+void gunim_now_playing(int on, int playing, int elsewhere, const uint16_t *title, int nt, const uint16_t *artist, int na,
+	const uint16_t *album, int nl, long long length, long long position, long long linger, const void *art, int nart) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	jstring jt = (*env)->NewString(env, (const jchar *)title, nt);
@@ -165,7 +186,7 @@ void gunim_now_playing(int on, int playing, const uint16_t *title, int nt, const
 		(*env)->SetByteArrayRegion(env, ja, 0, nart, (const jbyte *)art);
 	}
 	(*env)->CallStaticVoidMethod(env, nativeClass, midNowPlaying, (jboolean)(on != 0), (jboolean)(playing != 0),
-		jt, jr, jl, (jlong)length, (jlong)position, ja);
+		(jboolean)(elsewhere != 0), jt, jr, jl, (jlong)length, (jlong)position, (jlong)linger, ja);
 	(*env)->DeleteLocalRef(env, jt);
 	(*env)->DeleteLocalRef(env, jr);
 	(*env)->DeleteLocalRef(env, jl);
@@ -187,13 +208,14 @@ void gunim_caret(int x0, int y0, int x1, int y1) {
 }
 
 void gunim_text_state(const uint16_t *text, int n, int start, int selA, int selB, int compA, int compB,
-	int multiline, int secret, int raw, long long seq) {
+	int multiline, int secret, int raw, int next, int search, long long seq) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	jcharArray chars = (*env)->NewCharArray(env, n);
 	(*env)->SetCharArrayRegion(env, chars, 0, n, (const jchar *)text);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midTextState, chars, start, selA, selB, compA, compB,
-		(jboolean)(multiline != 0), (jboolean)(secret != 0), (jboolean)(raw != 0), (jlong)seq);
+		(jboolean)(multiline != 0), (jboolean)(secret != 0), (jboolean)(raw != 0), (jboolean)(next != 0),
+		(jboolean)(search != 0), (jlong)seq);
 	(*env)->DeleteLocalRef(env, chars);
 	envPut(a);
 }
@@ -263,6 +285,79 @@ void gunim_ask(int p, int code) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midAsk, p, code);
+	envPut(a);
+}
+
+// gunim_media has GunimMedia.call do what, and returns its answer in
+// memory the caller frees, n bytes long, or NULL where there is none.
+// longArray returns a Java array of the n longs of p, NULL where n is 0;
+// *failed is set where it could not be made.
+static jlongArray longArray(JNIEnv *env, const long long *p, int n, int *failed) {
+	if (n <= 0) {
+		return NULL;
+	}
+	jlongArray a = (*env)->NewLongArray(env, n);
+	if (a == NULL) {
+		(*env)->ExceptionClear(env);
+		*failed = 1;
+		return NULL;
+	}
+	(*env)->SetLongArrayRegion(env, a, 0, n, (const jlong *)p);
+	return a;
+}
+
+unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, const long long *ids,
+	int nids, long long a, long long b, int flags, int limit, int *n) {
+	*n = 0;
+	if (mediaClass == NULL || midMediaCall == NULL) {
+		return NULL;
+	}
+	int at;
+	JNIEnv *env = envGet(&at);
+	int failed = 0;
+	jlongArray ja = longArray(env, albums, nalbums, &failed);
+	jlongArray ji = longArray(env, ids, nids, &failed);
+	jbyteArray r = NULL;
+	if (!failed) {
+		r = (jbyteArray)(*env)->CallStaticObjectMethod(env, mediaClass, midMediaCall, (jint)what, (jlong)handle, ja, ji,
+			(jlong)a, (jlong)b, (jlong)0, (jint)flags, (jint)limit);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		r = NULL;
+	}
+	unsigned char *out = NULL;
+	if (r != NULL) {
+		jsize len = (*env)->GetArrayLength(env, r);
+		out = malloc(len > 0 ? (size_t)len : 1);
+		if (out != NULL) {
+			(*env)->GetByteArrayRegion(env, r, 0, len, (jbyte *)out);
+			*n = len;
+		}
+		(*env)->DeleteLocalRef(env, r);
+	}
+	if (ja != NULL) {
+		(*env)->DeleteLocalRef(env, ja);
+	}
+	if (ji != NULL) {
+		(*env)->DeleteLocalRef(env, ji);
+	}
+	envPut(at);
+	return out;
+}
+
+int gunim_access(int p) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	jint r = (*env)->CallStaticIntMethod(env, nativeClass, midAccess, p);
+	envPut(a);
+	return r;
+}
+
+void gunim_ask_all(int mask, int code) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midAskAll, mask, code);
 	envPut(a);
 }
 
@@ -583,6 +678,11 @@ JNIEXPORT void JNICALL Java_gunim_android_Native_back(JNIEnv *env, jclass c) {
 	goBack();
 }
 
+JNIEXPORT void JNICALL Java_gunim_android_Native_backProgress(JNIEnv *env, jclass c, jint phase, jfloat progress,
+	jint edge) {
+	goBackProgress(phase, progress, edge);
+}
+
 JNIEXPORT void JNICALL Java_gunim_android_Native_look(JNIEnv *env, jclass c) {
 	goLook();
 }
@@ -671,6 +771,17 @@ JNIEXPORT void JNICALL Java_gunim_android_Native_tapped(JNIEnv *env, jclass c, j
 	const jchar *s = (*env)->GetStringChars(env, tag, NULL);
 	goTapped((uint16_t *)s, n);
 	(*env)->ReleaseStringChars(env, tag, s);
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_kept(JNIEnv *env, jclass c, jstring refused) {
+	if (refused == NULL) {
+		goKept(NULL, 0, 0);
+		return;
+	}
+	jsize n = (*env)->GetStringLength(env, refused);
+	const jchar *s = (*env)->GetStringChars(env, refused, NULL);
+	goKept((uint16_t *)s, n, 1);
+	(*env)->ReleaseStringChars(env, refused, s);
 }
 
 int gunim_watch_network(long long run, int on) {
@@ -1163,4 +1274,34 @@ JNIEXPORT void JNICALL Java_gunim_android_GunimAudio_devicesChanged(JNIEnv *env,
 	if (in) {
 		__atomic_fetch_add(&audioIns, 1, __ATOMIC_RELEASE);
 	}
+}
+
+// gunim_work has GunimWork do what for Go: schedule, cancel or finish
+// work. It returns GunimWork's answer, and -1 where Java is not ready.
+int gunim_work(int what, int id, int flags, long long delay, long long maxDelay, long long every, long long flex) {
+	if (!javaReady() || workClass == NULL || midWorkCall == NULL) {
+		return -1;
+	}
+	int a;
+	JNIEnv *env = envGet(&a);
+	jint r = (*env)->CallStaticIntMethod(env, workClass, midWorkCall, (jint)what, (jint)id, (jint)flags, (jlong)delay,
+		(jlong)maxDelay, (jlong)every, (jlong)flex);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		r = -1;
+	}
+	envPut(a);
+	return r;
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_workStarted(JNIEnv *env, jclass c, jint id, jlong network, jint changed) {
+	(void)env;
+	(void)c;
+	goWorkStarted(id, network, changed);
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_workStopped(JNIEnv *env, jclass c, jint id) {
+	(void)env;
+	(void)c;
+	goWorkStopped(id);
 }

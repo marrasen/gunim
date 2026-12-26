@@ -68,7 +68,8 @@ CGO_ENABLED=0 go run ./example/chat -history 50000
 
 `example/calendar` is a calendar with a pretend back end, built on the `calendar` package: a day, a week or a
 month, events that repeat, and invitations from colleagues. Drag on free time to draw out an event, drag an event
-to move it, and drag its bottom edge to change its length.
+to move it, and drag its bottom edge to change its length. `calendar.MiniMonth.SetMarks` puts a dot under each day
+that has something and dims the rest, for a small month on a phone.
 
 ```sh
 CGO_ENABLED=0 go run ./example/calendar
@@ -161,19 +162,22 @@ Bonbon Sudoku, a sudoku of candies made for a phone, started here as
 `example/sudoku`, to see how far the animation goes. It is now an app of
 Skalarit AB's, on its way to Google Play.
 
-Four smaller examples show one thing each. `example/widgets` is a
+Five smaller examples show one thing each. `example/widgets` is a
 gallery of the widgets, with a dark and a light theme to switch
 between. `example/controls` has popups, pictures that fly to fill the
 window, a list of a hundred thousand items, rows to put in order by
 dragging, and a second window to drag pictures to. `example/paragraph`
 springs a column of English, Hebrew and Arabic between narrow and wide,
-wrapping it again every frame. `example/tray` puts an icon in the tray
-and opens a flyout beside it on a click.
+wrapping it again every frame. `example/markdown` shows a Markdown file
+as a document: the one named, or a handbook that uses all the `markdown`
+package knows. `example/tray` puts an icon in the tray and opens a
+flyout beside it on a click.
 
 ```sh
 CGO_ENABLED=0 go run ./example/widgets
 CGO_ENABLED=0 go run ./example/controls
 CGO_ENABLED=0 go run ./example/paragraph
+CGO_ENABLED=0 go run ./example/markdown README.md
 CGO_ENABLED=0 go run ./example/tray
 ```
 
@@ -273,6 +277,10 @@ device takes to play what it is handed, so visuals keep time with the
 sound as heard. gunim requires the fork by its own module path, so a
 program built on gunim plays through it too. On any other system
 `speaker.Open` returns an error: there is no sound there yet.
+
+`speaker.Options.Background` is for music listened to with the screen
+off. On Android it opens AAudio in its power-saving mode and wakes the
+speaker less often, at a latency of at least 200 ms.
 
 Widgets play cues as the user works them: a press, a switch turning on
 or off, a menu opening. They are silent until an application chooses
@@ -394,7 +402,8 @@ and `UI`:
 - **Media controls.** `App.SetNowPlaying` tells the system what plays,
   over MPRIS on Linux and the System Media Transport Controls on
   Windows. Their buttons arrive as media keys, and a move along their
-  bar as `input.MediaSeek`.
+  bar as `input.MediaSeek`. On Android, `App.WatchNowPlaying` tells
+  when the system refuses to keep the program running as it plays.
 - **Files.** `Client.ChooseFiles` and `Client.SaveFile` show the
   system's dialogs. `Client.Open` hands a file to the program the
   system keeps for it, and `Client.Reveal` shows it in the system's file
@@ -447,6 +456,9 @@ Windows into `%LOCALAPPDATA%\Programs` with a Start menu shortcut and
 an entry under Installed apps, on Linux into `~/.local/share` with a
 desktop file, its icon and a link in `~/.local/bin`. A newer copy
 updates the one installed, and one already installed offers to open it.
+A program that runs meanwhile has to close first: with `Quit` the
+installer has a button that asks it to, and with `Reopen` it starts the
+new version by itself afterwards.
 
 Installed, the program starts as itself. If the user chose to keep it
 up to date, it looks for a newer release on GitHub now and then, checks
@@ -468,7 +480,9 @@ program's own driving the same `install.Session`.
 
 Package `single` keeps one copy of a program running: a copy started
 while another runs hands its command line to that one, which opens a
-window for it, and ends. An update's window says when other copies are
+window for it, and ends. With `Ask`, the one running answers with a
+text, as an installer needs that asks it to quit and hears why it can't.
+An update's window says when other copies are
 running, which would go on as the release before, and lets the user
 close them first.
 
@@ -601,9 +615,49 @@ what the APK may ask for. `App.UserFolder` finds the user's Music
 folder, on a phone or a desktop, and a folder chooser picks a folder on
 the phone's storage or a card as a path.
 
+`driver.PermissionPhotos` reads the user's photos and videos. On Android
+14 and later the user may let the program see only the photos they
+pick, and none they take later: `App.Access` reads how much it sees,
+`AccessAll`, `AccessLimited` or `AccessNone`, without asking, and
+`App.AskAccess` asks for photos and `driver.PermissionMediaLocation`,
+where each was taken, in one prompt, and asks again where the user
+picked some, so they may pick others. `-permissions photos,media-location`
+declares them; a program built without them declares none of them.
+`driver.OffscreenPermitter` answers in the user's place in a test, and
+`example/phone` shows it.
+
+`App.MediaRows` reads the phone's media store, the photos and videos the
+user lets the program see, a page of at most 500 rows at a time: of the
+albums it names, or of the IDs of rows it knows, changed after a
+generation of the store's, each with its
+name, size, type, times, album, path, owner and generations, held to
+bounds, as any app may have written them. `App.MediaAlbums` lists the
+albums with their counts and covers, and `App.MediaVersion` the store's
+version and newest generation, which say whether rows kept from before
+still hold. `App.OpenMedia` streams a row's bytes, the file's own where
+the program may read where photos were taken; a row gone, one changed
+while it is read and photos taken back each end in an error of their
+own. `driver.OffscreenMedia` is a store in memory for a test.
+
+`App.ScheduleWork` has the system run the program for work, with no
+window, as Android's JobScheduler does from Android 14: as the user's
+photos or videos change, a while after the last change, or every so
+often, and then after the phone restarts too. After a restart, work
+that waits for photos goes on only where Android keeps such work;
+elsewhere it waits until the program has run, or another of its work
+has. Either waits for a network, any or one the user pays nothing more
+for, which may be one that doesn't reach the internet, and for the
+battery not to be low or the phone to charge. Scheduling the same work
+again changes nothing, so a program schedules it as it starts.
+`App.OnWork` hears each run, of about 10 minutes at most, and the
+program says when it is done. `-permissions work` declares the job service, with
+`boot` for the work that goes on after a restart.
+`driver.OffscreenWorker` runs work in a test, and `example/phone`
+shows it.
+
 `-permissions` also takes `internet`, which a program needs to reach the
 network, and `camera`, `confirm`, `notifications`, `network-state`,
-`jobs`, `boot` and `hide-overlays`. `-manifest` names a file of the program's own parts
+`jobs`, `boot`, `work` and `hide-overlays`. `-manifest` names a file of the program's own parts
 of the manifest, such as its services, in Android's own form. `-min-sdk`
 sets the oldest Android the program runs on.
 
@@ -764,7 +818,15 @@ popups, as on the desktop.
 bottom, which stands as a rail down the left where the window is wide.
 `widget.BottomSheet` slides up from the bottom over the page, and
 `widget.PullRefresh` refreshes a list pulled down from its top.
-`example/phone` shows the three.
+`example/phone` shows the three. A `List` with `Multi` and a `TileGrid`
+select by touch with `TouchSelect`: a long press starts selecting, a
+drag selects a run, and a tap adds or takes away.
+A `VirtualList` with `Sticky` and a
+`TileGrid` with `StickyHeaders` hold the header of what is at the top
+there while it scrolls under it.
+`widget.PhotoPager` swipes through a
+program's pictures, zooms them and closes with a drag down, decoding only
+the three about the one shown at the size they stand.
 
 ![phone](example/phone/phone.png)
 
@@ -799,7 +861,8 @@ options. The driver is for 64-bit Linux, as on a Raspberry Pi 4 or 5 with a 64-b
 The touch kit is what a screen worked by a finger needs on top. `widget.Touch` is a theme laid over another, as
 `widget.Dark().With(widget.Touch()...)`. It sets text in Inter, built into the program, makes every target at least
 48 pixels, and turns tooltips off. Every control lights and squashes under a finger on the frame it lands, with a
-glow from the finger. `widget.Stack` goes back by a swipe from the left edge, and `widget.PinPad`,
+glow from the finger. `widget.Stack` goes back by a swipe from the left edge, and follows Android's back gesture
+as it goes (`input.BackGesture`), and `widget.PinPad`,
 `widget.Keyboard` and `widget.HoldButton` take a PIN, typing and a hold to confirm. `WIDGETS.md` has the design
 language they follow. `example/kmshello` is a plant-watering panel built on them. It runs full screen on a Pi, and
 in a window the size of the 5" Touch Display 2 on a desktop, worked with a mouse:
@@ -1181,7 +1244,7 @@ path data.
 | `gunim/shape` | Vector art: SVG path data filled or stroked as a mask, and SVG files read into figures |
 | `gunim/geom` | float32 points, sizes, rectangles, and 3D vectors and matrices |
 | `gunim/syntax` | Splits source code into tokens to colour; `syntax.Go` reads Go with `go/scanner`, and `Bash`, `PowerShell` and `Batch` read what is typed at bash, PowerShell and the Command Prompt |
-| `gunim/markdown` | Shows Markdown as gunim text that the reader can select and copy |
+| `gunim/markdown` | Shows Markdown as gunim text that the reader can select and copy: compact for a message or a note, or with the look of GitHub's documents, with tables, alerts, footnotes, parts that open, and code in colours |
 | `gunim/match` | Finds a typed query in lines of text, ranked as a command palette ranks them |
 | `gunim/emoji` | The emoji in a picker's groups, with their names for searching |
 | `gunim/input` | Pointer, keyboard and focus events, keys, buttons, modifiers, and the compass's heading |
@@ -1195,10 +1258,10 @@ path data.
 | `gunim/gunimtest` | Offscreen windows for tests, which fail a test that sent from or focused a node out of the tree |
 | `gunim/filemanager` | A file manager to open in any program, on the local disk or on a file system of its own, such as a server's |
 | `gunim/themeedit` | A theme editor to show in any program: the values the program picks out, an Animations slider for how long every animation takes, every token in the theme with a search, a control for each kind of value, live edits and JSON files |
-| `gunim/widget/dock` | Views in tabs and splits over many windows, which the user drags along a bar, into another group, to a pane's edge to split it, or out into a window of its own; the layout is plain data the program keeps, and the widgets say what the user asks for, or with `Locked` only let them look |
+| `gunim/widget/dock` | Views in tabs and splits over many windows, which the user drags along a bar, into another group, to a pane's edge to split it, or out into a window of its own; the layout is plain data the program keeps, and the widgets say what the user asks for, or with `Locked` only let them look; `TabMenu` gives each tab a menu to close it, the others or all |
 | `gunim/widget/graph` | Boxes joined by wires on a plane that pans and zooms: wires drawn from port to port that snap to a port they may join, boxes dragged, wires replugged or pulled out, a band to pick boxes by; the graph is plain data the program keeps, and the view says what the user asks for |
 | `gunim/calendar` | A calendar's views: a day or a week by the hour, a month, and a small month to pick a day from |
-| `gunim/widget` | `Row`, `Column`, `Scroll`, a `TileGrid` that builds only the tiles in view and selects with a band, `Label` whose text the mouse can select and copy when `Selectable`, `TextField`, `NumberField` that sits at the right, steps with the arrows and the wheel, drags up and down as in a design tool, and holds itself to its bounds, `TextArea`, `Card`, `Button`, `Icon`, `IconButton`, `Checkbox`, a `RadioGroup` of choices in cards, each with a line that explains it, `Switch`, `Slider`, which runs up the height as a fader when its `Axis` is vertical, fills from a resting value a double click glides back to, colours its track with a `Gradient` and drags finely with Shift, a `SliderRow` that labels one with a readout counting along and a reset mark, a `ToneCurve` that edits a monotone curve through points, a `Histogram` of red, green and blue mixed as light, `Tabs`, a `Segmented` control whose pill springs to the option chosen and whose options grow in and shrink away as they come and go, a `NavList` of icon-and-label rows for moving between pages, with a pill that glides to the chosen one, badges of words or counts, captions over groups and rows drawn by nodes of their own, `Dropdown`, a `ColorPicker` of a square, a hue strip, an opacity strip, and fields for the hex and the opacity, and a `ColorButton` that opens one in a popup, `ContextMenu`, `Tooltip`, a `Tip` card that stays in view with an arrow at what it is about, `Image`, `Hero` for elements that fly between screens, `Draggable` and `DropTarget` for drag and drop within and between windows and to and from file managers, a `DragGhost` that trails the pointer and says what a drop would do, a `DropZone` that lights the spot under a drag and springs it open, `Dialog`, a keyed `List`, a `VirtualList` that builds only the rows in view, a `DataGrid` that draws millions of rows of styled cells by index and drags the rows selected, an `Overview` strip that maps and scrolls it, a `MenuButton` whose menu can stay open to tick several items, removable `Chip`s and a `Wrap` that flows them onto lines, `RichText` that wraps text in several styles with links, a `CodeEditor` with line numbers, tab stops, highlighting and marks such as a compiler's errors, and their theme tokens |
+| `gunim/widget` | `Row`, `Column`, `Scroll`, a `TileGrid` that builds only the tiles in view and selects with a band, `Label` whose text the mouse can select and copy when `Selectable`, `TextField`, `NumberField` that sits at the right, steps with the arrows and the wheel, drags up and down as in a design tool, and holds itself to its bounds, `TextArea`, `Card`, `Button`, `Icon`, `IconButton`, `Checkbox`, a `RadioGroup` of choices in cards, each with a line that explains it, `Switch`, `Slider`, which runs up the height as a fader when its `Axis` is vertical, fills from a resting value a double click glides back to, colours its track with a `Gradient` and drags finely with Shift, a `SliderRow` that labels one with a readout counting along and a reset mark, a `ToneCurve` that edits a monotone curve through points, a `Histogram` of red, green and blue mixed as light, `Tabs`, a `Segmented` control whose pill springs to the option chosen and whose options grow in and shrink away as they come and go, `Steps` that show which page of a wizard it is at and tick those done, a `NavList` of icon-and-label rows for moving between pages, with a pill that glides to the chosen one, badges of words or counts, captions over groups and rows drawn by nodes of their own, a `Dropdown` whose long list can be typed at to find a choice, a `ColorPicker` of a square, a hue strip, an opacity strip, and fields for the hex and the opacity, and a `ColorButton` that opens one in a popup, `ContextMenu`, `Tooltip`, a `Tip` card that stays in view with an arrow at what it is about, `Image`, `Hero` for elements that fly between screens, `Draggable` and `DropTarget` for drag and drop within and between windows and to and from file managers, a `DragGhost` that trails the pointer and says what a drop would do, a `DropZone` that lights the spot under a drag and springs it open, `Dialog`, a keyed `List`, a `VirtualList` that builds only the rows in view, a `DataGrid` that draws millions of rows of styled cells by index and drags the rows selected, an `Overview` strip that maps and scrolls it, a `MenuButton` whose menu can stay open to tick several items, removable `Chip`s and a `Wrap` that flows them onto lines, `RichText` that wraps text in several styles with links, a `CodeEditor` with line numbers, tab stops, highlighting and marks such as a compiler's errors, and their theme tokens |
 
 Commands, intents, topics and the `Client` live in `wire.go` and
 `view.go`. `driver.Offscreen` plus `Window.Frame` run a window with no

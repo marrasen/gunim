@@ -80,7 +80,7 @@ func TestAToastThatTakesAnothersPlaceNeverShowsABareCard(t *testing.T) {
 			was = card.size.H
 			// A stack that stands on its foot keeps the card's foot still: the stack ends where the card does.
 			stack, _ := u.Bounds(ts)
-			if foot := card.y.Value() + card.size.H; foot < stack.Size().H-0.5 || foot > stack.Size().H+0.5 {
+			if foot := card.at.Y + card.size.H; foot < stack.Size().H-0.5 || foot > stack.Size().H+0.5 {
 				t.Fatalf("the card's foot is at %v in a stack %v tall", foot, stack.Size().H)
 			}
 			if o, n := old.alpha(), card.face.alpha(); o > 0.2 && n > 0.2 {
@@ -260,7 +260,7 @@ func TestAToastGrowsUnderThePointerWithItsButtonStillBeside(t *testing.T) {
 		t.Fatal("the button is under the words")
 	}
 	was := card.size.H
-	w.Input(input.PointerMove{Pos: geom.Pt(100, card.y.Value()+10), Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, card.at.Y+10), Time: time.Now()})
 	frames(60, func() {
 		if !card.face.beside {
 			t.Fatal("under the pointer the button went under the words")
@@ -322,7 +322,7 @@ func TestAClickDuringTheHandoverReachesOnlyTheNewToast(t *testing.T) {
 		t.Fatalf("the old toast is %v solid on a card of %d faces: the handover is over", old.alpha(), card.faces)
 	}
 	link := boundsOf(on, card.face.action)[0].Center()
-	click(w, link.X, link.Y)
+	aimedClick(w, link.X, link.Y)
 	frames(2, func() {})
 	if got := sent(w); len(got) != 1 || got[0] != (undone{2}) || ts.Len() != 0 {
 		t.Fatalf("mid handover a click on Undo sent %v and left %d toasts", got, ts.Len())
@@ -444,7 +444,7 @@ func TestAToastsButtonKeepsToTheCardsFootAsItShrinks(t *testing.T) {
 		t.Fatalf("the card is %v tall, was %v, its face %v, gliding %v: want it part way down", card.size.H, tall, card.face.size.H, card.h.Active())
 	}
 	at := boundsOf(on, button)[0].Center()
-	click(w, at.X, at.Y)
+	aimedClick(w, at.X, at.Y)
 	frames(2, func() {})
 	if clicked != 1 {
 		t.Fatalf("the click on the button of a toast shrinking was heard %d times", clicked)
@@ -471,7 +471,7 @@ func TestAToastsButtonBesideItsWordsAnswersAsTheCardShrinks(t *testing.T) {
 	}
 	// The lower edge of the button, which is past the face's own height.
 	r := boundsOf(on, card.face.buttons.Children()[0])[0]
-	click(w, r.Center().X, r.Max.Y-3)
+	aimedClick(w, r.Center().X, r.Max.Y-3)
 	frames(2, func() {})
 	if clicked != 1 {
 		t.Fatalf("a click low on the button beside the words of a shrinking toast was heard %d times", clicked)
@@ -533,7 +533,7 @@ func TestTheSameToastShownAgainKeepsItsControls(t *testing.T) {
 	card := ts.cards[0]
 	face, box, button := card.face, card.face.check, card.face.buttons.Children()[0]
 	tick := boundsOf(on, box)[0].Center()
-	click(w, tick.X, tick.Y)
+	aimedClick(w, tick.X, tick.Y)
 	frames(30, func() {})
 	if !box.Checked() {
 		t.Fatal("the click did not tick the box")

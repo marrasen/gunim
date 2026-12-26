@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"log"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -77,6 +78,15 @@ type scene struct {
 	Running    int
 	// DoneWords and RemovedWords are what to say at the end.
 	DoneWords, RemovedWords, Welcome string
+	// RunningWords say the running copies have to be closed, or are "".
+	RunningWords string
+	// OwnProblem says Problem is in the program's own words where the
+	// copies running did not close, and stands in place of RunningWords.
+	OwnProblem bool
+	// StartsWords say the program starts by itself, or are "".
+	StartsWords string
+	// Reopen says the installed program starts by itself.
+	Reopen bool
 	// System is the system's name in Go, for saying where the program
 	// is found.
 	System string
@@ -98,6 +108,28 @@ type scene struct {
 	// and Trouble that Status tells of a failure.
 	Status            string
 	Checking, Trouble bool
+	// Held is why the program cannot restart into an update now, or "".
+	Held string
+	// Own says the program restarts itself, with no copy waiting for it.
+	Own bool
+	// Words are what an update's window says, and Links how a link in
+	// the notes shows.
+	Words updateSays
+	Links markdown.Links
+}
+
+// key is the page sc shows, with what its page is built from besides: a
+// page is made again when its key changes.
+func (sc scene) key() string {
+	switch sc.Page {
+	case pageUpdate:
+		return fmt.Sprint(sc.Page, sc.Ready, sc.Restart, sc.Others, sc.Held, sc.Problem)
+	case pageRunning:
+		// A program that refuses to close at once comes back to this page
+		// before the window has shown the one between.
+		return fmt.Sprint(sc.Page, sc.Running, sc.Problem)
+	}
+	return sc.Page
 }
 
 // What the installer's window sends.
@@ -259,6 +291,7 @@ func firstScene(s *Session) scene {
 		Where: s.Dir, Mode: s.Mode, Page: pageWelcome, Offers: s.Offers, System: runtime.GOOS,
 		Data: len(a.Data) > 0, Quit: a.Quit != nil,
 		DoneWords: a.Words.Done, RemovedWords: a.Words.Removed, Welcome: a.Words.Welcome,
+		RunningWords: a.Words.Running, StartsWords: a.Words.Starts,
 	}
 	if s.Have != nil {
 		sc.Have = strings.TrimPrefix(s.Have.Version, "v")
@@ -297,6 +330,10 @@ type runner struct {
 	// attempt counts the asks to the copies running to end, so a late
 	// answer to an earlier one says nothing of the one now.
 	attempt int
+	// stopQuit gives up the last ask to them.
+	stopQuit context.CancelFunc
+	// ran says a copy of the program ran when the work was asked for.
+	ran bool
 	// running lists the copies of the program running; a test sets it.
 	running func() []int
 	// ctx is serve's, which the looks end with.
@@ -313,7 +350,7 @@ type runner struct {
 var leastWork = 1600 * time.Millisecond
 
 func (r *runner) show() {
-	r.logged.log("install", r.sc)
+	r.logged.log(r.s.App.logf, "install", r.sc)
 	_ = r.c.Update("installer", r.sc)
 }
 
@@ -420,6 +457,15 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 		r.s.RunHere()
 		r.leave()
 	case closed:
+		if r.stopQuit != nil {
+			// Nothing is to close after the user left.
+			r.stopQuit()
+		}
+		if r.sc.Reopen {
+			// The program starts a moment sooner.
+			r.openAgain()
+			return
+		}
 		r.leave()
 	case retried:
 		r.sc.Page, r.sc.Problem = pageWelcome, ""
@@ -439,16 +485,13 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 		r.show()
 		r.watch()
 		wait := closeWait
+		ctx, stop := context.WithTimeout(ctx, quitLimit)
+		r.stopQuit = stop
 		go func() {
-			err := quit(ctx)
-			if err == nil {
-				// The watch goes on as soon as they have gone; past this,
-				// they are not going by themselves.
-				select {
-				case <-time.After(wait):
-				case <-ctx.Done():
-					return
-				}
+			defer stop()
+			err, waited := askToQuit(ctx, quit, wait)
+			if !waited {
+				return
 			}
 			r.send(func() {
 				if r.sc.Page != pageClosing || r.attempt != attempt {
@@ -457,15 +500,40 @@ func (r *runner) handle(ctx context.Context, in gunim.Intent) {
 					return
 				}
 				r.quitting = false
-				r.sc.Page, r.sc.Problem = pageRunning, "It didn't close."
-				if err != nil {
-					r.sc.Problem = "It didn't close: " + err.Error()
-				}
+				r.sc.Page, r.sc.Problem = pageRunning, ""
+				r.sc.Problem, r.sc.OwnProblem = r.s.App.notClosed(err)
+				r.logged.notClosed(r.s.App.logf, r.sc.Problem, err)
 				r.show()
 			})
 		}()
 	}
 }
+
+// askToQuit asks the copies running to end with quit, and returns what
+// it said once they should have gone: at once where it returned an
+// error, wait after it returned none, and when ctx ran out of time where
+// it never returned. waited is false where the user left meanwhile.
+func askToQuit(ctx context.Context, quit func(context.Context) error, wait time.Duration) (err error, waited bool) {
+	said := make(chan error, 1)
+	go func() { said <- quit(ctx) }()
+	select {
+	case err = <-said:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	if err == nil {
+		// The watch goes on as soon as they have gone; past this, they are
+		// not going by themselves.
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+		}
+	}
+	return err, !errors.Is(ctx.Err(), context.Canceled)
+}
+
+// quitLimit is how long App.Quit gets to return.
+var quitLimit = 2 * time.Minute
 
 // closeWait is how long the copies asked to end are given to go before
 // the installer says they did not.
@@ -529,7 +597,7 @@ func (r *runner) whenFree() {
 			if r.sc.Page != pageClosing {
 				r.sc.Page = pageRunning
 			}
-			r.sc.Running = n
+			r.sc.Running, r.ran = n, true
 			r.show()
 			r.watch()
 			return
@@ -599,12 +667,50 @@ func (r *runner) work(do func(context.Context, func(Progress)) error, done strin
 				r.failed(err)
 			default:
 				r.sc.Page, r.sc.Progress = done, 1
+				r.sc.Reopen = done == pageDone && r.ran && r.s.App.Reopen && !isElevated()
 				r.show()
+				if r.sc.Reopen {
+					r.reopen()
+				}
 			}
 			r.leaving = false
 		})
 	}()
 }
+
+// isElevated reports whether the installer has an administrator's
+// rights, which a program it starts gets too; a test sets it.
+var isElevated = elevated
+
+// openAgain closes the window, and has the program start, unless a copy
+// runs already, as one the user or another installer started meanwhile.
+func (r *runner) openAgain() {
+	if len(r.runningNow()) == 0 {
+		r.s.Open()
+	}
+	r.leave()
+}
+
+// reopen starts the installed program by itself, once the window has
+// said so for a moment.
+func (r *runner) reopen() {
+	wait := reopenAfter
+	go func() {
+		select {
+		case <-time.After(wait):
+			r.send(func() {
+				if !r.left {
+					r.openAgain()
+				}
+			})
+		case <-r.ctx.Done():
+		}
+	}()
+}
+
+// reopenAfter is how long the window says the program is installed
+// before it closes and the program starts by itself.
+var reopenAfter = 1800 * time.Millisecond
 
 // failed shows err.
 func (r *runner) failed(err error) {
@@ -614,7 +720,7 @@ func (r *runner) failed(err error) {
 
 // updateStage shows sc: the page it is on, and the icon's part in it.
 func updateStage(st *stage, sc scene, u *gunim.UI) {
-	if st.page == nil || st.page.name != sc.Page {
+	if st.page == nil || st.page.key != sc.key() {
 		was := ""
 		if st.page != nil {
 			was = st.page.name
@@ -623,27 +729,8 @@ func updateStage(st *stage, sc scene, u *gunim.UI) {
 		if (was == pageClosing || was == pageRestarting) && sc.Page != pageClosing && sc.Page != pageRestarting {
 			st.spin(false, u)
 		}
-		switch sc.Page {
-		case pageRunning:
-			if was != "" {
-				st.back(u)
-			}
-		case pageClosing, pageRestarting:
-			st.spin(true, u)
-			st.updateBegun(was, u)
-		case pageWorking:
-			st.work(u)
-			st.updateBegun(was, u)
-		case pageDone, pageUpdated:
-			st.finish(u)
-		case pageRemoved:
-			st.removed(u)
-		case pageFailed:
-			st.fail(u)
-		case pageWelcome, pageRemove, pageUpdate:
-			if was != "" {
-				st.back(u)
-			}
+		if was != sc.Page {
+			st.turn(was, sc.Page, u)
 		}
 	} else {
 		if st.page.notes != nil {
@@ -674,9 +761,36 @@ func updateStage(st *stage, sc scene, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// turn plays the icon's part as the window goes from page was to page to.
+func (st *stage) turn(was, to string, u *gunim.UI) {
+	switch to {
+	case pageRunning:
+		if was != "" {
+			st.back(u)
+		}
+	case pageClosing, pageRestarting:
+		st.spin(true, u)
+		st.updateBegun(was, u)
+	case pageWorking:
+		st.work(u)
+		st.updateBegun(was, u)
+	case pageDone, pageUpdated:
+		st.finish(u)
+	case pageRemoved:
+		st.removed(u)
+	case pageFailed:
+		st.fail(u)
+	case pageWelcome, pageRemove, pageUpdate:
+		if was != "" {
+			st.back(u)
+		}
+	}
+}
+
 // buildPage makes the page sc is on.
 func buildPage(sc scene) *page {
 	p := newPage(sc.Page, 500)
+	p.key = sc.key()
 	switch sc.Page {
 	case pageWelcome:
 		welcomePage(p, sc)
@@ -686,9 +800,17 @@ func buildPage(sc scene) *page {
 		if sc.Running > 1 {
 			line = fmt.Sprintf("%d copies of it are open. Close them, and this goes on by itself.", sc.Running)
 		}
-		say(p, line)
-		if sc.Problem != "" {
-			problem := soft(sc.Problem)
+		if sc.RunningWords != "" {
+			line = strings.NewReplacer("{name}", sc.Name, "{count}", strconv.Itoa(sc.Running)).Replace(sc.RunningWords)
+		}
+		switch {
+		case sc.Problem == "":
+			say(p, line)
+		case sc.OwnProblem:
+			say(p, cutReason(sc.Problem)).Color = failInk
+		default:
+			say(p, line)
+			problem := soft(cutReason(sc.Problem))
 			problem.Color = failInk
 			p.add(8, problem)
 		}
@@ -705,14 +827,16 @@ func buildPage(sc scene) *page {
 		say(p, "This goes on by itself once it has closed.")
 		p.foot = footer(cancel())
 	case pageWorking:
-		title := "Installing"
+		title := "Installing " + sc.Name
 		switch {
 		case sc.Removing:
-			title = "Removing"
+			title = "Removing " + sc.Name
+		case sc.Updating:
+			title = sc.say(sc.Words.Working)
 		case sc.Mode == Upgrade:
-			title = "Updating"
+			title = "Updating " + sc.Name
 		}
-		heading(p, title+" "+sc.Name, "")
+		heading(p, title, "")
 		step := soft(sc.Step + "…")
 		p.add(8, step)
 		p.step = step
@@ -725,6 +849,14 @@ func buildPage(sc scene) *page {
 			}
 		}
 		heading(p, done, "")
+		if sc.Reopen {
+			line := sc.StartsWords
+			if line == "" {
+				line = "{name} starts now."
+			}
+			say(p, sc.say(line))
+			break
+		}
 		where := "Find it among your applications."
 		if sc.System == "windows" {
 			where = "Find it in the Start menu."
@@ -735,20 +867,20 @@ func buildPage(sc scene) *page {
 		open.OnClick = widget.Sends(opened{})
 		p.foot = footer(closeButton("Close"), open)
 	case pageFailed:
-		title := "Couldn't install " + sc.Name
+		title, shut, retry := "Couldn't install "+sc.Name, "Close", "Try Again"
 		switch {
 		case sc.Removing:
 			title = "Couldn't remove " + sc.Name
 		case sc.Updating:
-			title = "Couldn't update " + sc.Name
+			title, shut, retry = sc.say(sc.Words.Failed), sc.Words.Close, sc.Words.Again
 		}
 		heading(p, title, "")
 		problem := say(p, sc.Problem)
 		problem.Selectable = true
-		again := widget.NewButton("Try Again")
+		again := widget.NewButton(retry)
 		again.Kind = widget.ButtonPrimary
 		again.OnClick = widget.Sends(retried{})
-		p.foot = footer(closeButton("Close"), again)
+		p.foot = footer(closeButton(shut), again)
 	case pageRemove:
 		heading(p, "Remove "+sc.Name+"?", versionLine(sc))
 		say(p, "The program, its shortcuts and the system's entries for it go.")
@@ -952,17 +1084,17 @@ func closeButton(label string) *widget.Button {
 // program's log, after the window has gone.
 type logged struct{ problem, notes, status string }
 
-// log logs the problems sc shows that it did not show before, after
-// what, which says which window it is.
-func (l *logged) log(what string, sc scene) {
+// log logs the problems sc shows that it did not show before, through
+// logf, after what, which says which window it is.
+func (l *logged) log(logf func(string, ...any), what string, sc scene) {
 	if sc.Problem != "" && sc.Problem != l.problem {
-		log.Printf("%s: %s", what, sc.Problem)
+		logf("%s: %s", what, sc.Problem)
 	}
 	if sc.NotesErr != "" && sc.NotesErr != l.notes {
-		log.Printf("%s: reading what's new: %s", what, sc.NotesErr)
+		logf("%s: reading what's new: %s", what, sc.NotesErr)
 	}
 	if sc.Trouble && sc.Status != l.status {
-		log.Printf("%s: %s", what, sc.Status)
+		logf("%s: %s", what, sc.Status)
 	}
 	l.problem, l.notes, l.status = sc.Problem, sc.NotesErr, ""
 	if sc.Trouble {

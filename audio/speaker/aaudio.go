@@ -44,6 +44,9 @@ type aaConfig struct {
 	rate, chans int
 	exclusive   bool
 	quick       bool
+	// saving opens an output in AAudio's power-saving mode, for
+	// Options.Background.
+	saving bool
 	// device is the device to ask for, by its ID; at 0 Android picks.
 	device int
 	data   *aaudio.Ring[float32]
@@ -138,6 +141,10 @@ type aaOutput struct {
 	hz     int
 	byName bool
 	quick  bool
+	// saving is Options.Background: the output opens in AAudio's
+	// power-saving mode, works at least BackgroundLatency ahead, and the
+	// feed tops the ring up seldom.
+	saving bool
 	// clock is the clock the goroutine and held read, in nanoseconds,
 	// as aaClock was as it opened.
 	clock func() int64
@@ -221,8 +228,11 @@ const (
 	// aaStalled is how long a stream started may take no buffer before
 	// it is opened again, as one whose device went away untold.
 	aaStalled = time.Second
-	// aaTick is how often the goroutine tops up the ring.
-	aaTick = 2 * time.Millisecond
+	// aaTick is how often the goroutine tops up the ring. Where
+	// Options.Background is set it tops it up as a third of the ring
+	// plays, every aaTick to aaSavingTick.
+	aaTick       = 2 * time.Millisecond
+	aaSavingTick = 50 * time.Millisecond
 	// aaJump is how far a timestamp may place a device from where the
 	// last ones did before it is taken as it is, unsmoothed.
 	aaJump = 5 * time.Millisecond
@@ -280,7 +290,7 @@ func openAAudio(s *Speaker, o Options, byName bool) (*aaOutput, error) {
 	if openAAStream == nil {
 		return nil, aaudio.ErrUnsupported
 	}
-	a := &aaOutput{s: s, hz: o.rate(), byName: byName, quick: o.Quick, clock: aaClock,
+	a := &aaOutput{s: s, hz: o.rate(), byName: byName, quick: o.Quick, saving: o.Background, clock: aaClock,
 		wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{}),
 		reopen: make(chan struct{}, 1), kept: make(chan struct{})}
 	a.org.Store(none)
@@ -309,8 +319,12 @@ func openAAudio(s *Speaker, o Options, byName bool) (*aaOutput, error) {
 }
 
 // openStream opens a stream as c says, as the device's own where it
-// lets it, and shared where it does not.
+// lets it, and shared where it does not. An output that saves power
+// opens shared: a device's own is for the lowest latency.
 func (a *aaOutput) openStream(c aaConfig) (aaStream, error) {
+	if c.saving {
+		return openAAStream(c)
+	}
 	c.exclusive = true
 	st, err := openAAStream(c)
 	if err != nil {
@@ -334,7 +348,7 @@ func (a *aaOutput) busy() func() {
 // openOut opens the output stream, stopped. It runs with mu held.
 func (a *aaOutput) openOut() error {
 	a.watchDevices()
-	st, err := a.openStream(aaConfig{rate: a.hz, chans: 2, quick: a.quick, data: a.q})
+	st, err := a.openStream(aaConfig{rate: a.hz, chans: 2, quick: a.quick, saving: a.saving, data: a.q})
 	if err != nil {
 		a.problem.Store(&err)
 		return err
@@ -363,8 +377,8 @@ func (a *aaOutput) openOut() error {
 	a.setUnstamped(run, true)
 	a.run.Store(run)
 	a.setTarget()
-	a.s.logf("AAudio plays at %d Hz, %d frames a burst, %d in the device (of %d), device %d, exclusive %v, low latency %v, quick %v",
-		info.Rate, info.Burst, info.Buffer, info.Capacity, info.Device, info.Exclusive, info.LowLatency, a.quick)
+	a.s.logf("AAudio plays at %d Hz, %d frames a burst, %d in the device (of %d), device %d, exclusive %v, low latency %v, quick %v, saving %v",
+		info.Rate, info.Burst, info.Buffer, info.Capacity, info.Device, info.Exclusive, info.LowLatency, a.quick, a.saving)
 	if a.s.debug {
 		go a.probe(st)
 	}
@@ -794,7 +808,8 @@ func (a *aaOutput) loop(buf []float32) {
 	defer close(a.done)
 	leave := rt.Enter()
 	defer leave()
-	t := time.NewTicker(aaTick)
+	period := a.period()
+	t := time.NewTicker(period)
 	defer t.Stop()
 	var ibuf []float32
 	if a.in != nil {
@@ -836,7 +851,23 @@ func (a *aaOutput) loop(buf []float32) {
 		a.count(now)
 		a.drain(ibuf, now)
 		a.leave()
+		if p := a.period(); p != period {
+			period = p
+			t.Reset(p)
+		}
 	}
+}
+
+// period is how often the feed tops the ring up: every aaTick, or,
+// where the output saves power, as a third of the ring's target plays,
+// every aaTick to aaSavingTick, so the ring never runs below two
+// thirds of its target.
+func (a *aaOutput) period() time.Duration {
+	if !a.saving {
+		return aaTick
+	}
+	third := audio.DurationAt(a.target.Load(), a.hz) / 3
+	return min(max(third, aaTick), aaSavingTick)
 }
 
 // retryDelay is how long to wait before opening the output again after
@@ -1333,6 +1364,9 @@ func (a *aaOutput) held() int64 {
 }
 
 func (a *aaOutput) setAhead(d time.Duration) {
+	if a.saving {
+		d = max(d, BackgroundLatency)
+	}
 	a.ahead.Store(int64(d))
 	a.setTarget()
 }

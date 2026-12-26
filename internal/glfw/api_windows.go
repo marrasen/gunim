@@ -1449,6 +1449,11 @@ func _IsIconic(hWnd windows.HWND) bool {
 	return int32(r) != 0
 }
 
+func _IsWindow(hWnd windows.HWND) bool {
+	r, _, _ := procIsWindow.Call(uintptr(hWnd))
+	return int32(r) != 0
+}
+
 func _IsWindowVisible(hWnd windows.HWND) bool {
 	r, _, _ := procIsWindowVisible.Call(uintptr(hWnd))
 	return int32(r) != 0

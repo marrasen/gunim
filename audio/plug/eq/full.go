@@ -145,17 +145,10 @@ func newFull(p *plugin, h plug.Host) *full {
 		v.halt(u)
 		return nil
 	}
-	tips := map[uint32]string{
-		AmountID:    "How far every bell and shelf lifts or lowers, their dynamics too, from none to twice",
-		QID:         "Every bell, shelf and notch narrower, over 100%, or wider, under it; the cuts stay as they are",
-		ThresholdID: "Every dynamic band's threshold, moved up, so it turns down later, or down, so it turns down sooner",
-		GainID:      "The gain on the sound the EQ passes, to keep it as loud as it came",
-		KneeID:      "Where the music slope stops running level and starts to fall 6 dB an octave",
-	}
 	for _, id := range []uint32{KneeID, AmountID, QID, ThresholdID, GainID} {
 		prm, _ := Descriptor.Param(id)
 		k := plugui.NewKnob(h, prm)
-		k.Compact, k.Tooltip = true, tips[id]
+		k.Compact = true
 		v.knobs = append(v.knobs, k)
 	}
 	v.knobs[0].Disabled = !v.to().Kneed

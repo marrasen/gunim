@@ -88,6 +88,7 @@ import (
 
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/driver/internal/compose"
+	"github.com/marrasen/gunim/driver/internal/news"
 	"github.com/marrasen/gunim/driver/internal/touch"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
@@ -601,17 +602,31 @@ func (d *Driver) Permitted(p driver.Permission) bool { return permitted(p) }
 // Ask implements [driver.Permitter]: the system's prompt asks the user.
 func (d *Driver) Ask(p driver.Permission) bool { return ask(p) }
 
+// Access implements [driver.Accesser].
+func (d *Driver) Access(p driver.Permission) driver.Access { return access(p) }
+
+// AskAccess implements [driver.Accesser]: the system's prompt asks the user for all of ps at once.
+func (d *Driver) AskAccess(ps ...driver.Permission) []driver.Access { return askAccess(ps) }
+
 // UserFolder implements [driver.FolderFinder]: the shared folders of
 // the phone's storage, which need permission to read.
 func (d *Driver) UserFolder(f driver.UserFolder) string { return userFolder(f) }
 
 // SetNowPlaying implements [driver.NowPlayer]: a media session shows
 // what plays in Android's media controls, and a foreground service keeps
-// the process running while it plays in the background.
+// the process running while it plays in the background. It hands np to
+// the UI thread and returns nil: whether Android keeps the process
+// running is known later, and WatchNowPlaying tells of it.
 func (d *Driver) SetNowPlaying(np *driver.NowPlaying) error {
 	nowPlaying(np)
 	return nil
 }
+
+// kept tells whether Android keeps the process running while it plays.
+var kept news.Latest[error]
+
+// WatchNowPlaying implements [driver.NowPlayingWatcher].
+func (d *Driver) WatchNowPlaying(fn func(error)) (stop func()) { return kept.Watch(fn) }
 
 // The media controls' actions, as GunimService sends them.
 const (
@@ -743,7 +758,7 @@ func (d *Driver) key(down bool, code, meta int, ch rune, repeat bool) {
 		return
 	}
 	typed := ch != 0 && mods&(input.ModControl|input.ModAlt|input.ModSuper) == 0 && k != input.KeyEnter && k != input.KeyTab
-	w.in.Push(input.KeyPress{Key: k, Mods: mods, Repeat: repeat, Typed: typed, Char: ch, Time: now})
+	w.in.Push(input.KeyPress{Key: k, Mods: mods, Repeat: repeat, Typed: typed, Char: ch, Locks: locksOf(meta), Time: now})
 	if typed {
 		w.in.Push(input.TextInput{Text: string(ch), Time: now})
 	}

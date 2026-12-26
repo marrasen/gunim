@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/audio/plug"
@@ -41,6 +42,9 @@ const (
 
 // bandNames name the bands, low to high.
 var bandNames = [bands]string{"Low", "Low mid", "High mid", "High"}
+
+// band returns band b's name in lower case, for Help.
+func band(b int) string { return strings.ToLower(bandNames[b]) }
 
 func pct(v float64) string { return fmt.Sprintf("%.0f%%", v) }
 
@@ -81,21 +85,32 @@ var Descriptor = func() plug.Descriptor {
 	}
 	homes := [bands - 1][3]float64{{30, 1000, 120}, {200, 5000, 1200}, {1000, 16000, 6000}}
 	for i, x := range homes {
+		help := fmt.Sprintf("The frequency where the %s band ends and the %s band starts.", band(i), band(i+1))
+		if i > 0 {
+			help += fmt.Sprintf(" It is always at least half an octave over Split %d.", i)
+		}
 		d.Params = append(d.Params, plug.Param{ID: CrossoverID + uint32(i), Name: fmt.Sprintf("Split %d", i+1),
-			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz})
+			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz, Help: help})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: PunchID + uint32(b), Name: "Punch", Unit: "%", Min: -100,
-			Max: 100, Flags: plug.Automatable, Format: punch})
+			Max: 100, Flags: plug.Automatable, Format: punch,
+			Help: fmt.Sprintf("Above 0%%, each hit in the %s band stands out more from the sound after it. Below "+
+				"0%%, hits are softened into the sound, and at 0%% the band is unchanged.", band(b))})
 	}
 	d.Params = append(d.Params,
 		plug.Param{ID: LengthID, Name: "Length", Unit: "ms", Min: 10, Max: 300, Default: 60, Log: true,
-			Flags: plug.Automatable, Format: ms},
-		plug.Param{ID: MixID, Name: "Mix", Unit: "%", Max: 100, Default: 100, Flags: plug.Automatable, Format: pct},
-		plug.Param{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db})
+			Flags: plug.Automatable, Format: ms,
+			Help: "About how long a hit lasts. Short times shape only the very start of each hit, and long times " +
+				"shape more of it."},
+		plug.Param{ID: MixID, Name: "Mix", Unit: "%", Max: 100, Default: 100, Flags: plug.Automatable, Format: pct,
+			Help: "How much of the punch is heard. At 0% no band is turned up or down."},
+		plug.Param{ID: OutputID, Name: "Output", Unit: "dB", Min: -12, Max: 12, Flags: plug.Automatable, Format: db,
+			Help: "Turns the sound up or down at the end, by up to 12 dB."})
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: ChangeID + uint32(b), Name: bandNames[b] + " change", Unit: "dB",
-			Max: gainLimit, Flags: plug.ReadOnly, Format: db})
+			Max: gainLimit, Flags: plug.ReadOnly, Format: db,
+			Help: fmt.Sprintf("How far the %s band is turned up or down now.", band(b))})
 	}
 	d.Patches = []plug.Patch{
 		{Name: "Default"},

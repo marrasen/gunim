@@ -76,6 +76,12 @@ type TextField struct {
 	Secret bool
 	// SkipEye leaves the eye out of a Secret field, and turns off Alt+F8.
 	SkipEye bool
+	// AsTyped keeps the text as it is typed, as a search field's or a
+	// name's: a phone's keyboard corrects nothing in it, capitalizes
+	// nothing and offers no words. Set it before the field takes the
+	// keyboard: changed while the keyboard is up, some keyboards change
+	// only the next time. A Secret field offers no words in any case.
+	AsTyped bool
 	// EyeLabel is what the eye's tooltip and a screen reader call it,
 	// such as "Show password". It is "Show text" when "". A screen reader
 	// also says whether the eye is pressed in. EyeHideLabel is what the
@@ -162,6 +168,8 @@ type TextField struct {
 	prefixRun shapedText
 	// keysAsked says a number field built on the field has asked Keys about the key it handles now.
 	keysAsked bool
+	// onLost, when set, hears the keyboard leave the field, for a widget that holds it over something.
+	onLost func(u *gunim.UI)
 
 	// aside runs from 0 to 1 as the placeholder slides clear of the caret: while the field has the keyboard and the
 	// caret shows.
@@ -221,6 +229,10 @@ func NewTextField() *TextField {
 // TakesText implements [gunim.TextTaker], so an input method composes
 // into the field.
 func (t *TextField) TakesText() bool { return true }
+
+// RawText implements [gunim.RawTexter]: an AsTyped field takes its text
+// as it is typed.
+func (t *TextField) RawText() bool { return t.AsTyped }
 
 // TextCaret implements [gunim.CaretReporter].
 func (t *TextField) TextCaret() geom.Rect {
@@ -358,6 +370,9 @@ func (t *TextField) Handle(e input.Event, u *gunim.UI) bool {
 		t.closeMenu()
 		t.wording = false
 		t.closeHandles()
+		if t.onLost != nil {
+			t.onLost(u)
+		}
 	case input.PointerDown:
 		if e.Button == input.ButtonSecondary {
 			t.contextPress(t, t.indexAt(e.Pos, u), e.Pos, e.Touch, u)

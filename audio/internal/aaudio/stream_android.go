@@ -73,6 +73,11 @@ type Config struct {
 	// Quick marks an output's sound as a game's, for the shortest delay
 	// Android offers on Bluetooth; else it is media's.
 	Quick bool
+	// Saving opens an output in AAudio's power-saving mode, in place of
+	// its low-latency mode, with the device's buffer as long as Android
+	// makes it, for music listened to: Android may play it through a
+	// deeper buffer, and wake less often.
+	Saving bool
 	// Device is the device to ask for, by its ID; at 0 Android picks.
 	Device int
 	Data   *Ring[float32]
@@ -99,7 +104,7 @@ func Open(c Config) (*Stream, error) {
 	sh := NewShared(c.Data, c.Blocks)
 	st := &Stream{sh: sh, input: c.Input, quick: c.Quick}
 	if msg := C.gunim_aa_open(&st.s, (*C.gunim_shared)(unsafe.Pointer(sh)), cbool(c.Input), C.int(c.Rate),
-		C.int(c.Channels), cbool(c.Exclusive), cbool(c.Quick), C.int(c.Device)); msg != nil {
+		C.int(c.Channels), cbool(c.Exclusive), cbool(c.Quick), cbool(c.Saving), C.int(c.Device)); msg != nil {
 		FreeShared(sh)
 		return nil, fmt.Errorf("aaudio: opening a stream: %s", C.GoString(msg))
 	}

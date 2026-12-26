@@ -711,6 +711,18 @@ func modsOf(e js.Value) input.Mods {
 	return m
 }
 
+// locksOf returns the lock keys keyboard event e has on.
+func locksOf(e js.Value) input.Locks {
+	var l input.Locks
+	if e.Call("getModifierState", "CapsLock").Bool() {
+		l |= input.LockCaps
+	}
+	if e.Call("getModifierState", "NumLock").Bool() {
+		l |= input.LockNum
+	}
+	return l
+}
+
 // touchOf reports whether a pointer event reaches gunim as a touch.
 func (d *Driver) touchOf(e js.Value) bool {
 	return e.Get("pointerType").String() != "mouse"
@@ -1178,7 +1190,7 @@ func (d *Driver) listen(doc js.Value) {
 		if r := []rune(strings.ToLower(name)); len(r) == 1 {
 			char = r[0]
 		}
-		w.in.Push(input.KeyPress{Key: k, Mods: m, Repeat: e.Get("repeat").Bool(), Typed: typed, Char: char, Time: now})
+		w.in.Push(input.KeyPress{Key: k, Mods: m, Repeat: e.Get("repeat").Bool(), Typed: typed, Char: char, Locks: locksOf(e), Time: now})
 		if typed && !d.text.Equal(doc.Get("activeElement")) {
 			// No textarea to type into: the key's text goes along. The key is
 			// cancelled, as the handler may move focus to the mirror before the

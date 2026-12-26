@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/audio"
 	"github.com/marrasen/gunim/audio/plug"
+	"github.com/marrasen/gunim/audio/plug/plugtest"
 	"github.com/marrasen/gunim/audio/plug/plugui"
 	"github.com/marrasen/gunim/audio/plug/tonal"
 	"github.com/marrasen/gunim/geom"
@@ -146,21 +146,16 @@ func TestProcessingDynamicBandsAllocatesNothing(t *testing.T) {
 	if raceOn {
 		t.Skip("the race detector allocates of its own")
 	}
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	var made uint64
-	for i := range 4 * len(steps) {
-		if i%4 == 0 {
-			setBands(t, p, steps[i/4])
+	made := plugtest.AllocsUnder(t, "eq.(*processor).Process", func() {
+		for i := range 4 * len(steps) {
+			if i%4 == 0 {
+				setBands(t, p, steps[i/4])
+			}
+			pr.Process(&plug.Block{In: ch, Out: ch, Frames: 512, Position: plug.Position{Frame: int64(512 * i)},
+				Changes: []plug.Change{{ID: AmountID, Value: float64(50 * (i % 4))}, {ID: QID, Value: float64(50 + 50*(i%4))},
+					{ID: ThresholdID, Value: float64(i%4) - 2}, {ID: GainID, Value: float64(i % 4)}}})
 		}
-		b := &plug.Block{In: ch, Out: ch, Frames: 512, Position: plug.Position{Frame: int64(512 * i)},
-			Changes: []plug.Change{{ID: AmountID, Value: float64(50 * (i % 4))}, {ID: QID, Value: float64(50 + 50*(i%4))},
-				{ID: ThresholdID, Value: float64(i%4) - 2}, {ID: GainID, Value: float64(i % 4)}}}
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		pr.Process(b)
-		runtime.ReadMemStats(&after)
-		made += after.Mallocs - before.Mallocs
-	}
+	})
 	if made != 0 {
 		t.Errorf("processing made %d things over %d blocks", made, 4*len(steps))
 	}

@@ -1,0 +1,8 @@
+RRectOp {Rect:{Min:{X:14 Y:14} Max:{X:234 Y:78}} Radius:8 Fill:{Solid:{R:36 G:40 B:51 A:255}} Shadow:{Offset:{Y:3} Blur:8.4 Color:{A:144}} Transform:{A:1 E:1} Blend:1}
+RRectOp {Rect:{Min:{X:14.5 Y:14.5} Max:{X:234.5 Y:78.5}} Radius:8 Stroke:{Width:1 Color:{R:58 G:64 B:80 A:255}} Transform:{A:1 E:1} Blend:1}
+RRectOp {Rect:{Min:{X:18 Y:18} Max:{X:230 Y:46}} Radius:4 Fill:{Solid:{R:94 G:156 B:255 A:72}} Transform:{A:1 E:1} Blend:1}
+RRectOp {Rect:{Min:{X:18 Y:24} Max:{X:21 Y:40}} Radius:1.5 Fill:{Solid:{R:94 G:156 B:255 A:255}} Transform:{A:1 E:1} Blend:1}
+TextOp {Glyphs:[{397 0,0 "Inter 600"} {984 9.109,0 "Inter 600"}] Size:14 Color:{R:236 G:239 B:244 A:255} Transform:{A:1 C:26 E:1 F:37.093} Blend:1}
+TextOp {Glyphs:[{614 0,0 "Inter 400"} {597 8.156,0 "Inter 400"} {614 16.734,0 "Inter 400"} {773 24.891,0 "Inter 400"}] Size:14 Color:{R:236 G:239 B:244 A:255} Transform:{A:1 C:46.859 E:1 F:37.093} Blend:1}
+TextOp {Glyphs:[{397 0,0 "Inter 600"} {984 9.109,0 "Inter 600"}] Size:14 Color:{R:236 G:239 B:244 A:255} Transform:{A:1 C:26 E:1 F:65.093} Blend:1}
+TextOp {Glyphs:[{689 0,0 "Inter 400"} {889 3.391,0 "Inter 400"} {1022 7.969,0 "Inter 400"} {614 15.5,0 "Inter 400"} {852 23.656,0 "Inter 400"} {736 29.141,0 "Inter 400"} {507 32.531,0 "Inter 400"} {773 40.391,0 "Inter 400"} {597 48.656,0 "Inter 400"}] Size:14 Color:{R:236 G:239 B:244 A:255} Transform:{A:1 C:46.859 E:1 F:65.093} Blend:1}

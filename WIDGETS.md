@@ -160,6 +160,8 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
     head, and controls that open something: a drop-down, a colour button, a date field and a bottom bar's places.
   - The press by Space ends with nothing done when the control loses the keyboard or the window loses it. It ends too
     when the control acts some other way first, as by a click or Enter, so one gesture acts once.
+  - A `StatusSwitch` whose state changes by itself under a press ends that press with `CancelPress`, pointer, finger
+    or Space alike: the press was meant for what it said before, so its release does nothing and plays no sound.
   - Lists, trees, grids, menus and menu bars act on Space and Enter as they go down, as they move with the arrows. So
     do controls that measure a press, as the calibrator's tap and a `HoldButton`.
   - A held key acts once. Its repeats (`input.KeyPress.Repeat`) are taken and do nothing, so a held Space flips a
@@ -286,6 +288,9 @@ glide starts on the next frame; it calls `Drop(th)` while no row is picked, and 
 look, th)` under its rows. A new key glides the band from where it is drawn; the same key keeps the band on its row at
 once as the row moves. Add the glide to the view's group. `Tree` draws its pill so, and `internal/gallery` shows a list
 of the app's own rows built this way. `widget.RowInk` gives the row colours alone.
+A `Tree` edits its rows in place: `OnRename` with `TreeItem.Renames` opens a field over a row on a double click or F2,
+`DragRow` with `AcceptDropAt` and `OnDropAt` drags rows between and onto each other with a line that glides to where a
+drop lands, and `OnMenu` asks for a row's menu.
 A view with nothing to show takes an `Empty` node, drawn in the middle of its body, as `Table`, `DataGrid`, `Tree`
 and `Histogram` do. `NavList` keeps its accent mark at the chosen row's left, in `nav.mark` and `nav.mark.width`.
 
@@ -320,7 +325,7 @@ since their states only fade colours.
 under the pointer sits on `row.hover`, and one picked on `list.selected` or `tiles.selected`, which follow
 `row.select`; a run of rows picked next to each other is one band. A tile selected also gets a ring of `tiles.ring`
 over it, round the picture `TileGrid.Picture` names, and with `Checks` a check mark. A node that implements
-`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor}`, to light its own text and icon. A
+`widget.RowStater` learns its state, `RowState{Selected, Hot, Cursor, Focused}`, to light its own text and icon. A
 `VirtualList` tells its rows the same, from the pointer and its `Picked` and `Cursor`. A row lifted in
 a drag sits on a body of its own (`reorder.lift`, `reorder.lift.edge`, `reorder.shadow`), and `reorder.slot` outlines
 where it lands. `SetEmpty` gives either one a node to show while it holds nothing.
@@ -336,12 +341,30 @@ every widget. `Face.LineStep` gives the step for a part drawn beside a line. A t
 out by hand outside the text package. A design's line height in px goes in `LineHeight`, its letter-spacing in
 em in `Tracking`, and its font-feature-settings in `Features` ("tnum" for a figure that changes). An upper-case heading
 keeps its text in its own case and shows `text.Upper` of it, made once per text, never per frame. `Label` has all four.
-`text.LayoutSpans` rounds its lines the same way, so `RichText` and markdown step as a `Label` does.
+`text.LayoutSpans` rounds its lines the same way, so `RichText` steps as a `Label` does. Markdown is for reading at length,
+so it sets taller lines of its own: `View.LineHeight` gives the step for a part drawn beside its first one.
 
 **Code and selections in text.** Inline code sits on a chip: `RichSpan.Code` in `RichText`, and code in markdown. The
 chip is one `CodeChip` for each line the code sits on, with `text.code.*` tokens; its padding takes room beside the
 code and none above or below it. A selection over lines is drawn by `SelectionShape`: rounded at its two ends and
 square where it runs on, and ending with a wrapped line's letters.
+
+**Markdown.** `markdown.View` has two densities. `Compact`, the zero value, suits a message or a note among widgets.
+A preview of a file, such as a README, sets
+
+```go
+doc := markdown.New(source)
+doc.Density = markdown.Document
+doc.Highlight = syntax.ForLang
+doc.Image = func(src string) *paint.Image { … } // optional; the view fetches nothing itself
+```
+
+and sits in a `Scroll` with a `Pad` round it. `Document` follows the measures of GitHub's pages. They are tokens in
+`markdown/theme.go`, in ems of `TextSize`, so a document grows with the user's text; its colours follow the package
+widget's until a theme sets `markdown.*`. `Image` answers with nil while a picture is on its way, and its words show on
+a chip; call `Refresh` when it has come. A new kind of block gives its room in `over` and `under`, which collapse as
+CSS's margins do, and a mark or a fill is painted in `scene`. To judge a change, run `example/markdown`, whose handbook
+has every feature, beside the same file on GitHub.
 
 ## Motion
 
@@ -360,6 +383,10 @@ Everything moves; nothing jumps once the user can see it.
   `Add` for each sample after it. A `Fill` on every tick steps the curve and never slides it.
 - **Arriving and leaving.** Implement `gunim.Transitioner` to animate in on `Entering` and out on `Exiting`; the
   engine keeps the node until it reports settled.
+- **A part stands still as the whole leaves.** A part that animates out only when it is itself taken away, as a
+  `List`'s row, implements `gunim.LoneLeaver`. Otherwise a page waits for every row to shrink before it goes. A
+  container whose children are not its own to wrap, as a `Dock`, fades them out itself and keeps them meanwhile with
+  `gunim.LeaveHolder`.
 - **Children can leave.** A child can remove itself, as a dialog does. Once it has left, the rest move up a place, and
   `Children.At` past the end gives an empty child. A widget with fixed slots, as a `Drawer`'s main view and panel,
   finds each child by its node with `Children.Of(n)`.
@@ -386,6 +413,11 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   `Overhang` says how far past each side it draws now, as a slider's knob at the end of a track that spans the
   slider. A point there reaches the node only where no neighbour's box lies, so a neighbour keeps its clicks. A clip
   round the node still cuts the part off, for paint and input alike.
+- **A part smaller than a fingertip** takes a finger from beside it. The node implements `gunim.TouchReacher`, and
+  `TouchReach` says how far past each side a finger's press still reaches it, as `audioui.Fader` does. The mouse still
+  has to be on it, a neighbour keeps its own box, and of two in reach the nearer takes the press.
+- **A divider or an edge inside a node** that is narrower than a fingertip takes a finger from beside it by
+  `gunim.TouchClaimer`, as `dock.Dock` does.
 - **Labels along a scale never touch.** Where they have no room, show every second, fourth or eighth label from the
   start, the fewest skipped that keep them apart, and the last, as a slider's tick labels do. The spacing stays even,
   and more room only adds labels. One dropped hides at once; one coming back fades in.
@@ -430,7 +462,8 @@ and `StateDisabled` while disabled (`Control.accessState` gives it). While disab
 its description (`Control.accessHeld` does both). A view of rows publishes the rows in view.
 A widget that draws no name of its own takes a `Label` for screen readers, as `NavList` does, and passes it to
 `accessName`. A name such as "Pages" then doesn't also pop up as a tooltip. `Tooltip` stays the name where `Label` is
-empty.
+empty. A button's `Tooltip` is its description where it says more than the name. `TipText` turns the `TipHint`
+before a tooltip's hint line into a line break for screen readers.
 
 A view whose children join the tree in another order than they stand on screen, as `VirtualList` builds its rows as
 they come into view, implements `gunim.AccessOrderer`, so a screen reader walks them in screen order.
@@ -457,7 +490,8 @@ A widget that shows a spinner reads `StateBusy` while it turns: `StatusSwitch` w
 refreshes and a named `Icon` that spins. The engine has a screen reader hear the change once as it starts and once as
 it ends, as "Connecting, busy" and "Connected, done" (`gunim.AccessBusy` and `gunim.AccessDone`). A widget that says
 its own words at the change through `UI.Announce`, as `PullRefresh` does, sets `access.Info.TellsBusy`, and the engine
-says nothing of that node's change. A `ProgressBar` whose amount is unknown reads no value, as ARIA's does, and is not
+says nothing of that node's change. A `ProgressBar` reads its `Label` as its name, so a person hears what is in progress, as "Uploading 3 photos, 40
+percent". One whose amount is unknown reads no value, as ARIA's does, and is not
 busy: the work goes on once it knows its size.
 
 ## Tests
@@ -501,6 +535,9 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
 - **Motion.** The three theme springs only, and no tweens in widgets. A touch shows on the frame it lands. Things
   arrive with `Bounce`, leave with `Settle` and answer with `Quick`. Nothing moves at rest. A clock is the one tween:
   a `HoldButton`'s fill and a `PinPad`'s wait fill and drain at an even pace, as time passes.
+- **Forms.** The page's title, then `TitleGap`. Each group, a question and its answers, is a part with a heading of
+  its own and `GroupGap` round it. A label stands `LabelGap` over its own field and `FieldGap` under the field above.
+  One primary, filled, button per page.
 - **Layout.** One task per screen. Navigation runs down the left edge in landscape, with at most five places. Back
   is a swipe from the left edge (`Stack`) or a back button at the top left.
 - **Touch only.** No hover, no tooltips (`Tooltips` is off), no right click. A long press is never the only way to
@@ -511,7 +548,8 @@ them: lay it over a theme as `widget.Dark().With(widget.Touch()...)`. `example/k
 The kit's own widgets:
 
 - `Stack` pushes and pops screens. A swipe from the left edge drags the top one off, and lets go on a spring with
-  the finger's speed.
+  the finger's speed. On Android 14 and later the top screen follows the system's back gesture too, moving aside as
+  far as `stack.back.follow` of its width, and back where the gesture is called off.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
   are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
   take `pinpad.key.font`, and Delete is a plain icon until it is held.
@@ -528,24 +566,116 @@ The kit's own widgets:
 
 ## Phone: a bar of places, a sheet and pull to refresh
 
-Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
+Three widgets lay out a program for a phone held upright, and `example/phone` uses all three. Lists and grids select by touch.
 
+- **`TopBar`** runs along the top of a page: a lead button (`LeadMenu`, `LeadBack` or `LeadClose`), a title, the
+  page's actions as `TopBarButton` square buttons, and a row `Under` it for any node, such as tabs. Actions that would
+  leave the title less than `topbar.title.room` ems fold, the last first, into a menu behind ⋮, and come back as the
+  window widens; `BarAction.InMenu` keeps one there. `SetTinted` glides it to `topbar.tint` for a selection, and
+  `Lifts(view)` lifts it once the view scrolls from its top. Its ground runs on up under the status bar. It takes no
+  Back: the page decides.
+- **`SearchBar`** stands in a top bar's place: a pill (`searchbar.*`) holding a lead button (`LeadMenu`, `LeadBack`, or
+  a magnifier for `LeadNone`), a hint and an `Action` at its end. A press on the pill, Enter or Space opens its
+  `SearchPage` over the window's root, growing from the pill: a head row with ←, a bare field that takes the keyboard
+  so a phone's keyboard comes up, and × while it holds text, and under a hairline the results, any node, down to the
+  keyboard. A phone's Back, Escape and ← close it back into the pill where it stands now, and the keyboard goes back
+  to the bar; opened again while it shrinks, it comes back. The program fills the results from `OnChange`, or gives
+  a node with `SetResults`, shows a search under way with `SetSearching` and the count found with `SetFound`, which a
+  screen reader hears as it changes, and with none the page says so (`searchbar.nothing`). A phone's keyboard labels
+  Enter Search (`input.TextState.Search`), which runs `OnCommit`. A screen reader hears the pill as a button that
+  opens a popup, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
+  out of the tree takes its page with it, and a disabled bar opens nothing.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
+- **`NavDrawer`** holds a page and a `NavList` of places at its start edge, under a `Header`. Below `RailFrom` (600)
+  it hides, and slides in over the page with a shade as it is opened, by `SetOpen` or a finger's swipe in from the
+  edge, which it follows and keeps from the system's back gesture (`EdgeSwipeKeeper`). A swipe back, a tap on the
+  shade, Escape, Back and choosing a place close it. Over the page it is a modal. From `RailFrom` it stands as a rail
+  of the places `Rail` names, drawn as a `BottomBar`'s rail, with ☰ over them; from `StayFrom` (840) it stays open
+  beside the page. The forms slide from one to the next as the window changes width. gunim's `Drawer` is another
+  thing: a panel at the end edge that narrows the page.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is
   shorter. It is a modal: mount it over the window's root, as a `Dialog`, and it takes the keyboard and gives it back
   as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines
   up with the title (`sheet.body.padding`). A drag on its top moves it between half and full. A drag up on its body opens it full first, and then
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
-  it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
+  it, and `OnDismiss` runs. It sinks as Android's back gesture goes (`sheet.back.follow`), and comes back up where the
+  gesture is called off. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`FloatingButton`** is a raised button in the end corner of the page, `FabSize` high, with an icon and a label,
+  over the page in an `Overlay`. A press runs `OnClick`; with `SetMore` it opens small buttons over a shade instead,
+  `FabItemSize` square with their labels before them, a press on either running `OnAction` with the `BarAction`'s
+  Key. Open, the button folds to a cross; `Shrinks` folds its label while a view is scrolled from its top. It keeps
+  above the keyboard and above a `Snackbars` card given to `Clears`, and its small buttons keep below the status bar,
+  closing up and then standing in more columns on a short screen. Tab reaches it, Enter opens, the arrows move among
+  the small buttons, and Escape, Back, the shade and the cross close, the keyboard coming back to the button. A
+  screen reader hears it named `fab.close.name` and expanded while open.
+- **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
+  node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
+  the root. It stays above the keyboard, scrolls its words and node where they are too tall, and stacks its buttons
+  where they don't fit side by side. The field takes the keyboard first, or else the main button unless it is red.
+  Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
+  shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
+- **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
+  `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). It shares
+  the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
+  and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
+  to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
+  the places, and a screen reader hears a group named Path. An empty path takes no room.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
+- **`Snackbars`** holds the part of the window above its bottom bars, and `Show` puts a short notice at its bottom:
+  a line of words, wrapped to two at most, and an action such as Undo. The card stands centred, `SnackWidth` wide at
+  most, above the keyboard, in the page's opposite colours (`snack.*`); a floating button in the page stands `Lift`
+  higher. It slides up and fades in, stands for `SnackFor` or the snack's own time, and slides away by itself; it asks
+  for no frames while it stands. A new notice cuts the one showing to `SnackMin`. A finger's swipe sideways sends it
+  off that side. A press on it, or the keyboard on its action, holds it, and a press begun in time counts. It takes no
+  keyboard as it shows, Tab reaches its action, and the keyboard goes back as it goes; a program's key presses it with
+  `PressAction`. A screen reader hears a status, once; while one reads the window (`UI.ScreenReader`) a notice stands
+  twice as long, and one with an action until it is used or sent away.
+- **`ListRow`** is a row a press opens, as a file in a folder: a lead (`Lead`, an icon on the soft ground
+  `listrow.lead.fill`, or a `Picture`), a `Title` with an optional `Detail` line under it, and `End` words and an
+  `EndIcon` at the end, all in the middle of its height. It draws its hover, press, glow and keyboard ring with
+  `PaintRow`, and the selection and cursor a `VirtualList` tells it, the selection pale while the keyboard is
+  elsewhere (`RowState.Focused`). With large text the end's words go under the title where it would keep less than
+  `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`.
+- **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
+  long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
+  at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),
+  a tap adds or takes away, and the last one let go in any way, Escape or Back stop. Items changing under a drag
+  (`SetLen`, `Reorder`, `Rebuild`, rows taken away) end it, so the selection never holds an item that isn't there.
+  `OnSelecting` tells the program, as to tint its top bar; `SetSelecting`, `SelectAll` and `ClearSelection` are its
+  setters, and `SetSelecting(true)` does nothing without `TouchSelect`. A screen reader hears the count. With the mouse, a click with Ctrl or Shift starts selecting, and a tile's check box shows under the pointer.
+- **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
+  `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
+  it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
+  way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
+- **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
+  the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
+  three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
+  A swipe goes on, a pinch, a double tap, Ctrl with the wheel and + and − zoom (`photo.zoom.*`), a drag moves a picture
+  zoomed in and on past its edge goes on, a drag down closes (`OnDismiss`), and a drag up and Up pull up the details.
+  Escape and Back zoom out, then put the details away, then close, and pass on with none of that to do. With `Key`,
+  `SetLen` after a delete or an insert keeps the picture shown. It can grow from the tile it was opened from (`Arrive`) and shrink back to
+  it (`Home`). A screen reader hears each picture's name and place, and has Previous and Next.
+- **`Chip`** with `OnClick` is a button too, as a chip that opens a place: it lights, deepens as it is pressed
+  (`chip.press`) and glows from a finger, Enter and Space press it, the ring goes round it whole, and a screen reader
+  hears a button named by its label, with Remove beside while it shows its cross. `chip.box` gives it a taller box
+  for a finger round the chip: a phone's row of places sets `chip.height` 32 and `chip.box` 48 in a `Themed` scope.
+  **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
+  sideways, the wheel, and Tab, fading at the edges.
+- A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
+  `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
+  keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is
+  `sheet.close.box`, 48 in `Touch`. A `TopBar` puts an action it has no room for straight into its menu: it never
+  shows on the bar first.
+- `icon.Icon.Filled` paints an icon's closed shape filled, as a folder filled in, for a chosen or a strong state. An
+  icon with no closed shape, as a chevron, stays as it is.
 
 ## Checklist for a new widget
 

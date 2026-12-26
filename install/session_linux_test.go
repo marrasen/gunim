@@ -153,6 +153,11 @@ func TestInstallAndUninstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The install leaves its lock file, which the uninstall takes away
+	// with the folder.
+	if _, err := os.Stat(filepath.Join(in.Dir, lockName)); err != nil {
+		t.Errorf("the install left no lock file: %v", err)
+	}
 	if err := gone.Uninstall(context.Background(), false, nil); err != nil {
 		t.Fatal(err)
 	}

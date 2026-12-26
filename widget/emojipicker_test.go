@@ -106,6 +106,14 @@ func TestPickedEmojiGoFirstInRecentlyUsed(t *testing.T) {
 	if r := c.rows["r:0"]; len(r.emoji) != 2 {
 		t.Fatalf("recently used row %+v, want the two picked", r)
 	}
+	picker.Takes = func(e string) bool { return e == "\U0001F680" }
+	w.Input(input.KeyPress{Key: input.KeyEscape})
+	run(10)
+	reopen()
+	c = picker.card
+	if r := c.rows["r:0"]; len(r.emoji) != 1 || c.first.Text != "\U0001F680" {
+		t.Fatalf("recently used row %+v, want only the one the picker takes", r)
+	}
 }
 
 func TestTheTabsBarFollowsTheGroupShown(t *testing.T) {

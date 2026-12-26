@@ -102,7 +102,7 @@ typedef void (*set_usage)(AAudioStreamBuilder *, aaudio_usage_t);
 typedef void (*set_content)(AAudioStreamBuilder *, aaudio_content_type_t);
 
 const char *gunim_aa_open(AAudioStream **out, gunim_shared *sh, int in, int rate, int chans, int exclusive, int quick,
-	int device) {
+	int saving, int device) {
 	AAudioStreamBuilder *b;
 	aaudio_result_t r = AAudio_createStreamBuilder(&b);
 	if (r != AAUDIO_OK) {
@@ -110,7 +110,8 @@ const char *gunim_aa_open(AAudioStream **out, gunim_shared *sh, int in, int rate
 	}
 	AAudioStreamBuilder_setDirection(b, in ? AAUDIO_DIRECTION_INPUT : AAUDIO_DIRECTION_OUTPUT);
 	AAudioStreamBuilder_setSharingMode(b, exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE : AAUDIO_SHARING_MODE_SHARED);
-	AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+	AAudioStreamBuilder_setPerformanceMode(b, saving && !in ? AAUDIO_PERFORMANCE_MODE_POWER_SAVING
+		: AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
 	AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
 	AAudioStreamBuilder_setChannelCount(b, chans);
 	AAudioStreamBuilder_setSampleRate(b, rate);
@@ -145,9 +146,10 @@ const char *gunim_aa_open(AAudioStream **out, gunim_shared *sh, int in, int rate
 	if (r != AAUDIO_OK) {
 		return AAudio_convertResultToText(r);
 	}
-	if (!in) {
+	if (!in && !saving) {
 		// Two bursts in the device: the callback reads a ring Go keeps
-		// ahead, so it is never late for want of the mixer.
+		// ahead, so it is never late for want of the mixer. One that
+		// saves power keeps the buffer Android gave it.
 		int32_t burst = AAudioStream_getFramesPerBurst(*out);
 		if (burst > 0) {
 			AAudioStream_setBufferSizeInFrames(*out, 2 * burst);

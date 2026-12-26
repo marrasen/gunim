@@ -5,6 +5,7 @@ package desktop
 import (
 	"testing"
 
+	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/internal/glfw"
 )
 
@@ -30,5 +31,19 @@ func TestModsAfterAModifierKey(t *testing.T) {
 		if got := modsAfter(c.k, c.action, c.before); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// The lock keys go to Locks, and never to the modifiers a shortcut reads.
+func TestLocksApartFromMods(t *testing.T) {
+	m := glfw.ModControl | glfw.ModNumLock | glfw.ModCapsLock
+	if got := modsOf(m); got != input.ModControl {
+		t.Errorf("mods %v, want Ctrl alone", got)
+	}
+	if got := locksOf(m); got != input.LockNum|input.LockCaps {
+		t.Errorf("locks %v, want Num Lock and Caps Lock", got)
+	}
+	if got := locksOf(glfw.ModShift); got != 0 {
+		t.Errorf("Shift alone has locks %v on", got)
 	}
 }

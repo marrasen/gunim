@@ -9,11 +9,11 @@
 
 // Calls into Java, from any thread.
 void gunim_show_keyboard(int show);
-void gunim_now_playing(int on, int playing, const uint16_t *title, int nt, const uint16_t *artist, int na,
-	const uint16_t *album, int nl, long long length, long long position, const void *art, int nart);
+void gunim_now_playing(int on, int playing, int elsewhere, const uint16_t *title, int nt, const uint16_t *artist, int na,
+	const uint16_t *album, int nl, long long length, long long position, long long linger, const void *art, int nart);
 void gunim_caret(int x0, int y0, int x1, int y1);
 void gunim_text_state(const uint16_t *text, int n, int start, int selA, int selB, int compA, int compB,
-	int multiline, int secret, int raw, long long seq);
+	int multiline, int secret, int raw, int next, int search, long long seq);
 void gunim_clear_text_state(void);
 uint16_t *gunim_get_clipboard(int *n);
 void gunim_set_clipboard(const uint16_t *s, int n);
@@ -71,6 +71,12 @@ void gunim_watch_heading(int on);
 int gunim_open_link(const uint16_t *url, int n);
 int gunim_permitted(int p);
 void gunim_ask(int p, int code);
+int gunim_access(int p);
+unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, const long long *ids,
+	int nids, long long a, long long b, int flags, int limit, int *n);
+void gunim_ask_all(int mask, int code);
+// gunim_work has GunimWork schedule, cancel or finish work.
+int gunim_work(int what, int id, int flags, long long delay, long long maxDelay, long long every, long long flex);
 void gunim_choose_folder(int code);
 void gunim_choose_files(int code, int multiple, const uint16_t *patterns, int n, int streams);
 int gunim_stream_end(long long id, int wait);

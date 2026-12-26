@@ -309,7 +309,9 @@ func (g *LiveGraph) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	g.painted = true
 	n := len(g.samples)
 	top := float64(g.top.Value())
-	if box.H <= 0 || n < 2 || top <= 0 || g.Span < 2 {
+	// With no width the samples lie no distance apart, and the curve would
+	// never reach its end.
+	if box.W <= 0 || box.H <= 0 || n < 2 || top <= 0 || g.Span < 2 {
 		return
 	}
 	th := f.Theme

@@ -158,13 +158,37 @@ type NowPlaying = driver.NowPlaying
 // [input.KeyMediaPlayPause] and the rest, which the application handles
 // as it would any key; a move along their bar arrives as
 // [input.MediaSeek]. Call it as what plays changes: a track, playing or
-// paused, a seek. nil takes the controls away. Where the system has no
-// such controls, as macOS for now, it does nothing.
+// paused, a seek. Android may refuse to keep the application running
+// after SetNowPlaying returns: [App.WatchNowPlaying] tells of it. nil
+// takes the controls away, and called at start, a notification an
+// earlier run of the application left. Where the system has no such
+// controls, as macOS for now, it does nothing.
 func (a *App) SetNowPlaying(np *NowPlaying) error {
 	if p, ok := a.drv.(driver.NowPlayer); ok {
 		return p.SetNowPlaying(np)
 	}
 	return nil
+}
+
+// ErrNotKept is what [App.WatchNowPlaying] hears where the system refused to keep the application running while it
+// plays; see [driver.ErrNotKept].
+var ErrNotKept = driver.ErrNotKept
+
+// WatchNowPlaying has fn hear whether the system keeps the application running while it plays unseen, as
+// [App.SetNowPlaying] asks it to: an error that wraps ErrNotKept, with the system's own words, where it refused, and nil
+// once it keeps it, or once nothing plays. fn runs on a goroutine of the driver's, one call at a time, and hears each
+// change, the last at once, and nothing before the first; it is to hand the work on rather than do it there.
+//
+// Android 12 and later refuse a foreground service to an application in the background, apart from cases of their own,
+// and the refusal comes after SetNowPlaying has returned, as the service starts. One that plays on without it is
+// stopped, or cut off from the network, a minute or so later: the application may pause, or tell the user to open it.
+// gunim keeps the service in the foreground through a pause for a call, so the sound plays on after it, for 10
+// minutes at the most. Where the system has no such service, fn hears nothing, and stop does nothing.
+func (a *App) WatchNowPlaying(fn func(error)) (stop func()) {
+	if w, ok := a.drv.(driver.NowPlayingWatcher); ok {
+		return w.WatchNowPlaying(fn)
+	}
+	return func() {}
 }
 
 // Permitted reports whether the application has permission p. Where the
@@ -181,12 +205,224 @@ func (a *App) Permitted(p driver.Permission) bool {
 // user answers, so call it from a goroutine of the application's, as
 // the application half's own; where p is granted, or the system has no
 // such permissions, it returns true at once. A user who refused p for
-// good is not asked again, and Ask returns false at once.
+// good is not asked again, and Ask returns false at once. A permission
+// granted in part, as photos the user picked, is not granted, and Ask asks
+// for it again; see [App.AskAccess].
 func (a *App) Ask(p driver.Permission) bool {
 	if pm, ok := a.drv.(driver.Permitter); ok {
 		return pm.Permitted(p) || pm.Ask(p)
 	}
 	return true
+}
+
+// Access is how much of what a permission covers the user lets the application see; see [driver.Access].
+type Access = driver.Access
+
+// The answers; see [driver.Access].
+const (
+	AccessNone    = driver.AccessNone
+	AccessLimited = driver.AccessLimited
+	AccessAll     = driver.AccessAll
+)
+
+// Access reports how much of permission p the application has, without asking, as [driver.PermissionPhotos] may be
+// granted for the photos the user picked alone. Read it as the application comes back to the front, as the user may
+// have changed it in the system's settings. Where the system has no such permissions, as a desktop's, it has all.
+func (a *App) Access(p driver.Permission) Access {
+	switch pm := a.drv.(type) {
+	case driver.Accesser:
+		return pm.Access(p)
+	case driver.Permitter:
+		if pm.Permitted(p) {
+			return AccessAll
+		}
+		return AccessNone
+	}
+	return AccessAll
+}
+
+// AskAccess asks the user for all of ps in one prompt, as for [driver.PermissionPhotos] and
+// [driver.PermissionMediaLocation] together, and returns the access to each, in order. Where some of ps are granted in
+// part, it asks again, and the user may pick others: call it from a control the user pressed, not unasked. Where all
+// of ps are granted, or the system has no such permissions, it returns at once. It blocks until the user answers, so
+// call it from a goroutine of the application's, as [App.Ask].
+func (a *App) AskAccess(ps ...driver.Permission) []Access {
+	out := make([]Access, len(ps))
+	all := true
+	for i, p := range ps {
+		out[i] = a.Access(p)
+		all = all && out[i] == AccessAll
+	}
+	if all || len(ps) == 0 {
+		return out
+	}
+	switch pm := a.drv.(type) {
+	case driver.Accesser:
+		if got := pm.AskAccess(ps...); len(got) == len(ps) {
+			return got
+		}
+		for i, p := range ps {
+			out[i] = pm.Access(p)
+		}
+	case driver.Permitter:
+		for i, p := range ps {
+			if out[i] != AccessAll && pm.Ask(p) {
+				out[i] = AccessAll
+			}
+		}
+	}
+	return out
+}
+
+// Work is a job the system runs the program for when what it waits for comes; see [driver.Work].
+type Work = driver.Work
+
+// WorkRun is a run of a [Work]; see [driver.WorkRun].
+type WorkRun = driver.WorkRun
+
+// WorkNetwork is the network a [Work] waits for; see [driver.WorkNetwork].
+type WorkNetwork = driver.WorkNetwork
+
+// The networks a [Work] waits for.
+const (
+	WorkNoNetwork  = driver.WorkNoNetwork
+	WorkAnyNetwork = driver.WorkAnyNetwork
+	WorkUnmetered  = driver.WorkUnmetered
+)
+
+// The errors of [App.ScheduleWork]; see [driver.ErrNoWork] and [driver.ErrWorkRefused].
+var (
+	ErrNoWork      = driver.ErrNoWork
+	ErrWorkRefused = driver.ErrWorkRefused
+)
+
+// ScheduleWork has the system run the program for w when what it waits for comes: as the user's photos or videos
+// change, or every so often, over the network and with the battery as w says, in the place of the work with its ID.
+// The same w scheduled again changes nothing, so schedule it each time the program starts; a changed one stops a run
+// of it under way.
+// The system starts the program for a run where it is not running, with no window; [App.OnWork] hears the run. It
+// works on Android 14 and later, for which gunimapk needs -permissions work, and boot for work that runs every so
+// often, which goes on after the phone restarts. It returns an error that says what is wrong with w, ErrWorkRefused
+// where the system refused it, and ErrNoWork elsewhere, as on a desktop.
+func (a *App) ScheduleWork(w Work) error {
+	if err := driver.CheckWork(w); err != nil {
+		return err
+	}
+	if wk, ok := a.drv.(driver.Worker); ok {
+		return wk.ScheduleWork(w)
+	}
+	return ErrNoWork
+}
+
+// CancelWork ends the work of id, which the system runs no more, and stops a run of it under way: its Stopped closes,
+// and its Done tells the system nothing. It returns ErrNoWork where
+// the system runs no such work.
+func (a *App) CancelWork(id int) error {
+	if wk, ok := a.drv.(driver.Worker); ok {
+		return wk.CancelWork(id)
+	}
+	return ErrNoWork
+}
+
+// OnWork has fn hear each run of the program's work, on a goroutine of gunim's, those that came before it was called
+// too, as the run the system started the program for. The calls of fn come one at a time, but runs of two Works may
+// be under way at once, where fn starts the work and returns. fn does the work, or starts it, and calls the run's Done
+// once it is over: the system holds the program running until then, about 10 minutes at most, or until it closes the
+// run's Stopped, as where the network went.
+//
+// Call OnWork early in Main, before NewWindow: the system may have started the program for the work alone, and
+// NewWindow waits until the user opens the program. What Main does before that runs at each such start, so keep it
+// light. Where the system runs no such work, fn hears nothing.
+func (a *App) OnWork(fn func(WorkRun)) {
+	if wk, ok := a.drv.(driver.Worker); ok {
+		wk.OnWork(fn)
+	}
+}
+
+// MediaKind is a kind of row of the phone's media store; see [driver.MediaKind].
+type MediaKind = driver.MediaKind
+
+// MediaRow is a photo or a video in the phone's media store; see [driver.MediaRow].
+type MediaRow = driver.MediaRow
+
+// MediaAlbum is a folder of photos and videos in the media store; see [driver.MediaAlbum].
+type MediaAlbum = driver.MediaAlbum
+
+// MediaStoreVersion says which store the rows belong to; see [driver.MediaStoreVersion].
+type MediaStoreVersion = driver.MediaStoreVersion
+
+// MediaQuery says which rows [App.MediaRows] returns; see [driver.MediaQuery].
+type MediaQuery = driver.MediaQuery
+
+// MediaPage is a page of rows; see [driver.MediaPage].
+type MediaPage = driver.MediaPage
+
+// MediaStream is the bytes of a row; see [driver.MediaStream].
+type MediaStream = driver.MediaStream
+
+// The kinds of the media store's rows.
+const (
+	MediaPhoto = driver.MediaPhoto
+	MediaVideo = driver.MediaVideo
+)
+
+// The errors of the media store; see [driver.ErrNoMedia], [driver.ErrMediaPermission], [driver.ErrMediaGone],
+// [driver.ErrMediaChanged] and [driver.ErrMediaQuery].
+var (
+	ErrNoMedia         = driver.ErrNoMedia
+	ErrMediaPermission = driver.ErrMediaPermission
+	ErrMediaGone       = driver.ErrMediaGone
+	ErrMediaChanged    = driver.ErrMediaChanged
+	ErrMediaQuery      = driver.ErrMediaQuery
+)
+
+// mediaReader returns the driver's media store, or nil where it has none.
+func (a *App) mediaReader() driver.MediaReader {
+	m, _ := a.drv.(driver.MediaReader)
+	return m
+}
+
+// MediaVersion returns the version and newest generation of the phone's media store, which says whether rows kept
+// from before still hold; see [driver.MediaStoreVersion]. It returns ErrNoMedia where there is none, as on a desktop,
+// and ErrMediaPermission where the user lets the application see none of their photos. Like the other calls of the
+// media store it blocks, so call it from a goroutine of the application's; it works with no window too, as from a
+// job.
+func (a *App) MediaVersion(ctx context.Context) (MediaStoreVersion, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaVersion(ctx)
+	}
+	return MediaStoreVersion{}, ErrNoMedia
+}
+
+// MediaAlbums returns the albums of the phone's photos and videos that the application may see, the fullest first,
+// each with its count and its newest row as its cover.
+func (a *App) MediaAlbums(ctx context.Context) ([]MediaAlbum, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaAlbums(ctx)
+	}
+	return nil, ErrNoMedia
+}
+
+// MediaRows returns a page of the rows of the phone's media store that q asks for: of the albums it names, changed
+// after the generation it gives, at most a page's worth. Read the next page with the page's Next while its More is
+// set. A generation holds only while the store's version stays the same: keep the version with q.After, and start
+// from 0 where [App.MediaVersion] gives another. With access to the photos the user picked alone, only those are
+// there, and none taken later: an empty page doesn't mean there are no new photos, so read [App.Access] for
+// PermissionPhotos, and tell the user where it is AccessLimited.
+func (a *App) MediaRows(ctx context.Context, q MediaQuery) (MediaPage, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.MediaRows(ctx, q)
+	}
+	return MediaPage{}, ErrNoMedia
+}
+
+// OpenMedia opens the bytes of a row of the phone's media store; see [driver.MediaReader.OpenMedia]. Read them to
+// their end to know they are whole: a row that changed meanwhile ends in ErrMediaChanged, not io.EOF.
+func (a *App) OpenMedia(ctx context.Context, kind MediaKind, id int64) (MediaStream, error) {
+	if m := a.mediaReader(); m != nil {
+		return m.OpenMedia(ctx, kind, id)
+	}
+	return nil, ErrNoMedia
 }
 
 // Notification is a message the system shows apart from the application's window; see [driver.Notification].
@@ -758,6 +994,8 @@ type Window struct {
 	// out, or back in, and stay open; see Client.Fade.
 	leave chan struct{}
 	fade  chan bool
+	// leaveHidden asks the window to leave as leave does, and then hide and stay open; see Client.LeaveHidden.
+	leaveHidden chan struct{}
 	// placeFile is where the window's place is kept as it closes; see
 	// [WindowOptions.PlaceFile].
 	placeFile string
@@ -883,15 +1121,16 @@ func newWindow(dw driver.Window, root Node) *Window {
 			}
 			return ow, nil
 		},
-		popupIn:  make(chan popupEvent, 16),
-		shots:    make(chan shotRequest),
-		leave:    make(chan struct{}, 1),
-		fade:     make(chan bool, 1),
-		injected: make(chan input.Event),
-		accesses: make(chan chan *access.Tree),
-		dragIn:   make(chan dragMsg, 64),
-		steps:    make(chan heldStep),
-		blends:   true,
+		popupIn:     make(chan popupEvent, 16),
+		shots:       make(chan shotRequest),
+		leave:       make(chan struct{}, 1),
+		leaveHidden: make(chan struct{}, 1),
+		fade:        make(chan bool, 1),
+		injected:    make(chan input.Event),
+		accesses:    make(chan chan *access.Tree),
+		dragIn:      make(chan dragMsg, 64),
+		steps:       make(chan heldStep),
+		blends:      true,
 	}
 	rootState := &state{node: root, presence: Present, id: Root}
 	w.ui = &UI{
@@ -1046,6 +1285,31 @@ func (c Client) ToFront() {
 	}
 }
 
+// Hide takes the window off the screen, keeping it and what it holds, where the platform can: for a window whose
+// content must not run again, such as one holding the editor of a plugin that crashed, which closing would run. Show
+// it again with [Client.Show]. It returns [errors.ErrUnsupported] where the window can't be hidden. It is for that
+// case, and the window goes at once, with no motion. It waits for the window's thread, so it may be called from any
+// goroutine but that one.
+func (c Client) Hide() error {
+	if r, ok := c.w.dw.(driver.Recycler); ok {
+		return r.Hide()
+	}
+	return errors.ErrUnsupported
+}
+
+// Show shows a window [Client.Hide] hid, or brings back one [Client.LeaveHidden] took away, fading in as it grows to
+// its own size. A window faded out by [Client.Fade] fades back in too. It returns [errors.ErrUnsupported] where the
+// window can't be hidden, after bringing a window that left hidden back in. It may return before the window shows.
+func (c Client) Show() error {
+	r, ok := c.w.dw.(driver.Recycler)
+	err := errors.ErrUnsupported
+	if ok {
+		err = r.Show()
+	}
+	c.Fade(false)
+	return err
+}
+
 // Leave closes the window the way an application quitting does: its
 // content shrinks a little and fades, over [LeaveTime], and then the
 // window closes, as [Client.Close] does. Input is ignored meanwhile, and
@@ -1054,6 +1318,18 @@ func (c Client) ToFront() {
 func (c Client) Leave() {
 	select {
 	case c.w.leave <- struct{}{}:
+	default:
+	}
+}
+
+// LeaveHidden takes the window away as [Client.Leave] does, shrinking a little and fading over [LeaveTime], and then,
+// instead of closing it, hides it and keeps it open, with what it holds: for a window whose content must not go, such
+// as one holding the editor of a plugin that crashed, which closing would run. [Client.Show] brings it back, fading in
+// as it grows to its own size. Where the window can't be hidden it stays faded out and off the screen, as with
+// [Client.Fade]. Input is ignored meanwhile, and popups close at once. It may be called from any goroutine.
+func (c Client) LeaveHidden() {
+	select {
+	case c.w.leaveHidden <- struct{}{}:
 	default:
 	}
 }
@@ -1476,6 +1752,26 @@ func (c Client) TakeFingers(on bool) error {
 	return f.TakeFingers(on)
 }
 
+// TakePadFingers says whether the window reads where each finger on a
+// touchpad is, as a drawing app that takes a finger as a brush, or a
+// game steered with fingers on the pad, does. On, every finger arrives
+// as [input.PadFinger], with where it is on the pad in millimetres, while
+// the window has the keyboard focus, from the first finger to the last
+// that lifts. A finger's FingerDown goes to the node under the pointer,
+// and the rest of it to the node that took that. The swipes and pinches
+// the system makes of the fingers arrive as well, as [input.Scroll] and
+// [input.Pinch]. Off, as a window starts, the fingers arrive only as
+// those. It returns [driver.ErrNoPadFingers] where gunim reads no
+// touchpad's fingers: so far it reads them on Windows, on Intel and AMD
+// processors, from a Precision Touchpad. It is safe from any goroutine.
+func (c Client) TakePadFingers(on bool) error {
+	f, ok := c.w.dw.(driver.PadFingerTaker)
+	if !ok {
+		return driver.ErrNoPadFingers
+	}
+	return f.TakePadFingers(on)
+}
+
 // SetClipboardImage puts the picture png, a PNG file's bytes, on the system clipboard in place of what it held, as
 // copying a picture in another program does. It returns once the clipboard holds it, and
 // [driver.ErrNoClipboardImage] where the platform cannot put a picture there. It is safe from any goroutine.
@@ -1618,6 +1914,9 @@ func (w *Window) frameAt(now time.Time, delta time.Duration) {
 		case <-w.leave:
 			w.ui.paintOwed()
 			w.ui.startLeaving()
+		case <-w.leaveHidden:
+			w.ui.paintOwed()
+			w.ui.startLeavingHidden()
 		case out := <-w.fade:
 			w.ui.paintOwed()
 			w.ui.setFade(out)
@@ -2039,6 +2338,8 @@ func (w *Window) wait() bool {
 		w.ui.shoot(req)
 	case <-w.leave:
 		w.ui.startLeaving()
+	case <-w.leaveHidden:
+		w.ui.startLeavingHidden()
 	case out := <-w.fade:
 		w.ui.setFade(out)
 	case ev := <-w.injected:
@@ -2447,6 +2748,11 @@ type UI struct {
 	faded, fadeFrom float32
 	fadeAt          time.Time
 	away            bool
+	// fadeShrinks says the window shrinks as it fades, as [Client.LeaveHidden] asked, until it is back in whole,
+	// from shrinkFrom of the fade's square, where the fade stood as it began. hideAway says it is hidden once it has
+	// gone whole, and hidAway that it was, and is shown again as it fades in.
+	fadeShrinks, hideAway, hidAway bool
+	shrinkFrom                     float32
 	// spare holds popup windows hidden to open again, and spared counts
 	// the ones made ahead of time.
 	spare  []spareWindow
@@ -2479,6 +2785,17 @@ type UI struct {
 	pinch *pinchGesture
 	// fingers is the node holding each finger down; see fingers.go.
 	fingers map[int]*state
+	// takesTouches is what [Client.TakeTouches] last said, hand the fingers
+	// down, finger the one whose events are being handled, 0 for the first, and
+	// aside what those it stands in for hold; see touches.go.
+	takesTouches atomic.Bool
+	hand         touches
+	finger       int
+	aside        []*state
+	// pressStopped says the last press came to a node another finger holds.
+	pressStopped bool
+	// padFingers is the node each touchpad's finger still down went to.
+	padFingers map[int]*state
 	// compassOn says the window has the device's compass running, for a
 	// node that watches the heading, and headingNodes holds the nodes in
 	// the tree that can watch it, so a frame looks for watchers only
@@ -2492,6 +2809,11 @@ type UI struct {
 	cameraNodes           map[*state]struct{}
 	camera                cameraHold
 	leaveOnBack, backLeft bool
+	// backFollower is the node following the back gesture under way, from its BackStarted, or nil.
+	backFollower *state
+	// backGone says the node that followed the back gesture under way left the tree before it ended, which spends
+	// the Back it ends in.
+	backGone bool
 	// edgeSwipeNodes holds the nodes in the tree that can keep edge
 	// swipes, so a frame looks for them only while there are some, and
 	// edgeSwipes is the bands last handed the window's driver; see
@@ -2581,6 +2903,10 @@ type UI struct {
 	// overhang is the most any [Overhanger] painted in the window has reached past its box, on any side: how far
 	// past a node's box hit testing looks for one.
 	overhang float32
+	// touchReach is the most any [TouchReacher] painted in the window has reached past its box, and byFinger whether
+	// a finger's event is being handled, which hit testing looks for one for.
+	touchReach float32
+	byFinger   bool
 	// measuring counts the [Child.Measure] calls under way.
 	measuring int
 	// themeMoved is the frame in which the window's theme last moved.
@@ -3061,7 +3387,9 @@ type ClipboardFailed struct{ Reason string }
 func init() { RegisterType[ClipboardFailed]("gunim.clipboard-failed") }
 
 // ClipboardImage returns the picture on the clipboard as PNG, or nil when it holds none or the platform cannot read
-// pictures from it.
+// pictures from it. Turning a large bitmap, as Print Screen leaves one, into PNG takes a good part of a second, so an
+// app that must stay smooth calls it from another goroutine. A picture that takes more than 256 MiB there is
+// [driver.ErrClipboardImageTooLarge].
 func (u *UI) ClipboardImage() ([]byte, error) {
 	c, ok := u.w.dw.(driver.ImageClipboard)
 	if !ok {
@@ -3180,6 +3508,9 @@ func (u *UI) Unchanged() {
 // filled in with the ID of the nearest mounted view above n, which is
 // how the application knows which of three open dialogs answered.
 //
+// Each [IntentMapper] between n and that view may change the intent on
+// its way, or keep it from going.
+//
 // Send returns at once. It reports whether n was in the tree: a node
 // that has left, as one a timer or a late update still names, sends
 // with no ID, and in an offscreen window counts as a [Stray]. A nil n
@@ -3189,8 +3520,30 @@ func (u *UI) Send(n Node, v Intent) bool {
 	if !ok && n != nil {
 		u.stray("Send", n)
 	}
-	u.post(Envelope{From: u.idOf(n), Intent: v, Mods: u.mods})
+	if v = u.mapped(n, v); v != nil {
+		u.post(Envelope{From: u.idOf(n), Intent: v, Mods: u.mods})
+	}
 	return ok || n == nil
+}
+
+// mapped returns v as the IntentMappers above n, up to the mounted view n is in, have it.
+func (u *UI) mapped(n Node, v Intent) Intent {
+	s := u.index[n]
+	if s != nil && s.node != n {
+		// n is embedded in the node in the tree, which maps what n sends as it would a child's.
+		if m, ok := s.node.(IntentMapper); ok {
+			v = m.MapIntent(v, u)
+		}
+	}
+	for s != nil && s.id == "" && v != nil {
+		if s = s.up(); s == nil {
+			break
+		}
+		if m, ok := s.node.(IntentMapper); ok {
+			v = m.MapIntent(v, u)
+		}
+	}
+	return v
 }
 
 // report sends a gunim-generated intent.
@@ -3385,6 +3738,7 @@ func (u *UI) Remove(n Node) bool {
 	}
 	u.losePinch(s)
 	u.loseFingers(s)
+	u.loseTouches(s)
 	u.left()
 	return true
 }
@@ -3967,6 +4321,11 @@ func (u *UI) fading(now time.Time, f Frame, size geom.Size) (fp framePaint, left
 	shrink := gone
 	if k := u.fadeBy(now); k > 0 {
 		gone = max(gone, k*k)
+		if u.fadeShrinks && u.shrinkFrom < 1 {
+			// Leaving hidden: it shrinks as leaving does, from where the fade stood as it began, and grows back as it
+			// comes in.
+			shrink = max(shrink, (k*k-u.shrinkFrom)/(1-u.shrinkFrom))
+		}
 	}
 	// The window's background shows where the tree paints nothing, such
 	// as the gap beside a split's handle. Where the window can show what
@@ -4003,7 +4362,7 @@ func (u *UI) mustPaint() bool {
 		return false
 	}
 	return !u.lazy || u.shotsOwed.Load() > 0 || len(u.revealing) > 0 || len(u.popups) > 0 || len(u.nativeNodes) > 0 ||
-		u.capture != nil || u.drag != nil || u.dragOver || u.fling != nil
+		u.capture != nil || u.touchHolds() || u.drag != nil || u.dragOver || u.fling != nil
 }
 
 // paintFrame paints the frame laid out, as fp says, hands it to the
@@ -4101,8 +4460,36 @@ func (u *UI) startLeaving() {
 	u.closeAllPopups()
 }
 
+// startLeavingHidden starts the window leaving to be hidden: see [Client.LeaveHidden].
+func (u *UI) startLeavingHidden() {
+	u.setFade(true)
+	if !u.fadeShrinks || u.shrinkFrom >= 1 || u.faded*u.faded <= u.shrinkFrom {
+		// The shrink starts where the fade stands, so a window already fading doesn't jump to a smaller size.
+		// While it hasn't shrunk at all, the start moves to where the fade stands now.
+		u.fadeShrinks, u.shrinkFrom = true, u.faded*u.faded
+	}
+	u.hideAway = true
+	if u.away {
+		// Gone whole already, by Fade: hidden now.
+		u.hideNow()
+	}
+}
+
+// hideNow hides a window that has gone whole, as [Client.LeaveHidden] asked.
+func (u *UI) hideNow() {
+	u.hideAway = false
+	if r, ok := u.w.dw.(driver.Recycler); ok {
+		// A window that can't be hidden is still off the screen, cloaked: an error here leaves it so.
+		_ = r.Hide()
+		u.hidAway = true
+	}
+}
+
 // setFade starts the window fading out, or back in: see [Client.Fade].
 func (u *UI) setFade(out bool) {
+	// Faded by Fade, the window stays shown. Its shrink, if it was leaving hidden, eases back as it comes in, rather
+	// than jumping to its own size.
+	u.hideAway = false
 	if out == u.fadeOut {
 		return
 	}
@@ -4111,6 +4498,14 @@ func (u *UI) setFade(out bool) {
 	if out {
 		u.closeAllPopups()
 		return
+	}
+	if u.hidAway {
+		// Shown again here, on the window's own goroutine, after the Hide that took it away: a Show asked for as it
+		// went may have come before that Hide.
+		u.hidAway = false
+		if r, ok := u.w.dw.(driver.Recycler); ok {
+			_ = r.Show()
+		}
 	}
 	if u.away {
 		// On the screen again, as it was last drawn: gone whole.
@@ -4140,6 +4535,9 @@ func (u *UI) fadeBy(now time.Time) float32 {
 		u.faded = min(u.fadeFrom+step, 1)
 	} else {
 		u.faded = max(u.fadeFrom-step, 0)
+		if u.faded == 0 {
+			u.fadeShrinks = false
+		}
 	}
 	u.animating = true
 	return u.faded
@@ -4154,6 +4552,9 @@ func (u *UI) fadedAway() {
 	u.away = true
 	if c, ok := u.w.dw.(driver.Cloaker); ok {
 		c.SetCloaked(true)
+	}
+	if u.hideAway {
+		u.hideNow()
 	}
 }
 
@@ -4272,9 +4673,13 @@ func (u *UI) settle(s *state, inherited Presence, f Frame) bool {
 		p = Exiting
 	}
 	settled := true
+	holder, holds := s.node.(LeaveHolder)
 	for _, k := range s.kids {
 		if !u.settle(k, p, f) {
 			settled = false
+		}
+		if holds && k.presence == Exiting && k.settled && holder.HoldsLeaving(k.node) {
+			k.settled, settled = false, false
 		}
 	}
 	if l, ok := s.node.(LoneLeaver); ok && p == Exiting && s.presence != Exiting && l.LeavesAlone() {
@@ -4311,6 +4716,9 @@ func (u *UI) reap(s *state) {
 // hover it held.
 func (u *UI) forget(s *state) {
 	u.closePopupsOf(s)
+	if u.backFollower == s {
+		u.backFollower, u.backGone = nil, true
+	}
 	if u.focus == s {
 		u.focus = nil
 	}
@@ -4328,6 +4736,7 @@ func (u *UI) forget(s *state) {
 	}
 	u.losePinch(s)
 	u.loseFingers(s)
+	u.loseTouches(s)
 	if s.id != "" && u.ids[s.id] == s {
 		delete(u.ids, s.id)
 	}

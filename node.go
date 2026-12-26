@@ -236,6 +236,19 @@ type LoneLeaver interface {
 	LeavesAlone() bool
 }
 
+// A LeaveHolder is a node that animates its children out itself, as a
+// dock fades out the view of a tab behind another. A child of it on its
+// way out stays, laid out and painted by the holder and out of reach of
+// input, while HoldsLeaving reports true of it. The holder must end that
+// in a while, and ask for frames until it has.
+//
+// It suits a node whose children are not its own to wrap in a
+// [Transitioner], as the application inserts them in it too.
+type LeaveHolder interface {
+	Node
+	HoldsLeaving(child Node) bool
+}
+
 // A Focusable is a node keyboard focus can move to: by a click, which
 // focuses the nearest Focusable at or above the node hit, and by Tab,
 // which visits them in the order they are painted. Focusable reports
@@ -397,8 +410,10 @@ type Overhearer interface {
 }
 
 // A KeyCatcher is a node that hears the keyboard events nothing focused took, wherever the keyboard is, such as a
-// menubar's F10 and Alt shortcuts, and [input.WindowFocusLost]. The engine offers each such event to the KeyCatchers
-// the last frame drew, in the order they were painted, until one returns true.
+// menubar's F10 and Alt shortcuts, and [input.WindowFocusLost], and the [input.MediaSeek] that goes as a media key
+// does. The engine offers each such event to the KeyCatchers the last frame drew, in the order they were painted,
+// until one returns true. A modal keeps the catchers outside it from the keys it holds, but not from the media keys
+// and seeks (see [Modal]).
 type KeyCatcher interface {
 	Node
 	CatchKey(e input.Event, u *UI) bool
@@ -422,6 +437,15 @@ type KeyFirst interface {
 type KeyKeeper interface {
 	Node
 	KeepsKey(e input.KeyPress, u *UI) bool
+}
+
+// An IntentMapper is a node that intents from the nodes in it pass on their way to the application, the nearest first
+// and up to the mounted view. MapIntent returns the intent to send on: the same one, another in its place, or nil to
+// send none. So a screen that holds a view made elsewhere, as one of several conversations, says which one an intent of
+// the view's is about, or answers it in the window. An intent the mapper itself sends does not pass it.
+type IntentMapper interface {
+	Node
+	MapIntent(v Intent, u *UI) Intent
 }
 
 // A CursorShaper is a node that names the pointer's shape over it, such
@@ -484,6 +508,14 @@ type PointerClaimer interface {
 	ClaimsPointer(p geom.Point) bool
 }
 
+// A TouchClaimer is a [PointerClaimer] for fingers alone: it takes a finger's press where ClaimsTouch reports true, p in
+// its own space inside its box, before its children and, where it is [Shaped], where it doesn't cover. A divider
+// narrower than a fingertip takes one from beside it so.
+type TouchClaimer interface {
+	Node
+	ClaimsTouch(p geom.Point) bool
+}
+
 // An Overhanger draws part of itself past its box and takes the pointer there too, as a slider's knob at the end of a
 // track that spans the slider. Overhang returns how far past each side of the box it draws now, in the node's own
 // space; it may change as the node moves.
@@ -494,6 +526,18 @@ type PointerClaimer interface {
 type Overhanger interface {
 	Node
 	Overhang() geom.Insets
+}
+
+// A TouchReacher is a node a finger takes from beside it, as a narrow fader, for a fingertip covers more than a
+// pointer does. TouchReach returns how far past each side of its box a finger's press still reaches it, in the node's
+// own space; the mouse has to be on it.
+//
+// As with an [Overhanger], a point there reaches the node only where the boxes alone give it to one of its ancestors
+// that doesn't claim it (see [PointerClaimer]), and a clip round the node cuts the reach off. Of several nodes in
+// reach, the nearest takes the press.
+type TouchReacher interface {
+	Node
+	TouchReach() geom.Insets
 }
 
 // A Caption is part of the title bar of a chromeless window, one the
@@ -931,6 +975,9 @@ func (c Child) Paint(p *paint.Painter) {
 	// Read once painted, for the overhang this frame drew.
 	if o, ok := c.n.node.(Overhanger); ok {
 		u.noteOverhang(o.Overhang())
+	}
+	if r, ok := c.n.node.(TouchReacher); ok {
+		u.noteTouchReach(r.TouchReach())
 	}
 }
 

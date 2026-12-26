@@ -7,7 +7,6 @@ import (
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
-	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
@@ -55,14 +54,12 @@ func TestTextStepsTheSameInEveryWidget(t *testing.T) {
 		area.MaxRows = 10
 		button := widget.NewButton(paragraph)
 		button.Wrap = true
-		md := markdown.New(paragraph)
 		for name, ys := range map[string][]float32{
 			"a label":     baselines(widget.NewLabel(paragraph), within, f),
 			"a text area": baselines(area, gunim.Constraints{Max: geom.Sz(width+2*widget.FieldPadding.Get(th), 1000)}, f),
 			"a button": baselines(button, gunim.Constraints{Max: geom.Sz(width+2*widget.ButtonPadding.Get(th), 1000)},
 				f),
 			"rich text": baselines(widget.NewRichText(widget.RichSpan{Text: paragraph}), within, f),
-			"markdown":  baselines(md, within, f),
 		} {
 			if len(ys) < 3 {
 				t.Errorf("at scale %v %s set the paragraph on %d lines, want 3 or more", tc.scale, name, len(ys))

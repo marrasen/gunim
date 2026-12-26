@@ -11,6 +11,8 @@ package icon
 
 import (
 	"sync"
+
+	"github.com/marrasen/gunim/internal/vecpath"
 )
 
 // Icon is a vector icon: SVG path data on a 24 by 24 grid, drawn as strokes with round caps and joins. It must not
@@ -26,6 +28,52 @@ type Icon struct {
 	// parsed holds the outline, parsed on first use and freed with the icon.
 	parsed     *outline
 	parsedOnce sync.Once
+	// solid says the icon is another's filled: its Path's closed subpaths fill too. filled is the icon filled, made
+	// on first use.
+	solid      bool
+	filled     *Icon
+	filledOnce sync.Once
+}
+
+// Filled returns the icon painted filled, as a folder's shape filled in: each subpath of its Path that closes on
+// itself is filled as well as stroked, and the open ones stay strokes. It is the same *Icon on every call. An icon
+// none of whose subpaths closes, as a chevron, has no shape to fill, and Filled returns ic itself.
+func (ic *Icon) Filled() *Icon {
+	ic.filledOnce.Do(func() {
+		ic.filled = ic
+		if ic.solid || !closes(ic.outline().strokes) {
+			return
+		}
+		ic.filled = &Icon{Name: ic.Name, Path: ic.Path, Fill: ic.Fill, solid: true}
+	})
+	return ic.filled
+}
+
+// closes reports whether any of subs closes on itself.
+func closes(subs []vecpath.Subpath) bool {
+	for _, sp := range subs {
+		if closed(sp) {
+			return true
+		}
+	}
+	return false
+}
+
+// closed reports whether sp ends where it began, as a subpath that SVG's Z closes does.
+func closed(sp vecpath.Subpath) bool {
+	if len(sp) < 2 {
+		return false
+	}
+	a, b := sp[0].P[0], sp[len(sp)-1].P[3]
+	return abs(a.X-b.X) < 1e-3 && abs(a.Y-b.Y) < 1e-3
+}
+
+// abs is |v|.
+func abs(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // Check reports the first error in the icon's path data.
@@ -43,6 +91,13 @@ func (ic *Icon) outline() *outline {
 		o := &outline{}
 		o.strokes, _ = parse(ic.Path)
 		o.fills, _ = parse(ic.Fill)
+		if ic.solid {
+			for _, sp := range o.strokes {
+				if closed(sp) {
+					o.fills = append(o.fills, sp)
+				}
+			}
+		}
 		ic.parsed = o
 	})
 	return ic.parsed

@@ -137,6 +137,11 @@ type (
 )
 
 type Window struct {
+	// gunim change: takesTouch says a touch screen's fingers go to the touch callback, in place of the mouse
+	// Windows makes of them, and takesPadFingers that a touchpad's fingers go to the pad fingers callback.
+	takesTouch      bool
+	takesPadFingers bool
+
 	// gunim change: deferred is the context a window made by
 	// CreateWindowDeferringContext is to hold, made by
 	// CreateDeferredContext on the thread that will draw with it.
@@ -145,6 +150,10 @@ type Window struct {
 	// gunim change: keyTyped is set while the key callback reports a
 	// key press that typed text. See KeyTyped.
 	keyTyped bool
+
+	// gunim change: keypadKey is the keypad key behind a navigation key while the key callback reports it. See
+	// KeypadKey.
+	keypadKey Key
 
 	// gunim change: hitTest says what a point in a chromeless window is.
 	// See chrome.go.
@@ -211,6 +220,10 @@ type Window struct {
 		cursorPos   CursorPosCallback
 		cursorEnter CursorEnterCallback
 		scroll      ScrollCallback
+		pan         PanCallback
+		pinch       PinchCallback
+		touch       TouchCallback
+		padFingers  PadFingersCallback
 		key         KeyCallback
 		character   CharCallback
 		charmods    CharModsCallback

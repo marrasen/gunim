@@ -600,6 +600,13 @@ func (w *Window) maximizeWindowManually() error {
 	return nil
 }
 
+// wheelNotches is how far a WM_MOUSEWHEEL or WM_MOUSEHWHEEL turned the wheel, in notches. A touchpad sends a
+// small fraction of a notch at a time, so the division is in floating point: in whole numbers it would drop every
+// turn of less than a notch.
+func wheelNotches(wParam _WPARAM) float64 {
+	return float64(int16(_HIWORD(uint32(wParam)))) / _WHEEL_DELTA
+}
+
 func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) uintptr /*_LRESULT*/ {
 	window := handleToWindow[hWnd]
 	if window == nil {
@@ -616,10 +623,8 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 				// We need WM_GETDPISCALEDSIZE from V2 to keep the client
 				// area static when the non-client area is scaled
 				if wndconfig != nil && wndconfig.scaleToMonitor {
-					if err := _EnableNonClientDpiScaling(hWnd); err != nil {
-						_glfw.errors = append(_glfw.errors, err)
-						return 0
-					}
+					// As GLFW does, the window opens where this fails, with its frame unscaled: Wine has no such call.
+					_ = _EnableNonClientDpiScaling(hWnd)
 				}
 			}
 
@@ -855,7 +860,12 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		// Lock off, and keys a script sends without the extended flag,
 		// come as these with the keypad's scancodes, which read as the
 		// keypad's digits.
+		padKey := KeyUnknown
 		if k, ok := navigationKeys[uint32(wParam)]; ok {
+			if scancode&_KF_EXTENDED == 0 && fromHardware() {
+				// The keypad with Num Lock off
+				padKey = key
+			}
 			key = k
 		}
 
@@ -904,7 +914,9 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 			window.inputKey(key, int(scancode), Release, mods)
 		} else {
 			// gunim change: say whether the press typed text.
+			window.keypadKey = padKey
 			window.inputKeyTyped(key, int(scancode), action, mods, action == Press && typedNext(hWnd))
+			window.keypadKey = KeyUnknown
 		}
 
 	case _WM_LBUTTONDOWN, _WM_RBUTTONDOWN, _WM_MBUTTONDOWN, _WM_XBUTTONDOWN, _WM_LBUTTONUP, _WM_RBUTTONUP, _WM_MBUTTONUP, _WM_XBUTTONUP:
@@ -1017,7 +1029,15 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 		return 0
 
+	case _WM_POINTERDOWN, _WM_POINTERUPDATE, _WM_POINTERUP, _WM_POINTERCAPTURECHANGED:
+		if window.pointerMessage(uMsg, wParam) {
+			return 0
+		}
+
 	case _WM_INPUT:
+		if window.platform.dm != nil {
+			window.platform.dm.rawInput(lParam)
+		}
 		if _glfw.platformWindow.disabledCursorWindow != window {
 			break
 		}
@@ -1101,13 +1121,20 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 		return 0
 
 	case _WM_MOUSEWHEEL:
-		window.inputScroll(0, float64(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA)
+		window.inputScroll(0, wheelNotches(wParam))
 		return 0
+
+	case _DM_POINTERHITTEST:
+		// gunim change: a touchpad's fingers come down, and the
+		// window's DirectManipulation takes them.
+		if window.platform.dm != nil && window.platform.dm.hitTest(wParam) {
+			return 0
+		}
 
 	case _WM_MOUSEHWHEEL:
 		// This message is only sent on Windows Vista and later
 		// NOTE: The X-axis is inverted for consistency with macOS and X11
-		window.inputScroll(float64(-(int16(_HIWORD(uint32(wParam))))/_WHEEL_DELTA), 0)
+		window.inputScroll(-wheelNotches(wParam), 0)
 		return 0
 
 	case _WM_ENTERSIZEMOVE, _WM_ENTERMENULOOP:
@@ -1157,6 +1184,10 @@ func windowProc(hWnd windows.HWND, uMsg uint32, wParam _WPARAM, lParam _LPARAM) 
 
 		if window.platform.maximized != maximized {
 			window.inputWindowMaximize(maximized)
+		}
+
+		if window.platform.dm != nil && !iconified {
+			window.platform.dm.resize(width, height)
 		}
 
 		if width != window.platform.width || height != window.platform.height {
@@ -1513,6 +1544,8 @@ func (w *Window) createNativeWindow(wndconfig *wndconfig, fbconfig *fbconfig) er
 		w.acceptDrops()
 		// gunim change: the window hears it is out of sight.
 		w.watchCovered()
+		// gunim change: a touchpad's swipes and pinches.
+		w.startDirectManipulation()
 	}
 
 	if fbconfig.transparent {
@@ -1702,6 +1735,7 @@ func (w *Window) platformDestroyWindow() error {
 	// going out of sight, and the drawn shadow, first.
 	w.stopDrops()
 	w.stopCovered()
+	w.stopDirectManipulation()
 	if err := w.dropShadow(); err != nil {
 		return err
 	}
@@ -1732,8 +1766,9 @@ func (w *Window) platformDestroyWindow() error {
 	if w.platform.handle != 0 {
 		if !microsoftgdk.IsXbox() {
 			// An error 'invalid window handle' can occur without any specific reasons (#2551).
-			// As there is nothing to do, just ignore this error.
-			if err := _DestroyWindow(w.platform.handle); err != nil && !errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) {
+			// As there is nothing to do, just ignore this error. A window already destroyed, such as one destroyed
+			// with its owner, is ignored too, whatever the error: Wine says access denied for it.
+			if err := _DestroyWindow(w.platform.handle); err != nil && !errors.Is(err, windows.ERROR_INVALID_WINDOW_HANDLE) && _IsWindow(w.platform.handle) {
 				return err
 			}
 		}
@@ -2032,10 +2067,10 @@ func (w *Window) platformMaximizeWindow() error {
 }
 
 func (w *Window) platformShowWindow() {
-	_ShowWindow(w.platform.handle, _SW_SHOWNA)
-	if w.platform.owner != 0 {
-		_ = w.raiseToOwner()
+	if w.platform.owner != 0 && w.showAtOwner() == nil {
+		return
 	}
+	_ShowWindow(w.platform.handle, _SW_SHOWNA)
 }
 
 func (w *Window) platformHideWindow() {
@@ -2473,6 +2508,15 @@ func platformPollEvents() error {
 }
 
 func platformWaitEvents() error {
+	// gunim change: while a touchpad's gesture goes on, the loop wakes
+	// to update it as well as for a message.
+	if dmWait() {
+		if err := platformPollEvents(); err != nil {
+			return err
+		}
+		dmUpdate()
+		return nil
+	}
 	if err := _WaitMessage(); err != nil {
 		return err
 	}

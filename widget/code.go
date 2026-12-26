@@ -58,8 +58,9 @@ var (
 	SyntaxVariable = theme.Foreground("syntax.variable", color.NRGBA{R: 0xe0, G: 0x6c, B: 0x75, A: 0xff})
 )
 
-// syntaxInk returns the colour token for a kind of token.
-func syntaxInk(k syntax.Kind) theme.Token[color.NRGBA] {
+// SyntaxInk returns the colour token for a kind of token, for a node that draws code of its own in the editor's
+// colours.
+func SyntaxInk(k syntax.Kind) theme.Token[color.NRGBA] {
 	switch k {
 	case syntax.Keyword:
 		return SyntaxKeyword
@@ -1088,7 +1089,7 @@ func (c *CodeEditor) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gun
 			if s.tab || o.X+s.x+s.w < c.gutterW || o.X+s.x > box.W {
 				continue
 			}
-			s.run.Paint(p, geom.Pt(o.X+s.x, y), syntaxInk(s.kind).Get(th))
+			s.run.Paint(p, geom.Pt(o.X+s.x, y), SyntaxInk(s.kind).Get(th))
 		}
 	}
 

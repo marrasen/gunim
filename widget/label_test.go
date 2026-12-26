@@ -1,11 +1,14 @@
 package widget
 
 import (
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
 )
@@ -269,6 +272,77 @@ func TestLabelFades(t *testing.T) {
 	}
 }
 
+// A NoWrap label cut short and scrolled sideways keeps its scroll and
+// its soft edges while a new text fades in over the old: on every frame
+// of the fade each text starts where the scroll puts it, and fades out
+// where it is cut, as it does at rest.
+func TestACutLabelKeepsItsEdgesAndScrollWhileItFades(t *testing.T) {
+	l := NewLabel("Synced · SHA256:mSpdUgWJFCZfN7RyHDwUnfZY1Sv2zgT3YPtyhmjZgjk")
+	l.NoWrap, l.Fades = true, true
+	w, run := stage(t, &frame{child: l, size: geom.Sz(150, 100)})
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	run(1)
+	w.Input(input.Scroll{Pos: geom.Pt(20, 5), Delta: geom.Pt(0, -40), Mods: input.ModShift})
+	run(1)
+	across := l.across
+	if across <= 0 {
+		t.Fatal("Shift and the wheel did not scroll the label sideways")
+	}
+	fade := TextFade.Get(th)
+	want := geom.Insets{Left: min(across, fade), Right: fade}
+	// look checks one frame's paint: every text in a layer that clips and
+	// fades as the scroll says, and starting where it puts it. It
+	// returns how many texts it found.
+	look := func(when string) int {
+		r, _ := u.Bounds(l)
+		var layers []*paint.LayerOp
+		texts := 0
+		for _, op := range paintedIn(l, r.Size(), th) {
+			switch op := op.(type) {
+			case *paint.LayerOp:
+				layers = append(layers, op)
+			case *paint.LayerEndOp:
+				layers = layers[:len(layers)-1]
+			case *paint.TextOp:
+				texts++
+				if len(layers) == 0 {
+					t.Fatalf("%s: a text is drawn in no layer", when)
+				}
+				in := layers[len(layers)-1].Opts
+				if !in.Clip || in.Fade != want {
+					t.Fatalf("%s: a text is drawn in a layer that clips %v and fades %+v, want it to clip and fade %+v",
+						when, in.Clip, in.Fade, want)
+				}
+				if x := op.Transform.Apply(op.Glyphs[0].At).X; abs32(x+across) > 0.5 {
+					t.Fatalf("%s: a text starts at %v, want %v, as scrolled", when, x, -across)
+				}
+			}
+		}
+		return texts
+	}
+	look("at rest")
+	l.Text = "Waiting · SHA256:cW+WhP8D9Jeb5mxnguxKUplx6qjS+L3l7dRf/xE1RWc"
+	u.Invalidate()
+	two := false
+	for i := range 60 {
+		run(1)
+		if look(fmt.Sprintf("frame %d", i)) == 2 {
+			two = true
+		}
+	}
+	if !two {
+		t.Fatal("the old text never faded out under the new")
+	}
+	if !w.Still() {
+		t.Fatal("still asking for frames 60 frames on")
+	}
+	look("rested again")
+	if l.across != across {
+		t.Fatalf("the fade left the label scrolled %v across, from %v", l.across, across)
+	}
+}
+
 // noWrapFade is the fade of the first layer in ops that clips.
 func noWrapFade(ops []paint.Op) geom.Insets {
 	for _, op := range ops {
@@ -277,4 +351,76 @@ func noWrapFade(ops []paint.Op) geom.Insets {
 		}
 	}
 	return geom.Insets{}
+}
+
+// A flashed label lights its text from behind in its own colour, inside
+// its box, and the light fades out steadily on every frame until the
+// label looks as it did and rests.
+func TestAFlashedLabelLightsAndFadesBack(t *testing.T) {
+	l := NewLabel("Couldn't add the key")
+	l.Color = FieldErrorInk
+	w, run := stage(t, &frame{child: l, size: geom.Sz(300, 40)})
+	// The light is measured where the text left the window bare, so
+	// the text's own edges, drawn over it, don't count.
+	before := gunimtest.Pixels(t, w)
+	bg := before.RGBAAt(299, 39)
+	// lit is how much colour the light shows, and spread over how many
+	// pixels: the renderer may round a faint light a step either way on
+	// each, which is not the light growing.
+	spread := 0
+	lit := func() int {
+		img := gunimtest.Pixels(t, w)
+		n, on := 0, 0
+		for y := range 40 {
+			for x := range 300 {
+				if before.RGBAAt(x, y) != bg {
+					continue
+				}
+				c := img.RGBAAt(x, y)
+				d := absDiff(c.R, bg.R) + absDiff(c.G, bg.G) + absDiff(c.B, bg.B)
+				n += d
+				if d > 0 {
+					on++
+				}
+			}
+		}
+		spread = max(spread, on)
+		return n
+	}
+	still := lit()
+	l.Flash(nil)
+	run(1)
+	last := lit()
+	if last <= still {
+		t.Fatalf("flashed, the label shows %d of colour, as much as before (%d)", last, still)
+	}
+	for i := range 60 {
+		run(1)
+		now := lit()
+		if now > last+spread {
+			t.Fatalf("frame %d: the light grew from %d to %d", i, last, now)
+		}
+		last = now
+	}
+	if last != still {
+		t.Fatalf("a second on, the label shows %d of colour, before the flash %d", last, still)
+	}
+	if l.Step(time.Second / 60) {
+		t.Fatal("the flash done, the label still moves")
+	}
+	// Paint stays inside the box: the window outside the label's box is
+	// untouched at the flash's height.
+	l.Flash(nil)
+	run(2)
+	img := gunimtest.Pixels(t, w)
+	if c, bg := img.RGBAAt(305, 10), img.RGBAAt(500, 10); c != bg {
+		t.Fatalf("flashing, the label drew %v past its box, the window is %v", c, bg)
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

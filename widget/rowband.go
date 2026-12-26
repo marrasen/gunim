@@ -268,6 +268,11 @@ func (e *emptyNote) show(on, jump bool, th *theme.Live) {
 // held reports whether the view holds the note: while it shows, or fades.
 func (e *emptyNote) held() bool { return e != nil && (e.in.Target() > 0 || e.in.Value() > 0.005) }
 
+// Covers implements [gunim.Shaped]: the note takes the pointer only while it is on its way in or shown. Hidden, or
+// fading out as rows come, it lets the pointer through to the rows under it, so the wheel scrolls them. A view whose
+// note was in its children when its rows came keeps it there, hidden.
+func (e *emptyNote) Covers(geom.Point) bool { return e.in.Target() > 0 }
+
 // Children implements [gunim.Composite].
 func (e *emptyNote) Children() []gunim.Node { return []gunim.Node{e.child} }
 

@@ -41,7 +41,9 @@ type PointerMove struct {
 	Mods Mods
 	// Touch says a finger moved; see [PointerDown].
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches; see [PointerDown].
+	Finger int
+	Time   time.Time
 }
 
 // PointerDown arrives when a button goes down over a node.
@@ -72,7 +74,11 @@ type PointerDown struct {
 	// something at once, such as a caret or a selection, takes a finger's
 	// as it is let go, where that is not at Away: then it was a tap.
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches: see
+	// gunim's Client.TakeTouches. It is 0 for a mouse and for the first
+	// finger, and the same from a finger's press to its lift.
+	Finger int
+	Time   time.Time
 }
 
 // PointerUp arrives when a button comes back up.
@@ -82,7 +88,9 @@ type PointerUp struct {
 	Mods   Mods
 	// Touch says a finger lifted; see [PointerDown].
 	Touch bool
-	Time  time.Time
+	// Finger tells the fingers apart in a window that takes touches; see [PointerDown].
+	Finger int
+	Time   time.Time
 }
 
 // Away is a point outside any window. A press let go at Away lets go of
@@ -109,6 +117,22 @@ type Scroll struct {
 	// Fling says the scroll coasts on after the finger lifted.
 	Fling bool
 	Time  time.Time
+}
+
+// NotchDelta is how far a notch of the wheel scrolls, in logical pixels of [Scroll.Delta].
+const NotchDelta = 40
+
+// Turns is how far the scroll turned the wheel, in notches: Notches, or, from a source that counts none, as a
+// touchpad's swipe that Windows hands the window through DirectManipulation, Delta in notches of [NotchDelta]. A
+// finger on a touch screen turns no wheel: Turns is zero for it.
+func (s Scroll) Turns() geom.Point {
+	switch {
+	case s.Touch:
+		return geom.Point{}
+	case s.Notches != (geom.Point{}):
+		return s.Notches
+	}
+	return s.Delta.Mul(1.0 / NotchDelta)
 }
 
 // ScrollEnd says a finger that scrolled has lifted, or was taken for a pinch. It goes where the finger's scrolls
@@ -150,6 +174,21 @@ type Pinch struct {
 type Finger struct {
 	ID    int
 	Pos   geom.Point
+	Phase FingerPhase
+	Time  time.Time
+}
+
+// PadFinger carries a finger on a touchpad, in a window that takes them: see gunim's Client.TakePadFingers. Each finger
+// comes down, moves and lifts with an ID of its own, the same from its FingerDown to its FingerUp. A touchpad is no
+// screen, so a finger has no place in the window: Pos is where it is on the pad, in millimetres from the pad's top
+// left, and Pad is the pad's size. Its FingerDown goes to the node under the pointer, or the nearest around it that
+// takes it; with the pointer away from the window, to the focused node or around it, as a key does, and failing that to
+// where the pointer was last, or the window's root. The rest of that finger goes to the same node. The swipes and
+// pinches the system makes of the fingers come as well, as [Scroll] and [Pinch].
+type PadFinger struct {
+	ID    int
+	Pos   geom.Point
+	Pad   geom.Size
 	Phase FingerPhase
 	Time  time.Time
 }
@@ -241,7 +280,14 @@ type KeyPress struct {
 	// the key rather than where the key sits. Zero when the system does
 	// not say.
 	Char rune
-	Time time.Time
+	// Keypad is the keypad key that sent Key, where the keypad sends a navigation key with Num Lock off: KeyKP1 for an
+	// End from the keypad's 1. It is KeyUnknown for any other key. Reported on Windows; elsewhere the keypad's keys
+	// come as themselves.
+	Keypad Key
+	// Locks are the lock keys that are on. Reported on Windows, Linux, the web and Android; a Mac reports Caps Lock
+	// alone.
+	Locks Locks
+	Time  time.Time
 }
 
 // KeyRelease arrives when a key comes back up.
@@ -327,7 +373,8 @@ type WindowShown struct{ Time time.Time }
 
 // MediaSeek arrives when the user moves what plays to At, in the media
 // controls a phone shows for an application playing, as on its lock
-// screen. It goes to the focused node and bubbles, as a key does.
+// screen. It goes to the focused node and bubbles, as a key does, and on to
+// the KeyCatchers where nothing took it.
 type MediaSeek struct {
 	At   time.Duration
 	Time time.Time
@@ -452,6 +499,7 @@ func (Scroll) isEvent()       {}
 func (ScrollEnd) isEvent()    {}
 func (Pinch) isEvent()        {}
 func (Finger) isEvent()       {}
+func (PadFinger) isEvent()    {}
 func (Heading) isEvent()      {}
 func (KeyPress) isEvent()     {}
 func (KeyRelease) isEvent()   {}
@@ -477,6 +525,7 @@ func (WindowShown) isEvent()       {}
 func (MediaSeek) isEvent()         {}
 func (FilesOpened) isEvent()       {}
 func (StreamsOpened) isEvent()     {}
+func (BackGesture) isEvent()       {}
 
 // Button identifies a pointer button.
 type Button uint8
@@ -491,6 +540,44 @@ const (
 	// hear them as [HistoryStep], never as a press.
 	ButtonBack
 	ButtonForward
+)
+
+// BackGesture follows the user's back gesture while the finger is still on the screen, on a phone whose system shows
+// where Back leads as it goes (Android 14 and later). It goes to the node a Back would go to now: the one that takes
+// Escape, as [gunim.EscapeTaker] says, or else the last [gunim.BackTaker] that takes Back, which may follow it, as a
+// sheet sliding down or a page moving aside with Progress, from 0 as the gesture starts to 1. A node that follows it
+// reports true for BackStarted, and then hears each move and the end: BackCancelled, where it puts back what it moved,
+// or the Back itself, as Escape or a [HistoryStep], where it goes on from where the gesture left it. A node that
+// reports false hears nothing more of the gesture. Where the system shows no progress, as before Android 14 and for
+// the system's button, only the Back comes.
+type BackGesture struct {
+	// Progress is how far the gesture has gone, from 0 to 1, as the system eases it.
+	Progress float32
+	// Edge is the edge of the screen the finger came from.
+	Edge  BackEdge
+	Phase BackPhase
+	Time  time.Time
+}
+
+// BackPhase says where a [BackGesture] is.
+type BackPhase uint8
+
+// The phases of a back gesture. BackStarted comes as the finger leaves the edge, BackMoved as it moves, and
+// BackCancelled where it goes back to the edge, or the system calls the gesture off.
+const (
+	BackStarted BackPhase = iota
+	BackMoved
+	BackCancelled
+)
+
+// BackEdge is the edge of the screen a back gesture comes from.
+type BackEdge uint8
+
+// The edges a back gesture comes from: none, for a gesture with no edge, as from a button that shows its way back.
+const (
+	BackEdgeNone BackEdge = iota
+	BackEdgeLeft
+	BackEdgeRight
 )
 
 // HistoryStep asks to go back through where the user has been, or forward with Forward set: from a mouse's side
@@ -516,6 +603,18 @@ const (
 
 // Has reports whether every modifier in m is held.
 func (m Mods) Has(want Mods) bool { return m&want == want }
+
+// Locks is the set of lock keys that are on, as the keyboard's lights show them.
+type Locks uint8
+
+// The lock keys gunim reports.
+const (
+	LockCaps Locks = 1 << iota
+	LockNum
+)
+
+// Has reports whether every lock in want is on.
+func (l Locks) Has(want Locks) bool { return l&want == want }
 
 // Key is a physical key, whatever layout is in force. Matching on the
 // physical key keeps a shortcut on the same spot on the keyboard for

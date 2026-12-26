@@ -302,6 +302,19 @@ func TestTheMiddleButtonAndTheCrossClose(t *testing.T) {
 	}
 }
 
+// TestTheTabMenuOpensOnAFreshPane: the bars the dock makes have the menu from the first frame.
+func TestTheTabMenuOpensOnAFreshPane(t *testing.T) {
+	d, _ := hosting()
+	d.TabMenu, d.CloseKey = true, "Ctrl+W"
+	d.Face = func(n *Node) Face { return Face{Title: n.ID, Closable: true} }
+	w, run, _ := stage(t, d, NewLayout(true, "a", "b"))
+	click(w, run, tabAt(t, d, "b"), input.ButtonSecondary)
+	run(5)
+	if items := d.groups[0].bar.menu.Items(); len(items) != 5 || items[0].Hint != "Ctrl+W" {
+		t.Fatalf("the second button opened %v", items)
+	}
+}
+
 // TestTheKeysStepThroughTheTabsAndThePanes: Ctrl+Page Down goes round
 // the tabs, and Ctrl+Tab the panes, marking the pane it goes to.
 func TestTheKeysStepThroughTheTabsAndThePanes(t *testing.T) {

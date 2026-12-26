@@ -80,6 +80,122 @@ func (w *Window) inputScroll(xoffset, yoffset float64) {
 	}
 }
 
+// PanCallback is a gunim change: a touchpad's swipe, in the window's pixels on both axes at once, as the content
+// moves with it. coasting says the fingers have lifted and the swipe coasts on.
+type PanCallback func(w *Window, dx, dy float64, coasting bool)
+
+// PinchCallback is a gunim change: a touchpad's pinch, about the pointer. scale is how much the fingers spread since
+// the last call, 1 at the start and the end, and dx and dy how far, in the window's pixels, they went together
+// besides, as the content moves with them.
+type PinchCallback func(w *Window, scale, dx, dy float64, phase PinchPhase)
+
+// inputPan is a gunim change: see [PanCallback].
+func (w *Window) inputPan(dx, dy float64, coasting bool) {
+	if w.callbacks.pan != nil {
+		w.callbacks.pan(w, dx, dy, coasting)
+	}
+}
+
+// PinchPhase is a gunim change: where a touchpad's pinch is.
+type PinchPhase int
+
+// The phases of a pinch.
+const (
+	PinchStart PinchPhase = iota
+	PinchMove
+	PinchEnd
+)
+
+// TouchPhase is a gunim change: what a finger on a touch screen did.
+type TouchPhase int
+
+// The phases of a finger on a touch screen.
+const (
+	TouchDown TouchPhase = iota
+	TouchMove
+	TouchUp
+	// TouchCancel calls the whole touch off, as when another window takes it.
+	TouchCancel
+)
+
+// TouchCallback is a gunim change: a finger on a touch screen, in a window that takes touch (see
+// [Window.SetTakesTouch]). id is the finger's while it is down, and x and y are where it is, in the window's
+// pixels.
+type TouchCallback func(w *Window, id int, phase TouchPhase, x, y float64)
+
+// PadFinger is a gunim change: a finger on a touchpad, in millimetres from the pad's top left. ID is the finger's
+// while it is down.
+type PadFinger struct {
+	ID   int
+	X, Y float32
+}
+
+// PadFingersCallback is a gunim change: the fingers on a touchpad, all of them, each time the touchpad reports
+// them, in a window that takes them (see [Window.SetTakesPadFingers]): none once the last lifts. width and
+// height are the pad's size in millimetres.
+type PadFingersCallback func(w *Window, fingers []PadFinger, width, height float32)
+
+// SetTouchCallback is a gunim change: it sets the callback for a touch screen's fingers.
+func (w *Window) SetTouchCallback(cbfun TouchCallback) (TouchCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.touch
+	w.callbacks.touch = cbfun
+	return old, nil
+}
+
+// SetPadFingersCallback is a gunim change: it sets the callback for a touchpad's fingers.
+func (w *Window) SetPadFingersCallback(cbfun PadFingersCallback) (PadFingersCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.padFingers
+	w.callbacks.padFingers = cbfun
+	return old, nil
+}
+
+// SetTakesTouch is a gunim change: on, a touch screen's fingers in the window go to the touch callback, and
+// Windows makes no mouse of them; off, as a window starts, they are the mouse. Only Windows reads them so far.
+func (w *Window) SetTakesTouch(on bool) error {
+	if !_glfw.initialized {
+		return NotInitialized
+	}
+	w.takesTouch = on
+	return nil
+}
+
+// SetTakesPadFingers is a gunim change: on, a touchpad's fingers go to the pad fingers callback while the window
+// has the keyboard focus, beside the swipes and pinches made of them. Only Windows reads them so far.
+func (w *Window) SetTakesPadFingers(on bool) error {
+	if !_glfw.initialized {
+		return NotInitialized
+	}
+	w.takesPadFingers = on
+	return nil
+}
+
+func (w *Window) inputTouch(id int, phase TouchPhase, x, y float64) bool {
+	if !w.takesTouch || w.callbacks.touch == nil {
+		return false
+	}
+	w.callbacks.touch(w, id, phase, x, y)
+	return true
+}
+
+func (w *Window) inputPadFingers(fingers []PadFinger, width, height float32) {
+	if w.takesPadFingers && w.callbacks.padFingers != nil {
+		w.callbacks.padFingers(w, fingers, width, height)
+	}
+}
+
+// inputPinch is a gunim change: see [PinchCallback].
+func (w *Window) inputPinch(scale, dx, dy float64, phase PinchPhase) {
+	if w.callbacks.pinch != nil {
+		w.callbacks.pinch(w, scale, dx, dy, phase)
+	}
+}
+
 func (w *Window) inputMouseClick(button MouseButton, action Action, mods ModifierKey) {
 	if button < 0 || button > MouseButtonLast {
 		return
@@ -544,6 +660,29 @@ func (w *Window) SetScrollCallback(cbfun ScrollCallback) (ScrollCallback, error)
 	return old, nil
 }
 
+// SetPanCallback is a gunim change: it sets the callback for a touchpad's swipe where the system tells it apart
+// from a wheel, which is on Windows through DirectManipulation. Such a swipe comes to it in place of the scroll
+// callback.
+func (w *Window) SetPanCallback(cbfun PanCallback) (PanCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.pan
+	w.callbacks.pan = cbfun
+	return old, nil
+}
+
+// SetPinchCallback is a gunim change: it sets the callback for a touchpad's pinch, where a swipe goes to the pan
+// callback.
+func (w *Window) SetPinchCallback(cbfun PinchCallback) (PinchCallback, error) {
+	if !_glfw.initialized {
+		return nil, NotInitialized
+	}
+	old := w.callbacks.pinch
+	w.callbacks.pinch = cbfun
+	return old, nil
+}
+
 func (w *Window) SetDropCallback(cbfun DropCallback) (DropCallback, error) {
 	if !_glfw.initialized {
 		return nil, NotInitialized
@@ -612,8 +751,10 @@ func GetClipboardString() (string, error) {
 	return platformGetClipboardString()
 }
 
-// GetClipboardImage returns the picture on the clipboard as PNG, or nil when it holds none.
-func GetClipboardImage() ([]byte, error) {
+// GetClipboardImage returns the picture on the clipboard, or nil when it holds none. It only copies what is there, as
+// it runs on the main thread: [ClipboardImage.PNG] does the slow part. A picture of more than [MaxClipboardImage] bytes
+// is [ErrClipboardImageTooLarge], and isn't copied.
+func GetClipboardImage() (*ClipboardImage, error) {
 	if !_glfw.initialized {
 		return nil, NotInitialized
 	}

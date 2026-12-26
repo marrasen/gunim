@@ -35,6 +35,11 @@ type toggle struct {
 	size  geom.Size
 	// words and detail hold the label and the line under it, laid out.
 	words, detail laidText
+	// swap fades a new detail in as the one before, laid out in wasDetail, fades out, for a checkbox with DetailFades.
+	// Its size takes in the gap above the detail. It is nil elsewhere. detailRoom is the width they are laid out in.
+	swap       *textSwap
+	wasDetail  laidText
+	detailRoom float32
 	// full is how wide the control is with its label whole.
 	full float32
 	// row is the height of the first row, the mark beside the label's first line, wordsH the height down to the
@@ -209,16 +214,21 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 	}
 	t.full, t.row, t.wordsH = w, row, wordsH
 	h := wordsH
+	t.detailRoom = room
+	if room > 0 {
+		t.detailRoom = max(1, room-t.end)
+	}
+	var ds geom.Size
 	if detail != "" {
-		st := f.TextStyle(size * CheckDetailScale.Get(th))
-		st.LineHeight = lh
-		dr := room
-		if room > 0 {
-			dr = max(1, room-t.end)
-		}
-		p := t.detail.layout(faceIn(Font, th), detail, st, dr)
-		h += CheckDetailGap.Get(th) + p.Size.H
-		w = max(w, x+p.Size.W+t.end)
+		ds = t.layDetail(&t.detail, f, detail, lh).Size
+		ds.H += CheckDetailGap.Get(th)
+	}
+	if t.swap != nil {
+		ds = t.swap.set(detail, Placeholder.Key(), ds, th, false)
+	}
+	if ds.W > 0 {
+		h += ds.H
+		w = max(w, x+ds.W+t.end)
 	}
 	h = max(h, es.H)
 	t.head = h
@@ -229,7 +239,7 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		h += s.H
 		w = max(w, x+s.W)
 	}
-	t.bare = detail == "" && below == nil && end == nil
+	t.bare = ds.H <= 0 && below == nil && end == nil
 	if t.bare {
 		h = max(h, ControlHeight.Get(th))
 	}
@@ -242,6 +252,13 @@ func (t *toggle) layout(c gunim.Constraints, f gunim.Frame, mark geom.Size, face
 		end.Place(geom.Pt(t.size.W-es.W, 0))
 	}
 	return t.size
+}
+
+// layDetail lays the detail s out in l, in smaller text than the label, lines lh high, wrapped to its room.
+func (t *toggle) layDetail(l *laidText, f gunim.Frame, s string, lh float32) text.Paragraph {
+	st := f.TextStyle(TextSize.Get(f.Theme) * CheckDetailScale.Get(f.Theme))
+	st.LineHeight = lh
+	return l.layout(faceIn(Font, f.Theme), s, st, t.detailRoom)
 }
 
 // top returns where the first row starts in box: at the top, or in the middle of a bare control.
@@ -264,7 +281,7 @@ func (t *toggle) markAt(box geom.Size, h float32) float32 { return t.top(box) + 
 
 // paintLabel draws the label after the control's mark, which is mark wide, fading out over [TextFade] where the box
 // is too narrow for it, and the detail under it.
-func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string) {
+func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark float32, detail string, lh float32) {
 	th := f.Theme
 	x := mark + ControlGap.Get(th)
 	if x >= box.W-t.end {
@@ -277,8 +294,20 @@ func (t *toggle) paintLabel(p *paint.Painter, f gunim.Frame, box geom.Size, mark
 			l.Run.PaintFaded(p, geom.Pt(x, y+l.At.Y), Ink.Get(th), box.W-t.end-x, TextFade.Get(th))
 		}
 	}
+	at := geom.Pt(x, top+t.wordsH+CheckDetailGap.Get(th))
+	if t.swap != nil && t.swap.fading() {
+		// The two are cut at the detail's box as it glides from the one's height to the other's.
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Min: geom.Pt(x, at.Y), Max: geom.Pt(box.W-t.end, t.head)}, Opacity: 1, Clip: true})()
+		if a := t.swap.wasShown(); a > 0 {
+			t.layDetail(&t.wasDetail, f, t.swap.was, lh).Paint(p, at, faded(Placeholder.Get(th), a))
+		}
+		if detail != "" {
+			t.detail.p.Paint(p, at, faded(Placeholder.Get(th), t.swap.nowShown()))
+		}
+		return
+	}
 	if detail != "" {
-		t.detail.p.Paint(p, geom.Pt(x, top+t.wordsH+CheckDetailGap.Get(th)), Placeholder.Get(th))
+		t.detail.p.Paint(p, at, Placeholder.Get(th))
 	}
 }
 
@@ -295,6 +324,9 @@ type Checkbox struct {
 	// Detail explains the choice under the label, wrapped to the room, in [Placeholder]'s ink, as [RadioItem]'s
 	// does. A screen reader reads it as the description.
 	Detail string
+	// DetailFades, once laid out, fades a new Detail in as the one before fades out, and glides what lies below to its
+	// new height, as [Label]'s Fades does. It is for a detail that changes now and then while it shows.
+	DetailFades bool
 	// Below is content under the label and its detail, lined up with the label, such as chips or buttons that go
 	// with the choice. It may be set or changed at any time; the checkbox puts it in the tree as it lays out. It
 	// keeps its own look and input while the checkbox is disabled: disable its controls too where they go with it.
@@ -350,8 +382,31 @@ func slot(kids gunim.Children, f gunim.Frame, built, want gunim.Node) (gunim.Chi
 // Handle implements [gunim.Handler].
 func (c *Checkbox) Handle(e input.Event, u *gunim.UI) bool { return c.handle(c, e, u) }
 
+// Step implements [gunim.Animator].
+func (c *Checkbox) Step(dt time.Duration) bool {
+	moving := c.Control.Step(dt)
+	if c.swap == nil {
+		return moving
+	}
+	return c.swap.Step(dt) || moving
+}
+
+// SizeMoved implements [gunim.SizeMover]: with DetailFades the checkbox glides to the height of its new detail.
+func (c *Checkbox) SizeMoved() geom.Size {
+	if c.swap == nil {
+		return geom.Size{}
+	}
+	return c.swap.grew
+}
+
 // Layout implements [gunim.Node].
 func (c *Checkbox) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	switch {
+	case !c.DetailFades:
+		c.swap = nil
+	case c.swap == nil:
+		c.swap = newTextSwap()
+	}
 	s := CheckSize.Get(f.Theme)
 	var below, end *gunim.Child
 	bk, ok, built := slot(kids, f, c.built, c.Below)
@@ -423,7 +478,7 @@ func (c *Checkbox) paintOwn(p *paint.Painter, f gunim.Frame, box geom.Size) {
 			bar(p, b, lerpPt(b, d, long), 2*k, mark)
 		}
 	}()
-	c.paintLabel(p, f, box, s, c.Detail)
+	c.paintLabel(p, f, box, s, c.Detail, CheckLineHeight.Get(th))
 }
 
 // Switch is a knob in a track that slides between off and on, with a
@@ -470,7 +525,7 @@ func (s *Switch) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	x := track.Min.X + inset + (w-2*inset-d-stretch)*on
 	knob := geom.Rc(x, track.Min.Y+inset, d+stretch, d)
 	p.ShadowRRect(knob, d/2, paint.Solid(Knob.Get(th)), paint.Shadow{Offset: geom.Pt(0, 1), Blur: 2, Color: KnobShadow.Get(th)})
-	s.paintLabel(p, f, box, w, "")
+	s.paintLabel(p, f, box, w, "", 0)
 }
 
 // Slider picks a number between Min and Max by dragging a knob along a
@@ -1170,7 +1225,8 @@ func (s *Slider) paintTicks(p *paint.Painter, box geom.Size, whole geom.Rect, ti
 // choose a tab. A click on a title chooses it.
 //
 // Titles wider than the row scroll sideways, by the wheel or a finger,
-// and the row brings a newly chosen title into view.
+// and the row brings a newly chosen title into view. A chevron fades in at
+// an edge that more titles lie past, and a click on it scrolls to them.
 type Tabs struct {
 	anim.Group
 	Titles []string
@@ -1434,12 +1490,14 @@ func (t *Tabs) countRoom(i int, th *theme.Live) float32 {
 type tabBar struct {
 	t     *Tabs
 	click Clicker
+	// more is the side whose chevron is pressed, or 0.
+	more int
 }
 
 // titleAt returns the title at pos in the row's space, or -1.
 func (b *tabBar) titleAt(pos geom.Point) int {
 	t := b.t
-	if pos.Y < 0 || pos.Y >= t.head {
+	if pos.Y < 0 || pos.Y >= t.head || b.moreAt(pos) != 0 {
 		return -1
 	}
 	x := pos.X + t.off.Value()
@@ -1449,6 +1507,21 @@ func (b *tabBar) titleAt(pos geom.Point) int {
 		}
 	}
 	return -1
+}
+
+// moreAt returns the side whose chevron is at pos in the row's space, -1 for the left and 1 for the right, or 0.
+func (b *tabBar) moreAt(pos geom.Point) int {
+	t := b.t
+	if pos.Y < 0 || pos.Y >= t.head {
+		return 0
+	}
+	switch left, right := t.more(); {
+	case left > 0.5 && pos.X >= 0 && pos.X < tabsMore:
+		return -1
+	case right > 0.5 && pos.X >= t.room-tabsMore && pos.X < t.room:
+		return 1
+	}
+	return 0
 }
 
 // Focusable implements [gunim.Focusable].
@@ -1483,8 +1556,17 @@ func (b *tabBar) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		b.click.Press(e, b.titleAt(e.Pos))
+		b.more = b.moreAt(e.Pos)
 	case input.PointerUp:
-		if i := b.titleAt(e.Pos); b.click.Release(e, i) {
+		if e.Button != input.ButtonPrimary {
+			return false
+		}
+		side := b.more
+		b.more = 0
+		if side != 0 && b.moreAt(e.Pos) == side {
+			t.showMore(side, th)
+			u.Invalidate()
+		} else if i := b.titleAt(e.Pos); b.click.Release(e, i) {
 			t.choose(i, u)
 		}
 	case input.Scroll:
@@ -1592,8 +1674,48 @@ func (t *Tabs) ruleInset(th *theme.Live) float32 {
 	return t.RuleInset.Get(th)
 }
 
-// tabsRoom is the room the row leaves beside a title it brings into view, so the next title's edge shows.
-const tabsRoom = 24
+// tabsMore is the width of the chevron at an edge that more titles lie past.
+const tabsMore = 24
+
+// tabsRoom is the room the row leaves beside a title it brings into view: the chevron's, and the next title's edge
+// fading beside it.
+const tabsRoom = tabsMore + 24
+
+// more returns how far the chevrons at the left and the right show, from 0 to 1. Each follows the scroll, so it fades
+// as the row nears that end.
+func (t *Tabs) more() (left, right float32) {
+	if t.wide <= t.room {
+		return 0, 0
+	}
+	at := t.off.Value()
+	return fadeFor(at, tabsMore) / tabsMore, fadeFor(t.wide-t.room-at, tabsMore) / tabsMore
+}
+
+// showMore scrolls the row towards side until the title cut at that edge stands whole at the other one. Where that
+// moves the row nowhere, as with a title wider than the row, it scrolls half the row along.
+func (t *Tabs) showMore(side int, th *theme.Live) {
+	at := t.offTo
+	to := at
+	if side > 0 {
+		for _, sp := range t.spans {
+			if sp[1] > at+t.room-tabsMore {
+				to = sp[0] - tabsRoom
+				break
+			}
+		}
+	} else {
+		for i := len(t.spans) - 1; i >= 0; i-- {
+			if sp := t.spans[i]; sp[0] < at+tabsMore {
+				to = sp[1] + tabsRoom - t.room
+				break
+			}
+		}
+	}
+	if (to-at)*float32(side) < 1 {
+		to = at + float32(side)*t.room/2
+	}
+	t.scrollTo(t.clampOff(to), Quick.Get(th))
+}
 
 // fitOff keeps the scroll inside the titles, and brings a newly chosen title into view. Only a newly chosen title
 // glides into view: the scroll held inside titles or room that changed jumps there.
@@ -1640,9 +1762,12 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 	p.RRect(geom.Rc(in, t.head-1, max(0, box.W-2*in), 1), 0, paint.Solid(setOr(TabRule, th, FieldBorder.Get(th))))
 	unstill()
 	if t.wide > t.room {
-		// The titles fade where more of them lie past the edge.
+		// The titles fade where more of them lie past the edge, short of the chevron that says so.
 		at, fade := t.off.Value(), ScrollFade.Get(th)
-		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true,
+		left, right := t.more()
+		b.paintMore(p, icon.ChevronLeft, geom.Rc(0, 0, tabsMore, t.head), left, th)
+		b.paintMore(p, icon.ChevronRight, geom.Rc(box.W-tabsMore, 0, tabsMore, t.head), right, th)
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rc(left*tabsMore, 0, box.W-(left+right)*tabsMore, box.H), Opacity: 1, Clip: true,
 			Fade: geom.Insets{Left: fadeFor(at, fade), Right: fadeFor(t.wide-t.room-at, fade)}})()
 	}
 	defer p.Push(paint.Translate(geom.Pt(-t.off.Value(), 0)))()
@@ -1701,6 +1826,18 @@ func (b *tabBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.C
 		sp := t.spans[t.selected]
 		FocusRing(p, geom.Rc(sp[0]+3, 5, sp[1]-sp[0]-6, t.head-13), FocusRadius.Get(th), r, th)
 	}
+}
+
+// paintMore draws the chevron ic in the middle of r, shown from 0 to 1.
+func (b *tabBar) paintMore(p *paint.Painter, ic *icon.Icon, r geom.Rect, shown float32, th *theme.Live) {
+	if shown <= 0 {
+		return
+	}
+	// The chevron only fades, so it stays on whole pixels.
+	defer p.Still()()
+	pad, s := TabPadding.Get(th), IconSize.Get(th)
+	mid := pad.Top + (b.t.head-pad.Top-pad.Bottom)/2
+	drawIcon(p, th, ic, geom.Rc(r.Min.X+(tabsMore-s)/2, mid-s/2, s, s), fadedBy(Ink.Get(th), shown), 1)
 }
 
 // paintCount draws tab i's count badge, its left end at the left of at and centred on its height, open px of it

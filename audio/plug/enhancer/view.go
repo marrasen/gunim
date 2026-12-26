@@ -838,9 +838,6 @@ func newPanel(h plug.Host) *panel {
 		CrossoverID, CrossoverID+1, CrossoverID+2))
 	for b := range bands {
 		s := plugui.NewSection(h, &Descriptor, bandNames[b], 0, DriveID+uint32(b), AmountID+uint32(b))
-		s.Knobs[0].Tooltip = "How hard the band is driven into its curve: harder adds more harmonics, and higher ones"
-		s.Knobs[1].Tooltip = "How much of the band's harmonics are added, the band's own level kept: " +
-			"none leaves it as it was; past 100%, they stand out further"
 		sel := plugui.NewSelector("Style", styleNames, styleTips)
 		sel.Label = bandNames[b] + " style"
 		sel.Columns = 2
@@ -856,7 +853,6 @@ func newPanel(h plug.Host) *panel {
 		p.sections = append(p.sections, s)
 	}
 	p.output = plugui.NewSection(h, &Descriptor, "OUTPUT", 0, MixID, OutputID)
-	p.output.Knobs[0].Tooltip = "How much of all the bands' harmonics are added"
 	return p
 }
 

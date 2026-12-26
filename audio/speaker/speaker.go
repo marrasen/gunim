@@ -169,6 +169,26 @@ type Options struct {
 	// streams to A2DP earbuds without it. It changes nothing on wires or the phone's own
 	// speaker, nor through other drivers.
 	Quick bool
+	// Background is for music listened to, as a player plays on with
+	// its screen off: it saves power, and the sound takes longer to
+	// answer. Through [driver.AAudio] the stream opens in AAudio's
+	// power-saving mode, where Android may play it through a deeper
+	// buffer and wake less often, the device's buffer is left as long as
+	// Android makes it, and the speaker tops its own buffer up a few
+	// times in [BackgroundLatency] in place of every 2 milliseconds.
+	// The speaker then works at least BackgroundLatency ahead, whatever
+	// Latency asks. A pause, a seek or a change of volume made in the
+	// mixer is heard that much later, as with any latency: the mixer
+	// has mixed what the buffer holds, and the speaker plays it out
+	// rather than drop part of the song. [Speaker.Heard], a voice's
+	// position and [Speaker.Latency] count the longer buffer. Where the
+	// sound moves to another device, as headphones unplugged, what the
+	// speaker's buffer holds is dropped, mixed for the device gone: up to
+	// BackgroundLatency of the song, about 200 ms more than without
+	// Background. Changing Background opens the AAudio stream again, with
+	// a moment's silence. Every other output ignores it, and goes on
+	// playing as it was.
+	Background bool
 	// Outputs are the outputs of the ASIO driver to play on, by their
 	// index from 0, as [driver.Channels] lists them; nil plays on its
 	// first two. Through JACK they are the system's ports it lists, and
@@ -211,6 +231,11 @@ func (o Options) latency() time.Duration {
 
 // MaxLatency is as far ahead as the speaker grows to work.
 const MaxLatency = time.Second
+
+// BackgroundLatency is as near as the speaker works through AAudio
+// where Options.Background is set: the device's deeper buffer, and the
+// speaker's own, topped up every 50 ms at the most.
+const BackgroundLatency = 200 * time.Millisecond
 
 // device is the device's own buffer, as the speaker counts it where the
 // system reports no latency of its own. The player's buffer, which the
@@ -280,9 +305,11 @@ type Speaker struct {
 	// anchor ties the frames heard to the clock.
 	anchor dll
 	// reset asks the watch to open the output again, as an ASIO driver
-	// asks; changed tells of an output opened again.
+	// asks; changed tells of an output opened again, and moved of the
+	// sound gone to another device.
 	reset   chan struct{}
 	changed chan struct{}
+	moved   chan Move
 	quit    chan struct{}
 	done    chan struct{}
 	closing sync.Once
@@ -362,7 +389,7 @@ func Open(m *audio.Mixer, o Options) (*Speaker, error) {
 	if isOpened {
 		return nil, ErrOpen
 	}
-	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+	s := &Speaker{m: m, o: o, reset: make(chan struct{}, 1), changed: make(chan struct{}, 1), moved: make(chan Move, 1),
 		quit: make(chan struct{}), done: make(chan struct{}), debug: os.Getenv("GUNIM_DEBUG_AUDIO") != ""}
 	s.bits.Store(int64(o.Bits))
 	s.dither.Store(o.Dither)
@@ -747,8 +774,8 @@ func (s *Speaker) SetLatency(d time.Duration) {
 
 // Set changes how the speakers play. A change of driver, of a rate the
 // output plays otherwise, or of Buffer, Record, Quick, Direct or Outputs
-// where the driver playing uses it, opens the output again, with a
-// moment's silence; the mixer's rate follows, and
+// where the driver playing uses it, or of Background where AAudio plays,
+// opens the output again, with a moment's silence; the mixer's rate follows, and
 // [Speaker.Changed] tells of it. A change of Latency or Fixed sets how
 // far ahead the mixer works from where it is. Where the output failed
 // to open, Set opens it again, whatever changed.
@@ -768,15 +795,20 @@ func (s *Speaker) Set(o Options) error {
 	// A rate asked reopens where the output plays at another. Buffer and
 	// Direct reopen a driver named, and Core Audio's buffer as the
 	// system's own sound; Record, Quick and Outputs reopen any driver,
-	// named or playing as the system's own sound.
+	// named or playing as the system's own sound, and Background AAudio
+	// alone.
 	rate := o.Rate != prev.Rate
 	if out := s.out.Load(); rate && out != nil && out.rate() == o.rate() {
 		rate = false
 	}
 	named := o.Driver != ""
 	drives := named || driverFirst()
+	background := false
+	if out := s.out.Load(); out != nil && o.Background != prev.Background {
+		_, background = out.output.(*aaOutput)
+	}
 	// An output that failed to open tries again, whatever changed.
-	if s.fails > 0 || o.Driver != prev.Driver || rate ||
+	if s.fails > 0 || o.Driver != prev.Driver || rate || background ||
 		(named && (o.Buffer != prev.Buffer || o.Direct != prev.Direct)) ||
 		(!named && (coreAudioFirst || pipeWireFirst) && o.Buffer != prev.Buffer) ||
 		(drives && (o.Record != prev.Record || o.Quick != prev.Quick || !slices.Equal(o.Outputs, prev.Outputs))) {
@@ -868,6 +900,57 @@ func reopenDelay(fails int) time.Duration {
 // settings change. The mixer plays at the output's rate from then, and
 // an application plays its sounds again, made for that rate.
 func (s *Speaker) Changed() <-chan struct{} { return s.changed }
+
+// Moved returns a channel that receives as the sound goes to another
+// device of the system's own accord, while it plays: the system's
+// default output is another endpoint now, as when headphones are
+// pulled out and the sound goes to the loudspeaker, or as when
+// headphones plugged in become the default. [Move.Worn] tells the two
+// apart, so an application that plays music may pause on the first
+// and play on with the second. It also receives, with an empty Move,
+// when the device in use went and none has opened for two seconds, and
+// then again, with To set, when a device opens, the same one too. An
+// application that paused on the empty Move knows from that where the
+// sound would play, and leaves it to the listener to play again.
+//
+// It tells a change of endpoint, nothing finer: a driver that puts the
+// headphones and the loudspeaker behind one endpoint, and switches
+// between them itself, as some laptops' do, moves the sound untold. A
+// change made while the speaker is suspended isn't told: no sound
+// moved under the listener. It receives whether the new device plays
+// at the same rate, which the speaker plays on with and tells nothing
+// else of, or at another, which Changed tells of too.
+//
+// The channel holds the latest move not received yet, so a receive
+// means at least one move since the last. An application that starts
+// listening late drains it first, so an old move doesn't reach it.
+// WASAPI tells it; elsewhere it doesn't receive yet.
+func (s *Speaker) Moved() <-chan Move { return s.moved }
+
+// A Move tells where the sound went, as [Speaker.Moved] receives it.
+type Move struct {
+	// To is the name of the device the sound plays on now, as people
+	// know it; empty where none is left.
+	To string
+	// Worn says the device is headphones or a headset, as its driver
+	// tells the system: the sound went to the listener's ears, not out
+	// loud. False where none is left, or the driver doesn't say.
+	Worn bool
+}
+
+// tellMoved tells that the sound went to m, in place of a move not
+// received yet. Only the render goroutine tells, so the send after the
+// drain finds room.
+func (s *Speaker) tellMoved(m Move) {
+	select {
+	case <-s.moved:
+	default:
+	}
+	select {
+	case s.moved <- m:
+	default:
+	}
+}
 
 // A State says how the speakers play.
 type State struct {

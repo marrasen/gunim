@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/marrasen/gunim/access"
@@ -86,9 +87,34 @@ type NowPlaying struct {
 	// Cover is the artwork, as PNG or JPEG, or nil.
 	Cover []byte
 	// Length is how long it lasts, zero where that is unknown, and
-	// Position how far it has played, as of now.
+	// Position how far it has played, as of now. The controls' bar
+	// seeks only what has a length.
 	Length, Position time.Duration
 	Playing          bool
+	// Linger is how long the controls stay while it is paused, counted
+	// from this SetNowPlaying, or zero for as long as the application
+	// leaves them. The system takes them away itself, so they go on time
+	// also where it has frozen the application, as Android does one in
+	// the background. Only the controls go: the application is not told,
+	// and its media session stays until SetNowPlaying(nil). On Android the
+	// paused notification gets it through
+	// Notification.Builder.setTimeoutAfter; a desktop ignores it.
+	Linger time.Duration
+	// Elsewhere is true where the sound plays on another device, which
+	// the application controls, and not on this one. The controls then
+	// leave this device's own audio alone: on Android the session takes
+	// no audio focus, so other players go on playing, and it pauses
+	// neither when another player starts, nor for a call, nor when
+	// headphones are unplugged. Android 12 and later start no
+	// foreground service while the application is in the background, as
+	// when its sound starts to play on the other device: the controls
+	// then show as a notification alone, Android may stop the
+	// application, and the next SetNowPlaying tries the foreground again.
+	// Android sends a headset's buttons to the application that played
+	// sound on the device last, so they don't reach such a session.
+	// A desktop's controls take no focus, and show such a session as any
+	// other.
+	Elsewhere bool
 }
 
 // A NowPlayer is a [Driver] that shows what an application plays in the
@@ -96,10 +122,32 @@ type NowPlaying struct {
 // and its notifications do, and a desktop's media panel, and on a phone
 // keeps the application running while it plays unseen. The controls' buttons arrive at the application's main
 // window as the media keys of package input, and a move along the
-// controls' bar as [input.MediaSeek]. SetNowPlaying with nil takes the
-// controls away.
+// controls' bar as [input.MediaSeek]. They show what is paused as well
+// as what plays. SetNowPlaying with nil takes the controls away, and at
+// start a notification an earlier process left.
 type NowPlayer interface {
 	SetNowPlaying(np *NowPlaying) error
+}
+
+// ErrNotKept is what [NowPlayingWatcher.WatchNowPlaying] hears, wrapped
+// with the system's own words, where the system refused to keep the
+// application running while it plays unseen.
+var ErrNotKept = errors.New("driver: the system does not keep the application running while it plays")
+
+// A NowPlayingWatcher is a [NowPlayer] that tells whether the system
+// keeps the application running while it plays. Android 12 and later
+// start no foreground service, and let none go back to the foreground,
+// while the application is in the background, apart from some cases of
+// their own; one that plays on without it is stopped, or cut off from the
+// network, a minute or so later.
+type NowPlayingWatcher interface {
+	// WatchNowPlaying has fn hear each change, on a goroutine of the
+	// driver's, one call at a time: an error that wraps ErrNotKept where
+	// the system refused to keep the application running while what
+	// SetNowPlaying shows plays, and nil once it keeps it, or once
+	// nothing plays. fn hears the last change at once, and nothing
+	// before the first. A call that has begun as stop is called goes on.
+	WatchNowPlaying(fn func(error)) (stop func())
 }
 
 // Permission is something the user grants an application, where the
@@ -117,6 +165,15 @@ const (
 	PermissionNotifications
 	// PermissionCamera sees through the camera, as [Camera] does.
 	PermissionCamera
+	// PermissionPhotos reads the user's photos and videos, as a phone's
+	// gallery holds them. On Android 14 and later the user may grant it in
+	// part, letting the application see only the photos they pick: see
+	// [Access]. The prompt that asks for it again lets them pick others.
+	PermissionPhotos
+	// PermissionMediaLocation reads where a photo was taken. Without it,
+	// Android takes the place out of the photo's bytes as the
+	// application reads them; see [MediaReader].
+	PermissionMediaLocation
 )
 
 // A Permitter is a [Driver] whose system has the user grant
@@ -128,6 +185,54 @@ const (
 type Permitter interface {
 	Permitted(p Permission) bool
 	Ask(p Permission) bool
+}
+
+// Access is how much of what a permission covers the user lets the
+// application see.
+type Access int
+
+// The answers.
+const (
+	// AccessNone lets the application see nothing.
+	AccessNone Access = iota
+	// AccessLimited lets it see only what the user picked, as the photos
+	// chosen in Android's prompt, and nothing added later, as photos taken
+	// after. The user may pick others when it asks again, and Android may
+	// end the access to some of them on its own.
+	AccessLimited
+	// AccessAll lets it see all of it, what is added later too.
+	AccessAll
+)
+
+// String returns the answer's name, as "limited".
+func (a Access) String() string {
+	switch a {
+	case AccessNone:
+		return "none"
+	case AccessLimited:
+		return "limited"
+	case AccessAll:
+		return "all"
+	}
+	return "access(" + strconv.Itoa(int(a)) + ")"
+}
+
+// An Accesser is a [Permitter] whose user may grant a permission in
+// part, as Android 14 and later let them grant [PermissionPhotos] for the
+// photos they pick. Access reports how much of p is granted, without
+// asking, at any time, as the user may change it in the system's settings
+// while the application runs: for a permission that cannot be granted in
+// part, AccessAll where Permitted and AccessNone where not. Permitted is
+// true for AccessAll alone. AskAccess asks the user for all of ps in one
+// prompt, as Android asks for photos and their places together, also
+// where some are granted in part, so that the user may pick others; it
+// blocks until they answer and returns the access to each of ps, in
+// order. It is called from a goroutine of the application's, never the
+// main one.
+type Accesser interface {
+	Permitter
+	Access(p Permission) Access
+	AskAccess(ps ...Permission) []Access
 }
 
 // UserFolder is a kind of folder the user keeps their things in.

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,8 @@ type Release struct {
 	// Sums where the SHA256SUMS file that checks it does, and Signature
 	// where SHA256SUMS.sig, its signature, does. Each is an https URL.
 	Name, Program, Sums, Signature string
+	// Published is when the source published the release, or zero when it doesn't say.
+	Published time.Time
 }
 
 // GitHub finds a program's releases on GitHub.
@@ -78,24 +81,30 @@ const (
 	// largest program fetched.
 	readLimit    = 4 << 20
 	programLimit = 1 << 30
+	// pageSize is how many of its latest releases GitHub is asked for,
+	// and mostChecked how many of them [Check] checks the signature of
+	// at one look.
+	pageSize    = 30
+	mostChecked = 5
 )
 
 // ghRelease is a release as GitHub's API tells of it.
 type ghRelease struct {
-	Tag        string `json:"tag_name"`
-	Page       string `json:"html_url"`
-	Body       string `json:"body"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	Tag        string    `json:"tag_name"`
+	Page       string    `json:"html_url"`
+	Body       string    `json:"body"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Published  time.Time `json:"published_at"`
 	Assets     []struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 	} `json:"assets"`
 }
 
-// releases asks GitHub for the repository's latest releases, and keeps
+// listed asks GitHub for the repository's latest releases, and keeps
 // those the updates take: published, and pre-releases only when asked.
-func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
+func (g GitHub) listed(ctx context.Context) ([]ghRelease, error) {
 	if !strings.Contains(g.Repo, "/") {
 		return nil, fmt.Errorf("install: GitHub.Repo %q is not owner/name", g.Repo)
 	}
@@ -105,7 +114,7 @@ func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, apiPatience)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/repos/"+g.Repo+"/releases?per_page=30", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"/repos/"+g.Repo+"/releases?per_page="+strconv.Itoa(pageSize), http.NoBody)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +139,7 @@ func (g GitHub) releases(ctx context.Context) ([]ghRelease, error) {
 
 // ReleaseNotes implements [Changelog].
 func (g GitHub) ReleaseNotes(ctx context.Context) ([]ReleaseNotes, error) {
-	said, err := g.releases(ctx)
+	said, err := g.listed(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -143,15 +152,22 @@ func (g GitHub) ReleaseNotes(ctx context.Context) ([]ReleaseNotes, error) {
 
 // Latest implements [Source].
 func (g GitHub) Latest(ctx context.Context) (Release, error) {
-	said, err := g.releases(ctx)
+	all, err := g.Releases(ctx)
 	if err != nil {
 		return Release{}, err
 	}
-	var best Release
+	return all[0], nil
+}
+
+// Releases implements [Lister]: the releases among GitHub's latest that
+// have a program for this system and a SHA256SUMS, newest first.
+func (g GitHub) Releases(ctx context.Context) ([]Release, error) {
+	said, err := g.listed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []Release
 	for _, r := range said {
-		if best.Version != "" && compare(r.Tag, best.Version) <= 0 {
-			continue
-		}
 		assets := map[string]string{}
 		for _, a := range r.Assets {
 			assets[a.Name] = a.URL
@@ -162,16 +178,17 @@ func (g GitHub) Latest(ctx context.Context) (Release, error) {
 		}
 		for _, name := range g.names(strings.TrimPrefix(r.Tag, "v")) {
 			if at, ok := assets[name]; ok {
-				best = Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
-					Signature: assets["SHA256SUMS.sig"]}
+				out = append(out, Release{Version: r.Tag, Page: r.Page, Notes: r.Body, Name: name, Program: at, Sums: sums,
+					Signature: assets["SHA256SUMS.sig"], Published: r.Published})
 				break
 			}
 		}
 	}
-	if best.Version == "" {
-		return Release{}, fmt.Errorf("%s has no release with a program for %s/%s", g.Repo, runtime.GOOS, runtime.GOARCH)
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s has no release with a program for %s/%s", g.Repo, runtime.GOOS, runtime.GOARCH)
 	}
-	return best, nil
+	slices.SortStableFunc(out, func(x, y Release) int { return compare(y.Version, x.Version) })
+	return out, nil
 }
 
 // names are the names the program for this system may have in the
@@ -218,7 +235,7 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 		if !within(r.Version) {
 			return nil, nil
 		}
-		return []ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}}, nil
+		return limitNotes([]ReleaseNotes{{Version: r.Version, Page: r.Page, Notes: r.Notes}}, a.NotesLimit), nil
 	}
 	all, err := keptNotes(ctx, cl)
 	if err != nil {
@@ -226,7 +243,27 @@ func WhatsNew(ctx context.Context, a App, after, upTo string) ([]ReleaseNotes, e
 	}
 	all = slices.DeleteFunc(all, func(c ReleaseNotes) bool { return !within(c.Version) })
 	slices.SortFunc(all, func(x, y ReleaseNotes) int { return compare(y.Version, x.Version) })
-	return all, nil
+	return limitNotes(all, a.NotesLimit), nil
+}
+
+// limitNotes are the newest of notes, newest first, that hold at most
+// limit bytes together, and all of them when it is 0. The newest is cut
+// to the limit when it alone is longer.
+func limitNotes(notes []ReleaseNotes, limit int) []ReleaseNotes {
+	if limit <= 0 {
+		return notes
+	}
+	for i, n := range notes {
+		if len(n.Notes) > limit {
+			if i > 0 {
+				return notes[:i]
+			}
+			n.Notes = strings.ToValidUTF8(n.Notes[:limit], "")
+			return []ReleaseNotes{n}
+		}
+		limit -= len(n.Notes)
+	}
+	return notes
 }
 
 // notesFor is how long the releases' notes are kept once read, so a
@@ -263,18 +300,87 @@ func keptNotes(ctx context.Context, cl Changelog) ([]ReleaseNotes, error) {
 	return all, nil
 }
 
-// Check asks a's source for its newest release, and reports whether it
-// is newer than this build. A build that is no release has no order
-// against one, and is never behind.
+// Lister is a [Source] that can list its releases with a program for
+// this system, newest first, as [GitHub] can, so [Check] can pass over
+// a release whose signature fails for the one before it.
+type Lister interface {
+	// Releases are the releases, newest first: at least one, or an error.
+	Releases(ctx context.Context) ([]Release, error)
+}
+
+// ErrUnsigned is what a release whose SHA256SUMS no update key of the
+// program signed, or does not name the release's program, fails with.
+var ErrUnsigned = errors.New("install: the release is not signed with an update key of the program")
+
+// ErrMismatch is what a release fails with when the program downloaded
+// is not what its signed SHA256SUMS says.
+var ErrMismatch = errors.New("install: the program downloaded is not what its SHA256SUMS says")
+
+// unsignedError is an error that is [ErrUnsigned].
+type unsignedError string
+
+func (e unsignedError) Error() string { return string(e) }
+
+// Is reports whether target is [ErrUnsigned].
+func (unsignedError) Is(target error) bool { return target == ErrUnsigned }
+
+// unsigned is an [ErrUnsigned] that says what failed.
+func unsigned(format string, args ...any) error { return unsignedError(fmt.Sprintf(format, args...)) }
+
+// Check asks a's source for its newest release whose SHA256SUMS an
+// update key of a signs and names the program, and reports whether it is
+// newer than this build. A build that is no release has no order against
+// one, and is never behind.
+//
+// Check needs App.UpdateKey or App.UpdateKeys, and fetches each checked
+// release's SHA256SUMS and SHA256SUMS.sig. It passes over a release that
+// fails with [ErrUnsigned], and logs it, for the one before it, as a
+// [Lister] lists them. It checks at most five, so five such releases
+// above the newest signed one stop offers until they go. Any other error
+// ends the look at once.
 func Check(ctx context.Context, a App) (Release, bool, error) {
 	if a.Updates == nil {
 		return Release{}, false, errors.New("install: App.Updates is not set")
 	}
-	r, err := a.Updates.Latest(ctx)
+	keys, err := a.updateKeys()
 	if err != nil {
 		return Release{}, false, err
 	}
-	return r, IsRelease(a.Version) && Newer(r.Version, a.Version), nil
+	var all []Release
+	if l, ok := a.Updates.(Lister); ok {
+		all, err = l.Releases(ctx)
+	} else {
+		var r Release
+		r, err = a.Updates.Latest(ctx)
+		all = []Release{r}
+	}
+	if err != nil {
+		return Release{}, false, err
+	}
+	for _, r := range all[:min(len(all), mostChecked)] {
+		err := checkSigned(ctx, keys, r)
+		if err == nil {
+			return r, IsRelease(a.Version) && Newer(r.Version, a.Version), nil
+		}
+		if !errors.Is(err, ErrUnsigned) {
+			return Release{}, false, fmt.Errorf("check %s: %w", r.Version, err)
+		}
+		a.logf("install: passing over %s, as it is not signed: %v", r.Version, err)
+	}
+	return Release{}, false, fmt.Errorf("none of the newest %d releases is signed: %w", min(len(all), mostChecked), ErrUnsigned)
+}
+
+// checkSigned fails unless r's SHA256SUMS carries a signature by one of
+// keys, and names r's program.
+func checkSigned(ctx context.Context, keys []ed25519.PublicKey, r Release) error {
+	ctx, cancel := context.WithTimeout(ctx, apiPatience)
+	defer cancel()
+	sums, err := signedSums(ctx, keys, r)
+	if err != nil {
+		return err
+	}
+	_, err = sumOf(sums, r.Name)
+	return err
 }
 
 // stageMu keeps two stagings of a program from running at once.
@@ -295,6 +401,12 @@ func Stage(ctx context.Context, a App, r Release) error {
 
 // stageReporting is [Stage], telling report how the download goes.
 func stageReporting(ctx context.Context, a App, r Release, report func(Progress)) error {
+	return stagePinned(ctx, a, r, report, "")
+}
+
+// stagePinned is [stageReporting] for a release whose SHA256SUMS must
+// have the SHA-256 sums, in hex, or any when sums is empty.
+func stagePinned(ctx context.Context, a App, r Release, report func(Progress), sums string) error {
 	if err := a.check(); err != nil {
 		return err
 	}
@@ -319,7 +431,7 @@ func stageReporting(ctx context.Context, a App, r Release, report func(Progress)
 		// In place already, and on trial.
 		return nil
 	}
-	body, err := download(ctx, a, r, report)
+	body, err := download(ctx, a, r, report, sums)
 	if err != nil {
 		// A download that fails leaves the program and what is kept of
 		// the one before as they were.
@@ -367,7 +479,7 @@ func StageTo(ctx context.Context, a App, r Release, exe string) error {
 
 // stageToReporting is [StageTo], telling report how the download goes.
 func stageToReporting(ctx context.Context, a App, r Release, exe string, report func(Progress)) error {
-	body, err := download(ctx, a, r, report)
+	body, err := download(ctx, a, r, report, "")
 	if err != nil {
 		return err
 	}
@@ -375,16 +487,17 @@ func stageToReporting(ctx context.Context, a App, r Release, exe string, report 
 }
 
 // download fetches r's program for a, checked, telling report how it
-// goes, and returns it to put in place.
-func download(ctx context.Context, a App, r Release, report func(Progress)) ([]byte, error) {
+// goes, and returns it to put in place. A non-empty sums is the SHA-256,
+// in hex, that r's SHA256SUMS must have.
+func download(ctx context.Context, a App, r Release, report func(Progress), sums string) ([]byte, error) {
 	if err := a.check(); err != nil {
 		return nil, err
 	}
-	key, err := a.updateKey()
+	keys, err := a.updateKeys()
 	if err != nil {
 		return nil, err
 	}
-	body, err := fetch(ctx, a.exe(), key, r, report)
+	body, err := fetch(ctx, a.exe(), keys, r, report, sums)
 	if err != nil {
 		return nil, err
 	}
@@ -406,28 +519,18 @@ func newerThanInstalled(r Release, installed string) bool {
 }
 
 // fetch downloads r's program, checked against its SHA256SUMS, whose
-// signature key checks, taking the file named program out of an
+// signature one of keys checks, taking the file named program out of an
 // archive. report, when set, hears how the download goes: the program
 // is most of the work, up to 0.9 of it.
-func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release, report func(Progress)) ([]byte, error) {
+func fetch(ctx context.Context, program string, keys []ed25519.PublicKey, r Release, report func(Progress), pinned string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchPatience)
 	defer cancel()
-	if r.Sums == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS to check it against", r.Version)
-	}
-	if r.Signature == "" {
-		return nil, fmt.Errorf("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
-	}
-	sums, err := get(ctx, r.Sums, readLimit)
+	sums, err := signedSums(ctx, keys, r)
 	if err != nil {
-		return nil, fmt.Errorf("fetch SHA256SUMS: %w", err)
+		return nil, err
 	}
-	sig, err := get(ctx, r.Signature, readLimit)
-	if err != nil {
-		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
-	}
-	if !verify(key, sums, sig) {
-		return nil, fmt.Errorf("the SHA256SUMS of %s is not signed with App.UpdateKey", r.Version)
+	if pinned != "" && sumsDigest(sums) != pinned {
+		return nil, fmt.Errorf("the SHA256SUMS of %s changed since it was first seen", r.Version)
 	}
 	want, err := sumOf(sums, r.Name)
 	if err != nil {
@@ -453,7 +556,7 @@ func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release
 	}
 	sum := sha256.Sum256(body)
 	if hex.EncodeToString(sum[:]) != want {
-		return nil, fmt.Errorf("%s is not what SHA256SUMS says it is", r.Name)
+		return nil, fmt.Errorf("%s: %w", r.Name, ErrMismatch)
 	}
 	switch {
 	case strings.HasSuffix(r.Name, ".zip"), strings.HasSuffix(r.Name, ".tar.gz"):
@@ -465,11 +568,43 @@ func fetch(ctx context.Context, program string, key ed25519.PublicKey, r Release
 	return body, nil
 }
 
-// verify reports whether sig, as gunimsign writes it, is key's
-// signature of sums.
-func verify(key ed25519.PublicKey, sums, sig []byte) bool {
+// signedSums fetches r's SHA256SUMS, and returns it once one of keys
+// checks its signature.
+func signedSums(ctx context.Context, keys []ed25519.PublicKey, r Release) ([]byte, error) {
+	if r.Sums == "" {
+		return nil, unsigned("%s has no SHA256SUMS to check it against", r.Version)
+	}
+	if r.Signature == "" {
+		return nil, unsigned("%s has no SHA256SUMS.sig, the signature that says who made it", r.Version)
+	}
+	sums, err := get(ctx, r.Sums, readLimit)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS: %w", err)
+	}
+	sig, err := get(ctx, r.Signature, readLimit)
+	if err != nil {
+		return nil, fmt.Errorf("fetch SHA256SUMS.sig: %w", err)
+	}
+	if !verifyAny(keys, sums, sig) {
+		return nil, unsigned("the SHA256SUMS of %s is not signed with an update key of the program", r.Version)
+	}
+	return sums, nil
+}
+
+// sumsDigest is the SHA-256 of a SHA256SUMS file, in hex.
+func sumsDigest(sums []byte) string {
+	sum := sha256.Sum256(sums)
+	return hex.EncodeToString(sum[:])
+}
+
+// verifyAny reports whether sig, as gunimsign writes it, is a signature
+// of sums by one of keys.
+func verifyAny(keys []ed25519.PublicKey, sums, sig []byte) bool {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
-	return err == nil && len(raw) == ed25519.SignatureSize && ed25519.Verify(key, sums, raw)
+	if err != nil || len(raw) != ed25519.SignatureSize {
+		return false
+	}
+	return slices.ContainsFunc(keys, func(key ed25519.PublicKey) bool { return ed25519.Verify(key, sums, raw) })
 }
 
 // client fetches over https only, redirects too, so no one on the way
@@ -583,7 +718,7 @@ func sumOf(sums []byte, name string) (string, error) {
 			return strings.ToLower(f[0]), nil
 		}
 	}
-	return "", fmt.Errorf("SHA256SUMS says nothing of %s", name)
+	return "", unsigned("SHA256SUMS says nothing of %s", name)
 }
 
 // unpack is the file called program in archive, at any depth.
@@ -643,9 +778,31 @@ func Restart(a App, args ...string) error {
 	return launch(filepath.Join(dir, a.exe()), args)
 }
 
+// launch starts the program at exe with args, on its own, with env added
+// to this program's environment.
+func launch(exe string, args []string, env ...string) error {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return err
+	}
+	return p.Release()
+}
+
+// launchCopy is [launch], and returns what ends the copy it started.
+func launchCopy(exe string, args []string, env ...string) (end func(), err error) {
+	p, err := launchProcess(exe, args, env...)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		_ = p.Kill()
+		_, _ = p.Wait()
+	}, nil
+}
+
 // How soon after it starts an installed program first looks for a newer
-// release, and how often after that: often enough that a program left
-// open all day finds a release the same day.
+// release, unless App.UpdateFirst says, and how often after that: often
+// enough that a program left open all day finds a release the same day.
 var (
 	updateFirst = time.Minute
 	updateEvery = 4 * time.Hour
@@ -655,8 +812,14 @@ var (
 // install's update mode says at each look: it puts one in place for the
 // next start, or tells the program of it, once a release.
 func keepUpToDate(ctx context.Context, a App) {
-	told := ""
+	// told is the release the program heard of last, and placed the one
+	// put in place last: one it was told of still goes in by itself once
+	// the user chooses that.
+	told, placed := "", ""
 	wait := updateFirst
+	if a.UpdateFirst > 0 {
+		wait = a.UpdateFirst
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -669,7 +832,7 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		r, newer, err := Check(ctx, a)
-		if err != nil || !newer || r.Version == told {
+		if err != nil || !newer || r.Version == placed {
 			continue
 		}
 		if !newerThanInstalled(r, in.Version) || r.Version == skipped(a) {
@@ -678,14 +841,37 @@ func keepUpToDate(ctx context.Context, a App) {
 			continue
 		}
 		if in.Updates == UpdatesNotify {
+			if r.Version == told {
+				continue
+			}
+			if a.UpdateAge > 0 {
+				// Its wait counts from now, should the user choose that it
+				// goes in by itself.
+				if _, _, err := ageLeft(ctx, a, in.Exe, r, time.Now()); err != nil {
+					a.logf("install: keeping when this computer first saw %s: %v", r.Version, err)
+				}
+			}
 			told = r.Version
 			a.Available(r)
 			continue
 		}
-		if err := Stage(ctx, a, r); err != nil {
+		pinned := ""
+		if a.UpdateAge > 0 {
+			left, sums, err := ageLeft(ctx, a, in.Exe, r, time.Now())
+			if err != nil {
+				a.logf("install: %s does not go in by itself, as when this computer first saw it is not known: %v", r.Version, err)
+				continue
+			}
+			if left > 0 {
+				wait = min(updateEvery, left)
+				continue
+			}
+			pinned = sums
+		}
+		if err := stagePinned(ctx, a, r, nil, pinned); err != nil {
 			continue
 		}
-		told = r.Version
+		placed = r.Version
 		if a.Updated != nil {
 			a.Updated(r)
 		}

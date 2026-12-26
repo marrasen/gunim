@@ -14,6 +14,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 	ev := []Event{{ID: "a", Title: "Stand-up", Start: day.Add(9 * time.Hour), End: day.Add(10 * time.Hour)}}
 	sets := map[string]func(){
 		"MiniMonth.SetMarked": func() { NewMiniMonth(day).SetMarked(day, day.AddDate(0, 0, 3), u) },
+		"MiniMonth.SetMarks":  func() { NewMiniMonth(day).SetMarks(func(time.Time) bool { return true }, u) },
 		"DateField.SetValue":  func() { NewDateField(day).SetValue(day.AddDate(0, 0, 1), u) },
 		"TimeField.SetValue":  func() { NewTimeField(time.Hour).SetValue(2*time.Hour, u) },
 		"Days.SetEvents":      func() { NewDays(day, 7).SetEvents(ev, u) },

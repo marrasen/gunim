@@ -141,11 +141,12 @@ func (u *UI) zoomKey(ev any) bool {
 		}
 		return true
 	case input.Scroll:
-		if !e.Mods.Has(input.ModControl) || e.Notches.Y == 0 {
+		n := e.Turns().Y
+		if !e.Mods.Has(input.ModControl) || n == 0 {
 			return false
 		}
 		// A touchpad's fractions of a notch add up to a step
-		u.zoomNotches += e.Notches.Y
+		u.zoomNotches += n
 		if steps := int(u.zoomNotches); steps != 0 {
 			u.zoomNotches -= float32(steps)
 			u.zoomBy(steps)

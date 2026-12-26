@@ -528,6 +528,10 @@ func (v *dndView) crumbSpot(d input.Drop, u *gunim.UI) (widget.DropSpot, bool) {
 // dragRows starts a drag of the rows selected: their paths, and a
 // picture of their names.
 func (pg *listingPage) dragRows(sel [][2]int, _ geom.Point) (any, gunim.Node, geom.Point) {
+	if pg.failed {
+		// On their way out of a folder that can't be read.
+		return nil, nil, geom.Point{}
+	}
 	dir := pg.b.listing.path
 	d := FileDrag{Volume: pg.b.dnd.vols[dir], FS: pg.b.shell.FS, Style: pg.b.shell.Paths, scripted: pg.b.dnd.scripting,
 		kept: pg.b.shell.Browser, ReadOnly: pg.b.shell.ReadOnly}

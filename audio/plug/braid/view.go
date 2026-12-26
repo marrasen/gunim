@@ -273,6 +273,7 @@ func newPanel(h plug.Host) *panel {
 	for c := range 2 {
 		id := invertIDs[c]
 		lamp := plugui.NewPower("invert of the " + [2]string{"left", "right"}[c] + " side")
+		lamp.Help = param(id).Help
 		lamp.SetChecked(c == 0 && s.InvertL || c == 1 && s.InvertR, nil)
 		lamp.OnChange = func(on bool, u *gunim.UI) gunim.Intent {
 			h.Begin(id, u)
@@ -284,7 +285,6 @@ func newPanel(h plug.Host) *panel {
 		p.invert[c] = lamp
 		k := plugui.NewKnob(h, param(panIDs[c]))
 		k.Compact = true
-		k.Tooltip = "Where the " + [2]string{"left", "right"}[c] + " channel plays, from left to right"
 		k.OnTurn = func(v float64, u *gunim.UI) { p.take(panIDs[c], v, u) }
 		p.pan[c] = k
 	}
@@ -304,7 +304,6 @@ func newPanel(h plug.Host) *panel {
 	}
 	p.gain = plugui.NewKnob(h, param(GainID))
 	p.gain.Taper = gainTaper
-	p.gain.Tooltip = "How loud the sound comes out; all the way down is silence"
 	p.gain.OnTurn = func(v float64, u *gunim.UI) { p.take(GainID, v, u) }
 	p.lock()
 	return p

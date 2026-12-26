@@ -28,8 +28,10 @@ type manifestDoc struct {
 	App struct {
 		Attrs    []xml.Attr `xml:",any,attr"`
 		Services []struct {
-			Name   string `xml:"name,attr"`
-			Filter []struct {
+			Name       string `xml:"name,attr"`
+			Exported   string `xml:"exported,attr"`
+			Permission string `xml:"permission,attr"`
+			Filter     []struct {
 				Action struct {
 					Name string `xml:"name,attr"`
 				} `xml:"action"`
@@ -182,17 +184,21 @@ func TestOwnPartsThatAreNotTheProgramsAreRefused(t *testing.T) {
 
 func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 	want := map[string][]string{
-		"music":         {"READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE"},
-		"microphone":    {"RECORD_AUDIO"},
-		"camera":        {"CAMERA"},
-		"confirm":       {"USE_BIOMETRIC"},
-		"notifications": {"POST_NOTIFICATIONS"},
-		"internet":      {"INTERNET"},
-		"network-state": {"ACCESS_NETWORK_STATE"},
-		"jobs":          {"RUN_USER_INITIATED_JOBS"},
-		"boot":          {"RECEIVE_BOOT_COMPLETED"},
-		"hide-overlays": {"HIDE_OVERLAY_WINDOWS"},
-		"playback":      {"FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"},
+		"music":      {"READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE"},
+		"microphone": {"RECORD_AUDIO"},
+		"camera":     {"CAMERA"},
+		"photos": {"READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED",
+			"READ_EXTERNAL_STORAGE"},
+		"media-location": {"ACCESS_MEDIA_LOCATION"},
+		"confirm":        {"USE_BIOMETRIC"},
+		"notifications":  {"POST_NOTIFICATIONS"},
+		"internet":       {"INTERNET"},
+		"network-state":  {"ACCESS_NETWORK_STATE"},
+		"jobs":           {"RUN_USER_INITIATED_JOBS"},
+		"boot":           {"RECEIVE_BOOT_COMPLETED"},
+		"hide-overlays":  {"HIDE_OVERLAY_WINDOWS"},
+		"work":           {"ACCESS_NETWORK_STATE"},
+		"playback":       {"FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"},
 	}
 	for _, name := range permissionNames() {
 		d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{name}})
@@ -211,6 +217,70 @@ func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 	}
 	if len(want) != len(permissions) {
 		t.Errorf("%d permissions, and the test knows %d", len(permissions), len(want))
+	}
+}
+
+// A program that reads music and photos asks for the storage before Android 13 once, and one that asks for neither
+// declares none of the photos' permissions.
+func TestPermissionsThatShareALineDeclareItOnce(t *testing.T) {
+	d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"music", "photos", "media-location"}})
+	n := 0
+	for _, u := range d.Uses {
+		if u.Name == "android.permission.READ_EXTERNAL_STORAGE" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the storage's permission is declared %d times", n)
+	}
+	d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"music", "camera"}})
+	for _, u := range d.Uses {
+		if strings.Contains(u.Name, "MEDIA_IMAGES") || strings.Contains(u.Name, "VISUAL") || strings.Contains(u.Name, "MEDIA_LOCATION") {
+			t.Errorf("a program that reads no photos declares %s", u.Name)
+		}
+	}
+}
+
+// A program that schedules work holds gunim's job service, which only JobScheduler may bind and no other app start,
+// and the network's state, which a job that waits for a network needs; with network-state too, it asks for that
+// once. A program without work holds no job service.
+func TestWorkHoldsTheJobService(t *testing.T) {
+	d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "work", "boot"}})
+	names := make([]string, 0, len(d.Uses))
+	for _, u := range d.Uses {
+		names = append(names, strings.TrimPrefix(u.Name, "android.permission."))
+	}
+	if want := []string{"VIBRATE", "ACCESS_NETWORK_STATE", "RECEIVE_BOOT_COMPLETED"}; !slices.Equal(names, want) {
+		t.Errorf("asks for %q, want %q", names, want)
+	}
+	if len(d.App.Services) != 1 {
+		t.Fatalf("%d services, want the job service", len(d.App.Services))
+	}
+	s := d.App.Services[0]
+	if s.Name != "gunim.android.GunimWork" || s.Exported != "false" || s.Permission != "android.permission.BIND_JOB_SERVICE" {
+		t.Errorf("the job service is %+v", s)
+	}
+	d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "playback"}})
+	for _, s := range d.App.Services {
+		if s.Name == "gunim.android.GunimWork" {
+			t.Error("a program without work holds the job service")
+		}
+	}
+}
+
+// Only a repeated permission or feature goes in once: a block of several lines keeps each of its own, a closing tag that
+// another block has too among them.
+func TestOnlyARepeatedPermissionGoesInOnce(t *testing.T) {
+	blocks := map[string]string{
+		"a": "\t<uses-permission android:name=\"X\"/>\n\t<queries>\n\t\t<package android:name=\"p\"/>\n\t</queries>\n",
+		"b": "\t<uses-permission android:name=\"X\"/>\n\t<uses-feature android:name=\"f\"/>\n\t<queries>\n\t\t<package android:name=\"q\"/>\n\t</queries>\n",
+		"c": "\t<uses-feature android:name=\"f\"/>\n",
+	}
+	got := permissionLines([]string{"a", "b", "c"}, blocks)
+	want := "\t<uses-permission android:name=\"X\"/>\n\t<queries>\n\t\t<package android:name=\"p\"/>\n\t</queries>\n" +
+		"\t<uses-feature android:name=\"f\"/>\n\t<queries>\n\t\t<package android:name=\"q\"/>\n\t</queries>\n"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 

@@ -1,6 +1,7 @@
 package dock
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -375,5 +376,32 @@ func TestNarrowBarTabsKeepTheirLeastWidth(t *testing.T) {
 		if !ok || r.Size().W < TabLeast.Default()-1 {
 			t.Errorf("tab %s is %v wide, under the least", id, r.Size().W)
 		}
+	}
+}
+
+// TestATabsMenuClosesTheOthers: the second button opens a tab's menu, which asks for a Close for each tab but that one
+// and those that don't close, the one in front last, and has the tab clicked come to the front for it.
+func TestATabsMenuClosesTheOthers(t *testing.T) {
+	b := NewBar("g", 1)
+	b.TabMenu = true
+	tabs := threeTabs()
+	tabs.tabs = append(tabs.tabs, Tab{ID: "4", Face: Face{Title: "Home"}})
+	w, run, sent := stageBar(t, b, tabs)
+	click(w, run, barTabAt(t, b, "2"), input.ButtonSecondary)
+	run(30)
+	if len(b.menu.Items()) != 5 || !b.menu.Focusable() {
+		t.Fatalf("the second button opened %v", b.menu.Items())
+	}
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	w.Input(input.KeyPress{Key: input.KeyDown})
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	run(2)
+	want := []gunim.Intent{Show{ID: "2"}, Close{ID: "3"}, Close{ID: "1"}}
+	if got := sent(); !slices.Equal(got, want) {
+		t.Fatalf("Close others sent %v", got)
+	}
+	click(w, run, barTabAt(t, b, "4"), input.ButtonSecondary)
+	if !b.menu.Items()[0].Disabled || !b.menu.Items()[3].Disabled || b.menu.Items()[4].Disabled {
+		t.Fatalf("a tab that stays has the menu %+v", b.menu.Items())
 	}
 }

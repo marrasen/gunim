@@ -5,14 +5,18 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"io/fs"
+	"log"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/markdown"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -104,26 +108,63 @@ type App struct {
 	// Updates is where newer releases come from, such as [GitHub]. With
 	// one, the installer offers to keep the program up to date, and an
 	// installed release then looks for a newer one a minute after it
-	// starts and every four hours: as the user's [UpdateMode] says, it puts it
-	// in place for the next start by itself, tells the program, or does
-	// nothing. Nil looks for none.
+	// starts, or after UpdateFirst, and every four hours after that. As
+	// the user's [UpdateMode] says, it puts the release in place for the
+	// next start by itself, tells the program, or does nothing. Nil looks
+	// for none.
 	Updates Source
 	// UpdateKey is the public key the program's releases are signed
-	// with, as "gunimsign -keygen" prints it. Updates needs it: an update
-	// runs only when its SHA256SUMS carries a signature this key checks,
-	// so a release no one with the private key made never runs, wherever
-	// it comes from.
+	// with, as "gunimsign -keygen" prints it. Updates needs it, or
+	// UpdateKeys: an update runs only when its SHA256SUMS carries a
+	// signature one of these keys checks, so a release no one with a
+	// private key made never runs, wherever it comes from.
 	UpdateKey string
+	// UpdateKeys are more public keys the releases may be signed with, as
+	// while the program moves from one key to the next. A signature by
+	// any key of UpdateKey and UpdateKeys passes.
+	UpdateKeys []string
+	// UpdateAge, when set, is how long a release waits before the
+	// updates put it in place by themselves, with the updates set to
+	// UpdatesInstall. It counts from when this computer first saw the
+	// release's SHA256SUMS, but never from before the release was
+	// published, and starts again when that SHA256SUMS changes. Only one
+	// release is recorded, so a latest release that goes back and forth
+	// between two starts its wait again at each change. The age is read off this
+	// computer's clock, so a clock set forward can skip the wait.
+	// [Stage], as on the user's word, never waits.
+	UpdateAge time.Duration
 	// UpdateMode is how updates go until the user chooses: UpdatesInstall
 	// when empty. A program that kept a setting of its own for it before
 	// it used this package gives that setting here, so an install of it
 	// taken on keeps what the user chose.
 	UpdateMode UpdateMode
+	// UpdatesOffer and UpdatesDetail, when set, are the words of the
+	// installer's offer to keep the program up to date and the line under
+	// it, in place of the usual ones, as to match the program's own setting.
+	UpdatesOffer, UpdatesDetail string
+	// UpdateFirst, when set, is how soon after it starts the program
+	// first looks for a newer release, in place of a minute.
+	UpdateFirst time.Duration
+	// NotesLimit, when set, is how many bytes of notes [WhatsNew] and the
+	// windows give at most, from the newest release down. The releases
+	// past it are left out, and the newest is cut when it alone is longer.
+	NotesLimit int
+	// NotesLinks is how a link in the releases' notes shows. One opens
+	// only an https address, whatever the notes say.
+	NotesLinks markdown.Links
 	// Available, when set, hears of a newer release, with the updates
 	// set to UpdatesNotify, on a goroutine of its own: for the program to
 	// ask the user, and on a yes put it in place with [Stage] and offer
 	// to [Restart] into it. Without it, UpdatesNotify does nothing.
 	Available func(Release)
+	// Logf, when set, hears what goes wrong where no window shows it, as
+	// when an update cannot be finished as the program starts, or as its
+	// trial passes. Without it, those lines go to the standard logger,
+	// [log.Printf], which writes to stderr unless the program sets it to
+	// write elsewhere. A program with no console, as on Windows, gives
+	// one that writes to its own log file, or the lines are lost. It may
+	// be called on any goroutine.
+	Logf func(format string, args ...any)
 	// Updated, when set, hears of each release put in place for the next
 	// start by itself, with the updates set to UpdatesInstall, on a
 	// goroutine of its own, so the program can offer to restart into it
@@ -147,7 +188,8 @@ type App struct {
 	// Installed, when set, runs once the program is in place and
 	// registered, on a fresh install, on an update put in place, and on
 	// an install over an older copy, with what the user chose. An error
-	// fails the install and is shown.
+	// fails the install and is shown. It runs once the install has let
+	// its lock go, so it may call [RewriteFiles].
 	Installed func(ctx context.Context, in Installation) error
 	// Uninstalling, when set, runs before the program is taken away. An
 	// error stops the uninstall and is shown.
@@ -155,7 +197,25 @@ type App struct {
 	// Quit, when set, asks the copies of the program still running to
 	// end, as before an uninstall. Without it the installer asks the
 	// user to close them.
+	//
+	// It returns nil once they are closing, or why they stay. They are
+	// given 15 seconds to end after it returns. ctx ends when the user
+	// closes the window, and after two minutes, when the installer says
+	// the program didn't close and waits no longer. A program that gets
+	// the request after that should stay: the user was told it does.
+	// Package single's Ask and Answer see to that.
 	Quit func(ctx context.Context) error
+	// Reopen has the installer start the program by itself once it is
+	// installed over a copy that ran when the install was asked for: it
+	// says so for a moment, closes, and starts the program as Open does,
+	// unless a copy runs again by then. Without it, or where none ran, the
+	// user opens the program from the installer's last page.
+	//
+	// An installer run as administrator, or as root, starts nothing by
+	// itself, as the program would get those rights: it shows the last
+	// page as without Reopen. Nor does "program -install", or an
+	// installer with a Window of the program's own.
+	Reopen bool
 
 	// Look is how the installer's window looks.
 	Look Look
@@ -351,6 +411,31 @@ type Words struct {
 	Done string
 	// Removed is said once the program is uninstalled.
 	Removed string
+	// Running says, under "<Name> is running", that the program has to be
+	// closed before the work goes on, as with how the user closes it. In
+	// it, {name} stands for the program's name, and {count} for how many
+	// copies run. "Close it, and this goes on by itself." by default, in
+	// words of its own for more than one copy.
+	Running string
+	// NotClosed, when set, says that the program asked to close did not:
+	// err is what [App.Quit] returned, or nil where it returned none and
+	// the program still runs a while later. It stands in place of Running's
+	// words, so it says what to do next too. By default, "It didn't close: "
+	// and err's text stand under them, as they do where it returns "". A
+	// text of more than about ten lines is cut. The log gets err either way.
+	//
+	//	NotClosed: func(err error) string {
+	//		if err == nil {
+	//			return "Studio is still running. Quit it from its menu."
+	//		}
+	//		return "Studio is busy: " + err.Error() + " Try again later."
+	//	}
+	NotClosed func(err error) string
+	// Starts says, under Done, that the program starts by itself, as with
+	// [App.Reopen]. "{name} starts now." by default.
+	Starts string
+	// Update are what the windows of an update say.
+	Update UpdateWords
 }
 
 // Installation is an installed copy of the program, as the installer
@@ -432,6 +517,15 @@ func (a *App) startMode() UpdateMode {
 var ErrUnsupported = errors.New("install: not done on this system yet")
 
 // id is the program's ID: as set, or made from its name.
+// logf says what went wrong through Logf, or [log.Printf] without it.
+func (a *App) logf(format string, args ...any) {
+	if a.Logf != nil {
+		a.Logf(format, args...)
+		return
+	}
+	log.Printf(format, args...)
+}
+
 func (a *App) id() string {
 	if a.ID != "" {
 		return a.ID
@@ -508,7 +602,7 @@ func (a *App) check() error {
 		seen[sc.Name] = true
 	}
 	if a.Updates != nil {
-		if _, err := a.updateKey(); err != nil {
+		if _, err := a.updateKeys(); err != nil {
 			return err
 		}
 	}
@@ -524,16 +618,31 @@ func (a *App) check() error {
 	return nil
 }
 
-// updateKey is App.UpdateKey, read.
-func (a *App) updateKey() (ed25519.PublicKey, error) {
-	if a.UpdateKey == "" {
-		return nil, errors.New("install: App.Updates needs App.UpdateKey, the key its releases are signed with; gunimsign -keygen makes one")
+// updateKeys are App.UpdateKey and App.UpdateKeys, read.
+func (a *App) updateKeys() ([]ed25519.PublicKey, error) {
+	var keys []ed25519.PublicKey
+	read := func(field, key string) error {
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			return errors.New("install: " + field + " is not a key gunimsign -keygen prints")
+		}
+		keys = append(keys, ed25519.PublicKey(raw))
+		return nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(a.UpdateKey))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, errors.New("install: App.UpdateKey is not a key gunimsign -keygen prints")
+	if a.UpdateKey != "" {
+		if err := read("App.UpdateKey", a.UpdateKey); err != nil {
+			return nil, err
+		}
 	}
-	return ed25519.PublicKey(raw), nil
+	for i, key := range a.UpdateKeys {
+		if err := read(fmt.Sprintf("App.UpdateKeys[%d]", i), key); err != nil {
+			return nil, err
+		}
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("install: App.Updates needs App.UpdateKey or App.UpdateKeys, the keys its releases are signed with; gunimsign -keygen makes one")
+	}
+	return keys, nil
 }
 
 // offers are the installer's offers to a, with how each starts: as the
@@ -578,7 +687,14 @@ func (a *App) offers(kept map[string]bool) []Offer {
 		if a.Available != nil {
 			detail = "New releases install by themselves; unticked, " + a.Name + " asks first."
 		}
-		out = append(out, Offer{Key: PickUpdates, Label: "Keep " + a.Name + " up to date", Detail: detail,
+		label := "Keep " + a.Name + " up to date"
+		if a.UpdatesOffer != "" {
+			label = a.UpdatesOffer
+		}
+		if a.UpdatesDetail != "" {
+			detail = a.UpdatesDetail
+		}
+		out = append(out, Offer{Key: PickUpdates, Label: label, Detail: detail,
 			On: pick(PickUpdates, a.startMode() == UpdatesInstall)})
 	}
 	for _, c := range a.Choices {

@@ -26,6 +26,9 @@
 //   - music, to read the phone's music once the user lets it
 //   - microphone, to record once the user lets it
 //   - camera, to see through the camera once the user lets it
+//   - photos, to read the user's photos and videos once the user lets
+//     it, all of them or, from Android 14, those they pick
+//   - media-location, to read where each photo was taken
 //   - notifications, to notify once the user lets it, from Android 13
 //   - internet, to reach the network, which a program without it can't
 //   - network-state, to hear which networks there are
@@ -33,6 +36,9 @@
 //     background, a user-initiated job, from Android 14
 //   - boot, to run after the phone restarts, as a job that outlives a
 //     restart does
+//   - work, to run gunim's App.ScheduleWork, work the system runs the
+//     program for as photos or videos change or every so often, from
+//     Android 14; with boot, periodic work goes on after a restart
 //   - confirm, to ask whether it is the user who holds the phone, as
 //     gunim's App.ConfirmPerson does, from Android 11
 //   - hide-overlays, to hide other apps' windows over its own, from
@@ -1132,12 +1138,25 @@ func pack(out, linked string, rename func(string) string, files []packed) (err e
 // service, which Google Play asks a developer to explain; a program
 // without it plays while it is in front, and shows no media controls.
 // camera says it can do without one, so that Google Play offers the
-// program to a device with none.
+// program to a device with none. photos reads the user's photos and
+// videos, as App.AskAccess asks for them: all of them, or on Android 14
+// and later only those the user picks, which Google Play lets only a
+// program whose core is the user's photos ask for. media-location reads
+// where each photo was taken, which Android hides without it. work holds
+// the job service App.ScheduleWork's work runs in, and the network's
+// state, which JobScheduler needs to wait for a network.
 var permissions = map[string]string{
 	"music": `	<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 `,
 	"microphone": `	<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+`,
+	"photos": `	<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+	<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+	<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+`,
+	"media-location": `	<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
 `,
 	"camera": `	<uses-permission android:name="android.permission.CAMERA"/>
 	<uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -1157,9 +1176,31 @@ var permissions = map[string]string{
 `,
 	"hide-overlays": `	<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
 `,
+	"work": `	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+`,
 	"playback": `	<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 `,
+}
+
+// permissionLines returns the manifest's lines for perms, from blocks. Two permissions may need the same permission or
+// feature, as music and photos the storage's before Android 13: it goes in once. Other lines go in as they are, as a
+// closing tag two blocks share.
+func permissionLines(perms []string, blocks map[string]string) string {
+	var asks strings.Builder
+	seen := map[string]bool{}
+	for _, p := range perms {
+		for line := range strings.Lines(blocks[p]) {
+			trimmed := strings.TrimSpace(line)
+			once := strings.HasPrefix(trimmed, "<uses-permission") || strings.HasPrefix(trimmed, "<uses-feature")
+			if once && seen[trimmed] {
+				continue
+			}
+			seen[trimmed] = true
+			asks.WriteString(line)
+		}
+	}
+	return asks.String()
 }
 
 // categories are -category's names, Android's own for the kinds of app.
@@ -1189,7 +1230,8 @@ var orientations = []string{
 // the back gesture through the callback GunimActivity registers, and
 // slides up as the soft keyboard opens, to keep the text caret above it. With
 // playback among o.perms it holds the service a program starts with
-// gunim's App.SetNowPlaying, to play media on in the background. The
+// gunim's App.SetNowPlaying, to play media on in the background, and
+// with work the job service of App.ScheduleWork. The
 // provider hands the files a program shares with gunim's Client.Share to
 // the application they go to, in a process of its own, which outlives the
 // program's. A second one, which provides nothing, watches the program's
@@ -1214,10 +1256,7 @@ func manifestFor(o options) string {
 		orientationAttr = `
 			android:screenOrientation="` + orientation + `"`
 	}
-	var asks strings.Builder
-	for _, p := range perms {
-		asks.WriteString(permissions[p])
-	}
+	asks := permissionLines(perms, permissions)
 	categoryAttr := ""
 	if o.category != "" {
 		categoryAttr = ` android:appCategory="` + o.category + `"`
@@ -1240,10 +1279,15 @@ func manifestFor(o options) string {
 			android:foregroundServiceType="mediaPlayback"/>
 `
 	}
+	if slices.Contains(perms, "work") {
+		service += `		<service android:name="gunim.android.GunimWork" android:exported="false"
+			android:permission="android.permission.BIND_JOB_SERVICE"/>
+`
+	}
 	return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="` + androidNS + `" package="` + id + `">
 	<uses-permission android:name="android.permission.VIBRATE"/>
-` + asks.String() + o.own.beside + `	<application android:label="` + xmlEscape(name) + `"` + iconAttr + categoryAttr + ` android:hasCode="true" android:extractNativeLibs="true"
+` + asks + o.own.beside + `	<application android:label="` + xmlEscape(name) + `"` + iconAttr + categoryAttr + ` android:hasCode="true" android:extractNativeLibs="true"
 		android:enableOnBackInvokedCallback="true"` + dataAttrs + o.own.attrs + `>
 		<activity android:name="gunim.android.GunimActivity" android:exported="true"
 			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"

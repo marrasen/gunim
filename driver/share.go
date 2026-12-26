@@ -89,3 +89,14 @@ type FingerTaker interface {
 // ErrNoFingers is returned where the window has no touch screen gunim
 // reads more than one finger of.
 var ErrNoFingers = errors.New("driver: no multi-touch screen")
+
+// A PadFingerTaker is a [Window] that can read where each finger on a
+// touchpad is. TakePadFingers on sends them as [input.PadFinger] while
+// the window has the keyboard focus, beside the swipes and pinches the
+// system makes of them; off stops them.
+type PadFingerTaker interface {
+	TakePadFingers(on bool) error
+}
+
+// ErrNoPadFingers is returned where gunim reads no touchpad's fingers.
+var ErrNoPadFingers = errors.New("driver: no touchpad's fingers")

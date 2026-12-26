@@ -195,6 +195,11 @@ func (f *Fader) key(k input.KeyPress, u *gunim.UI) bool {
 // DragsTouch implements [gunim.TouchDragger].
 func (f *Fader) DragsTouch() bool { return f.held }
 
+// TouchReach implements [gunim.TouchReacher]: a fader is narrower than a fingertip.
+func (f *Fader) TouchReach() geom.Insets {
+	return geom.Insets{Top: 6, Right: 12, Bottom: 6, Left: 12}
+}
+
 // Handle implements [gunim.Handler].
 func (f *Fader) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {

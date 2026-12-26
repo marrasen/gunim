@@ -16,6 +16,11 @@ package glfw
 // inside the key callback.
 func (w *Window) KeyTyped() bool { return w.keyTyped }
 
+// KeypadKey is the keypad key that sent the key the key callback is reporting, where the keypad sent a navigation key
+// with Num Lock off: KeyKP1 for End from the keypad's 1. It is KeyUnknown for any other key, or zero where the platform
+// doesn't report it, and holds only inside the key callback.
+func (w *Window) KeypadKey() Key { return w.keypadKey }
+
 // inputKeyTyped reports a key, saying whether it typed text.
 func (w *Window) inputKeyTyped(key Key, scancode int, action Action, mods ModifierKey, typed bool) {
 	w.keyTyped = typed

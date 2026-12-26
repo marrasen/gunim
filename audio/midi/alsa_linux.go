@@ -373,15 +373,16 @@ func startQueue() error {
 func resync() {
 	seq.mu.Lock()
 	defer seq.mu.Unlock()
-	before := time.Now()
-	if sndSeqGetQueueStatus(seq.h, seq.queue, seq.status) < 0 {
-		return
+	skew, ok := skewOf(seq.base, time.Now, func() (int64, bool) {
+		if sndSeqGetQueueStatus(seq.h, seq.queue, seq.status) < 0 {
+			return 0, false
+		}
+		rt := (*[2]uint32)(sndSeqQueueStatusGetRealTime(seq.status))
+		return int64(rt[0])*1e9 + int64(rt[1]), true
+	})
+	if ok {
+		seq.skew.Store(skew)
 	}
-	after := time.Now()
-	rt := (*[2]uint32)(sndSeqQueueStatusGetRealTime(seq.status))
-	queued := int64(rt[0])*1e9 + int64(rt[1])
-	clock := int64(before.Sub(seq.base) + after.Sub(before)/2)
-	seq.skew.Store(clock - queued)
 }
 
 func sysWatch() { _ = openSeq() }

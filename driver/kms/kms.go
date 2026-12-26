@@ -179,7 +179,11 @@ type Driver struct {
 	// holds up nothing else. lightTo carries the step the render thread
 	// wants to the goroutine that writes it, and lightDone ends that.
 	lightMu sync.Mutex
-	lightTo chan int
+	// leave is the brightness SetExitBrightness asked the backlight to be
+	// left at, and leaveSet says it asked; lightMu guards both.
+	leave    float32
+	leaveSet bool
+	lightTo  chan int
 	// lit is the step the backlight was last written at: a step that
 	// failed to write is asked again.
 	lit       atomic.Int32
@@ -370,12 +374,9 @@ func (d *Driver) open() error {
 	}
 	level := float32(1)
 	if d.light != nil {
-		if o.Brightness > 0 {
-			if err := d.light.set(o.Brightness); err != nil {
-				return err
-			}
+		if level, err = d.light.start(o.Brightness); err != nil {
+			return err
 		}
-		level = d.light.brightness()
 		d.lit.Store(int32(d.light.cur))
 		d.startLight()
 	}
@@ -631,7 +632,7 @@ func (d *Driver) releaseDevices() {
 func (d *Driver) releaseHeld() {
 	d.stopLight()
 	d.lightMu.Lock()
-	errLight := d.light.restore()
+	errLight := d.putBackLight()
 	d.lightMu.Unlock()
 	errVT := d.vt.close()
 	if err := errors.Join(errLight, errVT); err != nil {
@@ -646,6 +647,48 @@ func (d *Driver) releaseHeld() {
 		d.trace = nil
 	}
 	d.uncatchSignals(true)
+}
+
+// SetExitBrightness sets the brightness the backlight is left at when the
+// driver gives the screen back in the normal way: as Run ends on its
+// context, the last window closing or a signal it catches, and on Close.
+// It takes v from 0 to 1 as the backlight's steps, the nearest step at or
+// above it, so 0 leaves the backlight off and any v above 0 at least its
+// first step. The level is written also where the screen is off or dimmed
+// as the program ends, so the panel lights at it then. A negative v puts
+// back the level the driver found, as it does until this is called. A run
+// that finds the backlight off lights it at half before its first frame,
+// so a level of 0 left here is never one the next run wakes to.
+//
+// It is for a program that is started again at once, as by its service
+// manager, and would have the screen flash at the level the driver found
+// in between, such as at night. The next run finds the level left as the
+// backlight's level, and puts that back in turn, so a program that takes
+// the level it finds as its full brightness must keep its own. A run that
+// ends without giving the screen back, as on SIGKILL or a crash, leaves
+// the level it found for the next run to put back, whatever was set here.
+// With no backlight, it does nothing.
+func (d *Driver) SetExitBrightness(v float32) {
+	d.lightMu.Lock()
+	defer d.lightMu.Unlock()
+	d.leave, d.leaveSet = min(v, 1), v >= 0
+}
+
+// putBackLight leaves the backlight as SetExitBrightness asked, or puts
+// back the level the driver found. The caller holds lightMu.
+func (d *Driver) putBackLight() error {
+	b := d.light
+	if b == nil || !d.leaveSet {
+		return b.restore()
+	}
+	n := b.level(d.leave)
+	if d.leave > 0 {
+		n = max(n, 1)
+	}
+	if n != b.cur {
+		return b.setLevel(n)
+	}
+	return nil
 }
 
 // Closed closes once the driver has given the screen back.

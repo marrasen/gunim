@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/audio/plug"
@@ -32,6 +33,9 @@ const (
 
 // bandNames name the bands, low to high.
 var bandNames = [bands]string{"Low", "Low mid", "High mid", "High"}
+
+// band returns band b's name in lower case, for Help.
+func band(b int) string { return strings.ToLower(bandNames[b]) }
 
 func percent(v float64) string { return fmt.Sprintf("%+.0f%%", v) }
 
@@ -58,16 +62,24 @@ var Descriptor = func() plug.Descriptor {
 	}
 	homes := [bands - 1][3]float64{{30, 1000, 120}, {200, 5000, 1200}, {1000, 16000, 6000}}
 	for i, x := range homes {
+		help := fmt.Sprintf("The frequency where the %s band ends and the %s band starts.", band(i), band(i+1))
+		if i > 0 {
+			help += fmt.Sprintf(" It is always at least half an octave over Split %d.", i)
+		}
 		d.Params = append(d.Params, plug.Param{ID: CrossoverID + uint32(i), Name: fmt.Sprintf("Split %d", i+1),
-			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz})
+			Unit: "Hz", Min: x[0], Max: x[1], Default: x[2], Log: true, Flags: plug.Automatable, Format: hz, Help: help})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: WidthID + uint32(b), Name: "Width", Unit: "%", Min: -100, Max: 100,
-			Flags: plug.Automatable, Format: percent})
+			Flags: plug.Automatable, Format: percent,
+			Help: fmt.Sprintf("How wide the %s band sounds. At -100%% it is mono, at 0%% it is unchanged, and at "+
+				"+100%% its sides are twice as loud.", band(b))})
 	}
 	for b := range bands {
 		d.Params = append(d.Params, plug.Param{ID: StereoizeID + uint32(b), Name: "Stereoize", Unit: "%", Max: 100,
-			Flags: plug.Automatable, Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v) }})
+			Flags: plug.Automatable, Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v) },
+			Help: fmt.Sprintf("Adds width to the %s band where it is too narrow to widen, such as a mono sound, "+
+				"from a slightly late copy of its middle. Played in mono, the band is unchanged.", band(b))})
 	}
 	d.Patches = []plug.Patch{
 		{Name: "Default"},

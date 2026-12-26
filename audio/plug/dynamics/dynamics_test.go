@@ -3,7 +3,6 @@ package dynamics
 import (
 	"math"
 	"math/rand/v2"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -172,6 +171,28 @@ func TestQuietSoundPassesUnchangedButLate(t *testing.T) {
 	}
 }
 
+// Makeup is the compressor's: with the compressor off, quiet sound passes unchanged at any Makeup.
+func TestMakeupIsOffWithTheCompressor(t *testing.T) {
+	p, _ := newDynamics(t)
+	pr := p.Processor()
+	pr.Prepare(plug.Setup{Rate: 48000, MaxBlock: 512, Channels: 2})
+	in := make([]float32, 2048)
+	for i := range in {
+		in[i] = float32(0.1 * math.Sin(2*math.Pi*1000*float64(i)/48000))
+	}
+	out := make([]float32, len(in))
+	changes := append(limiting(0, -1), set(float64(CompMakeupID), 12)...)
+	for at := 0; at < len(in); at += 512 {
+		pr.Process(&plug.Block{In: [][]float32{in[at : at+512]}, Out: [][]float32{out[at : at+512]}, Frames: 512, Changes: changes})
+		changes = nil
+	}
+	for i := 240; i < len(out); i++ {
+		if math.Abs(float64(out[i]-in[i-240])) > 1e-6 {
+			t.Fatalf("frame %d came out %v with the compressor off, want %v", i, out[i], in[i-240])
+		}
+	}
+}
+
 func TestTheCompressorTurnsDownByItsRatioOverItsThreshold(t *testing.T) {
 	k := comp{threshold: -20, ratio: 4, knee: 10}
 	for _, c := range []struct{ level, want float64 }{
@@ -301,31 +322,24 @@ func TestProcessingAllocatesNothing(t *testing.T) {
 	if raceOn {
 		t.Skip("the race detector allocates of its own")
 	}
-	// On one thread, as testing.AllocsPerRun counts, so other
-	// goroutines allocate as little as may be meanwhile; every
-	// allocation in Process counted, not a mean rounded down.
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	var made uint64
 	key := [][][]float32{{loud(512, 3), loud(512, 4)}}
 	ctl := [][]float32{make([]float32, 512), make([]float32, 512), make([]float32, 512)}
-	for i := range 64 {
-		b := &plug.Block{In: ch, Out: ch, Frames: 512, Position: plug.Position{Frame: int64(512 * i)},
-			Changes: set(float64(InputID), float64(i%24), float64(GateOnID), float64(i%2), float64(CompRatioID), float64(1+i%8),
-				float64(LimitCeilingID), -float64(i%12))}
-		if i%4 >= 2 {
-			// Half the blocks keyed by a sidechain.
-			b.AuxIn = key
+	made := plugtest.AllocsUnder(t, "dynamics.(*processor).Process", func() {
+		for i := range 64 {
+			b := &plug.Block{In: ch, Out: ch, Frames: 512, Position: plug.Position{Frame: int64(512 * i)},
+				Changes: set(float64(InputID), float64(i%24), float64(GateOnID), float64(i%2), float64(CompRatioID), float64(1+i%8),
+					float64(LimitCeilingID), -float64(i%12))}
+			if i%4 >= 2 {
+				// Half the blocks keyed by a sidechain.
+				b.AuxIn = key
+			}
+			if i%2 == 1 {
+				b.ControlOut = ctl
+			}
+			pr.Process(b)
+			_ = p.proc.Report(LimitGRID)
 		}
-		if i%2 == 1 {
-			b.ControlOut = ctl
-		}
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		pr.Process(b)
-		_ = p.proc.Report(LimitGRID)
-		runtime.ReadMemStats(&after)
-		made += after.Mallocs - before.Mallocs
-	}
+	})
 	if made != 0 {
 		t.Errorf("processing made %d things over 64 blocks", made)
 	}

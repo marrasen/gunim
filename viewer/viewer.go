@@ -249,6 +249,7 @@ func New(name string, data []byte, o Options) *View {
 			v.body = md
 			break
 		}
+		md.Density, md.Highlight = markdown.Document, syntax.ForLang
 		rendered := widget.NewScroll(widget.NewPad(md))
 		source := code(name, Readable(data), o)
 		v.bodies = []gunim.Node{rendered, source}

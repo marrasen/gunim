@@ -10,13 +10,26 @@ import (
 
 // bothThemes are the colour tokens whose dark default suits the light theme too.
 var bothThemes = map[string]bool{
+	// A check box over a picture: a shade in a white ring, which reads on any picture.
+	"tiles.check.off": true, "tiles.check.off.edge": true,
+	// A row's check box, which follows a field's fill and border unless a theme sets it.
+	"select.check.off": true, "select.check.edge": true,
+	// The ground under a header held at the top, which follows Background unless a theme sets it.
+	"sticky.fill": true,
+	// A photo viewer stands its pictures on black in both, as a camera's does, and writes light on it.
+	"photo.ground":  true,
+	"photo.loading": true,
+	"photo.ink":     true,
+	"photo.shade":   true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
+	// A camera reads a QR code dark on light, so it stays so in both.
+	"qr.ink": true, "qr.paper": true,
 	// Strong fills with white on them.
 	"button.primary": true, "button.primary.hover": true, "button.danger": true, "button.danger.hover": true,
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
 	// None, unless a theme casts one.
-	"button.shadow": true, "card.edge": true,
+	"button.shadow": true, "card.edge": true, "snack.edge": true,
 	// Deep fills with white initials on them, which read on either ground.
 	"avatar.fill.1": true, "avatar.fill.2": true, "avatar.fill.3": true, "avatar.fill.4": true,
 	"avatar.fill.5": true, "avatar.fill.6": true, "avatar.fill.7": true, "avatar.fill.8": true, "avatar.ink": true,
@@ -88,17 +101,24 @@ var bothThemes = map[string]bool{
 	"segmented.edge": true, "segmented.pill.edge": true, "segmented.pill.shadow": true,
 	// The rule under a row of tabs and over a form part's heading, which follow FieldBorder unless a theme sets them.
 	"tab.rule": true, "form.rule": true,
-	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover and branch icon,
-	// which follow RowHover and Accent.
+	// A table's and a grid's titles, made from Ink unless a theme sets them, and a tree's hover, branch icon and
+	// drop line, which follow RowHover and Accent.
 	"table.header.fill": true, "table.header.rule": true, "table.header.sorted": true, "tree.hover": true,
-	"tree.branch": true,
+	"tree.branch": true, "tree.mark.ink": true,
 	// The header's close button, the danger mark's tile, and a sheet's and a drawer's colours, which follow
 	// Placeholder, DialogDangerInk, DialogFill, DialogBorder, PanelFill, MenuBorder and the tab count's unless a
 	// theme sets them.
 	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
+	// A navigation drawer's panel, which follows DialogFill unless a theme sets it.
+	"navdrawer.fill": true,
+	// A top bar's grounds and its hairline, which follow Background, MenubarFill and DividerInk unless a theme sets
+	// them.
+	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	// An alert dialog's icon and its words, which follow Accent and CaptionInk unless a theme sets them.
+	"alert.icon.fill": true, "alert.icon.ink": true, "alert.text.ink": true,
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
 	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,

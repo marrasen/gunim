@@ -352,3 +352,21 @@ func (f *Form) allRows() []*formRow {
 	}
 	return out
 }
+
+// Enter held from the first field of a dialog's form moves to the next field once, and its repeats press nothing: the
+// dialog sends nothing with a password never typed.
+func TestEnterHeldFromTheFirstFieldSubmitsNothing(t *testing.T) {
+	w, _, fields, run := newSignInStage(t)
+	w.Input(input.TextInput{Text: "example.com"})
+	w.Input(input.KeyPress{Key: input.KeyEnter})
+	for range 5 {
+		w.Input(input.KeyPress{Key: input.KeyEnter, Repeat: true})
+	}
+	run(30)
+	if got := sent(w); len(got) != 0 {
+		t.Fatalf("Enter held in the host field sent %v", got)
+	}
+	if u := viewUI(t, w, "d", run); u.Focused() != fields[1] {
+		t.Fatalf("Enter held in the host field left the keyboard on %T, want the password", u.Focused())
+	}
+}

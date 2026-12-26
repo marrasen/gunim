@@ -110,7 +110,7 @@ func (g *Group) text() string {
 	for _, k := range g.covered() {
 		if v, ok := g.views[k]; ok {
 			if s, e := g.selection(v); s < e {
-				parts = append(parts, string(v.plain[s:e]))
+				parts = append(parts, v.textIn(s, e))
 			}
 			continue
 		}

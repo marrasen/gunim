@@ -20,14 +20,18 @@ func (l *Label) Access() access.Info {
 }
 
 // Access implements [gunim.Accessible]. A button showing an icon alone is named by the icon; an active one reads as
-// checked, as a toggle that is on.
+// checked, as a toggle that is on. Its Tooltip describes it.
 func (b *Button) Access() access.Info {
 	name := b.Label
 	if name == "" {
 		name = iconName(b.Icon)
 	}
-	return b.accessHeld(access.Info{Role: access.RoleButton, Name: name, State: b.state(),
-		Actions: []string{access.ActionPress}})
+	info := access.Info{Role: access.RoleButton, Name: name, State: b.state(), Actions: []string{access.ActionPress}}
+	// The tooltip describes the button where it says more than the name
+	if d := TipText(b.Tooltip); d != name {
+		info.Description = d
+	}
+	return b.accessHeld(info)
 }
 
 // state is the button's state: active, disabled, both or neither.
@@ -208,7 +212,6 @@ func (d *Dropdown) Access() access.Info {
 		State:   access.StateExpandable | access.StateHasPopup | d.accessState(),
 		Actions: []string{access.ActionPress},
 	}
-	items := d.list.items
 	if it := d.chosen(); it != nil {
 		// The hint the closed drop-down shows beside its choice
 		info.Value, info.Description = it.Label, it.Hint
@@ -217,8 +220,12 @@ func (d *Dropdown) Access() access.Info {
 		info.State |= access.StateExpanded
 		// While the list is open, its highlighted item is what the
 		// keys move through.
-		if h := d.menu.Highlighted(); h >= 0 && h < len(items) {
-			info.Value = items[h].Label
+		if h := d.menu.Highlighted(); h >= 0 && h < d.menu.len() {
+			info.Value = d.menu.label(h)
+		}
+		if d.find.typed != "" {
+			// The text typed shows in place of the choice and its hint.
+			info.Description = d.find.typed
 		}
 	}
 	return d.accessHeld(info)
@@ -273,6 +280,9 @@ func (m *Menu) Access() access.Info {
 		}
 		if it.Disabled {
 			part.State |= access.StateDisabled
+			if it.Why != "" {
+				part.Description = it.Why
+			}
 		}
 		if len(it.subItems()) > 0 {
 			part.State |= access.StateExpandable | access.StateHasPopup
@@ -310,7 +320,9 @@ func (m *Menu) AccessAct(r access.Request, u *gunim.UI) bool {
 }
 
 // Access implements [gunim.Accessible].
-func (t *Tip) Access() access.Info { return access.Info{Role: access.RoleTooltip, Name: t.words} }
+func (t *Tip) Access() access.Info {
+	return access.Info{Role: access.RoleTooltip, Name: TipText(t.words)}
+}
 
 // Access implements [gunim.Accessible].
 func (i *Image) Access() access.Info { return access.Info{Role: access.RoleImage, Name: i.Alt} }

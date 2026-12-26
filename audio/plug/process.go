@@ -398,6 +398,8 @@ const (
 	Pressure
 	// Mod is the modulation, as a mod wheel's, from 0 to 1.
 	Mod
+	// Timbre is the note's own timbre, as MPE's CC74 or a key's slide, from 0 to 1.
+	Timbre
 )
 
 // Position is where a block falls in the music.

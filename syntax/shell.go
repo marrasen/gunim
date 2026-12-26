@@ -11,6 +11,22 @@ import (
 type source struct {
 	rs  []rune
 	out []Token
+	// depth is how many pieces of code the one being read is in.
+	depth int
+}
+
+// maxDepth is how deep code in code is read: past any written by hand, and where each piece is gone through once more
+// for every one round it, deep enough nesting would take a minute.
+const maxDepth = 32
+
+// nested reads code within code with run, unless it lies too deep, where it stays plain.
+func (s *source) nested(run func()) {
+	if s.depth >= maxDepth {
+		return
+	}
+	s.depth++
+	run()
+	s.depth--
 }
 
 // add notes a token from rune start up to rune end, unless it is plain

@@ -176,3 +176,31 @@ func TestALiveGraphDrawsNoMoreCommandsHoweverWideItIs(t *testing.T) {
 		t.Fatalf("the fills have %d and %d points, want about a third of 300 and of 1200", few, many)
 	}
 }
+
+// A graph with no width, as in a table's column that is hidden, draws
+// nothing, and one a few pixels wide draws within the curve's bounds.
+func TestALiveGraphWithNoWidthDrawsNothing(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		for _, width := range []float32{0, 1, 2, 3, 4} {
+			g := NewLiveGraph(100*time.Millisecond, 50)
+			g.Compact = compact
+			g.Label = func(v float64) string { return "fast" }
+			g.Fill([]float64{10, 30, 20, 50, 40})
+			g.SetRunning(true)
+			w, run := stage(t, &frame{child: g, size: geom.Sz(width, 60)})
+			run(3)
+			areas := 0
+			for _, op := range w.Offscreen().Ops() {
+				if a, ok := op.(*paint.AreaOp); ok {
+					areas++
+					if len(a.Points) > 3 {
+						t.Errorf("a graph %v px wide draws its fill with %d points", width, len(a.Points))
+					}
+				}
+			}
+			if width == 0 && areas != 0 {
+				t.Errorf("a graph with no width draws %d areas", areas)
+			}
+		}
+	}
+}

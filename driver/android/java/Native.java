@@ -168,8 +168,16 @@ public final class Native {
 	static native void servedEnd();
 	static native int servedRead(long id, long offset, int size, byte[] data);
 	static native void back();
+	static native void backProgress(int phase, float progress, int edge);
 	static native void look();
 	static native void tapped(String tag);
+
+	// A run of the program's driver.Work started, over the network of
+	// that handle, after changed photos and videos, -1 for too many; and
+	// one stopped before it was done. See GunimWork.
+	static native void workStarted(int id, long network, int changed);
+	static native void workStopped(int id);
+	static native void kept(String refused);
 	static native void network(long run, long network, boolean online, boolean internet, boolean metered, boolean blocked,
 		boolean moved);
 	static native void confirmed(long run, int answer);
@@ -193,7 +201,7 @@ public final class Native {
 
 	// said returns what t says of itself, or the name of its class, as a
 	// toString of the program's own may throw or return null.
-	private static String said(Throwable t) {
+	static String said(Throwable t) {
 		try {
 			String s = t.toString();
 			if (s != null) {
@@ -205,9 +213,11 @@ public final class Native {
 		return t.getClass().getName();
 	}
 
-	static void nowPlaying(boolean on, boolean playing, String title, String artist, String album,
-		long length, long position, byte[] art) {
-		GunimService.State st = on ? new GunimService.State(playing, title, artist, album, length, position, art) : null;
+	static void nowPlaying(boolean on, boolean playing, boolean elsewhere, String title, String artist, String album,
+		long length, long position, long linger, byte[] art) {
+		GunimService.State st = on
+			? new GunimService.State(playing, elsewhere, title, artist, album, length, position, linger, art)
+			: null;
 		ui.post(() -> GunimService.show(app, st));
 	}
 
@@ -259,11 +269,11 @@ public final class Native {
 	}
 
 	static void textState(char[] text, int start, int selA, int selB, int compA, int compB,
-		boolean multiline, boolean secret, boolean raw, long seq) {
+		boolean multiline, boolean secret, boolean raw, boolean next, boolean search, long seq) {
 		String s = new String(text);
 		ui.post(() -> {
 			if (view != null) {
-				view.input.setState(s, start, selA, selB, compA, compB, multiline, secret, raw, seq);
+				view.input.setState(s, start, selA, selB, compA, compB, multiline, secret, raw, next, search, seq);
 			}
 		});
 	}
@@ -368,54 +378,41 @@ public final class Native {
 		}
 	}
 
-	// permissionNames names permission p, as driver.Permission numbers
-	// it, as this Android names it: reading music is its own
-	// permission since Android 13, and part of reading storage before;
-	// 2 records from the microphone, and 3 shows messages, which needs
-	// asking for since Android 13 alone.
-	static String[] permissionNames(int p) {
-		if (p == 1) {
-			return Build.VERSION.SDK_INT >= 33
-				? new String[] {"android.permission.READ_MEDIA_AUDIO"}
-				: new String[] {"android.permission.READ_EXTERNAL_STORAGE"};
+	// access returns how much of permission p, as driver.Permission
+	// numbers it, is granted, as driver.Access numbers it; see GunimAccess.
+	static int access(int p) {
+		if (p == GunimAccess.NOTIFICATIONS) {
+			return GunimNotify.isOn() ? GunimAccess.ALL : GunimAccess.NONE;
 		}
-		if (p == 2) {
-			return new String[] {"android.permission.RECORD_AUDIO"};
+		Context c = app;
+		if (c == null) {
+			return GunimAccess.NONE;
 		}
-		if (p == 4) {
-			return new String[] {"android.permission.CAMERA"};
-		}
-		if (p == 3 && Build.VERSION.SDK_INT >= 33) {
-			return new String[] {"android.permission.POST_NOTIFICATIONS"};
-		}
-		return null;
+		return GunimAccess.access(p, Build.VERSION.SDK_INT,
+			n -> c.checkSelfPermission(n) == PackageManager.PERMISSION_GRANTED);
 	}
 
 	static boolean permitted(int p) {
-		if (p == 3) {
-			return GunimNotify.isOn();
-		}
-		String[] names = permissionNames(p);
-		if (names == null || app == null) {
-			return false;
-		}
-		for (String n : names) {
-			if (app.checkSelfPermission(n) != PackageManager.PERMISSION_GRANTED) {
-				return false;
-			}
-		}
-		return true;
+		return access(p) == GunimAccess.ALL;
 	}
 
 	// ask asks the user for permission p with the system's prompt; the
 	// answer goes to Go as answered(code, granted), at once where there
 	// is no activity to ask over.
 	static void ask(int p, int code) {
+		// A shift by p would wrap from 32, and ask for another; one it
+		// doesn't know asks for nothing.
+		askAll(p > 0 && p < 31 ? 1 << p : 0, code);
+	}
+
+	// askAll asks the user for all the permissions of mask, by the bits of
+	// their numbers, in one prompt of the system's, as ask does.
+	static void askAll(int mask, int code) {
 		ui.post(() -> {
-			String[] names = permissionNames(p);
+			String[] names = GunimAccess.namesOf(mask, Build.VERSION.SDK_INT);
 			GunimActivity a = activity;
-			if (names == null || a == null) {
-				answered(code, permitted(p));
+			if (names.length == 0 || a == null) {
+				answered(code, false);
 				return;
 			}
 			a.requestPermissions(names, code);

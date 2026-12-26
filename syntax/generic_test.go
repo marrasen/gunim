@@ -2,6 +2,7 @@ package syntax
 
 import (
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,29 @@ func TestEveryHighlighterCopesWithAnything(t *testing.T) {
 				}
 				end = tk.End
 			}
+		}
+	}
+}
+
+func TestForLangKnowsTheNamesAfterAFence(t *testing.T) {
+	for _, name := range []string{"go", "Python", "c++", "{.sh}", "js {1,3}", "typescript title=a.ts", "dockerfile"} {
+		if ForLang(name) == nil {
+			t.Errorf("no highlighter for %q", name)
+		}
+	}
+	for _, name := range []string{"", "nonesuch"} {
+		if ForLang(name) != nil {
+			t.Errorf("a highlighter for %q", name)
+		}
+	}
+}
+
+// Code in code in code is read to a depth, so a block of it from someone else can't stall whoever shows it. At the old
+// cost this would take half a minute.
+func TestDeepNestingTakesNoLonger(t *testing.T) {
+	for _, lang := range []string{"sh", "ps1"} {
+		if got := ForLang(lang)(strings.Repeat("$(", 100_000)); len(got) == 0 || len(got) > 2*maxDepth {
+			t.Errorf("%s gives %d tokens", lang, len(got))
 		}
 	}
 }

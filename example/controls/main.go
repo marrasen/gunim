@@ -195,6 +195,7 @@ func buildPage(s Page) *page {
 	fruit := widget.NewDropdown(widget.Labels(fruits...))
 	fruit.OnChange = func(i int, u *gunim.UI) gunim.Intent { return Chose{Fruit: i} }
 	fruit.Label = "Fruit"
+	fruit.TypeToFind = true
 	fruitRow := widget.Row(widget.NewLabel("Fruit"), fruit)
 	fruitRow.Cross = widget.CrossCenter
 

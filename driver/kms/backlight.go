@@ -69,6 +69,24 @@ func readInt(path string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(string(b)))
 }
 
+// start sets the backlight as a run opens and returns its brightness, from
+// 0 to 1: at v where v is above 0, and otherwise as found, but at the
+// level it puts back where it was found off. A dark panel is no level for
+// the blanker to wake to, and a run before may have left it so.
+func (b *backlight) start(v float32) (float32, error) {
+	switch {
+	case v > 0:
+		if err := b.set(v); err != nil {
+			return 0, err
+		}
+	case b.cur == 0 && b.was > 0:
+		if err := b.setLevel(b.was); err != nil {
+			return 0, err
+		}
+	}
+	return b.brightness(), nil
+}
+
 // level returns the step for a brightness of v, from 0 to 1: the nearest
 // step at or above it, so a dim screen never goes dark.
 func (b *backlight) level(v float32) int {

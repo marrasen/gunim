@@ -19,6 +19,22 @@ type TouchDragger interface {
 	DragsTouch() bool
 }
 
+// A SidewaysDragger is a [TouchDragger] a finger drags only sideways, as a song's seek bar on a page that scrolls up
+// and down. DragsSideways is asked as the finger leaves the slop: where it says so, a finger that has moved further up
+// or down than sideways scrolls what it came down on instead, as a finger on anything else does.
+type SidewaysDragger interface {
+	TouchDragger
+	DragsSideways() bool
+}
+
+// A LongPresser is a [TouchDragger] a finger held still long-presses, as a tab that drags and has a menu.
+// LongPresses is asked as the finger has been held long enough: true calls the press off for a long press, and false
+// leaves it holding what it drags, as a slider's thumb.
+type LongPresser interface {
+	TouchDragger
+	LongPresses() bool
+}
+
 // Touch slop, long press and fling, in logical pixels and seconds. A
 // finger that moves further than touchSlop from where it went down has
 // chosen between scrolling and dragging, and one held within it for
@@ -42,9 +58,11 @@ const (
 // when it went down, zero for a press with no time of its own or in a
 // window that keeps time by its frames. stopLong stops the wait for a
 // long press. ripe says the press has lasted as long as one, and frames
-// how many frames are yet to be shown before it is.
+// how many frames are yet to be shown before it is. finger is what nodes
+// know the finger by: 0 for the first.
 type touchPress struct {
 	root        *state
+	finger      int
 	start, last geom.Point
 	at, lastAt  time.Time
 	chosen      bool
@@ -85,7 +103,7 @@ type touchFling struct {
 // taps a button, leaves the keyboard in the text being written.
 //
 // A finger held within the slop for longPress, on anything but a
-// TouchDragger dragging, is a long press: its press is let go at Away
+// TouchDragger dragging that is no [LongPresser], is a long press: its press is let go at Away
 // and the secondary button goes down where it is, as for a right click,
 // which opens a context menu; the device buzzes. The finger's moves go
 // on as moves with the button held, as a text field takes to choose
@@ -104,13 +122,13 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		}
 		u.endTouch()
 		if e.Touch && e.Button == input.ButtonPrimary {
-			t := &touchPress{root: root, start: e.Pos, last: e.Pos, lastAt: e.Time}
+			t := &touchPress{root: root, finger: u.finger, start: e.Pos, last: e.Pos, lastAt: e.Time}
 			wait := longPress
 			if !u.stepped && !u.byFrames && !u.onHeld && !e.Time.IsZero() {
 				t.at = e.Time
 				wait -= max(0, u.timerClock().Sub(e.Time))
 			}
-			t.stopLong = u.After(wait, func(u *UI) { u.ripen(t) })
+			t.stopLong = u.After(wait, func(u *UI) { u.asFinger(t.finger, func() { u.ripen(t) }) })
 			u.touch = t
 		}
 	case input.PointerMove:
@@ -129,7 +147,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 			}
 			t.chosen = true
 			t.stopLong()
-			if u.dragsTouch() {
+			if u.dragsTouch() && !u.scrollsPast(d) {
 				u.prove(t)
 				return false
 			}
@@ -236,13 +254,26 @@ func (u *UI) dragsTouch() bool {
 	return false
 }
 
+// scrollsPast reports whether a finger that moved by d past the slop scrolls past the node its press went to, which
+// drags by touch: one that drags only sideways, and d goes more up or down than sideways.
+func (u *UI) scrollsPast(d geom.Point) bool {
+	s, ok := u.capture.node.(SidewaysDragger)
+	return ok && s.DragsSideways() && math.Abs(float64(d.Y)) > math.Abs(float64(d.X))
+}
+
+// longPresses reports whether the node the press went to, which drags by touch, takes a long press now.
+func (u *UI) longPresses() bool {
+	l, ok := u.capture.node.(LongPresser)
+	return ok && l.LongPresses()
+}
+
 // ripen notes that t has lasted as long as a long press. A window with a
 // driver that runs on its own waits until the frame that found so has been
 // shown, with the ones before it, by when the platform has handed over
 // what the finger did up to then, as a browser does only between frames;
 // and then until that has been handled. See [Window.waitTouch].
 func (u *UI) ripen(t *touchPress) {
-	if t.at.IsZero() || u.stepped || u.byFrames || u.onHeld {
+	if t.finger != 0 || t.at.IsZero() || u.stepped || u.byFrames || u.onHeld {
 		u.longPress(t)
 		return
 	}
@@ -260,7 +291,7 @@ func (u *UI) heldUntil(t *touchPress, now time.Time) {
 // longPress turns t into a long press, if the finger still presses
 // within the slop and what it pressed is not dragging.
 func (u *UI) longPress(t *touchPress) {
-	if u.touch != t || t.chosen || u.dragsTouch() {
+	if u.touch != t || t.chosen || u.dragsTouch() && !u.longPresses() {
 		return
 	}
 	t.chosen, t.held = true, true

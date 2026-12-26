@@ -76,7 +76,7 @@ func (d *Device) open() error {
 	if hr := Call(e, MGetDefaultAudioEndpoint, ERender, EConsole, uintptr(unsafe.Pointer(&d.dev))); hr != 0 {
 		return failed("finding the default output", hr)
 	}
-	d.info.ID, d.info.Name = DeviceID(d.dev), FriendlyName(d.dev)
+	d.info.ID, d.info.Name, d.info.Worn = DeviceID(d.dev), FriendlyName(d.dev), worn(d.dev)
 	if err := d.openOutput(); err != nil {
 		return err
 	}

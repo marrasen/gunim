@@ -34,11 +34,12 @@ typedef struct {
 } gunim_shared;
 
 // gunim_aa_open opens a stream: an input where input is set. An output
-// is for a game where quick is set, else for media. A device above 0 is
-// the device to ask for; at 0 Android picks. It returns NULL, or what
-// failed.
+// is for a game where quick is set, else for media, and in AAudio's
+// power-saving mode where saving is set, else in its low-latency mode.
+// A device above 0 is the device to ask for; at 0 Android picks. It
+// returns NULL, or what failed.
 const char *gunim_aa_open(AAudioStream **out, gunim_shared *sh, int input, int rate, int chans, int exclusive,
-	int quick, int device);
+	int quick, int saving, int device);
 
 // gunim_aa_api returns the device's Android API level.
 int gunim_aa_api(void);

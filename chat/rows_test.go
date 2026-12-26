@@ -46,7 +46,7 @@ func TestReactionsArriveAsChipsInTheOrderTheyCame(t *testing.T) {
 func TestAMessageBuiltWithReactionsShowsThem(t *testing.T) {
 	it := Item{Key: "m1", Message: Message{ID: "m1", Author: "Erik Lund", Body: "Shipped",
 		Reactions: []Reaction{{Emoji: party, Count: 3, Who: "Anna Berg, Sara Nyström, Erik Lund"}}}}
-	r := newMsgRow(it, nil, nil, nil, nil, nil)
+	r := newMsgRow(it, nil, nil, nil, nil, nil, &Options{})
 	bar := r.reactions
 	if len(bar.chips) != 1 || len(bar.Children()) != 2 {
 		t.Fatalf("%d chips and %d children, want the party popper and the chip that adds", len(bar.chips),
@@ -153,7 +153,7 @@ func TestTheStatusMarkSitsOnTheBodysFirstLine(t *testing.T) {
 	for _, scale := range []float32{1, 1.5, 2} {
 		f := gunim.Frame{Scale: scale, Theme: th}
 		it := Item{Key: "m1", Message: Message{ID: "m1", Author: "Erik Lund", Body: "Shipped", State: Pending, Continued: true}}
-		r := newMsgRow(it, nil, nil, nil, nil, nil)
+		r := newMsgRow(it, nil, nil, nil, nil, nil, &Options{})
 		r.lay(f, 600)
 		line := r.body.Layout(gunim.Constraints{Max: geom.Sz(textWidth(600), 1000)}, f, gunim.Children{}).H
 		if mid := r.statusBox.Min.Y + r.statusBox.Size().H/2; mid != r.bodyAt+line/2 {

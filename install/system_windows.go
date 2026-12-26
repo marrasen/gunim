@@ -463,15 +463,7 @@ func listInstalled(a *App, in Installation) error {
 		return err
 	}
 	defer func() { _ = k.Close() }()
-	size := uint32(0)
-	_ = filepath.WalkDir(in.Dir, func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, err := d.Info(); err == nil {
-				size += uint32(fi.Size() / 1024)
-			}
-		}
-		return nil
-	})
+	size := installSize(in.Dir)
 	values := []struct{ name, value string }{
 		{"DisplayName", a.Name},
 		{"DisplayVersion", strings.TrimPrefix(a.Version, "v")},
@@ -905,21 +897,25 @@ func runningParents(exe string) (map[int]int, error) {
 	return procs, nil
 }
 
-// launch starts the program at exe with args, on its own, with env
+// launchProcess starts the program at exe with args, on its own, with env
 // added to this program's environment.
 //
 // Detached, it is out of reach of a Ctrl+C in this program's console.
 // It is not put in a new process group: Windows has such a program
 // ignore Ctrl+C, and every program it starts would too, as a terminal's
 // shells.
-func launch(exe string, args []string, env ...string) error {
+func launchProcess(exe string, args []string, env ...string) (*os.Process, error) {
 	cmd := exec.CommandContext(context.Background(), exe, args...)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	return cmd.Process.Release()
+	return cmd.Process, nil
 }
+
+// elevated reports whether the program runs with an administrator's
+// rights, which the programs it starts get too.
+func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }

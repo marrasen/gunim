@@ -24,8 +24,9 @@ type (
 		ID    string
 		Share float32
 	}
-	// Close asks to close a tab and all it holds: the user pressed its ×
-	// or clicked it with the middle button. The application decides, and
+	// Close asks to close a tab and all it holds: the user pressed its ×,
+	// clicked it with the middle button or picked it in a tab's menu,
+	// which asks for one Close for each tab. The application decides, and
 	// Apply takes it out of the layout.
 	Close struct{ ID string }
 	// Detach asks for a window of its own for a node: the user let its

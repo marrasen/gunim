@@ -207,7 +207,7 @@ func TestAKnobInAScrollingViewLeavesItTheWheel(t *testing.T) {
 // The tooltip says the wheel turns the knob.
 func TestTheKnobsTooltipMentionsTheWheel(t *testing.T) {
 	k := NewKnob(&host{values: map[uint32]float64{3: 100}}, release)
-	if tip := k.tooltip(); !strings.Contains(tip, "wheel") {
+	if tip := k.tooltip(); !strings.Contains(tip, "Wheel") {
 		t.Errorf("the tooltip reads %q, with no word of the wheel", tip)
 	}
 }

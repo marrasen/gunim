@@ -37,7 +37,12 @@ var (
 	// detail at the right end; unset, it is TextSize at 92%.
 	TreeTextSize   = theme.FontSize("tree.text.size", 14)
 	TreeDetailSize = theme.FontSize("tree.detail.size", 12.9)
-	treeNoGap      = theme.Length("tree.gap", 0)
+	// TreeMarkInk colours the line that shows where a drop between rows lands, or [Accent] unset. TreeMarkWidth is how
+	// thick it is, and TreeMarkRing the size of the ring at its start.
+	TreeMarkInk   = theme.Color("tree.mark.ink", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	TreeMarkWidth = theme.Length("tree.mark.width", 2)
+	TreeMarkRing  = theme.Length("tree.mark.ring", 8)
+	treeNoGap     = theme.Length("tree.gap", 0)
 )
 
 // TreeItem is what a [Tree] shows for one row.
@@ -54,6 +59,9 @@ type TreeItem struct {
 	Detail string
 	// Faint dims the row, as for a note or a file that cannot be shown.
 	Faint bool
+	// Renames says the row's text can be changed in place, by a double click or F2, where the tree has an OnRename.
+	// With the tree's DoubleClick, a double click opens the row instead, and F2 alone renames it.
+	Renames bool
 	// Face is the text's face, and the theme's [Font] when unset.
 	Face theme.Token[*text.Face]
 }
@@ -66,7 +74,16 @@ type TreeItem struct {
 // turns as it does. The row under the pointer lights. The cursor's row sits on the selection's pill, which slides
 // to it, with the row mark at its left, and turns a quiet grey while the tree is without the keyboard. While the tree has the keyboard by Tab, a
 // ring inside the pill shows where the keys are. The arrow keys move the cursor, Right and Left open and
-// shut branches, and Enter, Space or a click activates the row. A row cut short shows its whole text in a tooltip.
+// shut branches, and Enter, Space or a click activates the row; with DoubleClick, a double click does, and a click only
+// moves the cursor. A row cut short shows its whole text in a tooltip.
+// A row that takes a drop rings in the accent while something it takes is dragged over it. With AcceptDropAt, a drop
+// can also land between rows, where a line fades in and glides from place to place. With DragRow, the rows themselves
+// can be dragged, each dimming while it is away.
+//
+// With OnRename, a double click or F2 on a row whose item Renames opens a field over its text, as [Tree.Rename] does,
+// or F2 alone with DoubleClick:
+// Enter or a click elsewhere keeps the name, and Escape leaves it as it was. With OnMenu, a right click, the Menu key
+// or Shift+F10 asks for a row's menu.
 // A row at rest is carried from frame to frame until input, a command or [gunim.UI.Invalidate] reaches the window.
 type Tree struct {
 	anim.Group
@@ -74,6 +91,48 @@ type Tree struct {
 	// OnActivate runs on the UI goroutine with the row a click, Enter or Space activates, such as to open a branch
 	// or show a file. A non-nil result is sent to the application as the tree's intent.
 	OnActivate func(key Key, u *gunim.UI) gunim.Intent
+	// DoubleClick has a click only put the cursor on its row, and a double click activate it, as in a file manager.
+	// A click on a branch's chevron still opens and shuts it, Enter and Space still activate the cursor's row, and
+	// F2 alone renames a row.
+	DoubleClick bool
+	// OnSelect runs on the UI goroutine as the user puts the cursor on another row: by a click, a key, a right click
+	// or a screen reader. SetCursor sends nothing. A non-nil result is sent to the application as the tree's intent.
+	OnSelect func(key Key, u *gunim.UI) gunim.Intent
+	// AcceptDrop says whether the row key takes a drop of data: a value dragged in the application, or
+	// [input.Files] from another program. Nil takes no drop.
+	AcceptDrop func(key Key, data any) bool
+	// OnDrop runs on the UI goroutine with a drop on a row AcceptDrop takes. A non-nil result is sent to the
+	// application as the tree's intent.
+	OnDrop func(key Key, d input.Drop, u *gunim.UI) gunim.Intent
+	// HintDrop, when set, says what a drop on the row would do as the drag moves over it, for the picture the drag
+	// carries to show, such as a [DropHint]. It is asked for rows AcceptDrop refuses too, to say why: such a row
+	// answers a non-nil hint without ringing, and a drop on it is not taken.
+	HintDrop func(key Key, e input.DragOver) any
+	// AcceptDropAt, when set, has drops land between rows too, and it, HintDropAt and OnDropAt are asked in place of
+	// AcceptDrop, HintDrop and OnDrop. The top of a row stands for the place before it, the bottom for the place after
+	// it and the middle for the row itself; a row that takes nothing into it is split in two. The bottom of a row with
+	// rows under it is the place before the first of those. The room under the last row has the key "".
+	AcceptDropAt func(key Key, spot TreeSpot, data any) bool
+	HintDropAt   func(key Key, spot TreeSpot, e input.DragOver) any
+	OnDropAt     func(key Key, spot TreeSpot, d input.Drop, u *gunim.UI) gunim.Intent
+	// DragRow, when set, lets rows be dragged: a press on a row and a move of a few pixels drags the data it returns,
+	// with ghost under the pointer, held grab from its top left. at is where the press was, in the tree's space. A nil
+	// data drags nothing, and the press stays a click. OnDragEnd hears how the drag ended.
+	DragRow   func(key Key, at geom.Point) (data any, ghost gunim.Node, grab geom.Point)
+	OnDragEnd func(e input.DragEnd, u *gunim.UI) gunim.Intent
+	// OnMenu runs on the UI goroutine as a menu is asked for, at a place in the tree's space: on the row key, which the
+	// cursor moves to, or with the key "" in the room under the rows. Open the menu with the [ContextMenu] round the
+	// tree, by its Open.
+	OnMenu func(key Key, at geom.Point, u *gunim.UI) gunim.Intent
+	// OnRename runs on the UI goroutine with the new text of a row renamed in place, trimmed. The row shows it once
+	// Item gives it. Nil turns renaming off.
+	OnRename func(key Key, name string, u *gunim.UI) gunim.Intent
+	// OnRenameCancel runs on the UI goroutine as a rename ends with the text as it was, such as to take away a row
+	// added to be named.
+	OnRenameCancel func(key Key, u *gunim.UI) gunim.Intent
+	// CheckName, when set, says what is wrong with a name typed for key, such as "Name already used", or "" for
+	// nothing. Enter does not keep a name with a problem: the field shows it.
+	CheckName func(key Key, name string) string
 	// Empty is shown in the middle of the tree while it has no rows, such as an icon and "No files". It fades in
 	// and out. Nil shows nothing.
 	Empty gunim.Node
@@ -105,6 +164,11 @@ type Tree struct {
 	// asked is whether a screen reader asked each branch to be open, since the last SetKeys, which brings the
 	// application's answer: a second ask for the same asks nothing more.
 	asked map[Key]bool
+	// edit is the field over the row being renamed, nil for none.
+	edit *treeEdit
+	// carry is a press on a row that may become a drag, and mark the line where a drop between rows lands.
+	carry treeCarry
+	mark  treeMark
 }
 
 // treePlace is where a row stands among the rows of its branch: its number there, from 1, and the branch's set of
@@ -114,12 +178,12 @@ type treePlace struct{ pos, set int32 }
 // NewTree returns an empty tree.
 func NewTree() *Tree {
 	t := &Tree{at: -1, pill: NewRowGlide(), focus: newRowFade(),
-		ring: newRowFade()}
+		ring: newRowFade(), mark: newTreeMark()}
 	t.list = NewVirtualList(func(k Key) gunim.Node { return newTreeRow(t, k) })
 	// Each row reads as an item of the tree.
 	t.list.voice = listThrough
 	t.list.Spacing = treeNoGap
-	t.Add(t.pill, t.focus.Float, t.ring.Float)
+	t.Add(t.pill, t.focus.Float, t.ring.Float, t.mark.show, t.mark.x, t.mark.y)
 	return t
 }
 
@@ -186,6 +250,20 @@ func (t *Tree) SetKeys(keys []Key, u *gunim.UI) {
 	t.placed = false
 	clear(t.asked)
 	t.list.SetKeys(keys, u)
+	if t.edit != nil {
+		t.edit.moved = t.edit.moved || hi > lo || khi > lo
+		if seek(t.keys, t.edit.key, t.at) < 0 {
+			// The row being renamed has gone.
+			t.edit.end(u)
+		}
+	}
+	if t.carry.armed && !t.carry.on && seek(t.keys, t.carry.key, t.at) < 0 {
+		// The row pressed has gone, and with it the release.
+		t.carry = treeCarry{}
+	}
+	if t.mark.key != "" && seek(t.keys, t.mark.key, t.at) < 0 {
+		t.mark.hide(u.Theme())
+	}
 	if e := note(&t.blank, t.Empty); e != nil {
 		e.show(len(keys) == 0, u == nil || !t.laid, u.Theme())
 	}
@@ -284,6 +362,25 @@ func (t *Tree) rowY(key Key) (float32, bool) {
 	return r.y.Value(), true
 }
 
+// depthOf is how deep key's row, showing it, is drawn now: on its way to the item's Depth while it glides there.
+func (t *Tree) depthOf(key Key, it TreeItem) float32 {
+	if l, ok := t.list.live[key]; ok {
+		if r, ok := l.child.(*treeRow); ok && r.laid {
+			return max(r.depth.Value(), 0)
+		}
+	}
+	return float32(it.Depth)
+}
+
+// pick puts the cursor on row i as the user asks, and tells OnSelect when it lands on another row.
+func (t *Tree) pick(i int, u *gunim.UI) {
+	was, on := t.Cursor()
+	t.move(i, u)
+	if now, _ := t.Cursor(); t.OnSelect != nil && (!on || now != was) && len(t.keys) > 0 {
+		act(u, t, gunim.CueSelect, t.OnSelect, now)
+	}
+}
+
 func (t *Tree) activate(key Key, u *gunim.UI) {
 	if t.OnActivate != nil {
 		act(u, t, gunim.CuePress, t.OnActivate, key)
@@ -303,10 +400,14 @@ func (t *Tree) Children() []gunim.Node {
 	if e != nil && !t.laid {
 		e.show(len(t.keys) == 0, true, nil)
 	}
+	out := []gunim.Node{t.list}
 	if e.held() {
-		return []gunim.Node{t.list, e}
+		out = append(out, e)
 	}
-	return []gunim.Node{t.list}
+	if t.edit != nil {
+		out = append(out, t.edit)
+	}
+	return out
 }
 
 // Focusable implements [gunim.Focusable].
@@ -318,7 +419,7 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 	case input.FocusGained:
 		t.focused = true
 		if _, ok := t.on(); !ok && e.Keyed && len(t.keys) > 0 {
-			t.move(max(t.at, 0), u)
+			t.pick(max(t.at, 0), u)
 		}
 		u.Invalidate()
 		return true
@@ -330,7 +431,23 @@ func (t *Tree) Handle(e input.Event, u *gunim.UI) bool {
 		t.cue.follow(e)
 		u.Invalidate()
 		return true
+	case input.DragOver, input.DragLeave, input.Drop:
+		// The rows take a drag over them first: this is the room under the last.
+		return t.dropUnder(e, u)
+	case input.DragEnd:
+		return t.dragEnded(e, u)
+	case input.PointerDown:
+		t.settleRename(u)
+		if e.Button != input.ButtonSecondary || t.OnMenu == nil {
+			return false
+		}
+		t.menu("", e.Pos, u)
+		return true
 	case input.KeyPress:
+		if t.OnMenu != nil && (e.Key == input.KeyMenu && e.Mods == 0 || e.Key == input.KeyF10 && e.Mods == input.ModShift) {
+			t.menuKey(u)
+			return true
+		}
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) || e.Mods.Has(input.ModSuper) {
 			return false
 		}
@@ -349,20 +466,20 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 	switch k {
 	case input.KeyUp:
 		if !on && i >= 0 {
-			t.move(i, u)
+			t.pick(i, u)
 		} else {
-			t.move(i-1, u)
+			t.pick(i-1, u)
 		}
 	case input.KeyDown:
-		t.move(i+1, u)
+		t.pick(i+1, u)
 	case input.KeyPageUp:
-		t.move(i-page, u)
+		t.pick(i-page, u)
 	case input.KeyPageDown:
-		t.move(i+page, u)
+		t.pick(i+page, u)
 	case input.KeyHome:
-		t.move(0, u)
+		t.pick(0, u)
 	case input.KeyEnd:
-		t.move(len(t.keys)-1, u)
+		t.pick(len(t.keys)-1, u)
 	case input.KeyRight:
 		if !on {
 			return false
@@ -371,7 +488,7 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 		case it.Branch && !it.Open:
 			t.activate(t.cursor, u)
 		case it.Branch:
-			t.move(i+1, u)
+			t.pick(i+1, u)
 		}
 	case input.KeyLeft:
 		if !on {
@@ -384,7 +501,7 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 		}
 		for j := i - 1; j >= 0; j-- {
 			if t.item(t.keys[j]).Depth < it.Depth {
-				t.move(j, u)
+				t.pick(j, u)
 				break
 			}
 		}
@@ -396,6 +513,8 @@ func (t *Tree) key(e input.KeyPress, u *gunim.UI) bool {
 		if !e.Repeat {
 			t.activate(t.cursor, u)
 		}
+	case input.KeyF2:
+		return on && e.Mods == 0 && t.Rename(t.cursor, u)
 	default:
 		return false
 	}
@@ -424,7 +543,14 @@ func (t *Tree) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		e.Layout(gunim.Tight(own))
 		e.Place(geom.Point{})
 	}
+	for k := range kids.All {
+		// The field of a rename, and one on its way out.
+		if e, ok := k.Node().(*treeEdit); ok {
+			e.lay(k, own, f)
+		}
+	}
 	t.laid = true
+	t.mark.follow(t, f.Theme)
 	_, on := t.on()
 	t.focus.aim(t.focused, f.Theme)
 	t.ring.aim(t.focused && t.cue.on && on, f.Theme)
@@ -447,8 +573,17 @@ func (t *Tree) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		}()
 	}
 	for k := range kids.All {
-		k.Paint(p)
+		if _, ok := k.Node().(*treeEdit); !ok {
+			k.Paint(p)
+			continue
+		}
+		func() {
+			// Over a row part way out of view, the field keeps inside the tree as the row does.
+			defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
+			k.Paint(p)
+		}()
 	}
+	t.mark.paint(p, t, box, th)
 	// The group's ring, only while no row has the cursor to show the keyboard is here.
 	if _, on := t.on(); t.cue.whole && !on {
 		GroupRing(p, geom.Rect{Max: box.Point()}, 0, 1, th)
@@ -460,12 +595,20 @@ type treeRow struct {
 	anim.Group
 	t   *Tree
 	key Key
-	// hot follows the pointer over the row, press a press held on it, and turn the chevron, 1 open.
-	hot    rowFade
-	press  rowPress
-	turn   *anim.Float
-	laid   bool
-	click  Clicker
+	// hot follows the pointer over the row, press a press held on it, drop a drag it takes over it, and turn the
+	// chevron, 1 open.
+	hot   rowFade
+	press rowPress
+	drop  rowFade
+	// away dims the row while it is dragged, and hide takes its text out while a field is over it.
+	away, hide rowFade
+	turn       *anim.Float
+	// depth is how deep the row is drawn, which glides as its item's Depth changes.
+	depth *anim.Float
+	laid  bool
+	click Clicker
+	// twice says the press held is the second of a double click.
+	twice  bool
 	box    geom.Size
 	name   shapedText
 	detail shapedText
@@ -481,40 +624,48 @@ type treeRow struct {
 }
 
 func newTreeRow(t *Tree, k Key) *treeRow {
-	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), turn: anim.NewFloat(0), at: -1}
-	r.hot.aimed = true
-	r.Add(r.hot.Float, r.press.Float, r.turn)
+	r := &treeRow{t: t, key: k, hot: newRowFade(), press: newRowPress(), drop: newRowFade(),
+		away: newRowFade(), hide: newRowFade(), turn: anim.NewFloat(0), depth: anim.NewFloat(0), at: -1}
+	r.hot.aimed, r.drop.aimed, r.away.aimed, r.hide.aimed = true, true, true, true
+	r.Add(r.hot.Float, r.press.Float, r.drop.Float, r.away.Float, r.hide.Float, r.turn, r.depth)
 	return r
 }
 
 // treeRowKey is what a row draws, beside its item, which input, a command or an Invalidate brings: a row at rest is
 // carried while it holds.
 type treeRowKey struct {
-	th                 *theme.Live
-	open, hot, pressed bool
+	th                                        *theme.Live
+	open, hot, pressed, dropped, away, hidden bool
 }
 
 // SteadyKey implements [gunim.Steady]: a row at rest draws the same until its item, the theme or the pointer over
 // it change. Its springs moving, the hover fading or the chevron turning, draw it anew.
 func (r *treeRow) SteadyKey(f gunim.Frame) (any, bool) {
-	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0, pressed: r.press.Target() > 0}
+	k := treeRowKey{th: f.Theme, open: r.turn.Target() > 0.5, hot: r.hot.Target() > 0, pressed: r.press.Target() > 0,
+		dropped: r.drop.Target() > 0, away: r.t.carried(r.key), hidden: r.t.Renaming() == r.key}
 	if r.keyed == nil || k != r.steady {
 		r.steady, r.keyed = k, k
 	}
 	return r.keyed, true
 }
 
-// Layout implements [gunim.Node]. The chevron turns toward the branch being open.
+// Layout implements [gunim.Node]. The chevron turns toward the branch being open, and the row glides in or out to its
+// depth.
 func (r *treeRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	it := r.t.item(r.key)
 	open := float32(0)
-	if r.t.item(r.key).Open {
+	if it.Open {
 		open = 1
 	}
 	if !r.laid {
 		r.turn.Jump(open)
+		r.depth.Jump(float32(it.Depth))
 		r.laid = true
 	}
 	r.turn.Animate(open, Settle.Get(f.Theme))
+	r.depth.Animate(float32(it.Depth), Quick.Get(f.Theme))
+	r.away.aim(r.t.carried(r.key), f.Theme)
+	r.hide.aim(r.t.Renaming() == r.key, f.Theme)
 	r.box = c.Constrain(geom.Sz(c.Max.W, TreeRowHeight.Get(f.Theme)))
 	return r.box
 }
@@ -523,21 +674,32 @@ func (r *treeRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
 	it := r.t.item(r.key)
+	if a := r.away.at(); a > 0.001 {
+		defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1 - 0.65*a})()
+	}
 	// Its springs fade the hover and turn the chevron, which never snaps,
 	// so the row stays on whole pixels.
 	defer p.Still()()
 	band := RowBand(box.W, 0, box.H, th)
 	PaintRow(p, band, RowLook{Hover: r.hot.at(), Press: r.press.at(), HoverFill: TreeHover}, th)
+	if g := r.drop.at(); g > 0.01 {
+		c := Accent.Get(th)
+		c.A = uint8(float32(c.A) * g)
+		p.RRectStroke(band.Inset(geom.Uniform(1)), RowRadius.Get(th), paint.Fill{}, paint.Stroke{Width: 2, Color: c})
+	}
 	indent, pad, chev, gap := TreeIndent.Get(th), TreePadding.Get(th), TreeChevron.Get(th), TreeIconGap.Get(th)
 	side := IconSize.Get(th)
 	left := band.Min.X + pad
 	mid := box.H / 2
 	guide := TreeGuide.Get(th)
-	for d := range it.Depth {
-		x := left + float32(d)*indent + chev/2
-		p.RRect(geom.Rc(x, 0, 1, box.H), 0, paint.Solid(guide))
+	depth := max(r.depth.Value(), 0)
+	for d := float32(0); d < depth; d++ {
+		// A line the row is on its way past comes in with it.
+		c := guide
+		c.A = uint8(float32(c.A) * min(depth-d, 1))
+		p.RRect(geom.Rc(left+d*indent+chev/2, 0, 1, box.H), 0, paint.Solid(c))
 	}
-	x := left + float32(it.Depth)*indent
+	x := left + depth*indent
 	ink := Ink.Get(th)
 	if it.Faint {
 		ink = Placeholder.Get(th)
@@ -582,15 +744,58 @@ func (r *treeRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	}
 	run, _, fits := cellText(&r.name, faceIn(it.Face, th), it.Text, size, right-x)
 	r.cut = !fits
+	ink = paint.Faded(ink, 1-r.hide.at())
 	if right > x {
 		run.PaintFaded(p, geom.Pt(x, (box.H-run.Height())/2), ink, right-x, TextFade.Get(th))
 	}
 }
 
-// Handle implements [gunim.Handler]: the pointer lights the row, and a click puts the cursor on it and activates it.
+// takes reports whether the row takes a drop of data.
+func (r *treeRow) takes(data any) bool {
+	return r.t.AcceptDrop != nil && r.t.AcceptDrop(r.key, data)
+}
+
+// Handle implements [gunim.Handler]: the pointer lights the row, a click puts the cursor on it and activates it, and a
+// drag it takes rings it.
 func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 	t := r.t
 	switch e := e.(type) {
+	case input.DragOver:
+		if t.AcceptDropAt != nil {
+			return t.dragOver(r, e, u)
+		}
+		takes := r.takes(e.Data)
+		var hint any
+		if t.HintDrop != nil {
+			hint = t.HintDrop(r.key, e)
+		}
+		if !takes && hint == nil {
+			return false
+		}
+		if hint != nil {
+			u.AnswerDrag(hint)
+		}
+		r.drop.aim(takes, u.Theme())
+		return true
+	case input.DragLeave:
+		r.drop.aim(false, u.Theme())
+		if t.mark.by == r.key {
+			t.mark.hide(u.Theme())
+			u.Invalidate()
+		}
+		return true
+	case input.Drop:
+		if t.AcceptDropAt != nil {
+			return t.dropped(r, e, u)
+		}
+		if !r.takes(e.Data) {
+			return false
+		}
+		r.drop.aim(false, u.Theme())
+		if t.OnDrop != nil {
+			send(u, t, t.OnDrop(r.key, e, u))
+		}
+		return true
 	case input.PointerEnter:
 		r.hot.aim(true, u.Theme())
 		t.tip.Handle(e, u, r, r.tipText())
@@ -600,6 +805,9 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		t.tip.Handle(e, u, r, "")
 		return false
 	case input.PointerMove:
+		if t.carry.armed && t.carry.row == r && !t.carry.on {
+			return t.pickUp(r, e, u)
+		}
 		t.tip.Handle(e, u, r, r.tipText())
 		return false
 	case input.Scroll:
@@ -607,24 +815,71 @@ func (r *treeRow) Handle(e input.Event, u *gunim.UI) bool {
 		return false
 	case input.PointerDown:
 		t.tip.Handle(e, u, r, "")
+		if e.Button == input.ButtonSecondary && t.OnMenu != nil {
+			t.settleRename(u)
+			if i, ok := r.place(); ok && t.edit == nil {
+				t.pick(i, u)
+				t.menu(r.key, t.fromRow(r, e.Pos, u), u)
+			}
+			return true
+		}
 		if e.Button != input.ButtonPrimary {
 			return false
 		}
+		r.twice = e.Clicks == 2
+		t.carry = treeCarry{row: r, key: r.key, at: e.Pos, armed: t.DragRow != nil && !e.Touch}
 		r.click.Press(e, 0)
 		r.press.follow(e, u, r)
 		return true
 	case input.PointerUp:
 		r.press.follow(e, u, r)
+		if !t.carry.on {
+			t.carry = treeCarry{}
+		}
+		if r.twice && e.Button == input.ButtonPrimary && (!t.DoubleClick || !r.onChevron(e.Pos, u)) {
+			r.twice = false
+			switch {
+			case over(e.Pos, r.box) != 0:
+			case t.DoubleClick: // the double click opens, and F2 renames
+				if i, held := r.place(); held && t.edit == nil {
+					t.pick(i, u)
+					t.activate(r.key, u)
+				}
+			default:
+				t.Rename(r.key, u)
+			}
+			return true
+		}
+		r.twice = false
 		// A click lands on the row it lets go on, while the tree still holds it, so a finger that lands on a row to
 		// scroll moves nothing.
-		i, held := r.place()
-		if r.click.Release(e, over(e.Pos, r.box)) && held {
-			t.move(i, u)
-			t.activate(r.key, u)
+		if r.click.Release(e, over(e.Pos, r.box)) {
+			// A finger leaves the keyboard where it is, so the rename ends here. Its callback may change the rows.
+			t.settleRename(u)
+			if i, held := r.place(); held && t.edit == nil {
+				t.pick(i, u)
+				if !t.DoubleClick || r.onChevron(e.Pos, u) {
+					t.activate(r.key, u)
+				}
+			}
 		}
 		return true
 	}
 	return false
+}
+
+// onChevron says whether p, in the row's space, is on the row's chevron, or beside it in the room the chevron's
+// row is set in by.
+func (r *treeRow) onChevron(p geom.Point, u *gunim.UI) bool {
+	it := r.t.item(r.key)
+	if !it.Branch {
+		return false
+	}
+	th := u.Theme()
+	band := RowBand(r.box.W, 0, r.box.H, th)
+	x := band.Min.X + TreePadding.Get(th) + max(r.depth.Value(), 0)*TreeIndent.Get(th)
+	gap := TreeIconGap.Get(th) / 2
+	return p.X >= x-gap && p.X < x+TreeChevron.Get(th)+gap
 }
 
 // tipText is the row's whole text when it was cut short.
@@ -673,7 +928,7 @@ func (r *treeRow) AccessAct(req access.Request, u *gunim.UI) bool {
 	switch req.Action {
 	case access.ActionPress, access.ActionSelect:
 		if i, ok := r.place(); ok {
-			r.t.move(i, u)
+			r.t.pick(i, u)
 		}
 		if req.Action == access.ActionPress {
 			r.t.activate(r.key, u)

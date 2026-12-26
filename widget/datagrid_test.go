@@ -488,7 +488,7 @@ func TestADataGridTipsACellCutShortWithItsWholeText(t *testing.T) {
 		t.Fatalf("the tooltip says %q, want the whole value", got)
 	}
 	card := g.tip.tip.card
-	if !card.wrapped {
+	if !card.laid.main.wrapped {
 		t.Fatal("a tooltip far wider than the most a tooltip may be did not wrap")
 	}
 	w.Input(input.PointerLeave{Time: time.Now()})
@@ -585,5 +585,41 @@ func TestAFitColumnFitsItsText(t *testing.T) {
 	edge := geom.Pt(g.ColumnWidth(0)+g.ColumnWidth(1), g.header/2)
 	if c := g.edgeAt(edge); c == 1 {
 		t.Fatal("the fitted column's edge drags")
+	}
+}
+
+// A row with Span sets its first cell across every column, uncut, shows none of its others, copies as its first cell,
+// and leaves a Fit column as wide as its other rows.
+func TestASpanningRowRunsAcrossTheColumns(t *testing.T) {
+	heading, other := "a heading wider than the first column", "hidden"
+	g := NewDataGrid(GridColumn{Title: "Name", Width: 80, Fit: true}, GridColumn{Title: "State", Width: 300})
+	g.Row = func(int) (GridRow, bool) {
+		return GridRow{Span: true, Cells: [][]GridSpan{{{Text: heading}}, {{Text: other}}}}, true
+	}
+	g.rows = 1
+	w, _ := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
+	size := GridTextSize.Default()
+	var found bool
+	for _, op := range w.Offscreen().Ops() {
+		o, ok := op.(*paint.TextOp)
+		switch {
+		case !ok:
+		case len(o.Glyphs) == len(Font.Default().Shape(heading, size).Glyphs):
+			found = true
+			if o.FadeTo > o.FadeFrom {
+				t.Errorf("the heading fades from %v to %v, want it whole", o.FadeFrom, o.FadeTo)
+			}
+		case len(o.Glyphs) == len(Font.Default().Shape(other, size).Glyphs):
+			t.Error("the spanning row's second cell is drawn")
+		}
+	}
+	if !found {
+		t.Fatal("the heading is not drawn")
+	}
+	if row, _ := g.Row(0); row.Text() != heading {
+		t.Errorf("the row copies as %q", row.Text())
+	}
+	if wide := Font.Default().Shape(heading, size).Advance; g.ColumnWidth(0) >= wide {
+		t.Errorf("the fitted column is %v wide, as wide as the heading's %v", g.ColumnWidth(0), wide)
 	}
 }

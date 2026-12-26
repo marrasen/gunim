@@ -174,6 +174,9 @@ func (w *window) place(px, py int) {
 	x.Flush(x.dpy)
 }
 
+// handFocusBack does nothing here: the window manager moves the keyboard from a window as it is hidden.
+func (w *window) handFocusBack() {}
+
 // hide hides a child.
 func (w *window) hide() {
 	x.UnmapWindow(x.dpy, w.id)
@@ -274,3 +277,6 @@ func runPlugins() {
 		}
 	}
 }
+
+// quietDead does nothing here: a plugin's crash ends the program.
+func quietDead() {}

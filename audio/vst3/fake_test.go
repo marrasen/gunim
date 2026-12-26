@@ -30,6 +30,8 @@ type fakePlugin struct {
 	// parameters.
 	events bool
 	tuning bool
+	// bright says it takes a note's brightness, by note expression.
+	bright bool
 	midi   map[[2]int]uint32
 	// state is what it saves, and latency and tail what it says;
 	// tells says it tells its parameters changed as its state is set,
@@ -98,7 +100,7 @@ func (f *fakePlugin) other(id uid) uintptr {
 	case iidMidiMapping:
 		p = f.mm
 	case iidNoteExpression:
-		if f.tuning {
+		if f.tuning || f.bright {
 			p = f.ne
 		}
 	}
@@ -393,15 +395,31 @@ var fakeMidiKind = &kind{iids: []uid{iidMidiMapping}, other: fakeOther, make: fu
 
 var fakeNoteExprKind = &kind{iids: []uid{iidNoteExpression}, other: fakeOther, make: func() []uintptr {
 	return []uintptr{
-		newCallback(func(this, busIndex, channel uintptr) uintptr { return 1 }),
+		newCallback(func(this, busIndex, channel uintptr) uintptr { return uintptr(len(fakeOf(this).noteExprs())) }),
 		newCallback(func(this, busIndex, channel, index, info uintptr) uintptr {
-			*ptr[noteExpressionInfo](info) = noteExpressionInfo{typeID: noteExprTuning, def: 0.5, max: 1}
+			types := fakeOf(this).noteExprs()
+			if int(index) >= len(types) {
+				return resultOf(resultFalse)
+			}
+			*ptr[noteExpressionInfo](info) = noteExpressionInfo{typeID: types[index], def: 0.5, max: 1}
 			return ok()
 		}),
 		newCallback(func(this, a, b, c, d uintptr) uintptr { return resultOf(resultFalse) }),
 		newCallback(func(this, a, b, c, d uintptr) uintptr { return resultOf(resultFalse) }),
 	}
 }}
+
+// noteExprs is the note expressions the fake takes.
+func (f *fakePlugin) noteExprs() []uint32 {
+	var types []uint32
+	if f.tuning {
+		types = append(types, noteExprTuning)
+	}
+	if f.bright {
+		types = append(types, noteExprBright)
+	}
+	return types
+}
 
 func utf16Of(s string) []uint16 {
 	out := make([]uint16, 0, len(s))

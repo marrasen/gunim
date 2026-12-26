@@ -151,6 +151,36 @@ func TestAFingerDragsWhatDragsByTouch(t *testing.T) {
 	}
 }
 
+// dragsSideways is a recorder a finger drags only sideways.
+type dragsSideways struct{ dragsTouch }
+
+func (*dragsSideways) DragsSideways() bool { return true }
+
+// A finger on a node that drags only sideways drags it sideways, and scrolls what it came down on up and down, as a
+// song's seek bar on a page that scrolls.
+func TestASidewaysDraggerLetsAFingerScrollUpAndDown(t *testing.T) {
+	d := &dragsSideways{}
+	_, finger := touchStage(t, d)
+	swipe(finger, geom.Pt(100, 300), geom.Pt(110, 100), 10, time.Now(), 0)
+	if sum, n := scrolled(&d.recorder); n == 0 || sum.Y > -150 {
+		t.Fatalf("a finger moved up on a sideways dragger scrolled %v in %d steps, want up by what it moved", sum, n)
+	}
+	d.events = nil
+	swipe(finger, geom.Pt(100, 300), geom.Pt(300, 290), 10, time.Now(), 0)
+	moves := 0
+	for _, e := range d.events {
+		switch e.(type) {
+		case input.PointerMove:
+			moves++
+		case input.Scroll:
+			t.Fatal("a finger moved sideways on a sideways dragger scrolled")
+		}
+	}
+	if moves < 5 {
+		t.Fatalf("the sideways dragger heard %d moves, want the finger's moves past the slop", moves)
+	}
+}
+
 func TestAFlickCoastsAndStops(t *testing.T) {
 	r := &recorder{}
 	w, finger := touchStage(t, r)

@@ -38,7 +38,7 @@ const (
 	doubleClickSlop = 4
 	// scrollLine is how far one notch of a wheel scrolls, in logical
 	// pixels.
-	scrollLine = 40
+	scrollLine = input.NotchDelta
 	// resizeWait is the longest a resize waits for a frame at its new
 	// size.
 	resizeWait = 100 * time.Millisecond
@@ -59,6 +59,9 @@ type Window struct {
 	// chrome is the title bar a chromeless window's application draws:
 	// see chrome.go.
 	chrome chrome
+	// fingers are the window's touch screen and touchpad fingers, where it
+	// takes them; see fingers.go.
+	fingers fingers
 
 	in        *inbox.Inbox
 	presented chan driver.Frame
@@ -475,15 +478,22 @@ func (w *Window) Clipboard() (string, error) {
 	return s, err
 }
 
-// ClipboardImage implements [driver.ImageClipboard]. It reads the clipboard on the main thread, where GLFW has to.
+// ClipboardImage implements [driver.ImageClipboard]. It copies the clipboard on the main thread, where GLFW has to, and
+// turns a bitmap into a PNG on the caller's goroutine, so a large picture does not hold up the main thread.
 func (w *Window) ClipboardImage() ([]byte, error) {
-	var b []byte
+	var img *glfw.ClipboardImage
 	err := w.d.call(func() error {
 		var err error
-		b, err = glfw.GetClipboardImage()
+		img, err = glfw.GetClipboardImage()
 		return err
 	})
-	return b, err
+	if errors.Is(err, glfw.ErrClipboardImageTooLarge) {
+		return nil, driver.ErrClipboardImageTooLarge
+	}
+	if err != nil {
+		return nil, err
+	}
+	return img.PNG()
 }
 
 // SetClipboardImage implements [driver.ImageClipboard]. It decodes png and readies it for the platform on the
@@ -1156,6 +1166,8 @@ func (w *Window) logical(x, y float64) geom.Point {
 // install connects GLFW's callbacks. They all run on the main thread.
 func (w *Window) install() {
 	gw := w.gw
+	// Key events carry Caps Lock and Num Lock
+	_ = gw.SetInputMode(glfw.LockKeyMods, glfw.True)
 	watchMoveSize(w)
 	remeasure := func() {
 		was := w.Scale()
@@ -1332,17 +1344,41 @@ func (w *Window) install() {
 			Time:    time.Now(),
 		})
 	})
+	// A touchpad's swipe, where the system tells it apart from a wheel,
+	// as Windows does through DirectManipulation: on both axes at once,
+	// by the distance the fingers went, with no notches.
+	_, _ = gw.SetPanCallback(func(gw *glfw.Window, dx, dy float64, coasting bool) {
+		w.mods = modsOf(gw.HeldModifiers())
+		w.in.Push(input.Scroll{Pos: w.cursor, Delta: w.logical(dx, dy), Mods: w.mods, Fling: coasting, Time: time.Now()})
+	})
+	// A touchpad's pinch zooms about the pointer, and pans as the
+	// fingers go together: what was under the pointer goes with them.
+	_, _ = gw.SetPinchCallback(func(gw *glfw.Window, scale, dx, dy float64, phase glfw.PinchPhase) {
+		var p input.PinchPhase
+		switch phase {
+		case glfw.PinchStart:
+			p = input.PinchStart
+		case glfw.PinchMove:
+			p = input.PinchMove
+		default:
+			p = input.PinchEnd
+		}
+		d := w.logical(dx, dy)
+		w.in.Push(input.Pinch{Pos: w.cursor.Add(d), Delta: d, Scale: float32(scale), Phase: p, Time: time.Now()})
+	})
 	_, _ = gw.SetKeyCallback(func(gw *glfw.Window, k glfw.Key, scancode int, action glfw.Action, mods glfw.ModifierKey) {
 		w.mods = modsOf(modsAfter(k, action, mods))
 		now := time.Now()
 		switch action {
 		case glfw.Press, glfw.Repeat:
-			w.in.Push(input.KeyPress{Key: keyOf(k), Mods: w.mods, Repeat: action == glfw.Repeat, Typed: gw.KeyTyped(), Char: charOf(k, scancode), Time: now})
+			w.in.Push(input.KeyPress{Key: keyOf(k), Mods: w.mods, Repeat: action == glfw.Repeat, Typed: gw.KeyTyped(), Char: charOf(k, scancode),
+				Keypad: keyOf(gw.KeypadKey()), Locks: locksOf(mods), Time: now})
 		case glfw.Release:
 			w.in.Push(input.KeyRelease{Key: keyOf(k), Mods: w.mods, Time: now})
 		}
 	})
 	installText(w)
+	w.installFingers()
 }
 
 // ContentOrigin implements [driver.Positioner]. It asks GLFW on the main thread, where it has to.

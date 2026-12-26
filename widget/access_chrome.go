@@ -83,7 +83,7 @@ func (c *WindowControls) AccessAct(r access.Request, u *gunim.UI) bool {
 	return true
 }
 
-// Access implements [gunim.Accessible]: how far the work has got, from 0
+// Access implements [gunim.Accessible]: named by Label, how far the work has got, from 0
 // to 1, or no range while that is unknown, and disabled while Disabled. A
 // bar whose amount is unknown reads no value, as ARIA's does, and is not
 // busy: a job that learns its size goes on working.
@@ -92,6 +92,7 @@ func (b *ProgressBar) Access() access.Info {
 	if b.Indeterminate {
 		info = access.Info{Role: access.RoleProgressBar, Value: "working"}
 	}
+	info.Name = b.Label
 	if b.Disabled {
 		info.State |= access.StateDisabled
 	}

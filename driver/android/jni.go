@@ -10,6 +10,7 @@ package android
 import "C"
 
 import (
+	"fmt"
 	"log"
 	"math/rand/v2"
 	"os"
@@ -146,7 +147,7 @@ func sendTextState(s *input.TextState, seq uint64) {
 	}
 	C.gunim_text_state(p, C.int(len(u)), C.int(s.Start),
 		at(s.Selection[0]), at(s.Selection[1]), at(s.Composing[0]), at(s.Composing[1]),
-		cBool(s.Multiline), cBool(s.Secret), cBool(s.Raw), C.longlong(seq))
+		cBool(s.Multiline), cBool(s.Secret), cBool(s.Raw), cBool(s.Next), cBool(s.Search), C.longlong(seq))
 }
 
 func cBool(b bool) C.int {
@@ -202,7 +203,7 @@ func utf16Of(s string) ([]uint16, *C.uint16_t) {
 // for nil.
 func nowPlaying(np *driver.NowPlaying) {
 	if np == nil {
-		C.gunim_now_playing(0, 0, nil, 0, nil, 0, nil, 0, 0, 0, nil, 0)
+		C.gunim_now_playing(0, 0, 0, nil, 0, nil, 0, nil, 0, 0, 0, 0, nil, 0)
 		return
 	}
 	t, tp := utf16Of(np.Title)
@@ -212,16 +213,29 @@ func nowPlaying(np *driver.NowPlaying) {
 	if len(np.Cover) > 0 {
 		art = unsafe.Pointer(&np.Cover[0])
 	}
-	playing := 0
+	playing, elsewhere := 0, 0
 	if np.Playing {
 		playing = 1
 	}
-	C.gunim_now_playing(1, C.int(playing), tp, C.int(len(t)), rp, C.int(len(r)), lp, C.int(len(l)),
-		C.longlong(np.Length.Milliseconds()), C.longlong(np.Position.Milliseconds()), art, C.int(len(np.Cover)))
+	if np.Elsewhere {
+		elsewhere = 1
+	}
+	C.gunim_now_playing(1, C.int(playing), C.int(elsewhere), tp, C.int(len(t)), rp, C.int(len(r)), lp, C.int(len(l)),
+		C.longlong(np.Length.Milliseconds()), C.longlong(np.Position.Milliseconds()), C.longlong(np.Linger.Milliseconds()),
+		art, C.int(len(np.Cover)))
 	runtime.KeepAlive(t)
 	runtime.KeepAlive(r)
 	runtime.KeepAlive(l)
 	runtime.KeepAlive(np.Cover)
+}
+
+//export goKept
+func goKept(why *C.uint16_t, n, refused C.int) {
+	if refused == 0 {
+		kept.Set(nil)
+		return
+	}
+	kept.Set(fmt.Errorf("%w: %s", driver.ErrNotKept, goString(why, n)))
 }
 
 //export goMedia
@@ -361,6 +375,29 @@ func ask(p driver.Permission) bool {
 	<-ch
 	// What the prompt says may not be all that is needed.
 	return permitted(p)
+}
+
+// access returns how much of permission p is granted.
+func access(p driver.Permission) driver.Access { return driver.Access(C.gunim_access(C.int(p))) }
+
+// askAccess asks the user for all of ps in one prompt, and waits for their answer.
+func askAccess(ps []driver.Permission) []driver.Access {
+	mask, ok := permissionMask(ps)
+	if ok {
+		asking.Lock()
+		askCode++
+		code := askCode
+		ch := make(chan bool, 1)
+		answers[code] = ch
+		asking.Unlock()
+		C.gunim_ask_all(C.int(mask), C.int(code))
+		<-ch
+	}
+	out := make([]driver.Access, len(ps))
+	for i, p := range ps {
+		out[i] = access(p)
+	}
+	return out
 }
 
 // answered hands the user's answer to the prompt of code to its ask.
