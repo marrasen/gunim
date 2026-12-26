@@ -72,7 +72,7 @@ func TestTheJobsGunimWorkBuilds(t *testing.T) {
 		"6:1:0:0:900000:0: invalid",
 		"7:0:0:0:0:0: invalid",
 		fmt.Sprintf("restore 1 4 5 %d", driver.MaxWorkID),
-		"same true false false false",
+		"same ynnn",
 		"not gunim's 0 0 0",
 	}
 	got := strings.Split(strings.TrimRight(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n"), "\n")

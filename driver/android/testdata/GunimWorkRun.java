@@ -11,10 +11,15 @@ import java.util.Set;
 // as Go sends them: it prints whether the spec is valid, the job, and
 // whether it comes back the same once kept. Then it prints the IDs of
 // those a restore schedules again, with the job of ID 2 pending and that
-// of ID 3 running, and whether scheduling the first again is left out:
+// of ID 3 running, and whether scheduling the first again is left out, y
+// or n:
 // kept the same and pending, kept the same and not pending, kept with
 // another delay and pending, and kept as nothing and pending.
 public final class GunimWorkRun {
+	private static String yn(boolean b) {
+		return b ? "y" : "n";
+	}
+
 	public static void main(String[] args) {
 		List<String> kept = new ArrayList<>();
 		for (String a : args) {
@@ -47,9 +52,9 @@ public final class GunimWorkRun {
 		GunimWorkSpec first = GunimWorkSpec.decode(kept.get(0));
 		GunimWorkSpec other = new GunimWorkSpec(first.id, first.flags, first.delay + 1, first.maxDelay + 1, first.every,
 			first.flex);
-		System.out.println("same " + GunimWorkSpec.same(first.encode(), first, true) + " "
-			+ GunimWorkSpec.same(first.encode(), first, false) + " " + GunimWorkSpec.same(other.encode(), first, true)
-			+ " " + GunimWorkSpec.same(null, first, true));
+		System.out.println("same " + yn(GunimWorkSpec.same(first.encode(), first, true))
+			+ yn(GunimWorkSpec.same(first.encode(), first, false)) + yn(GunimWorkSpec.same(other.encode(), first, true))
+			+ yn(GunimWorkSpec.same(null, first, true)));
 		System.out.println("not gunim's " + GunimWorkSpec.idOf(7) + " " + GunimWorkSpec.idOf(GunimWorkSpec.BASE)
 			+ " " + GunimWorkSpec.idOf(GunimWorkSpec.BASE + GunimWorkSpec.MAX_ID + 1));
 		System.out.flush();
