@@ -228,10 +228,12 @@ func TestATileGridHoldsItsHeaderAtTheTop(t *testing.T) {
 	if len(seen) < 3 {
 		t.Fatalf("the scroll passed %d groups, want 3 or more", len(seen))
 	}
+	// Brought to a group's middle, its header is held whole.
+	do(t, w, func(u *gunim.UI) { g.JumpToTile(13*20+6, u) })
 	run(30)
-	if g.stuck == nil || g.stuckY < -20 {
-		run(1)
-		t.Skip("no header held whole at the end of the scroll")
+	if g.stuck == nil || g.stuckK != 20 || g.stuckY != 0 {
+		t.Fatalf("at tile %d, the header held is %v, group %d at %.1f, want group 20 at 0", 13*20+6, g.stuck != nil,
+			g.stuckK, g.stuckY)
 	}
 	sel, _ := g.Selected()
 	press(w, geom.Pt(100, g.stuckY+20), 1, 0)
@@ -295,4 +297,73 @@ func BenchmarkTileGridSticky100000(b *testing.B) {
 		w.Frame(time.Second / 60)
 	}
 	b.ReportMetric(float64(g.Built()), "tiles/frame")
+}
+
+// Focus moving into a row above the view, as the keyboard or a screen reader moves it, brings the row to rest under
+// the header held at the top, and a part of the header held stays where it is.
+func TestARowRevealedByFocusShowsUnderTheHeldHeader(t *testing.T) {
+	l, w, run := stickyList(t, 50)
+	do(t, w, func(*gunim.UI) { l.JumpTo(2890) })
+	run(10)
+	// The rows above were never laid out, and stand where their estimated heights put them: the row is brought to
+	// stand 50 above the top.
+	top, _, _ := l.RowRect("r3-8")
+	do(t, w, func(*gunim.UI) { l.JumpTo(l.offset.Value() + top + 50) })
+	run(10)
+	top, h, ok := l.RowRect("r3-8")
+	if !ok || abs32(top+50) > 0.5 {
+		t.Fatalf("row r3-8 stands at %.1f, want -50", top)
+	}
+	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(0, top, 300, h), u) })
+	run(60)
+	if top, _, _ = l.RowRect("r3-8"); l.pinned == nil || top < l.pinY+30-0.5 || top > 60 {
+		t.Fatalf("revealed, row r3-8 stands at %.1f, with the header held at %.1f", top, l.pinY)
+	}
+	at := l.offset.Value()
+	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(10, l.pinY+5, 100, 20), u) })
+	run(60)
+	if l.offset.Value() != at {
+		t.Fatalf("a part of the held header revealed scrolled the list from %.1f to %.1f", at, l.offset.Value())
+	}
+}
+
+// Focus moving into a tile under the header held at the top brings it to rest under the header.
+func TestATileRevealedByFocusShowsUnderTheHeldHeader(t *testing.T) {
+	g, w, run := stickyTiles(t, 2000)
+	g.JumpToTile(500, nil)
+	run(10)
+	r := g.TileRect(492)
+	if g.stuck == nil || r.Min.Y >= g.stuckY+40 {
+		t.Fatalf("tile 492 stands at %v, with the header held %v at %.1f: not under it", r, g.stuck != nil, g.stuckY)
+	}
+	do(t, w, func(u *gunim.UI) { g.Reveal(r, u) })
+	run(60)
+	if r = g.TileRect(492); g.stuck == nil || r.Min.Y < g.stuckY+40-0.5 || r.Max.Y > 300 {
+		t.Fatalf("revealed, tile 492 stands at %v, with the header held at %.1f", r, g.stuckY)
+	}
+	at := g.offset.Value()
+	do(t, w, func(u *gunim.UI) { g.Reveal(geom.Rc(10, g.stuckY+5, 100, 20), u) })
+	run(60)
+	if g.offset.Value() != at {
+		t.Fatalf("a part of the held header revealed scrolled the grid from %.1f to %.1f", at, g.offset.Value())
+	}
+}
+
+// The grid lays its groups out again where only HeaderHeight changes between frames, in rows of one size and in
+// justified rows.
+func TestATileGridLaysOutAgainWhenOnlyItsHeaderHeightChanges(t *testing.T) {
+	for _, justified := range []bool{false, true} {
+		g, _, run := stickyTiles(t, 200)
+		if justified {
+			g.Aspect = func(int) float32 { return 1.5 }
+			run(2)
+		}
+		before := g.lay.target(13).Min.Y
+		g.HeaderHeight = 60
+		run(1)
+		if after := g.lay.target(13).Min.Y; g.lay.head != 60 || abs32(after-before-40) > 0.01 {
+			t.Fatalf("justified %v: with headers 20 taller, tile 13 moved from %.1f to %.1f, want 40 down, and the layout's"+
+				" header is %.0f", justified, before, after, g.lay.head)
+		}
+	}
 }

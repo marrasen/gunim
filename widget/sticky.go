@@ -164,6 +164,36 @@ func (l *VirtualList) pinRoom(i int) float32 {
 	return l.height(l.order[h])
 }
 
+// underHeld grows r, in the view, by the header a sticky list would hold over it at the top, for Reveal to bring it
+// to rest under the header as RevealKey does. A part of the header held itself stays as it is.
+func (l *VirtualList) underHeld(r geom.Rect) geom.Rect {
+	if l.Sticky == nil || len(l.stick) == 0 {
+		return r
+	}
+	if p := l.pinned; p != nil && l.live[p.key] == p && r.Min.Y >= l.pinY-0.5 && r.Max.Y <= l.pinY+p.inner+0.5 {
+		return r
+	}
+	i := l.tops.find(float64(r.Center().Y + l.offset.Value()))
+	room := l.pinRoom(min(i, len(l.order)-1))
+	return geom.Rect{Min: geom.Pt(r.Min.X, r.Min.Y-room), Max: r.Max}
+}
+
+// underHeld grows r, in the view, by the header a sticky grid holds at the top, for Reveal to bring a tile to rest
+// under it as the keys do. A part of the header held itself stays as it is.
+func (g *TileGrid) underHeld(r geom.Rect) geom.Rect {
+	if !g.sticks() {
+		return r
+	}
+	if g.stuck != nil && r.Min.Y >= g.stuckY-0.5 && r.Max.Y <= g.stuckY+g.lay.head+0.5 {
+		return r
+	}
+	if g.placeAt(r.Center()) < 0 {
+		// Not a tile: a header in its own place.
+		return r
+	}
+	return geom.Rect{Min: geom.Pt(r.Min.X, r.Min.Y-g.lay.head), Max: r.Max}
+}
+
 // sticks reports whether the grid holds a header at the top: with StickyHeaders, and groups under headers.
 func (g *TileGrid) sticks() bool {
 	return g.StickyHeaders && g.Header != nil && g.lay.head > 0 && g.n > 0
