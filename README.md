@@ -68,7 +68,8 @@ CGO_ENABLED=0 go run ./example/chat -history 50000
 
 `example/calendar` is a calendar with a pretend back end, built on the `calendar` package: a day, a week or a
 month, events that repeat, and invitations from colleagues. Drag on free time to draw out an event, drag an event
-to move it, and drag its bottom edge to change its length.
+to move it, and drag its bottom edge to change its length. `calendar.MiniMonth.SetMarks` puts a dot under each day
+that has something and dims the rest, for a small month on a phone.
 
 ```sh
 CGO_ENABLED=0 go run ./example/calendar

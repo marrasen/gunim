@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"image/color"
 	"strconv"
 	"time"
 
@@ -10,19 +11,35 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
 
-// Sizes of a [MiniMonth]: its cells at most, its heading, and its week numbers' column.
+// Sizes of a [MiniMonth]: its heading, and its week numbers' column.
 const (
-	miniCell  = 34
 	miniHeadH = 36
 	miniWeekW = 26
+)
+
+// The tokens of a [MiniMonth]'s marks.
+var (
+	// MiniCell is the most a [MiniMonth]'s day's cell grows to, as the room allows. A phone sets it larger, for a
+	// finger.
+	MiniCell = theme.Length("calendar.mini.cell", 34)
+	// MiniMark is the dot under each day [MiniMonth.SetMarks] marks, where a theme sets it, and else
+	// [widget.Accent]; MiniMarkSize is its size.
+	MiniMark     = theme.Color("calendar.mini.mark", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	MiniMarkSize = theme.Length("calendar.mini.mark.size", 4)
+	// MiniMarked is what a screen reader hears after a marked day's name, such as "Tuesday 22 December 2026,
+	// marked". A program names what its marks mean: "changes", "events".
+	MiniMarked = theme.Choice("calendar.mini.marked", "marked")
 )
 
 // MiniMonth is a small month for picking a day: the month's name with arrows to the months either side, the days
 // in weeks with the weeks' numbers, today ringed, and the days From to To marked, such as the week a calendar shows.
 // A click picks a day, and the arrow keys, Page Up and Page Down move the day picked while it has the keyboard.
+//
+// With SetMarks, it puts a dot under each day that has something, such as events or changes, and dims the rest.
 type MiniMonth struct {
 	anim.Group
 	// From and To are the first and last days marked.
@@ -50,6 +67,15 @@ type MiniMonth struct {
 	tap tap
 	// ring runs from 0 to 1 as the month shows that it has the keyboard.
 	ring *anim.Float
+	// marks says which days have something, from SetMarks, and marksV counts its calls. marked holds what it said
+	// of the 42 days showing, from markedAt the first of them, at version markedV.
+	marks    func(day time.Time) bool
+	marksV   int
+	marked   [42]bool
+	markedAt time.Time
+	markedV  int
+	// th is the theme at the last layout, for the words a screen reader hears.
+	th *theme.Live
 }
 
 // NewMiniMonth returns a small month showing day's month, with day marked, and weeks starting on Monday.
@@ -67,6 +93,31 @@ func (m *MiniMonth) SetMarked(from, to time.Time, u *gunim.UI) {
 		m.show(MonthStart(from), u)
 	}
 	u.Invalidate()
+}
+
+// SetMarks marks with a dot each day marks reports true for, such as each day that has events, and dims the days it
+// reports false for; nil marks none and dims none, as before. The month asks marks about the days it shows, once
+// for each month it turns to: call SetMarks again, with the same func, for it to ask again as what it reports
+// changes. u may be nil.
+func (m *MiniMonth) SetMarks(marks func(day time.Time) bool, u *gunim.UI) {
+	m.marks = marks
+	m.marksV++
+	u.Invalidate()
+}
+
+// markedDays returns which of the 42 days showing are marked, asking marks again only for another month or after
+// SetMarks.
+func (m *MiniMonth) markedDays() *[42]bool {
+	first := m.first()
+	if m.marks == nil {
+		m.marked = [42]bool{}
+	} else if m.markedV != m.marksV || !m.markedAt.Equal(first) {
+		for i := range 42 {
+			m.marked[i] = m.marks(AddDays(first, i))
+		}
+	}
+	m.markedAt, m.markedV = first, m.marksV
+	return &m.marked
 }
 
 // show turns to the month starting at month, sliding the days in from the side it lies.
@@ -102,7 +153,8 @@ func (m *MiniMonth) arrows() (back, next geom.Rect) {
 // Layout implements [gunim.Node]: cells as large as the width and the height allow, up to miniCell. The band over
 // the marked days glides to them when they lie in one week.
 func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
-	side := float32(miniCell)
+	m.th = f.Theme
+	side := MiniCell.Get(f.Theme)
 	if c.Max.W > 0 {
 		side = min(side, float32(int((c.Max.W-miniWeekW)/7)))
 	}
@@ -210,18 +262,32 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 			p.RRect(band, band.Size().H/2, paint.Solid(marked))
 		}
 	}
+	marks := m.markedDays()
+	dot := MiniMark.GetOr(th, widget.Accent.Get(th))
+	dotSize := MiniMarkSize.Get(th)
 	for i := range 42 {
 		day, c := m.day(i), m.cell(i)
 		dayInk := ink
-		if day.Month() != m.month.Month() {
+		// With marks, a day without one is dimmed as the other months' days are.
+		if day.Month() != m.month.Month() || m.marks != nil && !marks[i] {
 			dayInk = faint
 		}
 		n := regular.Shape(strconv.Itoa(day.Day()), size)
+		dayDot := dot
 		if SameDay(day, now) {
-			p.RRect(c.Inset(geom.Uniform(3)), 13, paint.Solid(widget.Accent.Get(th)))
+			// Rounded 13 in a cell of 34, and as much more as the cell grows.
+			p.RRect(c.Inset(geom.Uniform(3)), 13*max(m.side-6, 0)/28, paint.Solid(widget.Accent.Get(th)))
 			dayInk = widget.ButtonStrongInk.Get(th)
+			dayDot = dayInk
 		}
-		n.Paint(p, geom.Pt(c.Center().X-n.Advance/2, c.Center().Y-n.Height()/2), dayInk)
+		top := c.Center().Y - n.Height()/2
+		if marks[i] {
+			// The number rises a little to make room for the dot under it.
+			top -= dotSize / 2
+			below := min(top+n.Height()+dotSize*0.75, c.Max.Y-3-dotSize*1.5)
+			p.RRect(geom.Rc(c.Center().X-dotSize/2, below, dotSize, dotSize), dotSize/2, paint.Solid(dayDot))
+		}
+		n.Paint(p, geom.Pt(c.Center().X-n.Advance/2, top), dayInk)
 	}
 }
 
