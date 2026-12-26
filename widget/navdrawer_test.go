@@ -28,6 +28,14 @@ func navPanelEdge(d *NavDrawer, u *gunim.UI) (float32, bool) {
 	return r.Min.X + d.panel.box.Max.X, true
 }
 
+// shadeOver is how deep the shade over the page shows: the open panel's, or the drawer's own as it fades.
+func shadeOver(d *NavDrawer, u *gunim.UI) float32 {
+	if _, in := navPanelEdge(d, u); in && d.panel.modal {
+		return max(d.shown(), d.shade.Value())
+	}
+	return d.shade.Value()
+}
+
 // besidePage reports whether something stands beside the page where it has moved over, the rail or the panel, so
 // no empty strip shows.
 func besidePage(d *NavDrawer, u *gunim.UI) bool {
@@ -366,5 +374,65 @@ func TestANavDrawerWithNoListHoldsAnEmptyOne(t *testing.T) {
 	run(30)
 	if !d.Open() {
 		t.Error("the drawer with an empty list did not open")
+	}
+}
+
+// From each form straight to each other, both ways, with the drawer closed, open, and half way shut, the page and the
+// panel move on every frame with no jump, nothing leaves an empty strip beside the page, and the shade only fades.
+func TestANavDrawerGoesStraightBetweenEveryPairOfForms(t *testing.T) {
+	widths := []float32{412, 700, 1100}
+	for _, from := range widths {
+		for _, to := range widths {
+			if from == to {
+				continue
+			}
+			for _, state := range []string{"closed", "open", "half"} {
+				if from >= 1100 && state != "closed" {
+					continue
+				}
+				t.Run(fmt.Sprintf("%v-%v-%s", from, to, state), func(t *testing.T) {
+					d, w, g, run := navStage(t, geom.Sz(from, 700))
+					run(5)
+					switch state {
+					case "open":
+						d.SetOpen(true, g.ui)
+						run(40)
+					case "half":
+						d.SetOpen(true, g.ui)
+						run(40)
+						d.SetOpen(false, g.ui)
+						run(4)
+						if s := d.shown(); s < 0.2 || s > 0.95 {
+							t.Fatalf("half way shut, the drawer is at %v", s)
+						}
+					}
+					w.Offscreen().Resize(geom.Sz(to, 700))
+					page := pageX(d, g.ui)
+					edge, inPanel := navPanelEdge(d, g.ui)
+					shade := shadeOver(d, g.ui)
+					for f := range 60 {
+						run(1)
+						x := pageX(d, g.ui)
+						if abs32(x-page) > 80 {
+							t.Fatalf("frame %d: the page jumped from %v to %v", f, page, x)
+						}
+						e, in := navPanelEdge(d, g.ui)
+						if in && inPanel && abs32(e-edge) > 80 {
+							t.Fatalf("frame %d: the panel's edge jumped from %v to %v", f, edge, e)
+						}
+						if v := shadeOver(d, g.ui); v > shade+1e-3 || shade-v > 0.2 {
+							t.Fatalf("frame %d: the shade went from %v to %v", f, shade, v)
+						}
+						if !besidePage(d, g.ui) {
+							t.Fatalf("frame %d: the page stands at %v with nothing beside it (panel in %v to %v)", f, x, in, e)
+						}
+						page, edge, inPanel, shade = x, e, in, shadeOver(d, g.ui)
+					}
+					if want := d.formAt(to, g.ui.Theme()); d.Form() != want {
+						t.Errorf("the form is %v, want %v", d.Form(), want)
+					}
+				})
+			}
+		}
 	}
 }

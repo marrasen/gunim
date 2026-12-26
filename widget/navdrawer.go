@@ -95,6 +95,11 @@ type NavDrawer struct {
 	// open runs from 0, closed, to 1, open over the page. side is the room the drawer takes beside the page:
 	// nothing, the rail's width or the panel's.
 	open, side *anim.Float
+	// built are the children keep built in this layout, ready to lay out and place in it.
+	built []gunim.Child
+	// lead is how far out a panel that came to stand from open over the page stands, while the page slides over to
+	// it; the standing panel stands as far out as the page or lead, whichever is further.
+	lead *anim.Float
 	// shade is how deep the shade still lies over the page, fading, after a drawer open over the page came to stand
 	// beside it as the window widened.
 	shade *anim.Float
@@ -124,9 +129,9 @@ func NewNavDrawer(page gunim.Node, nav *NavList) *NavDrawer {
 	if nav == nil {
 		nav = NewNavList()
 	}
-	d := &NavDrawer{page: page, nav: nav, open: anim.NewFloat(0), side: anim.NewFloat(0), shade: anim.NewFloat(0),
+	d := &NavDrawer{page: page, nav: nav, open: anim.NewFloat(0), side: anim.NewFloat(0), shade: anim.NewFloat(0), lead: anim.NewFloat(0),
 		RailFrom: NavDrawerRailFrom, StayFrom: NavDrawerStayFrom}
-	d.Add(d.open, d.side, d.shade)
+	d.Add(d.open, d.side, d.shade, d.lead)
 	d.panel = &navPanel{d: d, scroll: NewScroll(nav), ring: anim.NewFloat(0)}
 	d.panel.Add(d.panel.ring)
 	d.railNode = newNavRail(d)
@@ -230,13 +235,20 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	form := d.formAt(size.W, th)
 	if form != d.form {
 		d.form = form
-		if form == NavStand && d.opened {
-			// Open over the page, it now stands beside it, where it is: the page moves over, and the shade fades.
+		switch {
+		case form == NavStand && (d.opened || d.open.Value() > 0.002 || d.drag.on):
+			// Open over the page, or on its way in or out, it now stands beside it from where it is: the panel slides
+			// on open from there, the page slides over from where it stood, and the shade fades from as deep as it
+			// was.
+			s := d.shown()
 			d.opened = false
-			d.shade.Jump(d.shown())
+			d.shade.Jump(s)
 			d.shade.Animate(0, Settle.Get(th))
 			d.open.Jump(0)
-			d.side.Jump(d.panelW)
+			d.lead.Jump(s * d.panelW)
+			d.lead.Animate(d.panelW, Settle.Get(th))
+		case form != NavStand:
+			d.lead.Jump(0)
 		}
 		if form != NavOver {
 			d.drag.armed, d.drag.claimed, d.drag.on = false, false, false
@@ -250,6 +262,7 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 			d.side.Animate(want, Settle.Get(th))
 		}
 	}
+	d.built = d.built[:0]
 	d.keep(f, kids)
 	side := max(d.side.Value(), 0)
 	room := gunim.Tight(geom.Sz(max(size.W-side, 0), size.H))
@@ -258,22 +271,22 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		k.Place(geom.Pt(side, 0))
 	}
 	railW := NavDrawerRailWidth.Get(th)
-	if k := kids.Of(d.railNode); k.Node() != nil {
+	if k := d.child(kids, d.railNode); k.Node() != nil {
 		k.Layout(gunim.Tight(geom.Sz(railW, size.H)))
 		k.Place(geom.Pt(min(side, railW)-railW, 0))
-		if m := kids.Of(d.menu); m.Node() != nil {
+		if m := d.child(kids, d.menu); m.Node() != nil {
 			bw := NavDrawerButton.Get(th)
 			m.Layout(gunim.Tight(geom.Sz(bw, bw)))
 			m.Place(geom.Pt(min(side, railW)-railW+(railW-bw)/2, BarPadding.Get(th)))
 		}
 	}
-	if k := kids.Of(d.panel); k.Node() != nil {
+	if k := d.child(kids, d.panel); k.Node() != nil {
 		if d.panel.modal {
 			k.Layout(gunim.Tight(size))
 			k.Place(geom.Point{})
 		} else {
 			k.Layout(gunim.Tight(geom.Sz(d.panelW, size.H)))
-			k.Place(geom.Pt(min(side, d.panelW)-d.panelW, 0))
+			k.Place(geom.Pt(min(max(side, d.lead.Value()), d.panelW)-d.panelW, 0))
 		}
 	}
 	return size
@@ -289,22 +302,24 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 		return
 	}
 	railW := NavDrawerRailWidth.Get(f.Theme)
-	wantRail := d.form == NavRail || d.side.Value() > 0.5 && d.side.Value() < railW+0.5 && d.side.Active()
+	// The rail comes as soon as the page slides toward it, while a panel sliding away still covers it, so it has its
+	// size by the time the panel goes.
+	wantRail := d.form == NavRail || d.side.Active() && d.side.Value() > 0.5 && d.side.Value() < d.panelW-0.5 &&
+		d.side.Target() < d.side.Value()
 	wantPanel, modal := false, false
 	switch {
 	case d.form == NavStand:
 		wantPanel = true
 	case d.opened || d.open.Value() > 0.002 || d.drag.on:
 		wantPanel, modal = true, true
-	case d.side.Active() && d.side.Value() > railW+0.5:
+	case d.side.Active() && max(d.side.Value(), d.lead.Value()) > railW+0.5:
 		// A panel that stood beside the page stays as it slides away, with the page following its edge.
 		wantPanel = true
 	}
 	inRail := kids.Of(d.railNode).Node() != nil
 	switch {
 	case wantRail && !inRail:
-		kids.Build(d.railNode)
-		kids.Build(d.menu)
+		d.built = append(d.built, kids.Build(d.railNode), kids.Build(d.menu))
 	case !wantRail && inRail:
 		d.dropAll(u, kids, d.railNode, d.menu)
 	}
@@ -328,8 +343,21 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 	case !in && wantPanel:
 		d.panel.modal = modal
 		d.panel.arrived = false
-		kids.Build(d.panel)
+		d.built = append(d.built, kids.Build(d.panel))
 	}
+}
+
+// child is n among kids, or as keep built it in this layout, which kids leave out until the next.
+func (d *NavDrawer) child(kids gunim.Children, n gunim.Node) gunim.Child {
+	if k := kids.Of(n); k.Node() != nil {
+		return k
+	}
+	for _, k := range d.built {
+		if k.Node() == n {
+			return k
+		}
+	}
+	return gunim.Child{}
 }
 
 // dropAll takes nodes out of the tree, giving the keyboard that was in one of them to the page.
