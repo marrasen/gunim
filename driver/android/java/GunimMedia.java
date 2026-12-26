@@ -39,7 +39,7 @@ final class GunimMedia {
 
 	// call does what for Go, with handle as its call's, and the rest of
 	// its arguments as what it does takes them.
-	static byte[] call(int what, long handle, long[] albums, long a, long b, long c, int flags, int limit) {
+	static byte[] call(int what, long handle, long[] albums, long[] ids, long a, long b, long c, int flags, int limit) {
 		if (what == CANCEL) {
 			CancellationSignal s = signals.get(handle);
 			if (s != null) {
@@ -63,7 +63,7 @@ final class GunimMedia {
 			case ALBUMS:
 				return albums(cx.getContentResolver(), signal);
 			case ROWS:
-				return rows(cx.getContentResolver(), signal, albums, a, b, flags, limit);
+				return rows(cx.getContentResolver(), signal, albums, ids, a, b, flags, limit);
 			case OPEN:
 				return open(cx, signal, (int) a, b);
 			case STAMP:
@@ -167,50 +167,12 @@ final class GunimMedia {
 		return out.bytes();
 	}
 
-	// rows answers a page of rows: of albums, where it holds any; of the
-	// kinds of flags' high bits (4 photos, 8 videos, both where neither);
-	// changed after the generation after, or at it with an ID above afterID
-	// where that is above 0. Before Android 11 there are no generations,
-	// and the rows come by ID.
-	private static byte[] rows(ContentResolver r, CancellationSignal signal, long[] albums, long after, long afterID,
-			int flags, int limit) {
+	// rows answers a page of the rows GunimMediaWhere selects.
+	private static byte[] rows(ContentResolver r, CancellationSignal signal, long[] albums, long[] ids, long after,
+			long afterID, int flags, int limit) {
 		int sdk = Build.VERSION.SDK_INT;
 		boolean gens = sdk >= 30;
-		List<String> where = new ArrayList<>();
-		List<String> whereArgs = new ArrayList<>();
-		boolean photos = (flags & 4) != 0, videos = (flags & 8) != 0;
-		if (photos == videos) {
-			where.add("media_type IN (" + TYPE_IMAGE + "," + TYPE_VIDEO + ")");
-		} else {
-			where.add("media_type = " + (photos ? TYPE_IMAGE : TYPE_VIDEO));
-		}
-		if (albums != null && albums.length > 0) {
-			StringBuilder in = new StringBuilder("bucket_id IN (");
-			for (int i = 0; i < albums.length; i++) {
-				in.append(i == 0 ? "?" : ",?");
-				whereArgs.add(Long.toString(albums[i]));
-			}
-			where.add(in.append(')').toString());
-		}
-		String order;
-		if (gens) {
-			if (afterID > 0) {
-				where.add("(generation_modified > ? OR (generation_modified = ? AND _id > ?))");
-				whereArgs.add(Long.toString(after));
-				whereArgs.add(Long.toString(after));
-				whereArgs.add(Long.toString(afterID));
-			} else if (after > 0) {
-				where.add("generation_modified > ?");
-				whereArgs.add(Long.toString(after));
-			}
-			// The first read takes every row, those of generation 0 too,
-			// as a row from an older store may hold.
-			order = "generation_modified ASC, _id ASC";
-		} else {
-			where.add("_id > ?");
-			whereArgs.add(Long.toString(afterID));
-			order = "_id ASC";
-		}
+		GunimMediaWhere w = GunimMediaWhere.of(albums, ids, after, afterID, flags, sdk);
 		List<String> cols = new ArrayList<>(java.util.Arrays.asList("_id", "media_type", "_display_name", "_size",
 			"mime_type", "datetaken", "date_added", "date_modified", "bucket_id", "bucket_display_name"));
 		if (sdk >= 29) {
@@ -220,7 +182,7 @@ final class GunimMedia {
 			cols.addAll(java.util.Arrays.asList("is_trashed", "generation_added", "generation_modified"));
 		}
 		// One more than a page says whether there are more.
-		Bundle q = args(String.join(" AND ", where), whereArgs.toArray(new String[0]), order, limit + 1, flags);
+		Bundle q = args(w.where, w.args, w.order, limit + 1, flags);
 		try (Cursor c = r.query(files(), cols.toArray(new String[0]), q, signal)) {
 			if (c == null) {
 				return GunimMediaCodec.fail(GunimMediaCodec.FAILED, "the media store answered nothing");

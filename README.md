@@ -628,7 +628,8 @@ declares them; a program built without them declares none of them.
 
 `App.MediaRows` reads the phone's media store, the photos and videos the
 user lets the program see, a page of at most 500 rows at a time: of the
-albums it names, changed after a generation of the store's, each with its
+albums it names, or of the IDs of rows it knows, changed after a
+generation of the store's, each with its
 name, size, type, times, album, path, owner and generations, held to
 bounds, as any app may have written them. `App.MediaAlbums` lists the
 albums with their counts and covers, and `App.MediaVersion` the store's

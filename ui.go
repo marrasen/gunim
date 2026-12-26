@@ -366,13 +366,14 @@ const (
 	MediaVideo = driver.MediaVideo
 )
 
-// The errors of the media store; see [driver.ErrNoMedia], [driver.ErrMediaPermission], [driver.ErrMediaGone] and
-// [driver.ErrMediaChanged].
+// The errors of the media store; see [driver.ErrNoMedia], [driver.ErrMediaPermission], [driver.ErrMediaGone],
+// [driver.ErrMediaChanged] and [driver.ErrMediaQuery].
 var (
 	ErrNoMedia         = driver.ErrNoMedia
 	ErrMediaPermission = driver.ErrMediaPermission
 	ErrMediaGone       = driver.ErrMediaGone
 	ErrMediaChanged    = driver.ErrMediaChanged
+	ErrMediaQuery      = driver.ErrMediaQuery
 )
 
 // mediaReader returns the driver's media store, or nil where it has none.
