@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/widget"
@@ -65,5 +68,88 @@ func TestThePhotosPageShowsWhatTheProgramSees(t *testing.T) {
 				gunimtest.WritePNG(t, filepath.Join(dir, "photos-"+c2.access.String()+"-"+name+".png"), gunimtest.Pixels(t, w))
 			}
 		}
+		const read = `Store "offscreen" at generation 1200: 2 albums, 1200 photos and videos in 6 pages. The fullest is ` +
+			`Camera, with 800. The newest photo, IMG_1199.JPG, read whole: 1199 bytes, as it was taken.`
+		if err := c.Update("phone", answer{Store: true, Read: read}); err != nil {
+			t.Fatal(err)
+		}
+		run(10)
+		if v.store.Text != read {
+			t.Errorf("the page shows %q of the store", v.store.Text)
+		}
+		if dir := os.Getenv("GUNIM_SHOTS"); dir != "" {
+			gunimtest.WritePNG(t, filepath.Join(dir, "store-"+name+".png"), gunimtest.Pixels(t, w))
+		}
+	}
+}
+
+// The window coming back to the front, as from the system's settings, has the program read again what it sees of the
+// user's photos.
+func TestTheWindowBackInFrontReadsThePhotosAgain(t *testing.T) {
+	w := gunimtest.NewWith(t, gunim.WindowOptions{Size: geom.Sz(390, 520), Root: front{widget.NewSurface()},
+		Theme: widget.Dark()})
+	gunim.RegisterView(w, "phone", func(answer) *phone { return newPhone() }, func(v *phone, s answer, u *gunim.UI) {})
+	c := w.Client()
+	if err := c.Mount(gunim.Root, "phone", "phone", answer{}); err != nil {
+		t.Fatal(err)
+	}
+	w.Frame(time.Second / 60)
+	w.Input(driver.WindowFocus{Focused: false})
+	w.Input(driver.WindowFocus{Focused: true})
+	w.Frame(time.Second / 60)
+	select {
+	case in := <-c.Intents():
+		if _, ok := in.Intent.(photoRead); !ok {
+			t.Fatalf("the window back in front sent %#v", in.Intent)
+		}
+	default:
+		t.Fatal("the window back in front sent nothing")
+	}
+}
+
+// storeDriver is a phone's driver with a media store in memory.
+type storeDriver struct{ driver.OffscreenMedia }
+
+func (d *storeDriver) Run(ctx context.Context, ready func()) error {
+	ready()
+	<-ctx.Done()
+	return nil
+}
+
+func (d *storeDriver) NewWindow(driver.Options) (driver.Window, error) {
+	return driver.Offscreen(geom.Sz(390, 800)), nil
+}
+
+func (d *storeDriver) Monitors() []driver.Monitor { return nil }
+
+// The program reads every row of a store of 1200 a page at a time, the albums the fullest first, and the newest photo
+// whole; with no access it says so; on a desktop there is no store.
+func TestTheProgramReadsTheMediaStore(t *testing.T) {
+	d := &storeDriver{}
+	for i := range 1200 {
+		album, name := int64(1), "Camera"
+		if i%3 == 0 {
+			album, name = 2, "Screenshots"
+		}
+		d.AddMedia(driver.MediaRow{Kind: driver.MediaPhoto, Name: fmt.Sprintf("IMG_%04d.JPG", i), Album: album,
+			AlbumName: name, Added: time.Unix(int64(1_700_000_000+i), 0)}, []byte(strings.Repeat("x", i)))
+	}
+	var said, denied string
+	err := gunim.MainWith(context.Background(), d, func(a *gunim.App) error {
+		said = readStore(context.Background(), a)
+		d.SetMediaAccess(driver.AccessNone)
+		denied = readStore(context.Background(), a)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `Store "offscreen" at generation 1200: 2 albums, 1200 photos and videos in 6 pages. The fullest is Camera, ` +
+		`with 800. The newest photo, IMG_1199.JPG, read whole: 1199 bytes, as it was taken.`
+	if said != want {
+		t.Errorf("the program read\n%s\nwant\n%s", said, want)
+	}
+	if !strings.Contains(denied, "not let the application read their photos") {
+		t.Errorf("with no access the program read %q", denied)
 	}
 }

@@ -238,6 +238,22 @@ func TestPermissionsThatShareALineDeclareItOnce(t *testing.T) {
 	}
 }
 
+// Only a repeated permission or feature goes in once: a block of several lines keeps each of its own, a closing tag that
+// another block has too among them.
+func TestOnlyARepeatedPermissionGoesInOnce(t *testing.T) {
+	blocks := map[string]string{
+		"a": "\t<uses-permission android:name=\"X\"/>\n\t<queries>\n\t\t<package android:name=\"p\"/>\n\t</queries>\n",
+		"b": "\t<uses-permission android:name=\"X\"/>\n\t<uses-feature android:name=\"f\"/>\n\t<queries>\n\t\t<package android:name=\"q\"/>\n\t</queries>\n",
+		"c": "\t<uses-feature android:name=\"f\"/>\n",
+	}
+	got := permissionLines([]string{"a", "b", "c"}, blocks)
+	want := "\t<uses-permission android:name=\"X\"/>\n\t<queries>\n\t\t<package android:name=\"p\"/>\n\t</queries>\n" +
+		"\t<uses-feature android:name=\"f\"/>\n\t<queries>\n\t\t<package android:name=\"q\"/>\n\t</queries>\n"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestADebugBuildHasItsOwnIDWhereItIsGivenOne(t *testing.T) {
 	for _, c := range []struct {
 		id, debugID string

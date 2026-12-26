@@ -1176,6 +1176,26 @@ var permissions = map[string]string{
 `,
 }
 
+// permissionLines returns the manifest's lines for perms, from blocks. Two permissions may need the same permission or
+// feature, as music and photos the storage's before Android 13: it goes in once. Other lines go in as they are, as a
+// closing tag two blocks share.
+func permissionLines(perms []string, blocks map[string]string) string {
+	var asks strings.Builder
+	seen := map[string]bool{}
+	for _, p := range perms {
+		for line := range strings.Lines(blocks[p]) {
+			trimmed := strings.TrimSpace(line)
+			once := strings.HasPrefix(trimmed, "<uses-permission") || strings.HasPrefix(trimmed, "<uses-feature")
+			if once && seen[trimmed] {
+				continue
+			}
+			seen[trimmed] = true
+			asks.WriteString(line)
+		}
+	}
+	return asks.String()
+}
+
 // categories are -category's names, Android's own for the kinds of app.
 // Android 16 keeps a game's orientation on a large screen, where it
 // lets other apps turn and resize.
@@ -1228,17 +1248,7 @@ func manifestFor(o options) string {
 		orientationAttr = `
 			android:screenOrientation="` + orientation + `"`
 	}
-	// Two permissions may need the same line, as music and photos the storage's before Android 13: it goes in once.
-	var asks strings.Builder
-	seen := map[string]bool{}
-	for _, p := range perms {
-		for line := range strings.Lines(permissions[p]) {
-			if !seen[line] {
-				seen[line] = true
-				asks.WriteString(line)
-			}
-		}
-	}
+	asks := permissionLines(perms, permissions)
 	categoryAttr := ""
 	if o.category != "" {
 		categoryAttr = ` android:appCategory="` + o.category + `"`
@@ -1264,7 +1274,7 @@ func manifestFor(o options) string {
 	return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="` + androidNS + `" package="` + id + `">
 	<uses-permission android:name="android.permission.VIBRATE"/>
-` + asks.String() + o.own.beside + `	<application android:label="` + xmlEscape(name) + `"` + iconAttr + categoryAttr + ` android:hasCode="true" android:extractNativeLibs="true"
+` + asks + o.own.beside + `	<application android:label="` + xmlEscape(name) + `"` + iconAttr + categoryAttr + ` android:hasCode="true" android:extractNativeLibs="true"
 		android:enableOnBackInvokedCallback="true"` + dataAttrs + o.own.attrs + `>
 		<activity android:name="gunim.android.GunimActivity" android:exported="true"
 			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
