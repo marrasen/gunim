@@ -466,15 +466,15 @@ func (p *PhotoPager) TakesEscape(*gunim.UI) bool { return p.backs() }
 func (p *PhotoPager) TakesBack() bool { return p.backs() }
 
 // backs reports whether Back and Escape have something to do: zoom out, put the details away, or close the pager
-// with OnDismiss.
+// with OnDismiss, as they do with no pictures left too.
 func (p *PhotoPager) backs() bool {
-	return !p.leaving && p.n > 0 && (p.Zoom() > 1.01 || p.details.Target() > 0 || p.OnDismiss != nil)
+	return !p.leaving && (p.n > 0 && p.Zoom() > 1.01 || p.details.Target() > 0 || p.OnDismiss != nil)
 }
 
 // back zooms out, hides the details, or closes, for Escape and Back.
 func (p *PhotoPager) back(u *gunim.UI) bool {
 	switch {
-	case p.Zoom() > 1.01:
+	case p.n > 0 && p.Zoom() > 1.01:
 		p.zoomTo(1, p.fit(p.at).Center(), true, u)
 	case p.details.Target() > 0:
 		p.details.Animate(0, Settle.Get(u.Theme()))
@@ -487,6 +487,17 @@ func (p *PhotoPager) back(u *gunim.UI) bool {
 	return true
 }
 
+// backWhenEmpty handles Back and Escape for a pager with no pictures, which takes nothing else.
+func (p *PhotoPager) backWhenEmpty(e input.Event, u *gunim.UI) bool {
+	switch e := e.(type) {
+	case input.HistoryStep:
+		return !e.Forward && p.back(u)
+	case input.KeyPress:
+		return e.Key == input.KeyEscape && e.Mods == 0 && p.back(u)
+	}
+	return false
+}
+
 // dismiss closes the pager for the user, with OnDismiss.
 func (p *PhotoPager) dismiss(u *gunim.UI) {
 	act0(u, p, gunim.CueClose, p.OnDismiss)
@@ -494,8 +505,12 @@ func (p *PhotoPager) dismiss(u *gunim.UI) {
 
 // Handle implements [gunim.Handler].
 func (p *PhotoPager) Handle(e input.Event, u *gunim.UI) bool {
-	if p.n == 0 || p.leaving {
+	if p.leaving {
 		return false
+	}
+	if p.n == 0 {
+		// With no pictures left, Back and Escape still close the pager.
+		return p.backWhenEmpty(e, u)
 	}
 	th := u.Theme()
 	switch e := e.(type) {

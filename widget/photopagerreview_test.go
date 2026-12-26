@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
+	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
@@ -246,6 +247,22 @@ func TestAPhotoPagerPassesBackOnAndClosesOnlyForTheUser(t *testing.T) {
 	if closed != 0 || p.drop.Value() != 0 {
 		t.Fatalf("a second finger after a long drag down closed the pager %d times, the picture %.1f down", closed,
 			p.drop.Value())
+	}
+
+	// With every picture deleted, Back and Escape still close the pager.
+	p.SetLen(0, nil)
+	run(2)
+	if !p.TakesBack() || !p.TakesEscape(nil) {
+		t.Fatal("with no pictures left and OnDismiss set, the pager does not take Back")
+	}
+	w.Input(driver.BackAsked{Time: time.Now()})
+	run(1)
+	do(t, w, func(u *gunim.UI) { u.Focus(p) })
+	run(1)
+	w.Input(input.KeyPress{Key: input.KeyEscape, Time: time.Now()})
+	run(1)
+	if closed != 2 {
+		t.Fatalf("with no pictures left, Back and Escape closed the pager %d times, want 2", closed)
 	}
 
 	empty := NewPhotoPager(5, nil)
