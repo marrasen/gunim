@@ -15,18 +15,20 @@ import (
 func TestEverySetterTakesANilUI(t *testing.T) {
 	var u *gunim.UI
 	sets := map[string]func(){
-		"Steps.SetCurrent":     func() { NewSteps("a", "b").SetCurrent(1, u) },
-		"Steps.SetItems":       func() { NewSteps("a").SetItems([]StepItem{{Label: "b", Done: true}, {Label: "c"}}, u) },
-		"TextArea.SetText":     func() { NewTextArea().SetText("a\nb", u) },
-		"AddressBar.SetPath":   func() { NewAddressBar().SetPath("/a/b", []Crumb{{Name: "a"}}, u) },
-		"CodeEditor.SetText":   func() { NewCodeEditor().SetText("x := 1", u) },
-		"CodeEditor.SetMarks":  func() { NewCodeEditor().SetMarks(nil, u) },
-		"Chip.SetCross":        func() { NewChip("", "a").SetCross(false, u) },
-		"Checkbox.SetChecked":  func() { NewCheckbox("c").SetChecked(true, u) },
-		"Slider.SetValue":      func() { NewSlider(0, 10).SetValue(5, u) },
-		"Tabs.SetSelected":     func() { NewTabs([]string{"a", "b"}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u) },
-		"DataGrid.SetRows":     func() { NewDataGrid(GridColumn{Title: "a"}).SetRows(10, u) },
-		"DataGrid.SetSelected": func() { g := NewDataGrid(GridColumn{Title: "a"}); g.SetRows(10, u); g.SetSelected(3, u) },
+		"Steps.SetCurrent":       func() { NewSteps("a", "b").SetCurrent(1, u) },
+		"Steps.SetItems":         func() { NewSteps("a").SetItems([]StepItem{{Label: "b", Done: true}, {Label: "c"}}, u) },
+		"TextArea.SetText":       func() { NewTextArea().SetText("a\nb", u) },
+		"FloatingButton.SetMore": func() { NewFloatingButton(nil, "a").SetMore([]BarAction{{Label: "b"}}, u) },
+		"FloatingButton.SetOpen": func() { NewFloatingButton(nil, "a").SetOpen(true, u) },
+		"AddressBar.SetPath":     func() { NewAddressBar().SetPath("/a/b", []Crumb{{Name: "a"}}, u) },
+		"CodeEditor.SetText":     func() { NewCodeEditor().SetText("x := 1", u) },
+		"CodeEditor.SetMarks":    func() { NewCodeEditor().SetMarks(nil, u) },
+		"Chip.SetCross":          func() { NewChip("", "a").SetCross(false, u) },
+		"Checkbox.SetChecked":    func() { NewCheckbox("c").SetChecked(true, u) },
+		"Slider.SetValue":        func() { NewSlider(0, 10).SetValue(5, u) },
+		"Tabs.SetSelected":       func() { NewTabs([]string{"a", "b"}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u) },
+		"DataGrid.SetRows":       func() { NewDataGrid(GridColumn{Title: "a"}).SetRows(10, u) },
+		"DataGrid.SetSelected":   func() { g := NewDataGrid(GridColumn{Title: "a"}); g.SetRows(10, u); g.SetSelected(3, u) },
 		"DataGrid.SetSelectedRows": func() {
 			g := NewDataGrid(GridColumn{Title: "a"})
 			g.SetRows(10, u)
