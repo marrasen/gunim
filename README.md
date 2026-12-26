@@ -615,6 +615,17 @@ what the APK may ask for. `App.UserFolder` finds the user's Music
 folder, on a phone or a desktop, and a folder chooser picks a folder on
 the phone's storage or a card as a path.
 
+`driver.PermissionPhotos` reads the user's photos and videos. On Android
+14 and later the user may let the program see only the photos they
+pick, and none they take later: `App.Access` reads how much it sees,
+`AccessAll`, `AccessLimited` or `AccessNone`, without asking, and
+`App.AskAccess` asks for photos and `driver.PermissionMediaLocation`,
+where each was taken, in one prompt, and asks again where the user
+picked some, so they may pick others. `-permissions photos,media-location`
+declares them; a program built without them declares none of them.
+`driver.OffscreenPermitter` answers in the user's place in a test, and
+`example/phone` shows it.
+
 `-permissions` also takes `internet`, which a program needs to reach the
 network, and `camera`, `confirm`, `notifications`, `network-state`,
 `jobs`, `boot` and `hide-overlays`. `-manifest` names a file of the program's own parts

@@ -205,12 +205,73 @@ func (a *App) Permitted(p driver.Permission) bool {
 // user answers, so call it from a goroutine of the application's, as
 // the application half's own; where p is granted, or the system has no
 // such permissions, it returns true at once. A user who refused p for
-// good is not asked again, and Ask returns false at once.
+// good is not asked again, and Ask returns false at once. A permission
+// granted in part, as photos the user picked, is not granted, and Ask asks
+// for it again; see [App.AskAccess].
 func (a *App) Ask(p driver.Permission) bool {
 	if pm, ok := a.drv.(driver.Permitter); ok {
 		return pm.Permitted(p) || pm.Ask(p)
 	}
 	return true
+}
+
+// Access is how much of what a permission covers the user lets the application see; see [driver.Access].
+type Access = driver.Access
+
+// The answers; see [driver.Access].
+const (
+	AccessNone    = driver.AccessNone
+	AccessLimited = driver.AccessLimited
+	AccessAll     = driver.AccessAll
+)
+
+// Access reports how much of permission p the application has, without asking, as [driver.PermissionPhotos] may be
+// granted for the photos the user picked alone. Read it as the application comes back to the front, as the user may
+// have changed it in the system's settings. Where the system has no such permissions, as a desktop's, it has all.
+func (a *App) Access(p driver.Permission) Access {
+	switch pm := a.drv.(type) {
+	case driver.Accesser:
+		return pm.Access(p)
+	case driver.Permitter:
+		if pm.Permitted(p) {
+			return AccessAll
+		}
+		return AccessNone
+	}
+	return AccessAll
+}
+
+// AskAccess asks the user for all of ps in one prompt, as for [driver.PermissionPhotos] and
+// [driver.PermissionMediaLocation] together, and returns the access to each, in order. Where some of ps are granted in
+// part, it asks again, and the user may pick others: call it from a control the user pressed, not unasked. Where all
+// of ps are granted, or the system has no such permissions, it returns at once. It blocks until the user answers, so
+// call it from a goroutine of the application's, as [App.Ask].
+func (a *App) AskAccess(ps ...driver.Permission) []Access {
+	out := make([]Access, len(ps))
+	all := true
+	for i, p := range ps {
+		out[i] = a.Access(p)
+		all = all && out[i] == AccessAll
+	}
+	if all || len(ps) == 0 {
+		return out
+	}
+	switch pm := a.drv.(type) {
+	case driver.Accesser:
+		if got := pm.AskAccess(ps...); len(got) == len(ps) {
+			return got
+		}
+		for i, p := range ps {
+			out[i] = pm.Access(p)
+		}
+	case driver.Permitter:
+		for i, p := range ps {
+			if out[i] != AccessAll && pm.Ask(p) {
+				out[i] = AccessAll
+			}
+		}
+	}
+	return out
 }
 
 // Notification is a message the system shows apart from the application's window; see [driver.Notification].

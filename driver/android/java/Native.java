@@ -372,54 +372,39 @@ public final class Native {
 		}
 	}
 
-	// permissionNames names permission p, as driver.Permission numbers
-	// it, as this Android names it: reading music is its own
-	// permission since Android 13, and part of reading storage before;
-	// 2 records from the microphone, and 3 shows messages, which needs
-	// asking for since Android 13 alone.
-	static String[] permissionNames(int p) {
-		if (p == 1) {
-			return Build.VERSION.SDK_INT >= 33
-				? new String[] {"android.permission.READ_MEDIA_AUDIO"}
-				: new String[] {"android.permission.READ_EXTERNAL_STORAGE"};
+	// access returns how much of permission p, as driver.Permission
+	// numbers it, is granted, as driver.Access numbers it; see GunimAccess.
+	static int access(int p) {
+		if (p == GunimAccess.NOTIFICATIONS) {
+			return GunimNotify.isOn() ? GunimAccess.ALL : GunimAccess.NONE;
 		}
-		if (p == 2) {
-			return new String[] {"android.permission.RECORD_AUDIO"};
+		Context c = app;
+		if (c == null) {
+			return GunimAccess.NONE;
 		}
-		if (p == 4) {
-			return new String[] {"android.permission.CAMERA"};
-		}
-		if (p == 3 && Build.VERSION.SDK_INT >= 33) {
-			return new String[] {"android.permission.POST_NOTIFICATIONS"};
-		}
-		return null;
+		return GunimAccess.access(p, Build.VERSION.SDK_INT,
+			n -> c.checkSelfPermission(n) == PackageManager.PERMISSION_GRANTED);
 	}
 
 	static boolean permitted(int p) {
-		if (p == 3) {
-			return GunimNotify.isOn();
-		}
-		String[] names = permissionNames(p);
-		if (names == null || app == null) {
-			return false;
-		}
-		for (String n : names) {
-			if (app.checkSelfPermission(n) != PackageManager.PERMISSION_GRANTED) {
-				return false;
-			}
-		}
-		return true;
+		return access(p) == GunimAccess.ALL;
 	}
 
 	// ask asks the user for permission p with the system's prompt; the
 	// answer goes to Go as answered(code, granted), at once where there
 	// is no activity to ask over.
 	static void ask(int p, int code) {
+		askAll(1 << p, code);
+	}
+
+	// askAll asks the user for all the permissions of mask, by the bits of
+	// their numbers, in one prompt of the system's, as ask does.
+	static void askAll(int mask, int code) {
 		ui.post(() -> {
-			String[] names = permissionNames(p);
+			String[] names = GunimAccess.namesOf(mask, Build.VERSION.SDK_INT);
 			GunimActivity a = activity;
-			if (names == null || a == null) {
-				answered(code, permitted(p));
+			if (names.length == 0 || a == null) {
+				answered(code, false);
 				return;
 			}
 			a.requestPermissions(names, code);

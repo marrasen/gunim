@@ -25,7 +25,7 @@ static JavaVM *vm;
 // own as the library loads, and may call before then. What an init can
 // call asks javaReady first.
 static jclass nativeClass;
-static jmethodID midPermitted, midAsk, midUserFolder, midChooseFolder, midChooseFiles;
+static jmethodID midPermitted, midAsk, midAccess, midAskAll, midUserFolder, midChooseFolder, midChooseFiles;
 static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
 static jmethodID midHasCompass, midWatchHeading, midNoBackupDir, midRun, midEnded, midStreamEnd, midCloseStream, midOpenServed, midStopServed, midCreateDocument, midSaveFolder, midSave, midNotify, midNotifyOn, midNotifyEnd, midWatchNetwork;
 static jmethodID midSetClipboardSensitive, midClearClipboardIf, midSecure;
@@ -90,6 +90,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midEnded = (*env)->GetStaticMethodID(env, c, "ended", "()V");
 	midPermitted = (*env)->GetStaticMethodID(env, c, "permitted", "(I)Z");
 	midAsk = (*env)->GetStaticMethodID(env, c, "ask", "(II)V");
+	midAccess = (*env)->GetStaticMethodID(env, c, "access", "(I)I");
+	midAskAll = (*env)->GetStaticMethodID(env, c, "askAll", "(II)V");
 	midUserFolder = (*env)->GetStaticMethodID(env, c, "userFolder", "(I)Ljava/lang/String;");
 	midNoBackupDir = (*env)->GetStaticMethodID(env, c, "noBackupDir", "()Ljava/lang/String;");
 	midRun = (*env)->GetStaticMethodID(env, c, "run", "(J)Ljava/lang/String;");
@@ -263,6 +265,21 @@ void gunim_ask(int p, int code) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midAsk, p, code);
+	envPut(a);
+}
+
+int gunim_access(int p) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	jint r = (*env)->CallStaticIntMethod(env, nativeClass, midAccess, p);
+	envPut(a);
+	return r;
+}
+
+void gunim_ask_all(int mask, int code) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midAskAll, mask, code);
 	envPut(a);
 }
 
