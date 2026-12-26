@@ -158,6 +158,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonPrimaryFill, ButtonPrimaryInk}, {ButtonPrimaryHover, ButtonPrimaryInk},
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 			{KeyboardShiftFill, KeyboardShiftInk},
+			// A tinted top bar stands in the highlight, its title and icons on it.
+			{TopBarTint, TopBarTintInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,

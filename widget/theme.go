@@ -381,6 +381,8 @@ func Light() theme.Theme {
 		theme.Set(CodeFill, color.NRGBA{A: 0x0b}),
 		theme.Set(InlineCodeEdge, color.NRGBA{A: 0x14}),
 		theme.Set(QuoteBar, color.NRGBA{R: 0xc8, G: 0xd0, B: 0xdc, A: 0xff}),
+		theme.Set(TopBarTint, color.NRGBA{R: 0xe4, G: 0xe9, B: 0xfb, A: 0xff}),
+		theme.Set(TopBarTintInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
 		// The window's chrome.
 		theme.Set(MenubarFill, color.NRGBA{R: 0xe1, G: 0xe5, B: 0xec, A: 0xff}),
 		theme.Set(MenubarHot, color.NRGBA{A: 0x10}),

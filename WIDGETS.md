@@ -566,6 +566,12 @@ The kit's own widgets:
 
 Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
 
+- **`TopBar`** runs along the top of a page: a lead button (`LeadMenu`, `LeadBack` or `LeadClose`), a title, the
+  page's actions as `TopBarButton` square buttons, and a row `Under` it for any node, such as tabs. Actions that would
+  leave the title less than `topbar.title.room` ems fold, the last first, into a menu behind ⋮, and come back as the
+  window widens; `BarAction.InMenu` keeps one there. `SetTinted` glides it to `topbar.tint` for a selection, and
+  `Lifts(view)` lifts it once the view scrolls from its top. Its ground runs on up under the status bar. It takes no
+  Back: the page decides.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
