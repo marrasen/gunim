@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"slices"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
@@ -61,8 +62,18 @@ type AddressBar struct {
 func NewAddressBar() *AddressBar {
 	a := &AddressBar{mix: anim.NewFloat(0)}
 	a.Add(a.mix)
-	a.crumbs = &crumbBar{a: a, ring: anim.NewFloat(0), shift: anim.NewFloat(0), lead: NewButton("")}
-	a.crumbs.Add(a.crumbs.ring, a.crumbs.shift)
+	a.crumbs = newCrumbBar()
+	a.crumbs.ground, a.crumbs.name = true, "Path"
+	a.crumbs.ink, a.crumbs.lastInk, a.crumbs.chevron = AddressCrumbInk, Ink, AddressChevron
+	a.crumbs.pick = func(_ int, n *crumb, u *gunim.UI) {
+		switch {
+		case n.last:
+			a.Edit(u)
+		case a.OnGo != nil:
+			send(u, a, a.OnGo(n.path, u))
+		}
+	}
+	a.crumbs.beside = a.Edit
 	lead := a.crumbs.lead
 	lead.Ghost, lead.KeepFocus, lead.Ink, lead.Disabled = true, true, Accent, true
 	lead.OnClick = func(u *gunim.UI) gunim.Intent {
@@ -212,13 +223,28 @@ func (f *addressField) Handle(e input.Event, u *gunim.UI) bool {
 }
 
 // crumbBar shows the lead and the places along the path, with the last one at the right edge when they do not all
-// fit. The places slide along to bring the one with the keyboard into view, and with the wheel, and fade where more
-// lie past an edge. A name too long for the bar ends in an ellipsis.
+// fit. The places slide along to bring the one with the keyboard into view, and with the wheel or a finger, and fade
+// where more lie past an edge. A name too long for the bar ends in an ellipsis. An [AddressBar] and [Crumbs] each
+// hold one.
 type crumbBar struct {
 	anim.Group
-	a      *AddressBar
 	lead   *Button
 	crumbs []*crumb
+	// gone are places taken away, for the next layout to take out of the tree.
+	gone []*crumb
+	// pick runs as the button of n, the i'th place, is pressed, and beside, where set, as a press beside the places
+	// is let go.
+	pick   func(i int, n *crumb, u *gunim.UI)
+	beside func(u *gunim.UI)
+	// ground fills the bar as a field is filled, and tall stretches each place's button to the bar's height. ink
+	// colours the places before the last, lastInk the last, and name names the bar to a screen reader.
+	ground, tall          bool
+	ink, lastInk, chevron theme.Token[color.NRGBA]
+	// lastFill, where set, fills a pill behind the last place, pillInset in from the bar's top and foot.
+	lastFill  theme.Token[color.NRGBA]
+	pillInset theme.Token[float32]
+	name      string
+	home      *icon.Icon
 	// from is where the places start, past the lead, at the last layout.
 	from float32
 	ring *anim.Float
@@ -230,27 +256,31 @@ type crumbBar struct {
 	click Clicker
 }
 
+func newCrumbBar() *crumbBar {
+	c := &crumbBar{ring: anim.NewFloat(0), shift: anim.NewFloat(0), lead: NewButton("")}
+	c.Add(c.ring, c.shift)
+	return c
+}
+
 func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	keep := 0
 	for keep < len(cs) && keep < len(c.crumbs) && c.crumbs[keep].path == cs[keep].Path {
 		keep++
 	}
-	// With a nil u the bar is still to be mounted: it mounts the places it holds then, so they are only kept.
-	for _, old := range c.crumbs[keep:] {
-		if u != nil {
-			u.Remove(old)
-		}
+	// The tree follows at the next layout: the places that went leave it, and the new ones arrive. Before the bar is
+	// mounted, it mounts the places it holds then.
+	// A place kept takes the new name, as a folder renamed; places with no path are kept by their place alone.
+	for i, n := range c.crumbs[:keep] {
+		n.btn.Label = cs[i].Name
 	}
+	c.gone = append(c.gone, c.crumbs[keep:]...)
 	c.crumbs = c.crumbs[:keep]
 	for i := keep; i < len(cs); i++ {
-		n := newCrumb(cs[i], c.a)
-		c.crumbs = append(c.crumbs, n)
-		if u != nil {
-			u.Insert(c, n)
-		}
+		c.crumbs = append(c.crumbs, newCrumb(cs[i], c))
 	}
 	for i, n := range c.crumbs {
 		n.setLast(i == len(c.crumbs)-1)
+		n.setHome(i == 0 && c.home != nil)
 	}
 	if u == nil {
 		c.shift.Jump(0)
@@ -258,6 +288,25 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	}
 	c.shift.Animate(0, Settle.Get(u.Theme()))
 	u.Invalidate()
+}
+
+// keep brings the tree in line with the places: those that went leave it, and the new ones arrive, in order after
+// those that stay. Without a UI, as a bar painted alone, the tree stays as it was.
+func (c *crumbBar) keep(u *gunim.UI, kids gunim.Children) {
+	if u == nil {
+		return
+	}
+	for _, n := range c.gone {
+		if !slices.Contains(c.crumbs, n) {
+			kids.Drop(n)
+		}
+	}
+	c.gone = c.gone[:0]
+	for _, n := range c.crumbs {
+		if kids.Of(n).Node() == nil {
+			kids.Build(n)
+		}
+	}
 }
 
 // Children implements [gunim.Composite]: the lead, and the places set before the bar was mounted, which arrive with
@@ -296,7 +345,8 @@ func (c *crumbBar) Reveal(r geom.Rect, u *gunim.UI) {
 func (c *crumbBar) TabGroup() {}
 
 // Layout implements [gunim.Node].
-func (c *crumbBar) Layout(cs gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+func (c *crumbBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	c.keep(f.UI(), kids)
 	size := cs.Max
 	c.size = size
 	// The lead takes up to a third of the bar, and the places start past it.
@@ -349,7 +399,9 @@ func (c *crumbBar) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gu
 	th := f.Theme
 	r := geom.Rect{Max: box.Point()}
 	radius := FieldRadius.Get(th)
-	p.RRect(r, radius, paint.Solid(FieldFill.Get(th)))
+	if c.ground {
+		p.RRect(r, radius, paint.Solid(FieldFill.Get(th)))
+	}
 	if c.lead.Label != "" {
 		kids.Of(c.lead).Paint(p)
 		x := c.from - leadGap/2
@@ -389,15 +441,18 @@ func (c *crumbBar) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.PointerUp:
 		// A click beside the places, pressed and let go there, edits the path.
-		if c.click.Release(e, over(e.Pos, c.size)) {
-			c.a.Edit(u)
+		if c.click.Release(e, over(e.Pos, c.size)) && c.beside != nil {
+			c.beside(u)
 		}
 		return e.Button == input.ButtonPrimary
 	case input.Scroll:
-		// A wheel turns either way along the places, which overflow; a
-		// finger drags them.
+		// A wheel turns either way along the places, which overflow; a finger drags them only with a move mostly
+		// sideways, and leaves one up or down to the page round them.
 		d := e.Delta.X
-		if d == 0 {
+		switch {
+		case e.Touch && abs32(e.Delta.X) <= abs32(e.Delta.Y):
+			return false
+		case d == 0:
 			d = e.Delta.Y
 		}
 		to := min(max(c.shift.Target()+d, 0), c.most)
@@ -425,11 +480,16 @@ func (c *crumbBar) Handle(e input.Event, u *gunim.UI) bool {
 	return false
 }
 
-// Cursor implements [gunim.CursorShaper].
-func (c *crumbBar) Cursor(geom.Point) input.Cursor { return input.CursorText }
+// Cursor implements [gunim.CursorShaper]: a text cursor where a press beside the places edits the path.
+func (c *crumbBar) Cursor(geom.Point) input.Cursor {
+	if c.beside == nil {
+		return input.CursorArrow
+	}
+	return input.CursorText
+}
 
 // Access implements [gunim.Accessible]: the places along the path.
-func (c *crumbBar) Access() access.Info { return access.Info{Role: access.RoleGroup, Name: "Path"} }
+func (c *crumbBar) Access() access.Info { return access.Info{Role: access.RoleGroup, Name: c.name} }
 
 // crumbTheme sizes the places' buttons to fit the bar.
 var crumbTheme = theme.Make("address.crumbs",
@@ -450,19 +510,16 @@ type crumb struct {
 	in      *anim.Float
 	sep     text.Run
 	size    float32
-	a       *AddressBar
+	bar     *crumbBar
 }
 
-func newCrumb(c Crumb, a *AddressBar) *crumb {
-	n := &crumb{path: c.Path, btn: NewButton(c.Name), in: anim.NewFloat(0), a: a}
+func newCrumb(c Crumb, bar *crumbBar) *crumb {
+	n := &crumb{path: c.Path, btn: NewButton(c.Name), in: anim.NewFloat(0), bar: bar}
 	n.Add(n.in)
 	n.btn.Ghost, n.btn.KeepFocus = true, true
 	n.btn.OnClick = func(u *gunim.UI) gunim.Intent {
-		switch {
-		case n.last:
-			a.Edit(u)
-		case a.OnGo != nil:
-			send(u, a, a.OnGo(n.path, u))
+		if i := slices.Index(bar.crumbs, n); i >= 0 && bar.pick != nil {
+			bar.pick(i, n, u)
 		}
 		return nil
 	}
@@ -472,9 +529,23 @@ func newCrumb(c Crumb, a *AddressBar) *crumb {
 // setLast makes the crumb the last, the place showing, or one before it.
 func (n *crumb) setLast(last bool) {
 	n.last = last
-	n.btn.Ink = Ink
+	n.btn.Ink = n.bar.lastInk
 	if !last {
-		n.btn.Ink = AddressCrumbInk
+		n.btn.Ink = n.bar.ink
+	}
+}
+
+// setHome shows the bar's home icon in place of the crumb's name, which still names it to a screen reader, or
+// shows the name.
+func (n *crumb) setHome(home bool) {
+	if home {
+		n.btn.Icon, n.btn.IconInk = n.bar.home, n.btn.Ink
+		n.btn.SetLabelFolded(true, nil)
+		return
+	}
+	if n.btn.Icon != nil {
+		n.btn.Icon = nil
+		n.btn.SetLabelFolded(false, nil)
 	}
 }
 
@@ -507,7 +578,11 @@ func (n *crumb) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	if room.W > 0 {
 		room.W = max(room.W-sep, 1)
 	}
-	s := kid.Layout(gunim.Loose(room))
+	in := gunim.Loose(room)
+	if n.bar.tall {
+		in.Min.H = room.H
+	}
+	s := kid.Layout(in)
 	kid.Place(geom.Point{})
 	n.pill = s.W
 	w := s.W + sep
@@ -522,14 +597,26 @@ func (n *crumb) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 	}
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-4)), Opacity: t})()
 	defer p.Push(paint.Translate(geom.Pt(-10*(1-t), 0)))()
+	if n.last && n.bar.lastFill.Key() != "" {
+		th := f.Theme
+		in := min(n.bar.pillInset.Get(th), box.H/4)
+		h := box.H - 2*in
+		p.RRect(geom.Rc(0, in, n.pill, h), min(ButtonRadius.Get(th), h/2), paint.Solid(n.bar.lastFill.Get(th)))
+	}
 	kids.At(0).Paint(p)
 	if !n.last {
-		n.sep.Paint(p, geom.Pt(n.pill+4, (box.H-n.sep.Height())/2), AddressChevron.Get(f.Theme))
+		n.sep.Paint(p, geom.Pt(n.pill+4, (box.H-n.sep.Height())/2), n.bar.chevron.Get(f.Theme))
 	}
 }
 
 // Cursor implements [gunim.CursorShaper].
 func (n *crumb) Cursor(p geom.Point) input.Cursor {
+	if n.bar.beside == nil {
+		if p.X > n.pill {
+			return input.CursorArrow
+		}
+		return input.CursorHand
+	}
 	if p.X > n.pill || n.last {
 		return input.CursorText
 	}

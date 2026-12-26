@@ -105,7 +105,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.ButtonText, ButtonInk, ChipInk),
 		// Text, lines and status.
 		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
-			AddressChevron, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
+			AddressChevron, CrumbsLastInk, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
 			DialogBorder, PanelBorder, DividerInk, MenuBorder, TableHeaderRule, FieldBorder, FieldBorderHover, FieldDisabledEdge,
 			NumberStepLine, FieldError, FieldErrorInk, ToolbarBorder, ChipCapEdge, SplitLine, ProgressTrack, SwatchRing,
 			SwitchOff, ScrollbarColor, QuoteBar, SliderRestMark, CurveGrid, TreeGuide, TreeBranch, GridPending,
@@ -140,8 +140,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill,
 			ReorderShadow),
-		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
-		set(none, DialogDangerTint, DrawerCountFill),
+		// The danger mark's tile, a count's pill and the last crumb's pill go: the mark, the count and the crumb stand in
+		// the window text alone.
+		set(none, DialogDangerTint, DrawerCountFill, CrumbsLastFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(ToastShadows, []paint.Shadow(nil)),
 			theme.Set(ToolbarShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
 			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
@@ -158,6 +159,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{ButtonPrimaryFill, ButtonPrimaryInk}, {ButtonPrimaryHover, ButtonPrimaryInk},
 			{ButtonDangerFill, ButtonStrongInk}, {ButtonDangerHover, ButtonStrongInk},
 			{KeyboardShiftFill, KeyboardShiftInk},
+			// A tinted top bar stands in the highlight, its title and icons on it.
+			{TopBarTint, TopBarTintInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
