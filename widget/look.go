@@ -130,6 +130,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge, PinKeyEdge),
 		set(c.WindowText, ButtonQuietInk),
+		// An alert dialog's icon and words take the window text, and the icon's disc goes.
+		set(c.WindowText, AlertIconInk, AlertTextInk), set(none, AlertIconFill),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
 		set(c.HotLight, LinkInk, LinkHover, LinkPress, LinkVisited),

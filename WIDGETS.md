@@ -577,6 +577,12 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`AlertDialog`** is a small modal dialog in the middle of a phone's screen: an icon on a disc, a title, `Text`, a
+  node such as a field, and one to three `DialogButton`s at its end, `Main` filled and `Danger` red. Mount it over
+  the root. It stays above the keyboard, scrolls its words and node where they are too tall, and stacks its buttons
+  where they don't fit side by side. The field takes the keyboard first, or else the main button unless it is red.
+  Enter presses the main button; Escape, Back and a tap on the shade cancel (`NoCancel` keeps the tap). `SetBusy`
+  shows a button working, with `StayOpen`. A desktop's `Dialog`, which drags, shares its fill, radius and shadows.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the

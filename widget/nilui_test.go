@@ -41,6 +41,8 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 			b.SetOpen(true, u)
 			b.SetOpen(false, u)
 		},
+		"AlertDialog.SetButtons": func() { NewAlertDialog("a", nil).SetButtons([]DialogButton{{Label: "OK"}}, u) },
+		"AlertDialog.SetBusy":    func() { NewAlertDialog("a", nil).SetBusy(0, true, u) },
 		"BottomBar.SetSelected": func() {
 			NewBottomBar([]BarItem{{Label: "a"}, {Label: "b"}}, newSpot(1, 1), newSpot(1, 1)).SetSelected(1, u)
 		},

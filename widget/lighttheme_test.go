@@ -101,6 +101,8 @@ var bothThemes = map[string]bool{
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	// An alert dialog's icon and its words, which follow Accent and CaptionInk unless a theme sets them.
+	"alert.icon.fill": true, "alert.icon.ink": true, "alert.text.ink": true,
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
 	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
