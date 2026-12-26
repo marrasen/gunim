@@ -54,9 +54,7 @@ func Change(a App, picks map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	if a.Icon == nil && a.IconFunc != nil {
-		a.Icon = a.IconFunc()
-	}
+	a.makeIcon()
 	for k, v := range picks {
 		in.Picks[k] = v
 	}
