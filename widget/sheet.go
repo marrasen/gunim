@@ -281,6 +281,8 @@ func (s *BottomSheet) Transition(p gunim.Presence, f gunim.Frame) bool {
 		return !s.arrive && !s.pos.Active()
 	case gunim.Exiting:
 		s.endDrag()
+		// A sheet closed in the middle of a back gesture, by its end or by the program, follows it no more.
+		s.following = false
 		if s.pos.Target() != 0 {
 			s.pos.Retarget(0, Settle.Get(f.Theme))
 		}

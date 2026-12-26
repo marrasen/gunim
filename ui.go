@@ -2599,6 +2599,9 @@ type UI struct {
 	leaveOnBack, backLeft bool
 	// backFollower is the node following the back gesture under way, from its BackStarted, or nil.
 	backFollower *state
+	// backGone says the node that followed the back gesture under way left the tree before it ended, which spends
+	// the Back it ends in.
+	backGone bool
 	// edgeSwipeNodes holds the nodes in the tree that can keep edge
 	// swipes, so a frame looks for them only while there are some, and
 	// edgeSwipes is the bands last handed the window's driver; see
@@ -4502,7 +4505,7 @@ func (u *UI) reap(s *state) {
 func (u *UI) forget(s *state) {
 	u.closePopupsOf(s)
 	if u.backFollower == s {
-		u.backFollower = nil
+		u.backFollower, u.backGone = nil, true
 	}
 	if u.focus == s {
 		u.focus = nil

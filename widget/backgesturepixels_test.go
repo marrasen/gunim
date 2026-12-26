@@ -24,7 +24,7 @@ func TestABackGestureFollowedDraws(t *testing.T) {
 				rows := make([]gunim.Node, 0, 1+n)
 				rows = append(rows, NewLabel(title))
 				for i := range n {
-					l := NewLabel("Row " + string(rune('A'+i)))
+					l := NewLabel("Row " + string(rune('A'+i)) + ", taken on a long walk by the sea")
 					l.Color = CaptionInk
 					rows = append(rows, l)
 				}
@@ -59,6 +59,17 @@ func TestABackGestureFollowedDraws(t *testing.T) {
 				t.Fatalf("the top screen's title still shows at its old place, %v", ink)
 			}
 			w.Input(driver.BackProgress{Phase: input.BackCancelled, Edge: input.BackEdgeLeft, Time: time.Now()})
+			run(60)
+			// From the right edge, the screen moves to the left, and the one under it shows on the right.
+			w.Input(driver.BackProgress{Phase: input.BackStarted, Edge: input.BackEdgeRight, Time: time.Now()})
+			w.Input(driver.BackProgress{Progress: 0.8, Phase: input.BackMoved, Edge: input.BackEdgeRight, Time: time.Now()})
+			run(2)
+			img = gunimtest.Pixels(t, w)
+			phoneShot(t, "back-stack-right-"+c.name+".png", img)
+			if ink := img.At(20, 26); !colourNear(ink, img.At(20, 300), 2) {
+				t.Fatalf("from the right edge, the top screen's title still shows at its old place, %v", ink)
+			}
+			w.Input(driver.BackProgress{Phase: input.BackCancelled, Edge: input.BackEdgeRight, Time: time.Now()})
 			run(60)
 
 			sheet := NewBottomSheet("Details", page("Size 2.4 MB", 3))

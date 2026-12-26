@@ -61,12 +61,15 @@ func (u *UI) backGesture(e driver.BackProgress) {
 	ev := input.BackGesture{Progress: e.Progress, Edge: e.Edge, Phase: e.Phase, Time: e.Time}
 	if e.Phase != input.BackStarted {
 		s := u.backFollower
-		if s == nil || s.leaving() {
-			u.backFollower = nil
+		if e.Phase == input.BackCancelled {
+			u.backFollower, u.backGone = nil, false
+		}
+		if s == nil {
 			return
 		}
-		if e.Phase == input.BackCancelled {
-			u.backFollower = nil
+		if s.leaving() {
+			u.backFollower, u.backGone = nil, e.Phase != input.BackCancelled
+			return
 		}
 		if h, ok := s.node.(Handler); ok {
 			u.on(s, func() { h.Handle(ev, u) })
@@ -79,7 +82,7 @@ func (u *UI) backGesture(e driver.BackProgress) {
 			u.on(f, func() { h.Handle(input.BackGesture{Edge: e.Edge, Phase: input.BackCancelled, Time: e.Time}, u) })
 		}
 	}
-	u.backFollower = nil
+	u.backFollower, u.backGone = nil, false
 	if u.drag != nil || u.closable() {
 		return
 	}
@@ -103,6 +106,27 @@ func (u *UI) backGesture(e driver.BackProgress) {
 	u.on(s, func() { follows = h.Handle(ev, u) })
 	if follows {
 		u.backFollower = s
+	}
+}
+
+// backEnded handles the Back that ends a back gesture, or that comes alone. Where the node that followed the gesture
+// left before it ended, as a sheet the program closed, the Back is spent on it and goes nowhere: the user let go of
+// what they saw move. Where the Back goes to another node, as one opened while the finger was down, the one that
+// followed hears the gesture called off, and goes back into place.
+func (u *UI) backEnded(e driver.BackAsked) {
+	f, gone := u.backFollower, u.backGone
+	u.backFollower, u.backGone = nil, false
+	if gone || f != nil && f.leaving() {
+		return
+	}
+	if !u.behind {
+		u.back(e)
+	}
+	if f == nil || f.leaving() {
+		return
+	}
+	if h, ok := f.node.(Handler); ok {
+		u.on(f, func() { h.Handle(input.BackGesture{Phase: input.BackCancelled, Time: e.Time}, u) })
 	}
 }
 
