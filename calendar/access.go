@@ -96,10 +96,18 @@ func (m *MiniMonth) Access() access.Info {
 		{Role: access.RoleButton, Name: "Month before", Bounds: back, Actions: []string{access.ActionPress}},
 		{Role: access.RoleButton, Name: "Month after", Bounds: next, Actions: []string{access.ActionPress}},
 	}}
+	marks := m.markedDays()
 	for i := range 42 {
 		day := m.day(i)
 		part := access.Info{Role: access.RoleCell, Name: day.Format("Monday 2 January 2006"), Bounds: m.cell(i),
 			Actions: []string{access.ActionPress}}
+		if marks[i] {
+			word := MiniMarked.Default()
+			if m.th != nil {
+				word = MiniMarked.Get(m.th)
+			}
+			part.Name += ", " + word
+		}
 		if !day.Before(m.From) && !day.After(m.To) {
 			part.State = access.StateSelected
 		}

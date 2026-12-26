@@ -10,6 +10,12 @@ import (
 
 // bothThemes are the colour tokens whose dark default suits the light theme too.
 var bothThemes = map[string]bool{
+	// A check box over a picture: a shade in a white ring, which reads on any picture.
+	"tiles.check.off": true, "tiles.check.off.edge": true,
+	// A row's check box, which follows a field's fill and border unless a theme sets it.
+	"select.check.off": true, "select.check.edge": true,
+	// The ground under a header held at the top, which follows Background unless a theme sets it.
+	"sticky.fill": true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.
@@ -100,6 +106,8 @@ var bothThemes = map[string]bool{
 	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
+	// A navigation drawer's panel, which follows DialogFill unless a theme sets it.
+	"navdrawer.fill": true,
 	// A top bar's grounds and its hairline, which follow Background, MenubarFill and DividerInk unless a theme sets
 	// them.
 	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,

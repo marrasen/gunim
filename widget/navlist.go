@@ -138,6 +138,8 @@ type NavList struct {
 	OnActivate func(i int, u *gunim.UI) gunim.Intent
 
 	items []NavItem
+	// chosen, where set, runs after the user chooses a row or acts on one, as a [NavDrawer] closes over the page.
+	chosen func(u *gunim.UI)
 	// selected is the chosen row, or -1, and pill the row the pill fades out on while none is chosen.
 	selected, pill int
 	// foot is the first row at the bottom, or -1.
@@ -458,6 +460,9 @@ func (n *NavList) choose(i int, u *gunim.UI) {
 		return
 	}
 	n.moveCursor(i, u)
+	if n.chosen != nil {
+		defer n.chosen(u)
+	}
 	if n.items[i].Acts {
 		if n.OnActivate != nil {
 			act(u, n, gunim.CuePress, n.OnActivate, i)
