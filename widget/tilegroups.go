@@ -278,6 +278,8 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, kids gunim.Chil
 		kids.Drop(g.headers[k])
 		delete(g.headers, k)
 	}
+	was := g.stuck
+	g.stuck = nil
 	l := g.lay
 	if g.regroup || l.head <= 0 || g.Header == nil || g.n == 0 {
 		for k := range g.headers {
@@ -289,6 +291,10 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, kids gunim.Chil
 		}
 	}
 	k0, k1 := l.groupOf(first), l.groupOf(max(first, last))
+	top, topY := -1, float32(0)
+	if g.StickyHeaders {
+		top, topY = g.stuckAt(offset)
+	}
 	for k := range g.headers {
 		if k < k0 || k > k1 {
 			drop(k)
@@ -303,7 +309,17 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, kids gunim.Chil
 			g.headers[k] = h
 			children[h] = kids.Build(h)
 		}
-		h.y.Animate(y, motion)
+		switch {
+		case k == top:
+			// Held at the top, it follows the view on every frame.
+			h.y.Jump(topY)
+			g.stuck, g.stuckK, g.stuckY = h, k, topY-offset
+		case h == was:
+			// Let go, it stands where it belongs, out of view.
+			h.y.Jump(y)
+		default:
+			h.y.Animate(y, motion)
+		}
 		kid := children[h]
 		kid.Layout(gunim.Tight(geom.Sz(max(0, l.span), l.head)))
 		kid.Place(geom.Pt(l.left, h.y.Value()-offset))

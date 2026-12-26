@@ -400,6 +400,8 @@ func Light() theme.Theme {
 		theme.Set(ChipField, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressCrumbInk, color.NRGBA{R: 0x5f, G: 0x67, B: 0x75, A: 0xff}),
 		theme.Set(AddressChevron, color.NRGBA{R: 0x80, G: 0x88, B: 0x96, A: 0xff}),
+		theme.Set(CrumbsLastInk, color.NRGBA{R: 0x1d, G: 0x4f, B: 0xbf, A: 0xff}),
+		theme.Set(CrumbsLastFill, color.NRGBA{R: 0xe4, G: 0xe9, B: 0xfb, A: 0xff}),
 		// Text and marks that say something is wrong.
 		theme.Set(DialogProblem, color.NRGBA{R: 0xb4, G: 0x2a, B: 0x22, A: 0xff}),
 		theme.Set(DialogDangerInk, color.NRGBA{R: 0xc8, G: 0x34, B: 0x2c, A: 0xff}),
