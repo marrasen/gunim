@@ -43,7 +43,7 @@ final class GunimInput {
 	private int start;
 	private int selA, selB;
 	private int compA = -1, compB = -1;
-	private boolean hasState, multiline, secret, raw, next;
+	private boolean hasState, multiline, secret, raw, next, search;
 	// seq numbers the edits sent; batch counts the keyboard's batch
 	// edits open, whose changes go together as they close.
 	private long seq;
@@ -99,7 +99,7 @@ final class GunimInput {
 		}
 		out.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI
 			| (multiline ? EditorInfo.IME_FLAG_NO_ENTER_ACTION
-				: next ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE);
+				: search ? EditorInfo.IME_ACTION_SEARCH : next ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE);
 		if (hasState && secret) {
 			// The keyboard learns nothing of it.
 			out.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
@@ -118,7 +118,7 @@ final class GunimInput {
 
 	/** setState takes a state of the node's text from Go. */
 	void setState(String s, int start, int a, int b, int ca, int cb, boolean multiline, boolean secret, boolean raw,
-		boolean next, long seq) {
+		boolean next, boolean search, long seq) {
 		debug("state seq=" + seq + " (sent " + this.seq + ", batch " + batch + ") text=\"" + s + "\" sel=" + a + "," + b
 			+ " comp=" + ca + "," + cb, secret || this.secret);
 		if (seq != this.seq) {
@@ -127,17 +127,18 @@ final class GunimInput {
 		if (batch > 0) {
 			// The keyboard is mid-edit: the state waits for the batch to
 			// close, and goes in then unless the batch made an edit.
-			pending = new Object[] {s, start, a, b, ca, cb, multiline, secret, raw, next, seq};
+			pending = new Object[] {s, start, a, b, ca, cb, multiline, secret, raw, next, search, seq};
 			return;
 		}
 		pending = null;
 		boolean kind = !hasState || multiline != this.multiline || secret != this.secret || raw != this.raw
-			|| next != this.next;
+			|| next != this.next || search != this.search;
 		hasState = true;
 		this.multiline = multiline;
 		this.secret = secret;
 		this.raw = raw;
 		this.next = next;
+		this.search = search;
 		if (ca == cb) {
 			ca = cb = -1;
 		}
@@ -202,7 +203,7 @@ final class GunimInput {
 			return;
 		}
 		setState((String) p[0], (Integer) p[1], (Integer) p[2], (Integer) p[3], (Integer) p[4], (Integer) p[5],
-			(Boolean) p[6], (Boolean) p[7], (Boolean) p[8], (Boolean) p[9], (Long) p[10]);
+			(Boolean) p[6], (Boolean) p[7], (Boolean) p[8], (Boolean) p[9], (Boolean) p[10], (Long) p[11]);
 	}
 
 	/** clearState leaves the keyboard with no text of Go's. */

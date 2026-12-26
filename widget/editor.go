@@ -25,6 +25,8 @@ type editor struct {
 	secret bool
 	// next says Enter moves on to the next field, as a [Form] sets it.
 	next bool
+	// search says Enter searches, as a [SearchPage] sets it.
+	search bool
 	// tabs, when set and reporting true, keeps typed and pasted tabs,
 	// as code needs; otherwise a tab becomes a space.
 	tabs func() bool
@@ -429,6 +431,7 @@ func (e *editor) TextState() input.TextState {
 		Multiline: e.multiline,
 		Secret:    e.secret,
 		Next:      e.next,
+		Search:    e.search,
 	}
 	s.Selection = [2]int{b(anchor), b(caret)}
 	if len(pre) > 0 {
