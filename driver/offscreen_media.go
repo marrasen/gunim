@@ -60,6 +60,29 @@ func (o *OffscreenMedia) AddMedia(r MediaRow, data []byte) MediaRow {
 	return b
 }
 
+// AddMediaIn adds a row as AddMedia does, in generation gen of the store's, one it had or the next, as a scan of a
+// folder puts many rows in one generation; or in generation 0, as a row from an older store may hold. A gen above the
+// store's newest makes it the newest.
+func (o *OffscreenMedia) AddMediaIn(gen int64, r MediaRow, data []byte) MediaRow {
+	b := o.AddMedia(r, data)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	row := o.rows[b.ID]
+	o.gen = max(o.gen-1, gen)
+	row.row.GenerationAdded, row.row.GenerationModified = gen, gen
+	// Back in its place in the order: after the rows of its generation, as its ID is the newest.
+	o.order = o.order[:len(o.order)-1]
+	at, _ := slices.BinarySearchFunc(o.order, gen, func(x *offscreenRow, g int64) int {
+		if x.row.GenerationModified <= g {
+			return -1
+		}
+		return 1
+	})
+	o.order = slices.Insert(o.order, at, row)
+	b.GenerationAdded, b.GenerationModified = gen, gen
+	return b
+}
+
 // ChangeMedia gives the row of id new bytes, as an editor that saves over a photo, in a new generation.
 func (o *OffscreenMedia) ChangeMedia(id int64, data []byte) {
 	o.mu.Lock()
@@ -209,7 +232,8 @@ func (o *OffscreenMedia) MediaRows(ctx context.Context, q MediaQuery) (MediaPage
 		case row.Pending && !q.Pending, row.Trashed && !q.Trashed:
 		case len(q.Albums) > 0 && !slices.Contains(q.Albums, row.Album):
 		case (q.Photos || q.Videos) && (row.Kind == MediaPhoto && !q.Photos || row.Kind == MediaVideo && !q.Videos):
-		case row.GenerationModified == q.After && (q.AfterID == 0 || row.ID <= q.AfterID):
+		case row.GenerationModified == q.After && (q.AfterID == 0 || row.ID <= q.AfterID) && (q.After != 0 || q.AfterID != 0):
+			// At the place the page starts from, but the first read takes every row, those of generation 0 too.
 		default:
 			if len(all) == q.Limit {
 				more = true

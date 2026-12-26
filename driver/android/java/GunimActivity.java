@@ -47,6 +47,8 @@ public class GunimActivity extends Activity {
 		}
 		v.requestFocus();
 		Native.boot(this);
+		// Work that waited for photos before a restart waits again.
+		GunimWork.restore(this);
 		showBuild();
 		// An activity Android brings back has told of its intent already.
 		if (!waits && (state == null || state.getBoolean(WAITS))) {

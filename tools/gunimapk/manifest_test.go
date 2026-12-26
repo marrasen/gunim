@@ -28,8 +28,10 @@ type manifestDoc struct {
 	App struct {
 		Attrs    []xml.Attr `xml:",any,attr"`
 		Services []struct {
-			Name   string `xml:"name,attr"`
-			Filter []struct {
+			Name       string `xml:"name,attr"`
+			Exported   string `xml:"exported,attr"`
+			Permission string `xml:"permission,attr"`
+			Filter     []struct {
 				Action struct {
 					Name string `xml:"name,attr"`
 				} `xml:"action"`
@@ -195,6 +197,7 @@ func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 		"jobs":           {"RUN_USER_INITIATED_JOBS"},
 		"boot":           {"RECEIVE_BOOT_COMPLETED"},
 		"hide-overlays":  {"HIDE_OVERLAY_WINDOWS"},
+		"work":           {"ACCESS_NETWORK_STATE"},
 		"playback":       {"FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"},
 	}
 	for _, name := range permissionNames() {
@@ -234,6 +237,33 @@ func TestPermissionsThatShareALineDeclareItOnce(t *testing.T) {
 	for _, u := range d.Uses {
 		if strings.Contains(u.Name, "MEDIA_IMAGES") || strings.Contains(u.Name, "VISUAL") || strings.Contains(u.Name, "MEDIA_LOCATION") {
 			t.Errorf("a program that reads no photos declares %s", u.Name)
+		}
+	}
+}
+
+// A program that schedules work holds gunim's job service, which only JobScheduler may bind and no other app start,
+// and the network's state, which a job that waits for a network needs; with network-state too, it asks for that
+// once. A program without work holds no job service.
+func TestWorkHoldsTheJobService(t *testing.T) {
+	d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "work", "boot"}})
+	names := make([]string, 0, len(d.Uses))
+	for _, u := range d.Uses {
+		names = append(names, strings.TrimPrefix(u.Name, "android.permission."))
+	}
+	if want := []string{"VIBRATE", "ACCESS_NETWORK_STATE", "RECEIVE_BOOT_COMPLETED"}; !slices.Equal(names, want) {
+		t.Errorf("asks for %q, want %q", names, want)
+	}
+	if len(d.App.Services) != 1 {
+		t.Fatalf("%d services, want the job service", len(d.App.Services))
+	}
+	s := d.App.Services[0]
+	if s.Name != "gunim.android.GunimWork" || s.Exported != "false" || s.Permission != "android.permission.BIND_JOB_SERVICE" {
+		t.Errorf("the job service is %+v", s)
+	}
+	d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "playback"}})
+	for _, s := range d.App.Services {
+		if s.Name == "gunim.android.GunimWork" {
+			t.Error("a program without work holds the job service")
 		}
 	}
 }

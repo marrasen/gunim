@@ -63,6 +63,8 @@ var (
 	NavCaptionUpper    = theme.Choice("nav.caption.upper", true)
 	// NavCaptionInk colours a caption's words and icon where a theme sets it, and else [Placeholder].
 	NavCaptionInk = theme.Foreground("nav.caption.ink", color.NRGBA{R: 0x8a, G: 0x90, B: 0x9c, A: 0xff})
+	// NavDividerRoom is the room above and below a divider's line, which is a device pixel thick, in [DividerInk].
+	NavDividerRoom = theme.Length("nav.divider.room", 8)
 	// NavBadgeDot is the size of the dot before a badge's words, and NavBadgeDotGap the room after it.
 	NavBadgeDot    = theme.Length("nav.badge.dot", 6)
 	NavBadgeDotGap = theme.Length("nav.badge.dot.gap", 5)
@@ -99,6 +101,10 @@ type NavItem struct {
 	// Caption makes the row a heading over the rows after it, or a line about the row before, never chosen. Its
 	// Label shows small and quiet, in capitals, with Trail at its end. The focus ring passes it by, unless it Acts.
 	Caption bool
+	// Divider makes the row a thin line across the list with room above and below, between two groups of rows. Its
+	// other fields go unused. It is never chosen, the pointer and the focus ring pass it by, and a screen reader does
+	// not hear it.
+	Divider bool
 	// Node draws the row in place of its icon, label and badge, as a row with a person's avatar and two lines. It
 	// gets the row's whole width and is as tall as it lays out. The pill and the hover show behind it as on any row,
 	// so a Node row that is a Caption is still. The list lays every Node out on every frame: give them to a few rows.
@@ -159,18 +165,21 @@ type NavList struct {
 	click  Clicker
 	tip    PartTip
 	shaped map[int]*navText
+	// wraps holds each row's label laid out at its room, where it takes more than one line, kept across paints so the rows'
+	// heights stay known for rows out of view.
+	wraps []navWrap
 	// size is the list's size from the last layout, and shown the rows painted last.
 	size     geom.Size
 	from, to int
 	// rowH, capH, gap and capGap are a row's and a caption's height, the gap after a row and the room above a
-	// caption, from the last layout; line and capLine measure a line of each.
-	rowH, capH, gap, capGap float32
-	line, capLine           shapedText
+	// caption, and divH a divider's height, from the last layout; line and capLine measure a line of each.
+	rowH, capH, gap, capGap, divH float32
+	line, capLine                 shapedText
 	// tops holds where each row starts, without the room the foot rows are pushed down by, and end where the last
 	// row ends. measured holds what tops was worked out from, and stale says the rows changed since.
 	tops     []float32
 	end      float32
-	measured [4]float32
+	measured [5]float32
 	stale    bool
 	// nodes finds the row of each Node, nodeH holds each Node's height from its last layout, and placed and seen are
 	// kept between layouts to place them with no allocation.
@@ -190,6 +199,15 @@ type navPlaced struct {
 type navBadge struct {
 	shown *anim.Float
 	text  string
+}
+
+// navWrap is a row's label measured at the room the row gives it: shaped on one line, and where that is too long,
+// laid out on two at most. lines is how many it takes, and h the row's height for them, with their room.
+type navWrap struct {
+	one   shapedText
+	para  laidText
+	lines int
+	h     float32
 }
 
 // navText is a row's shaped words.
@@ -317,6 +335,7 @@ func (n *NavList) SetItems(items []NavItem, u *gunim.UI) {
 		}
 	}
 	clear(n.shaped)
+	n.wraps = n.wraps[:0]
 	n.stale = true
 	n.measure()
 	if n.laid {
@@ -357,10 +376,14 @@ func (n *NavList) oldRows(items []NavItem) []int {
 }
 
 // choosable reports whether row i can be chosen: it is neither a caption nor a row that acts.
-func (n *NavList) choosable(i int) bool { return !n.items[i].Caption && !n.items[i].Acts }
+func (n *NavList) choosable(i int) bool {
+	return !n.items[i].Caption && !n.items[i].Acts && !n.items[i].Divider
+}
 
 // reachable reports whether the focus ring stops on row i: any row but a caption that does not act.
-func (n *NavList) reachable(i int) bool { return !n.items[i].Caption || n.items[i].Acts }
+func (n *NavList) reachable(i int) bool {
+	return !n.items[i].Divider && (!n.items[i].Caption || n.items[i].Acts)
+}
 
 // nearest returns the row nearest i that ok says yes to, or -1 for none. It looks at i first, and at each distance
 // looks after i first.
@@ -494,6 +517,8 @@ func (n *NavList) height(i int) float32 {
 		return n.rowH
 	}
 	switch it := &n.items[i]; {
+	case it.Divider:
+		return n.divH
 	case it.Node != nil:
 		if h, ok := n.nodeH[it.Node]; ok {
 			return h
@@ -502,12 +527,67 @@ func (n *NavList) height(i int) float32 {
 	case it.Caption:
 		return n.capH
 	}
+	if i < len(n.wraps) && n.wraps[i].lines > 1 {
+		return max(n.rowH, n.wraps[i].h)
+	}
 	return n.rowH
 }
 
+// labelFace is the face row i's label is set in.
+func (n *NavList) labelFace(i int, th *theme.Live) *text.Face {
+	if i == n.selected && NavSelectedBold.Get(th) {
+		return faceIn(BoldFont, th)
+	}
+	return faceIn(Font, th)
+}
+
+// wrapLabels measures each row's label at the room its row gives it, w wide: a label too long for one line takes up to three,
+// and its row grows to hold them, so "Kept on this phone" at twice the text size reads whole.
+func (n *NavList) wrapLabels(w float32, f gunim.Frame) {
+	th := f.Theme
+	if len(n.wraps) != len(n.items) {
+		n.wraps = slices.Grow(n.wraps[:0], len(n.items))[:len(n.items)]
+		clear(n.wraps)
+		n.stale = true
+	}
+	ts, size, gap := TextSize.Get(th), IconSize.Get(th), ControlGap.Get(th)
+	for i := range n.items {
+		it, wr := &n.items[i], &n.wraps[i]
+		lines, h := 1, float32(0)
+		if it.Node == nil && !it.Caption && !it.Divider && it.Label != "" {
+			room := w - 2*NavPadding.Get(th)
+			if it.Icon != nil {
+				room -= size + gap
+			}
+			switch words := it.words(); {
+			case words != "":
+				run := wr.one.shape(faceIn(it.BadgeFace, th), words, BadgeSize.Get(th))
+				room -= run.Advance + 2*BadgePadding.Get(th) + gap
+			case it.Trail != nil:
+				room -= size + gap
+			}
+			face := n.labelFace(i, th)
+			if room > 0 && wr.one.shape(face, it.Label, ts).Advance > room {
+				st := f.TextStyle(ts)
+				st.MaxLines = navLabelLines
+				p := wr.para.layout(face, it.Label, st, room)
+				lines, h = len(p.Lines), p.Size.H+NavRowRoom.Get(th)
+			}
+		}
+		if lines != wr.lines || h != wr.h {
+			wr.lines, wr.h = lines, h
+			n.stale = true
+		}
+	}
+}
+
+// navLabelLines is the most lines a row's label takes: a phone's narrow drawer at twice the text size holds a label
+// of three or four words on three.
+const navLabelLines = 3
+
 // measure works out where each row starts, where the rows or what sizes them changed.
 func (n *NavList) measure() {
-	key := [4]float32{n.rowH, n.capH, n.gap, n.capGap}
+	key := [5]float32{n.rowH, n.capH, n.gap, n.capGap, n.divH}
 	if !n.stale && key == n.measured && len(n.tops) == len(n.items) {
 		return
 	}
@@ -699,12 +779,14 @@ func (n *NavList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	n.rowH, n.gap = max(NavRowHeight.Get(th), line+NavRowRoom.Get(th)), NavGap.Get(th)
 	capLine := n.capLine.shape(faceIn(BoldFont, th), "Ag", NavCaptionSize.Get(th)).Height()
 	n.capH, n.capGap = max(NavCaptionHeight.Get(th), capLine), NavCaptionGap.Get(th)
+	n.divH = 2*NavDividerRoom.Get(th) + 1
 	w := c.Max.W
 	if w <= 0 {
 		w = NavWidth.Get(th)
 	}
 	w = max(w, c.Min.W)
 	n.layoutNodes(kids, f, w)
+	n.wrapLabels(w, f)
 	n.measure()
 	h := n.rows()
 	if n.foot >= 0 && c.Max.H > 0 {
@@ -846,6 +928,12 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 	shown float32) {
 	th := f.Theme
 	it := &n.items[i]
+	if it.Divider {
+		pad, hair := NavPadding.Get(th), devicePixels(p, 1)
+		p.RRect(geom.Rc(r.Min.X+pad, r.Min.Y+(r.Size().H-hair)/2, max(r.Size().W-2*pad, 0), hair), 0,
+			paint.Solid(DividerInk.Get(th)))
+		return
+	}
 	radius := NavRadius.Get(th)
 	lit := float32(0)
 	switch i {
@@ -913,10 +1001,14 @@ func (n *NavList) paintRow(p *paint.Painter, f gunim.Frame, inks *navInks, i int
 		PaintIcon(p, th, it.Trail, geom.Rc(right-size, mid-size/2, size, size), quiet)
 		right -= size + ControlGap.Get(th)
 	}
-	face := faceIn(Font, th)
-	if i == n.selected && NavSelectedBold.Get(th) {
-		face = faceIn(BoldFont, th)
+	if i < len(n.wraps) && n.wraps[i].lines > 1 {
+		// A label too long for one line reads on two, laid out at the room the row gave it.
+		para := n.wraps[i].para.p
+		t.cut = para.Truncated
+		para.Paint(p, geom.Pt(x, mid-para.Size.H/2), ink)
+		return
 	}
+	face := n.labelFace(i, th)
 	run := t.label.shape(face, it.Label, TextSize.Get(th))
 	t.cut = run.Advance > right-x
 	if right > x {
@@ -985,12 +1077,15 @@ func (n *NavList) paintCaption(p *paint.Painter, f gunim.Frame, inks *navInks, i
 // heading for each caption.
 func (n *NavList) Access() access.Info {
 	info := access.Info{Role: access.RoleList, Name: n.accessName(n.Label), State: n.accessState()}
-	// Active counts the parts, which start at the first row in view.
-	if n.cursor >= n.from && n.cursor <= n.to && n.cursor < len(n.items) {
-		info.Active = n.cursor - n.from + 1
+	// Active counts the parts, which start at the first row in view and leave the dividers out.
+	if n.cursor >= n.from && n.cursor <= n.to && n.cursor < len(n.items) && !n.items[n.cursor].Divider {
+		info.Active = n.partOf(n.cursor) + 1
 	}
 	for i := n.from; i <= n.to && i < len(n.items); i++ {
 		it := &n.items[i]
+		if it.Divider {
+			continue
+		}
 		part := access.Info{Role: access.RoleListItem, Name: it.Label, State: n.accessState(), Key: partKey(it.Key, i)}
 		if it.Caption {
 			part.Role = access.RoleHeading
@@ -1025,9 +1120,35 @@ func partKey(k Key, i int) uint64 {
 	return h.Sum64() | 1<<63
 }
 
+// partOf is row i's part for a screen reader: its place among the rows in view, the dividers left out.
+func (n *NavList) partOf(i int) int {
+	p := 0
+	for j := n.from; j < i && j < len(n.items); j++ {
+		if !n.items[j].Divider {
+			p++
+		}
+	}
+	return p
+}
+
+// rowOfPart is the row of part p for a screen reader, or past the rows in view where there is none.
+func (n *NavList) rowOfPart(p int) int {
+	i := n.from
+	for ; i <= n.to && i < len(n.items); i++ {
+		if n.items[i].Divider {
+			continue
+		}
+		if p == 0 {
+			return i
+		}
+		p--
+	}
+	return len(n.items)
+}
+
 // AccessAct implements [gunim.AccessActor]: pressing a row chooses it.
 func (n *NavList) AccessAct(r access.Request, u *gunim.UI) bool {
-	i := n.from + r.Part
+	i := n.rowOfPart(r.Part)
 	if r.Action != access.ActionPress || r.Part < 0 || i >= len(n.items) || i > n.to || n.Disabled ||
 		!n.reachable(i) {
 		return false

@@ -75,6 +75,8 @@ int gunim_access(int p);
 unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, long long a, long long b,
 	int flags, int limit, int *n);
 void gunim_ask_all(int mask, int code);
+// gunim_work has GunimWork schedule, cancel or finish work.
+int gunim_work(int what, int id, int flags, long long delay, long long maxDelay, long long every, long long flex);
 void gunim_choose_folder(int code);
 void gunim_choose_files(int code, int multiple, const uint16_t *patterns, int n, int streams);
 int gunim_stream_end(long long id, int wait);

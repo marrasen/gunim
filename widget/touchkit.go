@@ -110,6 +110,7 @@ func Touch() []theme.Entry {
 		theme.Set(ListSpacing, 8),
 		theme.Set(KeyboardKey, 48),
 		theme.Set(ToastCloseBox, 48),
+		theme.Set(SheetCloseBox, 48),
 		theme.Set(ToastButtonsSmall, false),
 
 		theme.Set(Gap, 8),

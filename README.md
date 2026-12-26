@@ -638,9 +638,25 @@ the program may read where photos were taken; a row gone, one changed
 while it is read and photos taken back each end in an error of their
 own. `driver.OffscreenMedia` is a store in memory for a test.
 
+`App.ScheduleWork` has the system run the program for work, with no
+window, as Android's JobScheduler does from Android 14: as the user's
+photos or videos change, a while after the last change, or every so
+often, and then after the phone restarts too. After a restart, work
+that waits for photos goes on only where Android keeps such work;
+elsewhere it waits until the program has run, or another of its work
+has. Either waits for a network, any or one the user pays nothing more
+for, which may be one that doesn't reach the internet, and for the
+battery not to be low or the phone to charge. Scheduling the same work
+again changes nothing, so a program schedules it as it starts.
+`App.OnWork` hears each run, of about 10 minutes at most, and the
+program says when it is done. `-permissions work` declares the job service, with
+`boot` for the work that goes on after a restart.
+`driver.OffscreenWorker` runs work in a test, and `example/phone`
+shows it.
+
 `-permissions` also takes `internet`, which a program needs to reach the
 network, and `camera`, `confirm`, `notifications`, `network-state`,
-`jobs`, `boot` and `hide-overlays`. `-manifest` names a file of the program's own parts
+`jobs`, `boot`, `work` and `hide-overlays`. `-manifest` names a file of the program's own parts
 of the manifest, such as its services, in Android's own form. `-min-sdk`
 sets the oldest Android the program runs on.
 

@@ -36,7 +36,9 @@ type MediaRow struct {
 	// ID is the store's own, above 0, and Kind whether it is a photo or a video: the two make the row's place.
 	ID   int64
 	Kind MediaKind
-	// Name is the file's name, as IMG_0042.JPG, and Size its length in bytes.
+	// Name is the file's name, as IMG_0042.JPG, and Size its length in bytes. Any app may have named it: Name, like
+	// AlbumName and Path, is safe to show, with control and bidirectional formatting characters replaced, but not to
+	// use as a path, as it may hold "/" or be "..".
 	Name string
 	Size int64
 	// MIME is its type, as image/jpeg, in lower case, or "" where the store holds none that is well formed.
@@ -88,10 +90,17 @@ type MediaQuery struct {
 	// Photos and Videos say which kinds to read, both where neither is set.
 	Photos, Videos bool
 	// After returns the rows changed after that generation: those whose GenerationModified is above it. AfterID, where
-	// above 0, also returns those at After whose ID is above it, which is where the next page starts. Before Android 11
-	// there are no generations: the rows come by ID, those above AfterID.
+	// above 0, also returns those at After whose ID is above it, which is where the next page starts. With both 0 it
+	// returns every row, those of generation 0 too, as a row from an older store may hold. Before Android 11 there are
+	// no generations: the rows come by ID, those above AfterID.
+	//
+	// A generation holds only while the store's Version stays the same; see [MediaStoreVersion]. An application that
+	// keeps After between runs keeps the Version with it, reads MediaVersion before its first page and after its last,
+	// and starts again from 0 where the Version is another: the generations started over, and rows above the old After
+	// may never come.
 	After, AfterID int64
-	// Pending and Trashed also return files still being written and those in the trash, from Android 11.
+	// Pending and Trashed also return files still being written and those in the trash, from Android 11. Such rows
+	// don't open: OpenMedia returns ErrMediaGone for them.
 	Pending, Trashed bool
 	// Limit is the most rows a page holds: MaxMediaPage at most, and DefaultMediaPage where it is 0 or less.
 	Limit int
@@ -99,6 +108,10 @@ type MediaQuery struct {
 
 // MediaPage is a page of rows, in the order of their GenerationModified and then their ID. Next asks for the page
 // after it, and More says there may be one.
+//
+// A page with no rows and no error says nothing changed among the rows the application sees. With access to the
+// photos the user picked alone ([AccessLimited]), the photos taken since are not among them, so an empty page doesn't
+// mean there are no new photos: an application that waits for new photos reads its access too, and tells the user.
 type MediaPage struct {
 	Rows []MediaRow
 	Next MediaQuery
@@ -151,7 +164,7 @@ type MediaReader interface {
 	// (PermissionMediaLocation), they are the file's own, and Original says so; where not, Android takes the place out
 	// of them. It returns ErrMediaGone for a row that is not there; and reading returns ErrMediaChanged in place of
 	// io.EOF where the row changed meanwhile, ErrMediaGone where it went, and ErrMediaPermission where the user took
-	// the photos back.
+	// the photos back. ctx ends the opening alone: Close the stream to stop reading it, as a large video's.
 	OpenMedia(ctx context.Context, kind MediaKind, id int64) (MediaStream, error)
 }
 
@@ -248,7 +261,8 @@ func BoundMediaAlbum(a MediaAlbum) (MediaAlbum, bool) {
 // boundText returns s as valid UTF-8 with no control characters, cut at a rune's start to n bytes at most.
 func boundText(s string, n int) string {
 	clean := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		// Bidirectional controls would show a name as another, as IMG\u202Egpj.exe as IMGexe.jpg.
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == utf8.RuneError {
 			return '\uFFFD'
 		}
 		return r
