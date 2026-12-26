@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"fmt"
 	"image/color"
+	"slices"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -26,11 +28,20 @@ var (
 	SearchBarFill  = theme.Color("searchbar.fill", color.NRGBA{R: 0x23, G: 0x27, B: 0x31, A: 0xff})
 	SearchBarHover = theme.Color("searchbar.hover", color.NRGBA{R: 0x2c, G: 0x31, B: 0x3d, A: 0xff})
 	SearchBarPress = theme.Color("searchbar.press", color.NRGBA{R: 0x37, G: 0x3d, B: 0x4b, A: 0xff})
-	// SearchBarHintInk colours the hint, in the pill and in the page's empty field, and SearchBarHintSize sets it.
+	// SearchBarHintInk colours the hint and the magnifier in the pill, and SearchBarHintSize sets the hint. The page's
+	// empty field shows the hint as any field's placeholder, in [Placeholder].
 	SearchBarHintInk  = theme.Foreground("searchbar.hint.ink", color.NRGBA{R: 0xa2, G: 0xa8, B: 0xb5, A: 0xff})
 	SearchBarHintSize = theme.FontSize("searchbar.hint.size", 16)
 	// SearchBarClearName names the page's button that empties the field.
 	SearchBarClearName = theme.Choice("searchbar.clear", "Clear search")
+	// SearchBarSearching names the page's bar of work under way for a screen reader. SearchBarFound is what a screen
+	// reader hears as the results change, with their count, and SearchBarNothing what it hears and the page shows
+	// where there are none.
+	SearchBarSearching = theme.Choice("searchbar.searching", "Searching")
+	SearchBarFound     = theme.Choice("searchbar.found", "Results: %d")
+	SearchBarNothing   = theme.Choice("searchbar.nothing", "No results")
+	// SearchBarNothingRoom is the room above the words that say nothing was found.
+	SearchBarNothingRoom = theme.Length("searchbar.nothing.room", 32)
 )
 
 // SearchBar is a rounded field in a page's top bar's place, as a phone's own search bar: a pill holding a lead button
@@ -41,11 +52,14 @@ var (
 //
 // Its ground runs on up under the system's status bar, as a TopBar's does. The pill lights under the pointer,
 // deepens as it is pressed and glows from a finger; Enter and Space open the page, and the ring goes round the pill.
-// Tab reaches the lead, the pill and the action in turn. A screen reader hears the pill as a button named by the
-// hint, which opens a popup.
+// Tab reaches the lead, the pill and the action in turn, those that show. A screen reader hears the pill as a button
+// named by the hint, which opens a popup, and the lead and the action where they show.
+//
+// Taken out of the tree with its page open, the bar takes the page with it.
 type SearchBar struct {
 	Control
-	// Hint shows in the pill, faint, and in the page's empty field, and names the pill for a screen reader.
+	// Hint shows in the pill, faint, and names the pill for a screen reader. Each time the bar opens its page, the page
+	// takes it as its own Hint, for its empty field and its name.
 	Hint string
 	// Lead is the button at the pill's start: LeadNone shows a magnifier there, which does nothing of its own.
 	Lead Lead
@@ -71,7 +85,8 @@ type SearchBar struct {
 	place           windowPlace
 }
 
-// NewSearchBar returns a bar with hint, which opens page; a nil page opens an empty one.
+// NewSearchBar returns a bar with hint, which opens page; a nil page opens an empty one, whose results the program
+// gives with [SearchPage.SetResults].
 func NewSearchBar(hint string, page *SearchPage) *SearchBar {
 	if page == nil {
 		page = NewSearchPage(nil)
@@ -103,30 +118,37 @@ func (b *SearchBar) Page() *SearchPage { return b.page }
 // IsOpen reports whether the bar's page is open.
 func (b *SearchBar) IsOpen() bool { return b.page.open }
 
-// Open opens the bar's page over the window's root, growing from the pill, and sends no intent. It does nothing
-// where the page is open already, or with a nil UI.
+// Open opens the bar's page over the window's root, growing from the pill, and sends no intent. While the page is
+// closing it comes back from where it has shrunk to. It does nothing where the page is open already, on a disabled
+// bar, or with a nil UI.
 func (b *SearchBar) Open(u *gunim.UI) {
-	if u == nil || b.page.open {
+	if u == nil || b.page.open || b.Disabled {
 		return
 	}
-	if b.page.Hint == "" {
-		b.page.Hint = b.Hint
+	pg := b.page
+	pg.Hint = b.Hint
+	pg.from, _ = b.pillInWindow(u)
+	pg.bar, pg.open, pg.asked = b, true, false
+	u.Insert(u.Root(), pg)
+}
+
+// pillInWindow is the pill's place in the window, as the bar stood at the last frame, and whether the bar is in the
+// tree to tell it.
+func (b *SearchBar) pillInWindow(u *gunim.UI) (geom.Rect, bool) {
+	if u.Presence(b) != gunim.Present {
+		return geom.Rect{}, false
 	}
-	b.page.from = geom.Rect{}
-	if at, ok := u.Bounds(b); ok {
-		if win, ok := u.Bounds(u.Root()); ok {
-			off := geom.Pt(at.Min.X-win.Min.X, at.Min.Y-win.Min.Y)
-			b.page.from = b.pill.Add(off)
-		}
+	at, ok := u.Bounds(b)
+	win, okWin := u.Bounds(u.Root())
+	if !ok || !okWin {
+		return geom.Rect{}, false
 	}
-	b.page.bar = b
-	b.page.open = true
-	u.Insert(u.Root(), b.page)
+	return b.pill.Add(geom.Pt(at.Min.X-win.Min.X, at.Min.Y-win.Min.Y)), true
 }
 
 // openByUser opens the page for the user.
 func (b *SearchBar) openByUser(u *gunim.UI) {
-	if b.page.open {
+	if b.page.open || b.Disabled {
 		return
 	}
 	b.Open(u)
@@ -134,8 +156,28 @@ func (b *SearchBar) openByUser(u *gunim.UI) {
 }
 
 // Children implements [gunim.Composite]: the lead button where there is one, and the action where it has an icon.
-// Both are always built, and those not shown stand out of sight and out of Tab's way.
-func (b *SearchBar) Children() []gunim.Node { return []gunim.Node{b.leadButton, b.actionButton} }
+// A button that does not show is not in the tree, so a screen reader does not hear it.
+func (b *SearchBar) Children() []gunim.Node { return b.shown() }
+
+// shown is the buttons the bar shows, in order.
+func (b *SearchBar) shown() []gunim.Node {
+	out := make([]gunim.Node, 0, 2)
+	if b.Lead != LeadNone {
+		out = append(out, b.leadButton)
+	}
+	if b.Action.Icon != nil {
+		out = append(out, b.actionButton)
+	}
+	return out
+}
+
+// Transition implements [gunim.Transitioner]: a bar taken out of the tree closes its page, which goes with it.
+func (b *SearchBar) Transition(p gunim.Presence, f gunim.Frame) bool {
+	if u := f.UI(); p == gunim.Exiting && u != nil && b.page.open && b.page.bar == b {
+		b.page.leave(u)
+	}
+	return true
+}
 
 // Step implements [anim.Stepper].
 func (b *SearchBar) Step(dt time.Duration) bool { return b.Control.Step(dt) }
@@ -161,34 +203,31 @@ func (b *SearchBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	margin = min(margin, max(w/8, 0))
 	b.pill = geom.Rc(margin, (h-ph)/2, max(w-2*margin, 0), ph)
 	b.dress(th)
+	keepKids(f.UI(), b, kids, b.shown(), b)
 	bw := TopBarButton.Get(th)
 	inset := (SearchBarHeight.Get(th) - bw) / 2
 	top := b.pill.Min.Y + (ph-bw)/2
 	tight := gunim.Tight(geom.Sz(bw, bw))
-	gone := geom.Pt(-1e4, -1e4)
-	lk := kids.Of(b.leadButton)
-	lk.Layout(tight)
 	b.hintX = b.pill.Min.X + inset + bw
-	if b.Lead != LeadNone {
+	if lk := kids.Of(b.leadButton); lk.Node() != nil {
+		lk.Layout(tight)
 		lk.Place(geom.Pt(b.pill.Min.X+inset, top))
-	} else {
-		lk.Place(gone)
 	}
 	end := b.pill.Max.X - inset
-	ak := kids.Of(b.actionButton)
-	ak.Layout(tight)
 	if b.Action.Icon != nil {
 		end -= bw
-		ak.Place(geom.Pt(end, top))
+		if ak := kids.Of(b.actionButton); ak.Node() != nil {
+			ak.Layout(tight)
+			ak.Place(geom.Pt(end, top))
+		}
 	} else {
-		ak.Place(gone)
 		end -= IconGap.Get(th)
 	}
 	b.hintRoom = max(end-b.hintX, 0)
 	return c.Constrain(geom.Sz(w, h))
 }
 
-// dress gives the buttons their icons and names, and greys those not shown out of Tab's way.
+// dress gives the buttons their icons and names.
 func (b *SearchBar) dress(th *theme.Live) {
 	switch b.Lead {
 	case LeadBack:
@@ -198,10 +237,10 @@ func (b *SearchBar) dress(th *theme.Live) {
 	default:
 		b.leadButton.Icon, b.leadButton.Tooltip = icon.Menu, TopBarMenuName.Get(th)
 	}
-	b.leadButton.Disabled = b.Lead == LeadNone || b.Disabled
+	b.leadButton.Disabled = b.Disabled
 	a := b.Action
 	b.actionButton.Icon, b.actionButton.Tooltip, b.actionButton.Why = a.Icon, a.Label, a.Why
-	b.actionButton.Disabled = a.Icon == nil || a.Disabled || b.Disabled
+	b.actionButton.Disabled = a.Disabled || b.Disabled
 	ink := theme.Fixed(Ink.Get(th))
 	b.leadButton.IconInk, b.actionButton.IconInk = ink, ink
 }
@@ -319,17 +358,63 @@ func (b *SearchBar) AccessAct(r access.Request, u *gunim.UI) bool {
 	return true
 }
 
+// keepKids brings parent's children in line with want, in its order, from parent's Layout: a node wanted and not
+// there goes in after the wanted one before it, and one there and not wanted leaves, the keyboard on it going to
+// back. Without a UI, as a node painted alone, the tree stays as it was.
+func keepKids(u *gunim.UI, parent gunim.Node, kids gunim.Children, want []gunim.Node, back gunim.Node) {
+	if u == nil {
+		return
+	}
+	var here []gunim.Node
+	at := map[gunim.Node]int{}
+	i := 0
+	for k := range kids.All {
+		if u.Presence(k.Node()) != gunim.Exiting {
+			here = append(here, k.Node())
+			at[k.Node()] = i
+		}
+		i++
+	}
+	if slices.Equal(here, want) {
+		return
+	}
+	// The new ones go in first, at the places counted before any leaves.
+	next, added := 0, 0
+	for _, n := range want {
+		if j, ok := at[n]; ok {
+			next = j + added + 1
+			continue
+		}
+		u.InsertAt(parent, next, n)
+		next++
+		added++
+	}
+	for _, n := range here {
+		if slices.Contains(want, n) {
+			continue
+		}
+		if u.HasFocus(n) && back != nil {
+			u.Focus(back)
+		}
+		kids.Drop(n)
+	}
+}
+
 // SearchPage is a page of search over the whole window, as a [SearchBar] opens it: a head row with ← to close, a
 // field with the bar's hint that takes the keyboard as the page opens, and an × that empties it, and under a hairline
 // the results, any node, laid out in the room left above the keyboard. The program fills the results as the query
 // changes, from OnChange, and they scroll where they are taller than the room, inside a [Scroll] the program gives.
+// SetSearching shows a search under way, and SetFound how many results it found: a screen reader hears the count as
+// it changes, and with none the page says so in place of the results. A phone's keyboard labels its Enter key Search,
+// which runs OnCommit.
 //
 // Opened from a bar, it grows from the pill to the whole window, and shrinks back into it as it closes. Mounted alone
 // over the window's root, as with [gunim.UI.Insert], it fades in. A phone's Back, Escape and ← close it, and the
-// keyboard goes back to the bar. A screen reader hears a modal dialog named by the hint, with Close.
+// keyboard goes back to the bar, where it is still in the tree. A screen reader hears a modal dialog named by the hint,
+// with Close, busy while a search is under way.
 type SearchPage struct {
 	anim.Group
-	// Hint shows faint in the empty field. A bar sets its own where the page has none.
+	// Hint shows faint in the empty field, and names the page for a screen reader. A bar sets its own as it opens it.
 	Hint string
 	// OnChange runs on the UI goroutine each time the user changes the query, × emptying it included, and OnCommit
 	// as they press Enter or a phone keyboard's search key; OnClose runs as they close the page. A non-nil result is
@@ -342,9 +427,14 @@ type SearchPage struct {
 	back    *IconButton
 	clear   *IconButton
 	field   *TextField
+	busy    *ProgressBar
+	nothing *Label
 	in      *anim.Float
+	// searching says a search is under way, and found how many results it found, or -1 for none told.
+	searching bool
+	found     int
 	// from is where the page grows from and shrinks back to, in the window, or empty to fade; bar is the bar that
-	// opened it, and open says it is in the tree, or on its way.
+	// opened it, and open says it is in the tree and not on its way out.
 	from geom.Rect
 	bar  *SearchBar
 	open bool
@@ -357,10 +447,15 @@ type SearchPage struct {
 
 // NewSearchPage returns a page that shows results, which may be nil, under its field.
 func NewSearchPage(results gunim.Node) *SearchPage {
-	s := &SearchPage{results: results, in: anim.NewFloat(0)}
+	s := &SearchPage{results: results, in: anim.NewFloat(0), found: -1}
 	s.Add(s.in)
 	s.field = NewTextField()
 	s.field.Bare, s.field.AsTyped = true, true
+	s.field.search = true
+	s.busy = NewProgressBar()
+	s.busy.Indeterminate = true
+	s.nothing = NewLabel("")
+	s.nothing.Color = Placeholder
 	s.field.OnChange = func(q string, u *gunim.UI) gunim.Intent {
 		if s.OnChange != nil {
 			return s.OnChange(q, u)
@@ -396,6 +491,53 @@ func NewSearchPage(results gunim.Node) *SearchPage {
 // Results returns the node the page shows under its field, or nil.
 func (s *SearchPage) Results() gunim.Node { return s.results }
 
+// SetResults makes n the node the page shows under its field, and sends no intent. Nil shows none.
+func (s *SearchPage) SetResults(n gunim.Node, u *gunim.UI) {
+	if n == s.results {
+		return
+	}
+	s.results = n
+	u.Invalidate()
+}
+
+// Searching reports whether the page shows a search under way.
+func (s *SearchPage) Searching() bool { return s.searching }
+
+// SetSearching shows a search under way, as a bar of work along the foot of the head row, or ends it, and sends no
+// intent. A screen reader hears the page busy while it shows.
+func (s *SearchPage) SetSearching(on bool, u *gunim.UI) {
+	if on == s.searching {
+		return
+	}
+	s.searching = on
+	u.Invalidate()
+}
+
+// Found returns how many results the program said the query found, or -1 where it said none.
+func (s *SearchPage) Found() int { return s.found }
+
+// SetFound tells the page how many results the query found, as the results change, and sends no intent. A screen
+// reader hears the count as it changes, as "Results: 5", or "No results" with none, which then shows in place of the
+// results while no search is under way. -1 says nothing, as for an empty query, and hides the words.
+func (s *SearchPage) SetFound(n int, u *gunim.UI) {
+	n = max(n, -1)
+	if n == s.found {
+		return
+	}
+	s.found = n
+	if u == nil {
+		return
+	}
+	th := u.Theme()
+	switch {
+	case n > 0:
+		u.Announce(fmt.Sprintf(SearchBarFound.Get(th), n))
+	case n == 0:
+		u.Announce(SearchBarNothing.Get(th))
+	}
+	u.Invalidate()
+}
+
 // Field returns the page's field, for what a program sets on it, such as a Ghost.
 func (s *SearchPage) Field() *TextField { return s.field }
 
@@ -414,27 +556,49 @@ func (s *SearchPage) Close(u *gunim.UI) {
 
 // dismiss closes the page for the user.
 func (s *SearchPage) dismiss(u *gunim.UI) {
-	if !s.open || u.Presence(s) == gunim.Exiting {
+	if !s.open {
 		return
 	}
 	s.leave(u)
 	act0(u, s, gunim.CueClose, s.OnClose)
 }
 
-// leave takes the page out of the tree. The keyboard goes back to the bar that opened it, as a screen reader's
-// focus does, even where nothing had it as a finger opened the page.
+// leave takes the page out of the tree, shrinking to the pill where it stands now, as after a turn of the phone. The
+// keyboard goes back to the bar that opened it, as a screen reader's focus does, even where nothing had it as a finger
+// opened the page. Where the bar has left the tree, the page fades, and the keyboard goes where it was before the page
+// opened, or to the window's first node that takes it.
 func (s *SearchPage) leave(u *gunim.UI) {
+	s.open = false
 	if s.bar != nil {
-		u.Focus(s.bar)
+		if pill, ok := s.bar.pillInWindow(u); ok {
+			s.from = pill
+			u.Focus(s.bar)
+		} else {
+			s.from = geom.Rect{}
+		}
 	}
 	u.Remove(s)
 }
 
-// Children implements [gunim.Composite]: the back button, the field, the clear button and the results.
-func (s *SearchPage) Children() []gunim.Node {
-	out := []gunim.Node{s.back, s.field, s.clear}
+// Children implements [gunim.Composite]: the back button, the field, the clear button while there is text, the bar
+// of a search under way, the results, and the words that say nothing was found, those that show.
+func (s *SearchPage) Children() []gunim.Node { return s.shown() }
+
+// shown is the parts the page shows, in order.
+func (s *SearchPage) shown() []gunim.Node {
+	out := make([]gunim.Node, 0, 6)
+	out = append(out, s.back, s.field)
+	if s.field.Text() != "" {
+		out = append(out, s.clear)
+	}
+	if s.searching {
+		out = append(out, s.busy)
+	}
 	if s.results != nil {
 		out = append(out, s.results)
+	}
+	if s.found == 0 && !s.searching {
+		out = append(out, s.nothing)
 	}
 	return out
 }
@@ -452,7 +616,10 @@ func (s *SearchPage) TakesEscape(*gunim.UI) bool { return true }
 func (s *SearchPage) Transition(p gunim.Presence, f gunim.Frame) bool {
 	switch p {
 	case gunim.Entering:
-		s.open = true
+		if !s.open {
+			// Mounted by the program, not by a bar.
+			s.open, s.bar, s.from = true, nil, geom.Rect{}
+		}
 		if s.in.Target() != 1 {
 			s.in.Animate(1, Settle.Get(f.Theme))
 		}
@@ -502,10 +669,16 @@ func (s *SearchPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	size := fillOr(c, geom.Sz(390, 700))
 	top := s.place.over(f)
 	_, kb := s.place.under(f)
+	u := f.UI()
+	if u != nil && s.open && s.bar != nil && u.Presence(s.bar) != gunim.Present {
+		// The bar left the tree with no word to the page.
+		s.leave(u)
+	}
 	s.field.Placeholder = s.Hint
 	s.back.Tooltip, s.clear.Tooltip = TopBarBackName.Get(th), SearchBarClearName.Get(th)
-	empty := s.field.Text() == ""
-	s.clear.Disabled = empty
+	s.busy.Label = SearchBarSearching.Get(th)
+	s.nothing.Text = SearchBarNothing.Get(th)
+	keepKids(u, s, kids, s.shown(), s.field)
 	bw, pad := TopBarButton.Get(th), TopBarPadding.Get(th)
 	fk := kids.Of(s.field)
 	fw := max(size.W-2*pad-2*bw-IconGap.Get(th), 0)
@@ -519,20 +692,25 @@ func (s *SearchPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	bk.Place(geom.Pt(pad, by))
 	fk.Layout(gunim.Tight(geom.Sz(fw, fs.H)))
 	fk.Place(geom.Pt(pad+bw+IconGap.Get(th)/2, top+(row-fs.H)/2))
-	ck := kids.Of(s.clear)
-	ck.Layout(tight)
-	if empty {
-		ck.Place(geom.Pt(-1e4, -1e4))
-	} else {
+	if ck := kids.Of(s.clear); ck.Node() != nil {
+		ck.Layout(tight)
 		ck.Place(geom.Pt(size.W-pad-bw, by))
 	}
-	if s.results != nil {
-		rk := kids.Of(s.results)
-		rt := s.head.Max.Y
-		rk.Layout(gunim.Tight(geom.Sz(size.W, max(size.H-kb-rt, 0))))
+	if pk := kids.Of(s.busy); pk.Node() != nil {
+		ps := pk.Layout(gunim.Loose(geom.Sz(size.W, size.H)))
+		pk.Place(geom.Pt(0, s.head.Max.Y-ps.H))
+	}
+	rt := s.head.Max.Y
+	room := max(size.H-kb-rt, 0)
+	if rk := kids.Of(s.results); s.results != nil && rk.Node() != nil {
+		rk.Layout(gunim.Tight(geom.Sz(size.W, room)))
 		rk.Place(geom.Pt(0, rt))
 	}
-	s.focusField(f.UI())
+	if nk := kids.Of(s.nothing); nk.Node() != nil {
+		ns := nk.Layout(gunim.Loose(geom.Sz(max(size.W-2*SheetPadding.Get(th), 0), room)))
+		nk.Place(geom.Pt((size.W-ns.W)/2, rt+min(SearchBarNothingRoom.Get(th), max(room-ns.H, 0))))
+	}
+	s.focusField(u)
 	return size
 }
 
@@ -583,8 +761,11 @@ func (s *SearchPage) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids 
 
 // Access implements [gunim.Accessible]: a modal dialog named by the hint, with Close.
 func (s *SearchPage) Access() access.Info {
-	return access.Info{Role: access.RoleDialog, Name: s.Hint, State: access.StateModal,
-		Actions: []string{access.ActionClose}}
+	state := access.StateModal
+	if s.searching {
+		state |= access.StateBusy
+	}
+	return access.Info{Role: access.RoleDialog, Name: s.Hint, State: state, Actions: []string{access.ActionClose}}
 }
 
 // AccessAct implements [gunim.AccessActor]: Close closes the page.

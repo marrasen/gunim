@@ -35,6 +35,9 @@ type TextState struct {
 	// Next says Enter in a field of one line moves on to the next field, so a keyboard labels its Enter key Next
 	// rather than Done.
 	Next bool
+	// Search says Enter in a field of one line searches, as in a search page's field, so a keyboard labels its Enter
+	// key Search. It goes before Next.
+	Search bool
 }
 
 // End returns where Text ends in the whole text.

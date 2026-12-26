@@ -219,11 +219,13 @@ func TestASearchBarHoldsLargeText(t *testing.T) {
 	var log searchLog
 	b := searchSample(&log)
 	b.Hint = "Search all of Field notes and its shares"
-	w, g, run := searchStage(t, b, theme.ScaleText(Light().With(Touch()...), 2), geom.Sz(360, 760))
+	_, g, run := searchStage(t, b, theme.ScaleText(Light().With(Touch()...), 2), geom.Sz(360, 760))
 	u := g.ui
 	bar := inWindow(t, u, b)
 	pill := b.pill.Add(bar.Min)
-	if b.pill.Size().H < b.hintText.run.Height()+SearchBarRoom.Default() || bar.Size().H < b.pill.Size().H+2*SearchBarRoom.Default() {
+	// The hint at twice its size, with the pill's room above and below it.
+	room := SearchBarRoom.Default()
+	if hint := b.hintText.run.Height(); hint < 2*16 || b.pill.Size().H < hint+2*room-0.01 || bar.Size().H < b.pill.Size().H+2*room-0.01 {
 		t.Fatalf("at 200%% the pill is %v high in a bar %v high", b.pill.Size().H, bar.Size().H)
 	}
 	if !b.HintCut() {
@@ -240,5 +242,4 @@ func TestASearchBarHoldsLargeText(t *testing.T) {
 	if f.Size().H <= FieldHeight.Default() || r.Min.Y < f.Max.Y {
 		t.Fatalf("at 200%% the field stands at %v and the results at %v", f, r)
 	}
-	_ = w
 }

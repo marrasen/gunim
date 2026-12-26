@@ -578,9 +578,13 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   a magnifier for `LeadNone`), a hint and an `Action` at its end. A press on the pill, Enter or Space opens its
   `SearchPage` over the window's root, growing from the pill: a head row with ←, a bare field that takes the keyboard
   so a phone's keyboard comes up, and × while it holds text, and under a hairline the results, any node, down to the
-  keyboard. A phone's Back, Escape and ← close it back into the pill, and the keyboard goes back to the bar. The program
-  fills the results from `OnChange`. A screen reader hears the pill as a button that opens a popup, and the page as a
-  modal dialog with Close.
+  keyboard. A phone's Back, Escape and ← close it back into the pill where it stands now, and the keyboard goes back
+  to the bar; opened again while it shrinks, it comes back. The program fills the results from `OnChange`, or gives
+  a node with `SetResults`, shows a search under way with `SetSearching` and the count found with `SetFound`, which a
+  screen reader hears as it changes, and with none the page says so (`searchbar.nothing`). A phone's keyboard labels
+  Enter Search (`input.TextState.Search`), which runs `OnCommit`. A screen reader hears the pill as a button that
+  opens a popup, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
+  out of the tree takes its page with it, and a disabled bar opens nothing.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
