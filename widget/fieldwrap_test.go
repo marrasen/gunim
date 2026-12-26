@@ -104,7 +104,8 @@ func TestAProblemsNewWordsGlideTheField(t *testing.T) {
 		short := height()
 		f.Problem = long
 		first := height()
-		heights, moved := []float32{first}, false
+		heights, moved := make([]float32, 0, 61), false
+		heights = append(heights, first)
 		for range 60 {
 			heights = append(heights, height())
 			if f.SizeMoved().H != 0 {

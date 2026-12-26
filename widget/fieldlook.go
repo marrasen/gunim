@@ -102,7 +102,9 @@ type fieldProblem struct {
 // the text size in a phone's narrow field.
 const fieldProblemLines = 4
 
-func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0), tall: anim.NewFloat(0)} }
+func newFieldProblem() fieldProblem {
+	return fieldProblem{on: anim.NewFloat(0), tall: anim.NewFloat(0)}
+}
 
 // step moves the problem's springs and reports whether they moved.
 func (f *fieldProblem) step(dt time.Duration) bool {
