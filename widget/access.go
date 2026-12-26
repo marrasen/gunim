@@ -280,6 +280,9 @@ func (m *Menu) Access() access.Info {
 		}
 		if it.Disabled {
 			part.State |= access.StateDisabled
+			if it.Why != "" {
+				part.Description = it.Why
+			}
 		}
 		if len(it.subItems()) > 0 {
 			part.State |= access.StateExpandable | access.StateHasPopup

@@ -238,7 +238,7 @@ type snackCard struct {
 	// going says it is on its way out, until when it is to go, from since, when it first stood, and forever that
 	// it stands until it is used or sent away.
 	going, forever bool
-	until, since            time.Time
+	until, since   time.Time
 	// lift is how far up from the box's bottom, or the keyboard's top, the card reaches, as far as it has come in.
 	lift float32
 	// card is the card's place, from the last layout.

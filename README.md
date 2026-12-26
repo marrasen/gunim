@@ -68,7 +68,8 @@ CGO_ENABLED=0 go run ./example/chat -history 50000
 
 `example/calendar` is a calendar with a pretend back end, built on the `calendar` package: a day, a week or a
 month, events that repeat, and invitations from colleagues. Drag on free time to draw out an event, drag an event
-to move it, and drag its bottom edge to change its length.
+to move it, and drag its bottom edge to change its length. `calendar.MiniMonth.SetMarks` puts a dot under each day
+that has something and dims the rest, for a small month on a phone.
 
 ```sh
 CGO_ENABLED=0 go run ./example/calendar
@@ -777,7 +778,9 @@ popups, as on the desktop.
 bottom, which stands as a rail down the left where the window is wide.
 `widget.BottomSheet` slides up from the bottom over the page, and
 `widget.PullRefresh` refreshes a list pulled down from its top.
-`example/phone` shows the three.
+`example/phone` shows the three. A `List` with `Multi` and a `TileGrid`
+select by touch with `TouchSelect`: a long press starts selecting, a
+drag selects a run, and a tap adds or takes away.
 
 ![phone](example/phone/phone.png)
 
