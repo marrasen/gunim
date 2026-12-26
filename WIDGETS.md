@@ -608,6 +608,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   (`SetLen`, `Reorder`, `Rebuild`, rows taken away) end it, so the selection never holds an item that isn't there.
   `OnSelecting` tells the program, as to tint its top bar; `SetSelecting`, `SelectAll` and `ClearSelection` are its
   setters, and `SetSelecting(true)` does nothing without `TouchSelect`. A screen reader hears the count. With the mouse, a click with Ctrl or Shift starts selecting, and a tile's check box shows under the pointer.
+- **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
+  `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
+  it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
+  way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
 
 ## Checklist for a new widget
 

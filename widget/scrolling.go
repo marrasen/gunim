@@ -506,6 +506,16 @@ func (s *scrolling) layer(p *paint.Painter, r geom.Rect, th *theme.Live) func() 
 	return p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true, Fade: s.fade(th)})
 }
 
+// layerUnder is layer for content with a header held at its top, when held: the header is the top's edge, and the
+// content fades at the foot alone, so the header shows whole.
+func (s *scrolling) layerUnder(p *paint.Painter, r geom.Rect, th *theme.Live, held bool) func() {
+	fade := s.fade(th)
+	if held {
+		fade.Top = 0
+	}
+	return p.Layer(paint.LayerOpts{Bounds: r, Opacity: 1, Clip: true, Fade: fade})
+}
+
 // fade is how far in from the top and the bottom edge the content fades: by the length of the first stretch of what
 // lies past each edge, up to [ScrollFade].
 func (s *scrolling) fade(th *theme.Live) geom.Insets {

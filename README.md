@@ -781,6 +781,9 @@ bottom, which stands as a rail down the left where the window is wide.
 `example/phone` shows the three. A `List` with `Multi` and a `TileGrid`
 select by touch with `TouchSelect`: a long press starts selecting, a
 drag selects a run, and a tap adds or takes away.
+A `VirtualList` with `Sticky` and a
+`TileGrid` with `StickyHeaders` hold the header of what is at the top
+there while it scrolls under it.
 
 ![phone](example/phone/phone.png)
 
