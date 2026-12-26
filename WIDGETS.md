@@ -564,7 +564,7 @@ The kit's own widgets:
 
 ## Phone: a bar of places, a sheet and pull to refresh
 
-Three widgets lay out a program for a phone held upright. `example/phone` uses all three.
+Three widgets lay out a program for a phone held upright, and `example/phone` uses all three. Lists and grids select by touch.
 
 - **`TopBar`** runs along the top of a page: a lead button (`LeadMenu`, `LeadBack` or `LeadClose`), a title, the
   page's actions as `TopBarButton` square buttons, and a row `Under` it for any node, such as tabs. Actions that would
@@ -588,6 +588,13 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
+- **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
+  long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
+  at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),
+  a tap adds or takes away, and the last one let go in any way, Escape or Back stop. Items changing under a drag
+  (`SetLen`, `Reorder`, `Rebuild`, rows taken away) end it, so the selection never holds an item that isn't there.
+  `OnSelecting` tells the program, as to tint its top bar; `SetSelecting`, `SelectAll` and `ClearSelection` are its
+  setters, and `SetSelecting(true)` does nothing without `TouchSelect`. A screen reader hears the count. With the mouse, a click with Ctrl or Shift starts selecting, and a tile's check box shows under the pointer.
 
 ## Checklist for a new widget
 

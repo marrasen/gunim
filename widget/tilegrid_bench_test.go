@@ -29,3 +29,25 @@ func BenchmarkTileGrid100000(b *testing.B) {
 	}
 	b.ReportMetric(float64(g.Built()), "tiles/frame")
 }
+
+// BenchmarkTileGridSelecting100000 times a frame of a grid of 100,000 tiles scrolling while a finger selects them,
+// each tile in view with its check box, every other run of a thousand selected.
+func BenchmarkTileGridSelecting100000(b *testing.B) {
+	g := NewTileGrid(geom.Sz(80, 60))
+	g.Tile = func(int) gunim.Node { return &blank{} }
+	g.TouchSelect = true
+	g.n = 100_000
+	for i := 0; i < g.n; i += 2000 {
+		g.runs = append(g.runs, [2]int{i, i + 1000})
+	}
+	g.SetSelecting(true, nil)
+	w, run := stage(b, &frame{child: g, size: geom.Sz(400, 300)})
+	run(30)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		w.Input(input.Scroll{Pos: geom.Pt(200, 150), Delta: geom.Pt(0, -60)})
+		w.Frame(time.Second / 60)
+	}
+	b.ReportMetric(float64(g.Built()), "tiles/frame")
+}
