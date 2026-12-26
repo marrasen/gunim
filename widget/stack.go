@@ -20,6 +20,9 @@ var (
 	StackEdge = theme.Length("stack.edge", 20)
 	// StackBack is the name a screen reader gives the action of a [Stack] that goes back.
 	StackBack = theme.Choice("stack.back", "Back")
+	// StackBackFollow is how far, as a share of its width, the top screen moves aside as a phone's back gesture
+	// goes, showing the screen under it, before the Back slides it the rest of the way.
+	StackBackFollow = theme.Number("stack.back.follow", 0.3)
 )
 
 // stackBelow is how far the screen under the top one sits to the left, as a share of the width, while the top one
@@ -49,7 +52,9 @@ type Stack struct {
 	// gone are screens on their way off, which the engine holds until they have slid away.
 	gone []*stackFrame
 	// drag follows a swipe from the edge: whether one is under way, where it started and the finger's trail.
-	drag struct {
+	// following says the top screen follows a phone's back gesture under way.
+	following bool
+	drag      struct {
 		on, armed bool
 		from      float32
 		start     float32
@@ -104,6 +109,7 @@ func (s *Stack) Push(screen gunim.Node, u *gunim.UI) {
 	s.z++
 	f.z = s.z
 	s.endDrag(u)
+	s.endFollow(u)
 	inside := u != nil && u.HasFocus(s)
 	s.screens = append(s.screens, f)
 	if u == nil || !s.laid {
@@ -135,6 +141,8 @@ func (s *Stack) Pop(u *gunim.UI) bool {
 		return false
 	}
 	s.endDrag(u)
+	// A Pop in the middle of a back gesture goes on from where the screen stands.
+	s.following = false
 	f := s.front()
 	s.screens = s.screens[:len(s.screens)-1]
 	if u == nil || !s.laid {
@@ -235,8 +243,45 @@ func (s *Stack) Handle(e input.Event, u *gunim.UI) bool {
 		if !e.Forward {
 			return s.back(u)
 		}
+	case input.BackGesture:
+		return s.follow(e, u)
 	}
 	return false
+}
+
+// follow moves the top screen aside as a phone's back gesture goes, and back where it is called off, and reports
+// whether it follows it.
+func (s *Stack) follow(e input.BackGesture, u *gunim.UI) bool {
+	top := s.front()
+	switch e.Phase {
+	case input.BackStarted:
+		if len(s.screens) < 2 || s.drag.armed || !s.laid {
+			return false
+		}
+		s.following = true
+	case input.BackMoved:
+		if !s.following {
+			return false
+		}
+	case input.BackCancelled:
+		s.endFollow(u)
+		return true
+	}
+	top.off.Jump(clamp01(e.Progress) * StackBackFollow.Get(u.Theme()))
+	u.Invalidate()
+	return true
+}
+
+// endFollow ends a back gesture followed, the top screen springing back into place.
+func (s *Stack) endFollow(u *gunim.UI) {
+	if !s.following {
+		return
+	}
+	s.following = false
+	if top := s.front(); top != nil && u != nil {
+		top.off.Animate(0, Settle.Get(u.Theme()))
+		u.Invalidate()
+	}
 }
 
 // endDrag stops a swipe under way, the top screen springing back into place.

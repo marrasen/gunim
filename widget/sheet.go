@@ -22,6 +22,9 @@ var (
 	SheetTop   = theme.Length("sheet.top", 24)
 	// SheetHalf is the share of the window's height a sheet stands at when half open.
 	SheetHalf = theme.Number("sheet.half", 0.5)
+	// SheetBackFollow is how far, as a share of its height, a sheet sinks as a phone's back gesture goes, before the
+	// Back takes it the rest of the way down.
+	SheetBackFollow = theme.Number("sheet.back.follow", 0.2)
 	// SheetPadding is the room before the title and under the body. Under a body the sheet holds in a scroll of its
 	// own, the room is in the scroll, after the last row: a body taller than the sheet is cut at the panel's edge,
 	// and scrolled to its end shows the room under it. A body that scrolls itself keeps the room outside it.
@@ -86,8 +89,9 @@ type BottomSheet struct {
 	scroll *Scroll
 	// pos is how far up the sheet stands, from the bottom of the room it keeps above the keyboard.
 	pos *anim.Float
-	// full says it rests full rather than half, and arrive that it is to spring up once it knows its height.
-	full, arrive, laid bool
+	// full says it rests full rather than half, and arrive that it is to spring up once it knows its height;
+	// following says it follows a phone's back gesture under way.
+	full, arrive, laid, following bool
 	// half and top are the heights it rests at, from the last layout, header the height of its handle and title,
 	// and pad the room it keeps under its body.
 	half, top, header, pad float32
@@ -357,6 +361,8 @@ func (s *BottomSheet) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.AltTapped:
 		return true
+	case input.BackGesture:
+		return s.follow(e, u)
 	case input.FocusRing:
 		s.ring.Animate(ringTo(e), RingFade.Get(th))
 		u.Invalidate()
@@ -365,6 +371,32 @@ func (s *BottomSheet) Handle(e input.Event, u *gunim.UI) bool {
 		s.ring.Animate(0, RingFade.Get(th))
 	}
 	return false
+}
+
+// follow sinks the sheet as a phone's back gesture goes, and puts it back where it is called off, and reports
+// whether it follows it. The Back, as Escape, closes it from where it stands.
+func (s *BottomSheet) follow(e input.BackGesture, u *gunim.UI) bool {
+	switch e.Phase {
+	case input.BackStarted:
+		if s.drag.on || s.arrive || !s.laid || u.Presence(s) == gunim.Exiting {
+			return false
+		}
+		s.following = true
+	case input.BackMoved:
+		if !s.following {
+			return false
+		}
+	case input.BackCancelled:
+		if s.following {
+			s.following = false
+			s.pos.Animate(s.rest(), Settle.Get(u.Theme()))
+			u.Invalidate()
+		}
+		return true
+	}
+	s.pos.Jump(s.rest() * (1 - clamp01(e.Progress)*SheetBackFollow.Get(u.Theme())))
+	u.Invalidate()
+	return true
 }
 
 // outsideAt is 1 where p lies off the panel, and -1 on it, or at [input.Away], where a finger that went on to
@@ -381,6 +413,7 @@ func (s *BottomSheet) outsideAt(p geom.Point) int {
 
 // startDrag starts a drag of the sheet from where it stands, by the pointer at y, or by a finger's scrolls.
 func (s *BottomSheet) startDrag(y float32, at time.Time, scrolls bool) {
+	s.following = false
 	s.drag.on, s.drag.scrolls = true, scrolls
 	s.drag.from, s.drag.start, s.drag.moved = s.pos.Value(), y, 0
 	s.drag.trail = anim.Trail{}
@@ -489,7 +522,8 @@ func (s *BottomSheet) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		s.arrive = false
 		s.pos.Jump(0)
 		s.pos.Animate(rest, Settle.Get(th))
-	case !s.drag.on && f.UI() != nil && f.UI().Presence(s) != gunim.Exiting && s.pos.Target() != rest && s.laid:
+	case !s.drag.on && !s.following && f.UI() != nil && f.UI().Presence(s) != gunim.Exiting && s.pos.Target() != rest &&
+		s.laid:
 		// The window, the keyboard or the body changed what it rests at.
 		s.pos.Animate(rest, Settle.Get(th))
 	case !s.laid:

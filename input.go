@@ -137,8 +137,15 @@ func (u *UI) handleRaw(root *state, ev any) {
 		}
 		return
 	case driver.BackAsked:
+		// The gesture followed, if any, ends with the Back.
+		u.backFollower = nil
 		if !u.behind {
 			u.back(e)
+		}
+		return
+	case driver.BackProgress:
+		if !u.behind {
+			u.backGesture(e)
 		}
 		return
 	case input.MediaSeek:

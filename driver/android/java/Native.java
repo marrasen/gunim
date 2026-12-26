@@ -168,6 +168,7 @@ public final class Native {
 	static native void servedEnd();
 	static native int servedRead(long id, long offset, int size, byte[] data);
 	static native void back();
+	static native void backProgress(int phase, float progress, int edge);
 	static native void look();
 	static native void tapped(String tag);
 	static native void kept(String refused);
