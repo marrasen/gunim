@@ -266,12 +266,20 @@ func (d *AlertDialog) keep(u *gunim.UI, kids gunim.Children) {
 	if u == nil {
 		return
 	}
+	lost := false
 	for _, n := range d.gone {
 		if !slices.Contains(d.buttons, asButton(n)) && !slices.Contains(d.spin, asIcon(n)) {
+			lost = lost || u.HasFocus(n)
 			kids.Drop(n)
 		}
 	}
 	d.gone = d.gone[:0]
+	if lost {
+		// The button with the keyboard left: the dialog holds it till focusFirst, at the end of this layout, hands
+		// it to a button again.
+		u.Focus(d)
+		d.focused = false
+	}
 	for i, b := range d.buttons {
 		if kids.Of(b).Node() == nil {
 			kids.Build(b)

@@ -259,11 +259,22 @@ func TestAnOpenAlertDialogsButtonsChange(t *testing.T) {
 	d.OnButton = func(i int, _ *gunim.UI) gunim.Intent { pressed = i; return nil }
 	w, g, run := alertStage(t, geom.Sz(412, 700), d)
 	second := d.buttons[1]
+	// The keyboard on the button taken away goes to a button that stays, and Enter presses it.
+	g.ui.Focus(second)
+	run(1)
 	d.SetButtons([]DialogButton{{Label: "OK", Main: true}}, g.ui)
 	run(30)
 	if _, ok := g.ui.Bounds(second); ok {
 		t.Fatalf("the button %q past the count stays in the tree", second.Label)
 	}
+	if g.ui.Focused() != gunim.Node(d.buttons[0]) {
+		t.Fatalf("with %q gone, the keyboard is on %v, not OK", second.Label, g.ui.Focused())
+	}
+	key(w, run, input.KeyEnter, 0)
+	if pressed != 0 {
+		t.Fatalf("Enter ran OnButton(%d), not OK's", pressed)
+	}
+	pressed = -1
 	d.SetButtons([]DialogButton{{Label: "Cancel"}, {Label: "Retry", Main: true}}, g.ui)
 	run(30)
 	r, ok := g.ui.Bounds(d.buttons[1])
