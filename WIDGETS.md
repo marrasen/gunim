@@ -574,6 +574,13 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   window widens; `BarAction.InMenu` keeps one there. `SetTinted` glides it to `topbar.tint` for a selection, and
   `Lifts(view)` lifts it once the view scrolls from its top. Its ground runs on up under the status bar. It takes no
   Back: the page decides.
+- **`SearchBar`** stands in a top bar's place: a pill (`searchbar.*`) holding a lead button (`LeadMenu`, `LeadBack`, or
+  a magnifier for `LeadNone`), a hint and an `Action` at its end. A press on the pill, Enter or Space opens its
+  `SearchPage` over the window's root, growing from the pill: a head row with ←, a bare field that takes the keyboard
+  so a phone's keyboard comes up, and × while it holds text, and under a hairline the results, any node, down to the
+  keyboard. A phone's Back, Escape and ← close it back into the pill, and the keyboard goes back to the bar. The program
+  fills the results from `OnChange`. A screen reader hears the pill as a button that opens a popup, and the page as a
+  modal dialog with Close.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The

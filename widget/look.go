@@ -100,9 +100,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill, StatusSwitchKnobOff,
 			ToastHover, TypeAheadFill, PinDeleteFill, FabItemFill, FabLabelFill, SnackFill, ListRowLeadFill),
-		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
-		// A chip's fill is a button's face, so its words take the button's text.
-		set(c.ButtonText, ButtonInk, ChipInk),
+		set(c.ButtonFace, ButtonFill, ChipFill, SearchBarFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
+		// A chip's and a search bar's fill is a button's face, so their words take the button's text.
+		set(c.ButtonText, ButtonInk, ChipInk, SearchBarHintInk),
 		// Text, lines and status.
 		set(c.WindowText, Ink, FormLabelInk, TooltipInk, MenuHint, PaletteHint, TableHeader, ChipField, AddressCrumbInk,
 			AddressChevron, CrumbsLastInk, LogViewLead, SliderRowInk, ChordInputPrompt, CodeGutterInk,
@@ -168,7 +168,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{TopBarTint, TopBarTintInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
-			ChipHover, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
+			ChipHover, SearchBarHover, SearchBarPress, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover, OverviewBox, PaletteMark,
 			BandFill, TileHover, TileSelected, RowSelect, RowSelectIdle, CodeLineFill, PressGlow, HoldGlow, FieldFocusHalo,
 			FieldErrorHalo, GridMarkFill, SectionHover, SectionPress, PinKeyPressed, KeyboardKeyPressed,
 			ButtonActiveFill, ButtonActiveHover, SliderRowResetHover},
