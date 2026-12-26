@@ -103,8 +103,8 @@ func TestAPhotoPagerSwipesAndKeepsThreePictures(t *testing.T) {
 	}
 	for range 30 {
 		pagerDrag(w, run, geom.Pt(380, 280), geom.Pt(20, 280), 6, false)
-		if p.Kept() > 3 {
-			t.Fatalf("the pager keeps %d pictures", p.Kept())
+		if len(p.kept) > 3 {
+			t.Fatalf("the pager keeps %d pictures", len(p.kept))
 		}
 	}
 	run(60)
@@ -141,27 +141,45 @@ func TestAPhotoPagerZoomsWithinItsLimits(t *testing.T) {
 	if a := lab.asks[len(lab.asks)-1]; a.i != 0 || a.want.X < 900 {
 		t.Fatalf("zoomed in, the picture was last asked for at %v, want 1000 wide", a.want)
 	}
-	// Dragged far right, it stops with its left edge at the view's.
+	// Dragged far right, it stops with its left edge at the view's, and the drag on past it, from the first picture,
+	// gives way and springs back.
 	pagerDrag(w, run, geom.Pt(20, 280), geom.Pt(390, 280), 10, true)
-	run(30)
+	run(90)
 	if r := p.shown(); abs32(r.Min.X) > 0.5 || p.Page() != 0 {
 		t.Fatalf("dragged right, the picture stands at %v on page %d, want its left edge at 0", r, p.Page())
 	}
-	// Dragged left from the middle it moves; from its right edge a swipe goes on.
+	// Dragged left it moves: 50, then 380 more, to 130 short of its right edge.
 	pagerDrag(w, run, geom.Pt(300, 280), geom.Pt(250, 280), 4, true)
-	if p.Page() != 0 {
-		t.Fatal("a drag on a picture zoomed in went to the next")
-	}
-	pagerDrag(w, run, geom.Pt(390, 280), geom.Pt(10, 280), 10, true)
 	pagerDrag(w, run, geom.Pt(390, 280), geom.Pt(10, 280), 10, true)
 	run(30)
-	if r := p.shown(); abs32(r.Max.X-400) > 0.5 || p.Page() != 0 {
-		t.Fatalf("dragged left, the picture stands at %v on page %d, want its right edge at 400", r, p.Page())
+	if p.Page() != 0 || abs32(p.panX.Value()+130) > 0.5 {
+		t.Fatalf("dragged left, the picture is moved %.1f on page %d, want -130 on page 0", p.panX.Value(), p.Page())
 	}
+	// A drag of 200 reaches the edge and goes 30 past it: too little to go on, it springs back to the edge.
+	pagerDrag(w, run, geom.Pt(300, 280), geom.Pt(100, 280), 10, true)
+	run(90)
+	if r := p.shown(); abs32(r.Max.X-400) > 0.5 || p.Page() != 0 {
+		t.Fatalf("dragged 30 past its edge, the picture stands at %v on page %d, want its right edge at 400", r, p.Page())
+	}
+	// From the edge, a swipe goes on.
 	pagerDrag(w, run, geom.Pt(390, 280), geom.Pt(10, 280), 10, true)
 	run(60)
 	if p.Page() != 1 || p.Zoom() != 1 {
 		t.Fatalf("past the edge a swipe left page %d at zoom %.2f, want page 1 fitted", p.Page(), p.Zoom())
+	}
+	// Back on picture 0 and zoomed in, one long drag left moves it to its edge and goes on, in the same drag.
+	pagerDrag(w, run, geom.Pt(10, 280), geom.Pt(390, 280), 10, true)
+	run(60)
+	do(t, w, func(u *gunim.UI) { p.zoomTo(1.5, mid, false, u) })
+	run(30)
+	if p.Page() != 0 || p.panX.Value() != 0 {
+		t.Fatalf("zoomed in again, page %d is moved %.1f", p.Page(), p.panX.Value())
+	}
+	// Its edge 100 away, a drag of 390 moves it there and swipes 290 on.
+	pagerDrag(w, run, geom.Pt(395, 280), geom.Pt(5, 280), 12, true)
+	run(60)
+	if p.Page() != 1 {
+		t.Fatalf("one long drag from the middle of picture 0 zoomed in went to %d, want 1", p.Page())
 	}
 	pinch := func(scale float32) {
 		w.Input(input.Pinch{Pos: mid, Scale: 1, Phase: input.PinchStart, Time: time.Now()})
@@ -261,8 +279,8 @@ func BenchmarkPhotoPagerSwipe(b *testing.B) {
 		w.Frame(time.Second / 60)
 		lab.asks = lab.asks[:0]
 	}
-	if p.Page() == 0 || p.Kept() != 3 {
-		b.Fatalf("the pager went to %d and keeps %d pictures", p.Page(), p.Kept())
+	if p.Page() == 0 || len(p.kept) != 3 {
+		b.Fatalf("the pager went to %d and keeps %d pictures", p.Page(), len(p.kept))
 	}
 }
 

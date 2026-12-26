@@ -46,8 +46,9 @@ var (
 
 // A Photo is one picture of a [PhotoPager], as the program has it now.
 type Photo struct {
-	// Image is the picture decoded, nil while it is on its way. Thumb, when set, is a small one shown meanwhile, such
-	// as the tile's the pager opened from.
+	// Image is the picture decoded, nil while it is on its way. Asked for again at another size, a Photo with no
+	// Image keeps the one the pager shows until the new one comes with Refresh. Thumb, when set, is a small one shown
+	// meanwhile, such as the tile's the pager opened from.
 	Image, Thumb *paint.Image
 	// Size is the picture's own size in pixels, which the program knows before it decodes it, from its header. The
 	// pager lays the picture out by it, and zooms in as far as it allows. Zero takes Image's size, or Thumb's.
@@ -67,11 +68,16 @@ type Photo struct {
 // picture still on its way shows its Thumb, or a box; the program calls Refresh as it comes. A picture zoomed in past
 // what was decoded is asked for again, larger, up to MaxPixels.
 //
-// A swipe goes to the next picture, a pinch or a double tap zooms, a drag moves a picture zoomed in, and past its
-// edge goes on to the next. A drag down closes the pager, with OnDismiss, and a drag up pulls up Details. A tap
+// A swipe goes to the next picture, a pinch or a double tap zooms, a drag moves a picture zoomed in, and on past its
+// edge, in the same drag, goes on to the next. A drag down closes the pager, with OnDismiss, and a drag up pulls up
+// the details. A tap
 // shows and hides Bar, the bar over the top. With the mouse, a drag does the same, and Ctrl with the wheel zooms.
 // Left and Right go to the picture before and after, + and − zoom, Up and Down show and hide the details, and Escape
-// and Back zoom out first, then close. Pictures slide on [Settle] and zoom on [Quick].
+// and Back zoom out first, then put the details away, then close; with nothing of those to do, and no OnDismiss, they
+// pass on. Pictures slide on [Settle] and zoom on [Quick].
+//
+// The pager knows its pictures by place, or by Key where it is set. A program that deletes or inserts pictures calls
+// SetLen: with Key, the picture shown stays shown wherever it moved; without, the program puts it back with SetPage.
 type PhotoPager struct {
 	anim.Group
 
@@ -91,6 +97,9 @@ type PhotoPager struct {
 	// MaxPixels is the most pixels each way a picture is asked for, however far it zooms. Zero is 4096, within what
 	// every phone's GPU takes.
 	MaxPixels int
+	// Key, when set, names picture i, as a list's keys name its rows. SetLen then keeps the picture shown, and those
+	// kept, by their keys, wherever a delete or an insert moved them.
+	Key func(i int) Key
 
 	n     int
 	photo func(i int, want image.Point) Photo
@@ -126,21 +135,25 @@ type PhotoPager struct {
 	ring          *anim.Float
 }
 
-// keptPhoto is a picture the pager keeps, and how many pixels it was asked for at.
+// keptPhoto is a picture the pager keeps, how many pixels it was asked for at, and its key, from Key.
 type keptPhoto struct {
 	Photo
 	want image.Point
+	key  Key
 }
 
 // photoDrag is a press on the pager, which a drag past the slop makes a swipe, a pan, a drag down or a drag up.
 type photoDrag struct {
-	on       bool
-	mode     photoMode
-	start    geom.Point
-	at       geom.Point
-	when     time.Time
-	vel      geom.Point
-	from     float32
+	on    bool
+	mode  photoMode
+	start geom.Point
+	at    geom.Point
+	when  time.Time
+	vel   geom.Point
+	from  float32
+	// swipeX is where the finger stood across as the drag began to swipe: at the start, or where a pan reached
+	// the picture's edge.
+	swipeX   float32
 	panFrom  geom.Point
 	clicks   int
 	chromeTo float32
@@ -213,16 +226,53 @@ func (p *PhotoPager) Children() []gunim.Node {
 // Len returns how many pictures the pager holds.
 func (p *PhotoPager) Len() int { return p.n }
 
-// SetLen makes the pager hold n pictures, keeping the one shown where it is still there. u may be nil.
+// SetLen makes the pager hold n pictures, as the program deleted or inserted some, and sends no intent. With Key,
+// the picture shown stays shown wherever it moved, or the one in its place where it is gone, and the pictures kept
+// that are still about it stay kept. Without Key the pager asks again for all three, at the place it shows. A picture
+// shown that is no longer the same one is shown fitted. u may be nil.
 func (p *PhotoPager) SetLen(n int, u *gunim.UI) {
+	old := p.kept
+	shown := old[p.at]
 	p.n = max(n, 0)
-	p.at = min(p.at, max(p.n-1, 0))
-	for i := range p.kept {
-		if i >= p.n {
-			delete(p.kept, i)
+	p.kept = map[int]*keptPhoto{}
+	at, same := min(p.at, max(p.n-1, 0)), false
+	if p.Key != nil && shown != nil {
+		if j := p.findKey(shown.key, p.at); j >= 0 {
+			at, same = j, true
+		}
+		for _, k := range old {
+			for j := max(at-1, 0); j <= min(at+1, p.n-1); j++ {
+				if p.kept[j] == nil && p.Key(j) == k.key {
+					p.kept[j] = k
+					break
+				}
+			}
 		}
 	}
+	if !same {
+		p.zoom.Jump(1)
+		p.panX.Jump(0)
+		p.panY.Jump(0)
+	}
+	p.at, p.zoomAt = at, at
+	p.viewed = [2]int{-1, -1}
 	u.Invalidate()
+}
+
+// findKey returns the place of the picture keyed key, looking out from near, or -1.
+func (p *PhotoPager) findKey(key Key, near int) int {
+	for d := 0; d <= p.n; d++ {
+		if i := near - d; i >= 0 && i < p.n && p.Key(i) == key {
+			return i
+		}
+		if i := near + d; d > 0 && i < p.n && p.Key(i) == key {
+			return i
+		}
+		if near-d < 0 && near+d >= p.n {
+			break
+		}
+	}
+	return -1
 }
 
 // Page returns the picture shown.
@@ -241,11 +291,25 @@ func (p *PhotoPager) SetPage(i int, u *gunim.UI) {
 // Refresh asks again for picture i, as the program has decoded it or it failed. u may be nil.
 func (p *PhotoPager) Refresh(i int, u *gunim.UI) {
 	k, ok := p.kept[i]
-	if !ok {
+	if !ok || p.photo == nil {
 		return
 	}
-	k.Photo = p.photo(i, k.want)
+	k.take(p.photo(i, k.want))
 	u.Invalidate()
+}
+
+// take takes ph as the picture kept, keeping the one decoded before where ph has none yet, as when it was asked
+// for again at another size, and the thumb likewise.
+func (k *keptPhoto) take(ph Photo) {
+	if ph.Failed == "" {
+		if ph.Image == nil {
+			ph.Image = k.Image
+		}
+		if ph.Thumb == nil {
+			ph.Thumb = k.Thumb
+		}
+	}
+	k.Photo = ph
 }
 
 // Zoom returns how far the picture shown is zoomed, 1 fitted to the view.
@@ -264,9 +328,6 @@ func (p *PhotoPager) Arrive(from geom.Rect, u *gunim.UI) {
 	p.come.Animate(1, Settle.Get(u.Theme()))
 	u.Invalidate()
 }
-
-// Kept returns the places of the pictures kept, for a test of how many are held.
-func (p *PhotoPager) Kept() int { return len(p.kept) }
 
 // goTo shows picture i, sliding the strip from where it stands; user says the user moved there, which OnPage hears.
 func (p *PhotoPager) goTo(i int, user bool, u *gunim.UI) {
@@ -346,7 +407,7 @@ func (p *PhotoPager) panLimit(fit geom.Rect, z float32) geom.Point {
 	return geom.Pt(max(0, (fit.Size().W*z-room.Size().W)/2), max(0, (fit.Size().H*z-room.Size().H)/2))
 }
 
-// zoomMax is how far the picture shown zooms in: PhotoZoomMax, and further where its own pixels allow.
+// zoomMax is how far the picture shown zooms in: PhotoZoomMax, and never less than fitted.
 func (p *PhotoPager) zoomMax() float32 {
 	most := float32(5)
 	if p.th != nil {
@@ -399,30 +460,35 @@ func (p *PhotoPager) ZoomsWithPinch() bool { return p.n > 0 }
 func (p *PhotoPager) ZoomsWithWheel() bool { return p.n > 0 }
 
 // TakesEscape implements [gunim.EscapeTaker]: Escape zooms out, and then closes.
-func (p *PhotoPager) TakesEscape(*gunim.UI) bool { return !p.leaving }
+func (p *PhotoPager) TakesEscape(*gunim.UI) bool { return p.backs() }
 
 // TakesBack implements [gunim.BackTaker]: Back zooms out, and then closes, with the keyboard anywhere.
-func (p *PhotoPager) TakesBack() bool { return !p.leaving }
+func (p *PhotoPager) TakesBack() bool { return p.backs() }
+
+// backs reports whether Back and Escape have something to do: zoom out, put the details away, or close the pager
+// with OnDismiss.
+func (p *PhotoPager) backs() bool {
+	return !p.leaving && p.n > 0 && (p.Zoom() > 1.01 || p.details.Target() > 0 || p.OnDismiss != nil)
+}
 
 // back zooms out, hides the details, or closes, for Escape and Back.
-func (p *PhotoPager) back(u *gunim.UI) {
+func (p *PhotoPager) back(u *gunim.UI) bool {
 	switch {
 	case p.Zoom() > 1.01:
 		p.zoomTo(1, p.fit(p.at).Center(), true, u)
 	case p.details.Target() > 0:
 		p.details.Animate(0, Settle.Get(u.Theme()))
-	default:
+	case p.OnDismiss != nil:
 		p.dismiss(u)
+	default:
+		return false
 	}
 	u.Invalidate()
+	return true
 }
 
-// dismiss closes the pager for the user, with OnDismiss, or puts the picture back where none is set.
+// dismiss closes the pager for the user, with OnDismiss.
 func (p *PhotoPager) dismiss(u *gunim.UI) {
-	if p.OnDismiss == nil {
-		p.drop.Animate(0, Settle.Get(u.Theme()))
-		return
-	}
 	act0(u, p, gunim.CueClose, p.OnDismiss)
 }
 
@@ -434,10 +500,9 @@ func (p *PhotoPager) Handle(e input.Event, u *gunim.UI) bool {
 	th := u.Theme()
 	switch e := e.(type) {
 	case input.HistoryStep:
-		if e.Forward {
+		if e.Forward || !p.back(u) {
 			return false
 		}
-		p.back(u)
 	case input.FocusRing:
 		p.ring.Animate(ringTo(e), RingFade.Get(th))
 	case input.KeyPress:
@@ -502,10 +567,9 @@ func (p *PhotoPager) key(e input.KeyPress, u *gunim.UI) bool {
 		}
 		p.details.Animate(0, Settle.Get(u.Theme()))
 	case input.KeyEscape:
-		if e.Mods != 0 {
+		if e.Mods != 0 || !p.back(u) {
 			return false
 		}
-		p.back(u)
 	default:
 		return false
 	}
@@ -557,7 +621,7 @@ func (p *PhotoPager) move(e input.PointerMove) {
 			return
 		}
 		d.mode = p.choose(off)
-		d.from = p.slide.Value()
+		d.from, d.swipeX = p.slide.Value(), d.start.X
 		d.panFrom = geom.Pt(p.panX.Value(), p.panY.Value())
 		d.chromeTo = p.details.Value()
 	}
@@ -574,8 +638,16 @@ func (p *PhotoPager) move(e input.PointerMove) {
 		fit := p.fit(p.at)
 		lim := p.panLimit(fit, p.zoom.Value())
 		pan := d.panFrom.Add(off)
-		p.panX.Jump(min(max(pan.X, -lim.X), lim.X))
+		x := min(max(pan.X, -lim.X), lim.X)
+		p.panX.Jump(x)
 		p.panY.Jump(min(max(pan.Y, -lim.Y), lim.Y))
+		if over := pan.X - x; abs32(over) > photoSlop && abs32(off.X) > abs32(off.Y) && !p.pinching {
+			// Past the picture's edge, the same drag goes on to swipe, from where the edge was reached.
+			d.mode = photoSwipe
+			d.from = p.slide.Value() + d.panFrom.X - x
+			d.swipeX = e.Pos.X - over
+			p.slide.Jump(d.from + off.X)
+		}
 	case photoDown:
 		p.drop.Jump(max(off.Y, off.Y/4))
 	case photoUp:
@@ -630,9 +702,9 @@ func (p *PhotoPager) release(e input.PointerUp, u *gunim.UI) {
 	case photoSwipe:
 		// How far the finger went decides, not where the strip stands, so a swipe made while the last still settles
 		// goes on as well.
-		x := e.Pos.X - d.start.X
+		x := e.Pos.X - d.swipeX
 		if e.Pos == input.Away {
-			x = d.at.X - d.start.X
+			x = d.at.X - d.swipeX
 		}
 		step := p.box.W + p.gap()
 		next := p.at
@@ -649,7 +721,9 @@ func (p *PhotoPager) release(e input.PointerUp, u *gunim.UI) {
 		}
 	case photoPan:
 	case photoDown:
-		if p.drop.Value() > PhotoDismiss.Get(th) || d.vel.Y > 900 && p.drop.Value() > 0 {
+		// A finger taken away, as by a second one coming down to pinch, closes nothing: the picture springs back.
+		if e.Pos != input.Away && p.OnDismiss != nil &&
+			(p.drop.Value() > PhotoDismiss.Get(th) || d.vel.Y > 900 && p.drop.Value() > 0) {
 			p.dismiss(u)
 			return
 		}
@@ -718,7 +792,20 @@ func (p *PhotoPager) Transition(pr gunim.Presence, f gunim.Frame) bool {
 // Layout implements [gunim.Node]. It keeps the picture shown and those either side, asking for those new, and lays
 // out the bar, the details and the words of a picture that failed.
 func (p *PhotoPager) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	turned := p.laid && c.Max != p.box
 	p.box, p.scale, p.th = c.Max, max(f.Scale, 1), f.Theme
+	if turned && p.zoomAt == p.at && p.n > 0 {
+		// The view changed size, as the phone turned: a picture zoomed in is held to its limits in the new one.
+		lim := p.panLimit(p.fit(p.at), p.zoom.Target())
+		for _, a := range []struct {
+			v   *anim.Float
+			lim float32
+		}{{p.panX, lim.X}, {p.panY, lim.Y}} {
+			if v := a.v.Target(); v < -a.lim || v > a.lim {
+				a.v.Jump(min(max(v, -a.lim), a.lim))
+			}
+		}
+	}
 	if !p.laid && !p.arriving {
 		// The first layout jumps, but for a picture that grows from its tile.
 		p.come.Jump(1)
@@ -754,7 +841,8 @@ func (p *PhotoPager) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 // keep keeps the picture shown and those either side, asking for those new, and again, larger, for the one shown
 // where it is zoomed past what was decoded; it lets go of the rest, and tells OnView of a change.
 func (p *PhotoPager) keep(f gunim.Frame) {
-	if p.n == 0 {
+	if p.n == 0 || p.photo == nil {
+		// No photo func shows nothing yet: the ground alone.
 		clear(p.kept)
 		return
 	}
@@ -771,15 +859,21 @@ func (p *PhotoPager) keep(f gunim.Frame) {
 		}
 		want := p.want(i, z)
 		k, ok := p.kept[i]
+		settled := !p.zoom.Active() && !p.pinching
 		switch {
 		case !ok:
-			k = &keptPhoto{want: want}
+			k = &keptPhoto{want: want, key: p.keyOf(i)}
 			k.Photo = p.photo(i, want)
 			p.kept[i] = k
 		case want.X > k.want.X*11/10 || want.Y > k.want.Y*11/10:
 			// Zoomed in past what was decoded: asked for again, larger.
 			k.want = want
-			k.Photo = p.photo(i, want)
+			k.take(p.photo(i, want))
+		case settled && (k.want.X > want.X*3/2 || k.want.Y > want.Y*3/2):
+			// Zoomed out, or no longer the one shown: asked for again, smaller, so no more than the one shown holds
+			// more pixels than the screen. The larger shows until the smaller comes.
+			k.want = want
+			k.take(p.photo(i, want))
 		}
 	}
 	if v := [2]int{first, last - first + 1}; v != p.viewed {
@@ -790,6 +884,14 @@ func (p *PhotoPager) keep(f gunim.Frame) {
 			}
 		}
 	}
+}
+
+// keyOf returns picture i's key, from Key, or none.
+func (p *PhotoPager) keyOf(i int) Key {
+	if p.Key == nil {
+		return ""
+	}
+	return p.Key(i)
 }
 
 // want is how many pixels each way picture i is worth decoding, fitted to the view and zoomed by z: no more than its
@@ -927,7 +1029,9 @@ func (p *PhotoPager) paintPhoto(pt *paint.Painter, i int, r, view geom.Rect, op 
 		}
 	}
 	switch {
-	case k != nil && k.Failed != "":
+	case k == nil:
+		// Nothing asked for, as with no photo func.
+	case k.Failed != "":
 		s := IconSize.Get(th) * 2
 		c := r.Center()
 		drawIcon(pt, th, icon.ImageOff, geom.Rc(c.X-s/2, c.Y-s, s, s), paint.Faded(PhotoInk.Get(th), op), 1)
