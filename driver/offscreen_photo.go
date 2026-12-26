@@ -86,6 +86,21 @@ func (o *OffscreenPhotoTaker) askedLocked() chan PhotoAsk {
 // function of OnPhotoTaken hears it, as it is set where it is not yet.
 func (o *OffscreenPhotoTaker) TakeStray(photo []byte) { o.stray(photoStream(photo)) }
 
+// FailStray plays a photo of a process that ended whose file could not be read: the function of OnPhotoTaken hears a
+// stream that fails at its first Read with ErrPhotoFailed.
+func (o *OffscreenPhotoTaker) FailStray() {
+	o.stray(input.NewStream(PhotoName(time.Now(), "image/jpeg"), "", -1, failedPhoto{}))
+}
+
+// failedPhoto is a photo whose file could not be read.
+type failedPhoto struct{}
+
+// Read fails with ErrPhotoFailed.
+func (failedPhoto) Read([]byte) (int, error) { return 0, ErrPhotoFailed }
+
+// Close has nothing to let go of.
+func (failedPhoto) Close() error { return nil }
+
 // stray hands s to the function of OnPhotoTaken, on a goroutine of its own, or keeps it until there is one.
 func (o *OffscreenPhotoTaker) stray(s *input.Stream) {
 	o.mu.Lock()

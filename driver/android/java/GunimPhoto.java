@@ -13,6 +13,7 @@ import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 
 /**
  * GunimPhoto has the phone's own camera app take a photo, with
@@ -30,8 +31,9 @@ final class GunimPhoto {
 	// The answers, as Go has them.
 	private static final int TAKEN = 0, CANCELLED = 1, NO_APP = 2, FAILED = 3, REFUSED = 4, EMPTY = 5;
 
-	// CODE is the camera app's request code: Go's codes lie under it, and
-	// GunimConfirm's are another.
+	// CODE is the camera app's request code. Go's codes lie under it, and
+	// GunimConfirm's are 0x40000000 | (run & 0xffff), all of them under it
+	// too, whatever the run.
 	static final int CODE = 0x40010000;
 
 	private static final String SAVED = "gunim.photo";
@@ -70,7 +72,12 @@ final class GunimPhoto {
 		});
 	}
 
-	/** cancel closes the camera app of run, and lets go of its file. */
+	/**
+	 * cancel closes the camera app of run, and lets go of its file, also
+	 * where there is no activity to close it from: a camera app that answers
+	 * later finds no file, and its answer comes to nothing, in this process
+	 * or the next.
+	 */
 	static void cancel(long run) {
 		ui.post(() -> {
 			if (waiting != null && waiting.run == run) {
@@ -84,14 +91,27 @@ final class GunimPhoto {
 			GunimActivity a = Native.activity;
 			if (a != null) {
 				a.finishActivity(CODE);
-				p.forget(a);
+			}
+			Context c = a != null ? a : Native.app;
+			if (c != null) {
+				p.forget(c);
 			}
 		});
 	}
 
-	/** resumed says that a is in front, and paused that it is no more. */
+	/**
+	 * resumed says that a is in front, and paused that it is no more. The
+	 * camera app answers before the activity is in front, so a photo of a
+	 * process before this one that has no answer by then has none coming,
+	 * and its file goes.
+	 */
 	static void resumed(GunimActivity a) {
 		front = a;
+		String name = stray;
+		stray = null;
+		if (name != null && !new File(folder(a), name).delete()) {
+			android.util.Log.w("gunim", "the file of a photo no answer came for could not be deleted");
+		}
 		show();
 	}
 
@@ -108,20 +128,25 @@ final class GunimPhoto {
 		}
 		waiting = null;
 		up = p;
+		int failed;
 		try {
 			p.start(front);
+			return;
 		} catch (ActivityNotFoundException e) {
-			p.forget(front);
-			p.answer(NO_APP);
+			failed = NO_APP;
 		} catch (SecurityException e) {
 			// The program declares the camera permission, and the user
 			// has not granted it.
-			p.forget(front);
-			p.answer(REFUSED);
+			failed = REFUSED;
 		} catch (IOException | RuntimeException e) {
-			p.forget(front);
-			p.answer(FAILED);
+			android.util.Log.w("gunim", "the camera app could not be opened: " + e);
+			failed = FAILED;
 		}
+		up = null;
+		// The answer says why there is no photo; a file left goes as the
+		// program next starts.
+		p.forget(front);
+		p.answer(failed);
 	}
 
 	private void start(GunimActivity a) throws IOException {
@@ -140,14 +165,20 @@ final class GunimPhoto {
 		a.startActivityForResult(i, CODE);
 	}
 
-	/** forget takes the grant back and deletes the file. */
-	private void forget(Context c) {
+	/**
+	 * forget takes the grant back and deletes the file, and reports whether
+	 * the file is gone. One that stays is logged, and goes as the program
+	 * next starts.
+	 */
+	private boolean forget(Context c) {
 		if (uri != null) {
 			c.revokeUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
 		}
-		if (file != null) {
-			file.delete();
+		if (file == null || file.delete() || !file.exists()) {
+			return true;
 		}
+		android.util.Log.w("gunim", "the file of a photo could not be deleted");
+		return false;
 	}
 
 	private void answer(int a) {
@@ -171,26 +202,45 @@ final class GunimPhoto {
 		}
 		String name = stray;
 		stray = null;
-		if (name != null) {
-			GunimPhoto s = new GunimPhoto(0);
-			s.file = new File(folder(a), name);
-			s.uri = GunimPhotoFile.uriOf(a, name);
-			if (result == Activity.RESULT_OK && s.file.length() > 0) {
-				s.hand(a);
-			} else {
-				s.forget(a);
-			}
+		if (name == null) {
+			return true;
+		}
+		GunimPhoto s = new GunimPhoto(0);
+		s.file = new File(folder(a), name);
+		s.uri = GunimPhotoFile.uriOf(a, name);
+		if (!s.file.exists()) {
+			// It was cancelled, and its file went with it.
+			s.forget(a);
+		} else if (result == Activity.RESULT_CANCELED) {
+			// The user went back: no one waits to hear it.
+			s.forget(a);
+		} else {
+			s.ended(a, result);
 		}
 		return true;
 	}
 
+	/** ended takes the camera app's answer: the photo, or why there is none. */
 	private void ended(Context c, int result) {
-		if (result == Activity.RESULT_OK && file.length() > 0) {
-			hand(c);
-			return;
+		int a;
+		if (result == Activity.RESULT_OK) {
+			try {
+				if (Files.size(file.toPath()) > 0) {
+					hand(c);
+					return;
+				}
+				a = EMPTY;
+			} catch (IOException e) {
+				android.util.Log.w("gunim", "the photo's file could not be read: " + e);
+				a = FAILED;
+			}
+		} else {
+			a = result == Activity.RESULT_CANCELED ? CANCELLED : FAILED;
 		}
-		forget(c);
-		answer(result == Activity.RESULT_OK ? EMPTY : result == Activity.RESULT_CANCELED ? CANCELLED : FAILED);
+		if (!forget(c)) {
+			a = FAILED;
+		}
+		answer(a);
 	}
 
 	/**
@@ -202,13 +252,21 @@ final class GunimPhoto {
 		try {
 			fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
 		} catch (IOException e) {
+			android.util.Log.w("gunim", "the photo's file could not be opened: " + e);
 			forget(c);
-			if (run != 0) {
-				answer(FAILED);
-			}
+			answer(FAILED);
 			return;
 		}
-		forget(c);
+		if (!forget(c)) {
+			// The photo would stay in the folder after it was read.
+			try {
+				fd.close();
+			} catch (IOException e) {
+				// It is let go of all the same.
+			}
+			answer(FAILED);
+			return;
+		}
 		Native.photo(run, TAKEN, fd.detachFd());
 	}
 

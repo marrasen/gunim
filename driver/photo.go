@@ -18,9 +18,11 @@ type PhotoTaker interface {
 	// [ErrPhotoCancelled], [ErrNoCameraApp], [ErrTakingPhoto], [ErrCameraPermission] or an error that wraps
 	// [ErrPhotoFailed], or ctx's error.
 	TakePhoto(ctx context.Context) (*input.Stream, error)
-	// OnPhotoTaken has fn hear each photo that no TakePhoto waits for, as one the camera app took while the system
-	// ended the program's process, on a goroutine of the driver's, one call at a time. fn closes it. What came before,
-	// as the photo of the process before this one, is heard at once. A later fn takes the place of an earlier.
+	// OnPhotoTaken has fn hear each photo the camera app took for a process before this one, which the system ended,
+	// on a goroutine of the driver's, one call at a time. fn closes it. One whose file could not be read comes as a
+	// stream that fails at its first Read, with an error that wraps [ErrPhotoFailed]. What came before, as the photo
+	// of the process before this one, is heard at once. A later fn takes the place of an earlier. A photo whose
+	// TakePhoto left as its ctx ended comes to no fn, and is let go of.
 	OnPhotoTaken(fn func(*input.Stream))
 }
 

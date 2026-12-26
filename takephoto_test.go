@@ -111,6 +111,10 @@ func TestAPhotoOfAnEndedProcessComesToOnPhotoTaken(t *testing.T) {
 			t.Errorf("the stray reads %q, %v, as %q", b, err, s.Type)
 		}
 		_ = s.Close()
+		d.FailStray()
+		if _, err := (<-got).Read(make([]byte, 4)); !errors.Is(err, ErrPhotoFailed) {
+			t.Errorf("a stray that could not be read reads %v", err)
+		}
 		d.TakeStray([]byte("\x89PNG\r\n\x1a\n...."))
 		if s := <-got; s.Type != "image/png" || !regexp.MustCompile(`\.png$`).MatchString(s.Name) {
 			t.Errorf("a PNG came as %q, %q", s.Name, s.Type)

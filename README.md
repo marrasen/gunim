@@ -647,7 +647,9 @@ for that one photo, and the file is gone once the program has read it, or
 as the program starts again. The user going back with no photo, no camera
 app and a camera app that gave none each end in an error of their own.
 Android often ends the program while the camera app shows: the photo then
-comes to `App.OnPhotoTaken` as the program starts again.
+comes to `App.OnPhotoTaken` as the program starts again, and one that
+could not be read comes as a stream that fails, so the user can be told;
+a photo no one takes stays until the program next starts afresh.
 `driver.OffscreenPhotoTaker` plays the camera app in a test, and
 `example/phone` shows it.
 

@@ -547,11 +547,16 @@ func (a *App) TakePhoto(ctx context.Context) (*input.Stream, error) {
 	return nil, ErrNoCameraApp
 }
 
-// OnPhotoTaken has fn hear each photo the camera app took that no [App.TakePhoto] waits for: one taken while Android
-// ended the program's process, which comes as the program starts again and its window shows. fn runs on a
-// goroutine of the driver's, one call at a time, and closes the stream. A photo that came before OnPhotoTaken was
-// called is heard at once. Call it early in Main, so the photo is not held. A later fn takes the place of an earlier.
-// It does nothing where there is no camera app to ask.
+// OnPhotoTaken has fn hear each photo the camera app took while Android ended the program's process, which comes as
+// the program starts again and its window shows. A photo whose file could not be read comes too, as a stream that
+// fails at its first Read with an error that wraps ErrPhotoFailed, so the program can tell the user the photo was
+// lost. fn runs on a goroutine of the driver's, one call at a time, and closes the stream. A photo that came before
+// OnPhotoTaken was called is heard at once. A later fn takes the place of an earlier. It does nothing where there is no
+// camera app to ask.
+//
+// Call it early in Main. A photo that no fn takes is held, its bytes on the disk, until the program's process ends,
+// and goes as the program next starts afresh; past the last four, the oldest goes at once. A photo whose
+// [App.TakePhoto] left as its ctx ended comes to no fn: it goes, as the camera app closes.
 func (a *App) OnPhotoTaken(fn func(*input.Stream)) {
 	if p, ok := a.drv.(driver.PhotoTaker); ok {
 		p.OnPhotoTaken(fn)
