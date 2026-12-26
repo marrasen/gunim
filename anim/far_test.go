@@ -21,7 +21,8 @@ func TestASpringFarFromZeroComesToRest(t *testing.T) {
 						dt := time.Second / time.Duration(hz)
 						n := 0
 						for a.Step(dt) {
-							if n++; n > 15*hz {
+							n++
+							if n > 15*hz {
 								s := a.state[0]
 								t.Fatalf("%+v at %d Hz from %g off %g at speed %g: still going after 15 s, %g off at speed %g",
 									sp, hz, from, to, v, s.Position-s.To, s.Velocity)
