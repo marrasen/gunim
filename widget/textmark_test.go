@@ -52,7 +52,7 @@ func samePlace(a, b []markGlyph) bool {
 // defaultMark is the colour of a mark with none of its own in th.
 func defaultMark(th *theme.Live) color.NRGBA {
 	var ink markInk
-	return TextMarkInk.GetOr(th, ink.of(th))
+	return ink.mark(th)
 }
 
 // laidAndPainted lays n out in c and paints it, and returns its size and what it painted.
@@ -252,7 +252,7 @@ func TestTheMarksColourReads(t *testing.T) {
 	for name, th := range map[string]theme.Theme{"dark": Dark(), "light": Light()} {
 		live := theme.NewLive(th)
 		var ink markInk
-		mark := TextMarkInk.GetOr(live, ink.of(live))
+		mark := ink.mark(live)
 		window := Background.Get(live)
 		for on, ground := range map[string]color.NRGBA{
 			"the window":       window,
@@ -271,19 +271,21 @@ func TestTheMarksColourReads(t *testing.T) {
 	}
 }
 
-// A new text with marks fades in with them: the marked letters at the alpha the rest of the new text is at, and the
-// text before fading out in its own colour.
-func TestMarksFadeInWithTheirText(t *testing.T) {
-	l := NewLabel("Nobody is in")
-	l.Fades = true
+// A new text with marks fades in with them, and the text before fades out with its own: each text's marked letters
+// at the alpha the rest of that text is at.
+func TestMarksFadeWithTheirTexts(t *testing.T) {
+	l := NewLabel("Seed tray")
+	l.Fades, l.Marks = true, []TextMark{{Start: 0, End: 4}}
 	w, run := stage(t, &frame{child: l, size: geom.Sz(600, 200)})
 	u := stageUI(t, w, run)
 	th := u.Theme()
 	mark := defaultMark(th)
-	l.Text, l.Marks = "Seed swap at noon", []TextMark{{Start: 0, End: 4}}
+	l.Text, l.Marks = "Nobody seeds at noon", []TextMark{{Start: 7, End: 11}}
 	u.Invalidate()
 	run(4)
 	r, _ := u.Bounds(l)
+	// In the order painted: the text before, its mark and then its rest, and the new text, its rest, mark, rest.
+	var got []string
 	var marked, rest []float32
 	for _, op := range textOps(paintedIn(l, r.Size(), th)) {
 		c := op.Color
@@ -291,19 +293,32 @@ func TestMarksFadeInWithTheirText(t *testing.T) {
 		c.A = 0xff
 		switch c {
 		case mark:
-			marked = append(marked, alpha)
+			marked, got = append(marked, alpha), append(got, "mark")
 		case Ink.Get(th):
-			rest = append(rest, alpha)
+			rest, got = append(rest, alpha), append(got, "ink")
 		}
 	}
-	if len(marked) != 1 || len(rest) != 2 {
-		t.Fatalf("mid fade, %d marked runs and %d plain, want 1 and 2: the new text's mark and rest, and the old",
-			len(marked), len(rest))
+	if want := []string{"mark", "ink", "ink", "mark", "ink"}; !slices.Equal(got, want) {
+		t.Fatalf("mid fade, runs %v, want %v: the text before, marked at Seed, and the new, marked at seed", got, want)
 	}
-	if marked[0] <= 0.02 || marked[0] >= 0.98 || !slices.ContainsFunc(rest, func(a float32) bool {
-		return abs32(a-marked[0]) < 0.01
-	}) {
-		t.Fatalf("mid fade, the mark at alpha %v and the plain runs at %v, want the mark partway, as the new text", marked,
+	out, in := marked[0], marked[1]
+	if out <= 0.02 || out >= 0.98 || in <= 0.02 || in >= 0.98 || abs32(out-rest[0]) > 0.01 ||
+		abs32(in-rest[1]) > 0.01 || abs32(in-rest[2]) > 0.01 {
+		t.Fatalf("mid fade, the marks at alphas %v and the rest at %v, want each mark partway, at its own text's", marked,
 			rest)
+	}
+}
+
+// A theme that sets the mark's colour gets it, and the colour of a mark's own is not worked out for it.
+func TestAThemesMarkColourIsTakenAsItIs(t *testing.T) {
+	set := color.NRGBA{R: 0xc0, G: 0x30, B: 0x80, A: 0xff}
+	live := theme.NewLive(Dark().With(theme.Set(TextMarkInk, set)))
+	var ink markInk
+	if got := ink.mark(live); got != set || ink.made {
+		t.Fatalf("a theme setting the mark's colour: got %v, worked out %v, want %v and nothing worked out", got,
+			ink.made, set)
+	}
+	if got := ink.mark(theme.NewLive(Dark())); got == set || !ink.made {
+		t.Fatalf("a theme leaving it unset: got %v, worked out %v, want a colour of its own", got, ink.made)
 	}
 }

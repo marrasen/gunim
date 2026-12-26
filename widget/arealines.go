@@ -28,6 +28,8 @@ type areaText struct {
 	Size       geom.Size
 	// lines counts the lines.
 	lines int
+	// marks is where PaintMarked turns a line's marks into the runes of its paragraph, kept to spare a slice a paint.
+	marks []text.Mark
 }
 
 // areaPara is a paragraph: runes start to end, and the line break after
@@ -238,43 +240,14 @@ func (t *areaText) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRG
 		if h := run.Height(); cull && (at.Y+2*h < seen.Min.Y || at.Y-h > seen.Max.Y) {
 			continue
 		}
-		touched := false
+		// Each paragraph is laid out alone, so its runs count runes from its own start, base in the text.
+		t.marks = t.marks[:0]
 		for _, m := range marks {
 			if max(m.start, run.Start+base) < min(m.end, run.End+base) {
-				touched = true
+				t.marks = append(t.marks, text.Mark{Start: m.start - base, End: m.end - base, Color: m.ink})
 			}
 		}
-		if !touched {
-			run.Paint(p, at, c)
-			continue
-		}
-		paintMarked(p, run, at, c, marks, base)
-	}
-}
-
-// paintMarked draws run, whose runes count from base, with the top-left of its box at at: the glyphs that draw the
-// runes of a mark in its ink, and the rest in c. Text of two directions can put a mark's glyphs in more than one
-// stretch on screen, and each stretch of one ink is one op.
-func paintMarked(p *paint.Painter, run text.Run, at geom.Point, c color.NRGBA, marks []runeInk, base int) {
-	inkOf := func(g int) color.NRGBA {
-		for _, m := range marks {
-			if run.Draws(g, m.start-base, m.end-base) {
-				return m.ink
-			}
-		}
-		return c
-	}
-	gs := run.Glyphs
-	for from := 0; from < len(gs); {
-		ink := inkOf(from)
-		to := from + 1
-		for to < len(gs) && inkOf(to) == ink {
-			to++
-		}
-		part := run
-		part.Glyphs = gs[from:to]
-		part.Paint(p, at, ink)
-		from = to
+		run.PaintMarked(p, at, c, t.marks)
 	}
 }
 

@@ -345,7 +345,9 @@ type Run struct {
 	// text of two directions meets, one rune index has two places.
 	stops []stop
 	// owners holds, for each of Glyphs, the runes its cluster draws, counted from base: from the start of the
-	// paragraph between line breaks that the line is of, in a [Paragraph]. A glyph of an ellipsis draws none, at -1.
+	// paragraph between line breaks that the line is of, in a [Paragraph]. base is where that paragraph starts in
+	// the whole text, so base plus a cluster's at counts as Start and End do, as Draws and PaintMarked count. A
+	// glyph of an ellipsis draws none, at -1.
 	owners []cluster
 	base   int
 }
@@ -432,17 +434,24 @@ func (r Run) Hit(x float32) (i int, caretX float32) {
 }
 
 // Draws reports whether glyph g of Glyphs draws any of runes start to
-// end, counted as Start and End are. In text of two directions the
-// glyphs that draw a run of runes can stand in more than one stretch on
-// screen; Draws tells each glyph apart, where carets alone cannot. It
-// reports false for a run whose Glyphs were changed after shaping, and for
-// the ellipsis of a cut, which draws no rune of the text.
+// end, counted as Start and End are: from the start of the whole text a
+// [Paragraph] was laid out from, past its line breaks, and from the start
+// of the text [Face.Shape] or [Face.Fit] was given. In text of two
+// directions the glyphs that draw a run of runes can stand in more than
+// one stretch on screen; Draws tells each glyph apart, where carets alone
+// cannot. It reports false for a run whose Glyphs were changed after
+// shaping, and for the ellipsis of a cut, which draws no rune of the text,
+// whatever start and end are.
 func (r Run) Draws(g, start, end int) bool {
 	if len(r.owners) != len(r.Glyphs) || g < 0 || g >= len(r.owners) {
 		return false
 	}
 	c := r.owners[g]
-	return int(c.at) < end && int(c.at+c.n) > start
+	if c.at < 0 {
+		return false
+	}
+	at := r.base + int(c.at)
+	return at < end && at+int(c.n) > start
 }
 
 // Places reports whether a caret before rune i can sit at x.
@@ -494,9 +503,9 @@ type Mark struct {
 	Color      color.NRGBA
 }
 
-// PaintMarked draws the run as Paint does, with the glyphs that draw the runes of each of marks in its colour, and the
-// rest in c. The glyphs stay where they are: marks change colours alone, never the shaping, the line's breaks, its
-// width or where it is cut. A glyph that draws runes in a mark and out of it, as a ligature, takes the mark's colour,
+// PaintMarked draws the run as Paint does, with the glyphs that draw the runes of each of marks, as [Run.Draws] counts
+// them, in its colour, and the rest in c. The glyphs stay where they are: marks change colours alone, never the
+// shaping, the line's breaks, its width or where it is cut. A glyph that draws runes in a mark and out of it, as a ligature, takes the mark's colour,
 // and a rune two marks hold the first's. The ellipsis of a cut, by [Face.Fit] or [Style.MaxLines], stays c. Each
 // stretch of one colour is one op, and text of two directions can show a mark in more than one stretch. With no
 // mark on the run, it is Paint.
@@ -506,14 +515,8 @@ func (r Run) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, ma
 		return
 	}
 	colorOf := func(g int) color.NRGBA {
-		o := r.owners[g]
-		if o.at < 0 {
-			return c
-		}
-		start := r.base + int(o.at)
-		end := start + max(int(o.n), 1)
 		for _, m := range marks {
-			if m.Start < end && m.End > start {
+			if r.Draws(g, m.Start, m.End) {
 				return m.Color
 			}
 		}

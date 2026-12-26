@@ -129,9 +129,34 @@ func TestAnEllipsisTakesNoMark(t *testing.T) {
 		if got == "" || got[len(got)-1] != 'p' || len(got) > 1 && got[0] != 'r' {
 			t.Errorf("Fit in %v: %s, want red with a plain ellipsis", room, got)
 		}
-		if run.Draws(len(run.Glyphs)-1, 0, 1000) {
-			t.Errorf("Fit in %v: the ellipsis draws runes of the text", room)
+		// From below the text's start, as a mark that starts on a line before does, it still draws none.
+		for _, start := range []int{0, -1, -5} {
+			if run.Draws(len(run.Glyphs)-1, start, 1000) {
+				t.Errorf("Fit in %v: the ellipsis draws runes %d to 1000 of the text", room, start)
+			}
 		}
+	}
+	last := cut.Lines[len(cut.Lines)-1].Run
+	if last.Draws(len(last.Glyphs)-1, -5, 1000) {
+		t.Error("a line limit's ellipsis draws runes -5 to 1000 of the text")
+	}
+}
+
+// Draws counts runes as Start and End do, past a line break: on the second line of "ab\ncd", c is rune 3.
+func TestDrawsCountsAsStartAndEndDo(t *testing.T) {
+	p := Default().Layout("ab\ncd", Style{Size: 14}, 0)
+	if len(p.Lines) != 2 {
+		t.Fatalf("setup: %d lines, want 2", len(p.Lines))
+	}
+	second := p.Lines[1].Run
+	if second.Start != 3 {
+		t.Fatalf("setup: the second line starts at rune %d, want 3", second.Start)
+	}
+	if !second.Draws(0, 3, 4) {
+		t.Error("the second line's c does not draw rune 3")
+	}
+	if second.Draws(0, 0, 1) {
+		t.Error("the second line's c draws rune 0, the first line's a")
 	}
 }
 

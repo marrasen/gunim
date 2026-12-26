@@ -30,7 +30,16 @@ type markInk struct {
 	made bool
 }
 
-// of is the mark's colour in th.
+// mark is the colour of a mark with none of its own in th: [TextMarkInk] where the theme sets it, without working
+// out the colour of its own, and else that colour, the two blended through a switch between themes that do and don't.
+func (c *markInk) mark(th *theme.Live) color.NRGBA {
+	if TextMarkInk.Share(th) >= 1 {
+		return TextMarkInk.Get(th)
+	}
+	return TextMarkInk.GetOr(th, c.of(th))
+}
+
+// of is the mark's colour in th where the theme leaves [TextMarkInk] unset.
 func (c *markInk) of(th *theme.Live) color.NRGBA {
 	from := [9]color.NRGBA{Accent.Get(th), Ink.Get(th)}
 	for i, g := range markGrounds {
@@ -118,7 +127,7 @@ func (m *textMarks) in(th *theme.Live, s string, upper bool, marks []TextMark) [
 		if ink := marks[k].Color; ink.Key() != "" {
 			m.out[i].Color = ink.Get(th)
 		} else {
-			m.out[i].Color = TextMarkInk.GetOr(th, m.ink.of(th))
+			m.out[i].Color = m.ink.mark(th)
 		}
 	}
 	return m.out
@@ -127,6 +136,28 @@ func (m *textMarks) in(th *theme.Live, s string, upper bool, marks []TextMark) [
 // sameMark reports whether a and b mark the same bytes in the same colour.
 func sameMark(a, b TextMark) bool {
 	return a.Start == b.Start && a.End == b.End && a.Color.Key() == b.Color.Key()
+}
+
+// fadeMarks keeps the marks of a fading label's two texts: the text it shows, and the text before, fading out.
+type fadeMarks struct {
+	now, was textAndMarks
+}
+
+// textAndMarks is a text and its marks, as a label had them, and the marks in runes of the text shown.
+type textAndMarks struct {
+	text  string
+	upper bool
+	marks []TextMark
+	runes *textMarks
+}
+
+// follow keeps the marks along with s, whose text shown was before at the layout before: when s took a new text
+// and the one it showed fades out, the marks shown go with it. The marks shown are then marks of words.
+func (m *fadeMarks) follow(s *textSwap, before, words string, upper bool, marks []TextMark) {
+	if s.now != before && s.was == before {
+		m.was, m.now = m.now, m.was
+	}
+	m.now.text, m.now.upper, m.now.marks = words, upper, append(m.now.marks[:0], marks...)
 }
 
 // markRune is the rune of the text shown that byte b of s starts: b held to s, and moved back to the start of the

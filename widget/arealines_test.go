@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/text"
 )
 
@@ -123,4 +125,28 @@ func TestAnAreaLaysOutAParagraphEndingInASpaceAgainAtANewWidth(t *testing.T) {
 	sameAsWhole(t, &a, rs, face, st, full+40, "with room for the space")
 	a.update(face, st, tight, rs, 0, 0, 0, false)
 	sameAsWhole(t, &a, rs, face, st, tight, "with the space past the width again")
+}
+
+// A mark in a later paragraph of an area colours the runes it holds there, counted from the start of the text, and
+// paints as the whole text laid out at once would with the same mark.
+func TestAnAreasMarkInALaterParagraphColoursItsRunes(t *testing.T) {
+	face := text.Default()
+	st := text.Style{Size: 14}
+	s := "ab cd\nef gh\nij kl"
+	rs := []rune(s)
+	var a areaText
+	a.update(face, st, 400, rs, 0, 0, 0, true)
+	ink, mark := color.NRGBA{A: 0xff}, color.NRGBA{R: 0xd0, A: 0xff}
+	// Runes 9 to 14 are "gh\nij": the end of the second paragraph and the start of the third.
+	var p paint.Painter
+	a.PaintMarked(&p, geom.Point{}, ink, []runeInk{{start: 9, end: 14, ink: mark}})
+	var whole paint.Painter
+	face.Layout(s, st, 400).PaintMarked(&whole, geom.Point{}, ink, []text.Mark{{Start: 9, End: 14, Color: mark}})
+	got, want := markGlyphs(p.Ops()), markGlyphs(whole.Ops())
+	if !slices.Equal(got, want) {
+		t.Fatalf("the area paints %v, want %v as the whole text does", got, want)
+	}
+	if inks := markInks(got, mark); inks != "ppppppppaaaappp" {
+		t.Fatalf("colours %s, want gh and ij marked: ppppppppaaaappp", inks)
+	}
 }
