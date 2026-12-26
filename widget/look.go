@@ -99,7 +99,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill, StatusSwitchKnobOff,
-			ToastHover, TypeAheadFill, PinDeleteFill),
+			ToastHover, TypeAheadFill, PinDeleteFill, ListRowLeadFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
 		// A chip's fill is a button's face, so its words take the button's text.
 		set(c.ButtonText, ButtonInk, ChipInk),
@@ -112,7 +112,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk, KeyboardEdge, PinWaitInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
-			TypeAheadEdge, TypeAheadHint, TypeAheadInk,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk, ListRowLeadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),

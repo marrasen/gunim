@@ -601,6 +601,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
   content that takes no press, F5 and Ctrl+R refresh, and a screen reader has a Refresh action. With less motion the
   spinner stands still.
+- **`ListRow`** is a row a press opens, as a file in a folder: a lead (`Lead`, an icon on the soft ground
+  `listrow.lead.fill`, or a `Picture`), a `Title` with an optional `Detail` line under it, and `End` words and an
+  `EndIcon` at the end, all in the middle of its height. It draws its hover, press, glow and keyboard ring with
+  `PaintRow`, and the selection and cursor a `VirtualList` tells it, the selection pale while the keyboard is
+  elsewhere (`RowState.Focused`). With large text the end's words go under the title where it would keep less than
+  `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`.
 - **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
   long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
   at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),
