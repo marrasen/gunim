@@ -85,6 +85,7 @@ var structs = []any{
 	(*widget.Completion)(nil),
 	(*widget.ContextMenu)(nil),
 	(*widget.Crumb)(nil),
+	(*widget.Crumbs)(nil),
 	(*widget.Cursor)(nil),
 	(*widget.CurveGuide)(nil),
 	(*widget.DataGrid)(nil),

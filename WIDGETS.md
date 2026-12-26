@@ -590,6 +590,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   scrolls the body. A drag down scrolls the body back to its top first, and then takes the sheet down. A fling down from half, a tap above it, Escape and Back close
   it, and `OnDismiss` runs. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`Crumbs`** shows a path as a row of the places along it, as a phone's file manager shows it under its top bar:
+  `Home`'s icon in place of the first place's name, then each folder, the last tinted (`crumbs.last`). It shares
+  the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
+  and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
+  to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
+  the places, and a screen reader hears a group named Path. An empty path takes no room.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
