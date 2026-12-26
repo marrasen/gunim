@@ -10,6 +10,11 @@ import (
 
 // bothThemes are the colour tokens whose dark default suits the light theme too.
 var bothThemes = map[string]bool{
+	// A photo viewer stands its pictures on black in both, as a camera's does, and writes light on it.
+	"photo.ground":  true,
+	"photo.loading": true,
+	"photo.ink":     true,
+	"photo.shade":   true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.

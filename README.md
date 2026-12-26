@@ -777,7 +777,9 @@ popups, as on the desktop.
 bottom, which stands as a rail down the left where the window is wide.
 `widget.BottomSheet` slides up from the bottom over the page, and
 `widget.PullRefresh` refreshes a list pulled down from its top.
-`example/phone` shows the three.
+`example/phone` shows the three. `widget.PhotoPager` swipes through a
+program's pictures, zooms them and closes with a drag down, decoding only
+the three about the one shown at the size they stand.
 
 ![phone](example/phone/phone.png)
 
