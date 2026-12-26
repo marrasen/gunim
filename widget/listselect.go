@@ -27,6 +27,7 @@ func (l *List) SetSelecting(on bool, u *gunim.UI) {
 		clear(l.picked)
 		l.run, l.said = listRun{}, 0
 	}
+	l.notePicked()
 	u.Invalidate()
 }
 
@@ -42,6 +43,7 @@ func (l *List) SelectAll(u *gunim.UI) {
 	if l.TouchSelect {
 		l.selecting = true
 	}
+	l.notePicked()
 	u.Invalidate()
 }
 
@@ -49,6 +51,7 @@ func (l *List) SelectAll(u *gunim.UI) {
 func (l *List) ClearSelection(u *gunim.UI) {
 	clear(l.picked)
 	l.selecting, l.run, l.said = false, listRun{}, 0
+	l.notePicked()
 	u.Invalidate()
 }
 
@@ -110,6 +113,10 @@ func (l *List) runTo(y float32, u *gunim.UI) {
 	l.cursor = k
 	l.tellPicked(was, u)
 }
+
+// notePicked counts the rows picked as the program sets them, so that only rows that leave between layouts end
+// selecting in leaveGone, and not what the program picked or cleared itself.
+func (l *List) notePicked() { l.pickedWas = len(l.picked) }
 
 // leaveGone lets the selection go of the rows the program took away, as a layout finds them leaving: a finger
 // dragging a selection picks them no more, and stops where it started on one; and where no row picked is left,

@@ -865,7 +865,7 @@ func (l *List) SelectedKeys() []Key {
 
 // SetSelectedKeys picks the rows with keys, for a list with Multi, and
 // sends no intent. Keys not in the list are left out. Letting every row
-// go ends selecting, at the next layout, without OnSelecting. Once laid out, the
+// go ends selecting, without OnSelecting. Once laid out, the
 // rows' fills fade in and out; before, they are there at once. u may be
 // nil.
 func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
@@ -875,6 +875,11 @@ func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
 			l.picked[k] = true
 		}
 	}
+	if l.selecting && len(l.picked) == 0 && l.pickedWas > 0 {
+		// Every row let go: selecting ends now, without OnSelecting, so a SetSelecting(true) after it holds.
+		l.selecting, l.run, l.said = false, listRun{}, 0
+	}
+	l.notePicked()
 	u.Invalidate()
 }
 

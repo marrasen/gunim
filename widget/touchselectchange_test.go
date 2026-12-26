@@ -169,3 +169,51 @@ func TestAListsRowsGoingUnderADragLeaveTheSelection(t *testing.T) {
 		t.Fatalf("Ctrl+Space let go of the last row, and the list picks %v and is selecting %v", l.SelectedKeys(), l.Selecting())
 	}
 }
+
+// A program that lets every item go and starts selecting afresh in one update, as a Select button does, is left
+// selecting, in a list and in a grid, after clearing by the setter of the selection or by ClearSelection.
+func TestSelectingStartedAfreshInOneUpdateHolds(t *testing.T) {
+	for _, byClear := range []bool{false, true} {
+		l, _, w, run := touchList(t, 20)
+		k := keys(20)
+		do(t, w, func(u *gunim.UI) { l.SetSelectedKeys([]Key{k[1], k[2]}, u); l.SetSelecting(true, u) })
+		run(3)
+		do(t, w, func(u *gunim.UI) {
+			if byClear {
+				l.ClearSelection(u)
+			} else {
+				l.SetSelectedKeys(nil, u)
+			}
+			l.SetSelecting(true, u)
+		})
+		run(3)
+		if !l.Selecting() {
+			t.Fatalf("clear %v: SetSelecting(true) after letting every row go was undone in a list", byClear)
+		}
+
+		g, gw, grun := touchTiles(t, 40)
+		do(t, gw, func(u *gunim.UI) { g.SetSelected([][2]int{{1, 3}}, 1, u); g.SetSelecting(true, u) })
+		grun(3)
+		do(t, gw, func(u *gunim.UI) {
+			if byClear {
+				g.ClearSelection(u)
+			} else {
+				g.SetSelected(nil, -1, u)
+			}
+			g.SetSelecting(true, u)
+		})
+		grun(3)
+		if !g.Selecting() {
+			t.Fatalf("clear %v: SetSelecting(true) after letting every tile go was undone in a grid", byClear)
+		}
+	}
+	// Without SetSelecting after it, letting every row go ends selecting at once.
+	l, _, w, run := touchList(t, 20)
+	do(t, w, func(u *gunim.UI) { l.SetSelectedKeys([]Key{keys(20)[1]}, u); l.SetSelecting(true, u) })
+	run(3)
+	do(t, w, func(u *gunim.UI) { l.SetSelectedKeys(nil, u) })
+	run(3)
+	if l.Selecting() {
+		t.Fatal("every row let go by the program, the list is still selecting")
+	}
+}
