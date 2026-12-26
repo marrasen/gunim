@@ -189,6 +189,9 @@ type MenuItem struct {
 	Checked bool
 	// Disabled dims the item, and the pointer and the keys pass it by.
 	Disabled bool
+	// Why says why a disabled item can't be picked now: a screen reader hears it as the item's description, and a
+	// tip shows it while the pointer rests on the row.
+	Why string
 	// Caption makes the item a caption over the group below it: drawn small and dim, and passed by as a disabled
 	// item is. [MenuCaptionSize], [MenuCaptionFont], [MenuCaptionTracking] and [MenuCaptionUpper] set its look.
 	Caption bool
@@ -857,10 +860,16 @@ func (m *Menu) tipWords() string {
 		return ""
 	}
 	i := m.rowAt(m.rest)
-	if i < 0 || m.shown[i] == nil || !m.shown[i].cut {
+	if i < 0 {
 		return ""
 	}
 	it := &m.list.items[i]
+	if it.Disabled && it.Why != "" {
+		return it.Why
+	}
+	if m.shown[i] == nil || !m.shown[i].cut {
+		return ""
+	}
 	if it.Hint == "" || len(it.subItems()) > 0 || m.isCaption(i) {
 		// A caption draws no hint, nor does an item with a submenu.
 		return m.label(i)

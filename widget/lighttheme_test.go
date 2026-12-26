@@ -102,6 +102,9 @@ var bothThemes = map[string]bool{
 	"drawer.count.ink": true,
 	// A navigation drawer's panel, which follows DialogFill unless a theme sets it.
 	"navdrawer.fill": true,
+	// A top bar's grounds and its hairline, which follow Background, MenubarFill and DividerInk unless a theme sets
+	// them.
+	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.

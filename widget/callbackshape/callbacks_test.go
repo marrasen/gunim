@@ -198,6 +198,8 @@ var structs = []any{
 	(*widget.Toasts)(nil),
 	(*widget.ToneCurve)(nil),
 	(*widget.Toolbar)(nil),
+	(*widget.TopBar)(nil),
+	(*widget.BarAction)(nil),
 	(*widget.Tooltip)(nil),
 	(*widget.Tip)(nil),
 	(*widget.Tree)(nil),
