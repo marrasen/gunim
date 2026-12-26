@@ -27,6 +27,10 @@ type editor struct {
 	next bool
 	// search says Enter searches, as a [SearchPage] sets it.
 	search bool
+	// systemMenu has a press on the field go to the system's own field, named systemName, for its menu's Paste, as
+	// the field [gunim.UI.Paste] opens sets it: see [input.TextState.SystemMenu].
+	systemMenu bool
+	systemName string
 	// tabs, when set and reporting true, keeps typed and pasted tabs,
 	// as code needs; otherwise a tab becomes a space.
 	tabs func() bool
@@ -432,6 +436,9 @@ func (e *editor) TextState() input.TextState {
 		Secret:    e.secret,
 		Next:      e.next,
 		Search:    e.search,
+	}
+	if e.systemMenu {
+		s.SystemMenu, s.Name = true, e.systemName
 	}
 	s.Selection = [2]int{b(anchor), b(caret)}
 	if len(pre) > 0 {
@@ -902,8 +909,15 @@ func (e *editor) clipboard(k input.Key, start, end int, u *gunim.UI) {
 		if e.pasteImage != nil && e.pasteImage(u) {
 			return
 		}
-		e.last = otherEdit
-		e.paste(u.Clipboard(), u)
+		// Where the program may not read the clipboard, as a page a browser serves without HTTPS, this opens a field
+		// to paste into, and the text comes as it closes.
+		u.Paste(func(s string, err error, u *gunim.UI) {
+			if err != nil {
+				s = ""
+			}
+			e.last = otherEdit
+			e.paste(s, u)
+		})
 	default:
 	}
 }

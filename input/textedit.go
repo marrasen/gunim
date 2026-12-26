@@ -38,6 +38,13 @@ type TextState struct {
 	// Search says Enter in a field of one line searches, as in a search page's field, so a keyboard labels its Enter
 	// key Search. It goes before Next.
 	Search bool
+	// SystemMenu says a press on the node is the system's own text field's: a long press or a right click there
+	// brings up the system's menu, with its Paste. The web driver lays its field over the node for it, as the page
+	// may not read the clipboard itself. It suits a short field to paste into: the system lays the text out in its
+	// own way, so a press there doesn't put the caret where the node shows it. Name names the field for a screen
+	// reader that reads the system's field.
+	SystemMenu bool
+	Name       string
 }
 
 // End returns where Text ends in the whole text.
@@ -109,8 +116,10 @@ type TextEdit struct {
 	// back with the next [TextState], so the driver can tell a state
 	// that has caught up with its edits from one still behind them.
 	// Edits made from [TextInput] and [Composing] carry 0.
-	Seq  uint64
-	Time time.Time
+	Seq uint64
+	// Pasted says the edit is a paste of the user's, from the system's menu or a paste key. The web driver says so.
+	Pasted bool
+	Time   time.Time
 }
 
 func (TextEdit) isEvent() {}

@@ -261,6 +261,7 @@ func (w *Window) SetTextInput(active bool) {
 	} else {
 		d.leaveMirror()
 	}
+	d.layMirror()
 }
 
 // SetTextRaw implements [driver.RawTexter]: a phone's keyboard corrects nothing
@@ -391,4 +392,5 @@ func (w *Window) SetTextState(state *input.TextState, seq uint64) {
 	w.stateSeq = seq
 	w.d.mu.Unlock()
 	w.d.syncText(w)
+	w.d.layMirror()
 }

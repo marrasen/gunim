@@ -37,20 +37,32 @@ type windowFrame struct {
 // giveTitleBar puts a window frame at the top of the window's tree, with bar across it. The application's root keeps
 // its ID, so views mount into it as before.
 func (u *UI) giveTitleBar(bar TitleBar) {
+	fr := u.windowFrame()
+	fr.bar = bar
+	if u.underBar {
+		// The bar is over the application, and so after it, as a press goes to the last of the nodes under it
+		u.InsertAt(fr, 1, bar)
+	} else {
+		u.InsertAt(fr, 0, bar)
+	}
+	u.titleBar = bar
+}
+
+// windowFrame returns the frame at the top of the window's tree, putting one there first where there is none. It
+// holds the application's root, the title bar the engine gives a chromeless window, and what the engine lays over the
+// whole window, as the field [UI.Paste] opens.
+func (u *UI) windowFrame() *windowFrame {
+	if fr, ok := u.root.node.(*windowFrame); ok {
+		return fr
+	}
 	app := u.root
-	fr := &windowFrame{u: u, bar: bar}
+	fr := &windowFrame{u: u}
 	fs := &state{node: fr, presence: Present}
 	u.index[fr] = fs
 	app.parent = fs
 	fs.kids = []*state{app}
 	u.root = fs
-	if u.underBar {
-		// The bar is over the application, and so after it, as a press goes to the last of the nodes under it
-		u.Insert(fr, bar)
-	} else {
-		u.InsertAt(fr, 0, bar)
-	}
-	u.titleBar = bar
+	return fr
 }
 
 // showsBar reports whether the frame shows its title bar: while no node of the application's is a MaximizeButton, and
@@ -79,15 +91,20 @@ func hasButtons(s *state) bool {
 }
 
 // Layout implements [Node]: the bar across the top, as tall as it asks, and the application below it, or the
-// application over all of it while the bar steps aside or the application draws under it.
+// application over all of it while the bar steps aside or the application draws under it. What the engine lays over
+// the window takes all of it.
 func (fr *windowFrame) Layout(c Constraints, _ Frame, kids Children) geom.Size {
 	size := c.Max
 	var bar, app Child
 	for k := range kids.All {
-		if k.Node() == Node(fr.bar) {
+		switch {
+		case fr.bar != nil && k.Node() == Node(fr.bar):
 			bar = k
-		} else if k.n.id == Root {
+		case k.n.id == Root:
 			app = k
+		default:
+			k.Layout(Tight(size))
+			k.Place(geom.Point{})
 		}
 	}
 	top := float32(0)
@@ -118,17 +135,23 @@ func (fr *windowFrame) under(app Child) Child {
 	return app
 }
 
-// Paint implements [Node]: the application, then the bar over it.
+// Paint implements [Node]: the application, then the bar over it, then what the engine lays over the window.
 func (fr *windowFrame) Paint(p *paint.Painter, _ Frame, _ geom.Size, kids Children) {
 	var bar Child
 	for k := range kids.All {
-		if k.Node() == Node(fr.bar) {
+		switch {
+		case fr.bar != nil && k.Node() == Node(fr.bar):
 			bar = k
-			continue
+		case k.n.id == Root:
+			fr.under(k).Paint(p)
 		}
-		fr.under(k).Paint(p)
 	}
 	if fr.shown {
 		bar.Paint(p)
+	}
+	for k := range kids.All {
+		if k.n.id != Root && (fr.bar == nil || k.Node() != Node(fr.bar)) {
+			k.Paint(p)
+		}
 	}
 }

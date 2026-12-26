@@ -14,8 +14,15 @@
 //
 // A test can ask the runner, through window.webtest, for what only the browser's
 // user can do: a click, which lets the page show a file picker, and the files to
-// choose in the picker it shows next. Under -serve there is no window.webtest, and
-// such tests skip.
+// choose in the picker it shows next, a tap, a key, and the text on the browser's
+// clipboard. Under -serve there is no window.webtest, and such tests skip.
+//
+// The tests named TestPlain run on a page served as http://phone.test, which Chrome
+// is told is this machine. A page on 127.0.0.1 counts as secure, and has the
+// clipboard's own interface: one under another name over plain HTTP has none, as a
+// phone's page in a tunnel. Under -serve, open the page as such a name: with Chrome,
+//
+//	chrome --host-resolver-rules="MAP phone.test 127.0.0.1" http://phone.test:8784/
 package main
 
 import (
@@ -60,8 +67,10 @@ if (query.get("csp")) {
   args = ["-test.run=^TestStrict"];
 } else if (of == "text") {
   args = ["-test.run=^TestBrowser"];
+} else if (location.hostname == "phone.test") {
+  args = ["-test.run=" + (only || "^TestPlain")];
 } else {
-  args = ["-test.skip=^TestStrict"].concat(only ? ["-test.run=" + only] : []);
+  args = ["-test.skip=^TestStrict|^TestPlain"].concat(only ? ["-test.run=" + only] : []);
 }
 go.argv = [of + ".test", "-test.v"].concat(args);
 go.exit = code => { testResult.code = code; testResult.done = true; };
@@ -129,6 +138,9 @@ func run(chrome, serve, only string, timeout time.Duration) error {
 	})
 	if serve != "" {
 		fmt.Printf("open http://%s/, http://%s/?csp=frames, http://%s/?csp=closed and http://%s/?of=text\n", serve, serve, serve, serve)
+		if _, port, err := net.SplitHostPort(serve); err == nil {
+			fmt.Printf("and, in a browser that maps phone.test to this machine, http://phone.test:%s/\n", port)
+		}
 		return http.ListenAndServe(serve, handler)
 	}
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
@@ -137,8 +149,16 @@ func run(chrome, serve, only string, timeout time.Duration) error {
 	}
 	defer func() { _ = l.Close() }()
 	go func() { _ = http.Serve(l, handler) }()
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		return err
+	}
 	for _, t := range tested {
-		address := "http://" + l.Addr().String() + "/?of=" + t.name
+		host := l.Addr().String()
+		if t.plain {
+			host = plainHost + ":" + port
+		}
+		address := "http://" + host + "/?of=" + t.name
 		if t.csp != "" {
 			address += "&csp=" + t.csp
 		}
@@ -148,7 +168,7 @@ func run(chrome, serve, only string, timeout time.Duration) error {
 			}
 			address += "&run=" + url.QueryEscape(only)
 		}
-		err = runInChrome(ctx, chrome, dir, address)
+		err = runInChrome(ctx, chrome, dir, address, "http://"+l.Addr().String())
 		if ctx.Err() != nil {
 			return fmt.Errorf("no result in %v", timeout)
 		}
@@ -160,10 +180,19 @@ func run(chrome, serve, only string, timeout time.Duration) error {
 }
 
 // tested are the packages whose tests run, and the policy each page is
-// served with. Of the package text's, those named for the browser run.
-var tested = []struct{ name, dir, csp string }{
-	{"web", "./driver/web", ""}, {"web", "./driver/web", "frames"}, {"web", "./driver/web", "closed"}, {"text", "./text", ""},
+// served with. Of the package text's, those named for the browser run. A plain
+// page is served as plainHost, which is no secure context.
+var tested = []struct {
+	name, dir, csp string
+	plain          bool
+}{
+	{"web", "./driver/web", "", false}, {"web", "./driver/web", "frames", false}, {"web", "./driver/web", "closed", false},
+	{"web", "./driver/web", "", true}, {"text", "./text", "", false},
 }
+
+// plainHost is the name Chrome is told is this machine, for a page served over
+// plain HTTP that the browser doesn't count as secure, as 127.0.0.1 is.
+const plainHost = "phone.test"
 
 // build leaves the tests, Go's loader for them and the page in dir.
 func build(ctx context.Context, dir string) error {
@@ -197,6 +226,10 @@ func build(ctx context.Context, dir string) error {
 	if err := os.WriteFile(filepath.Join(dir, "run.js"), []byte(runJS), 0o600); err != nil {
 		return err
 	}
+	// A page of nothing on the secure address, where the runner reads and writes the clipboard.
+	if err := os.WriteFile(filepath.Join(dir, "blank.html"), []byte(`<!doctype html><title>clipboard</title>`), 0o600); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(dir, "index.html"), []byte(page), 0o600)
 }
 
@@ -212,7 +245,9 @@ func findChrome() (string, error) {
 	return "", errors.New("no Chrome found: name one with -chrome")
 }
 
-func runInChrome(ctx context.Context, chrome, dir, address string) error {
+// runInChrome runs the tests at address in a new Chrome. secure is the address of
+// the same server as a secure page, which the runner reads the clipboard on.
+func runInChrome(ctx context.Context, chrome, dir, address, secure string) error {
 	if runtime.GOOS == "windows" {
 		return errors.New("no debugging pipe to Chrome on Windows: use -serve and open the page")
 	}
@@ -238,7 +273,7 @@ func runInChrome(ctx context.Context, chrome, dir, address string) error {
 	cmd := exec.CommandContext(ctx, chrome, "--headless=new", "--remote-debugging-pipe",
 		"--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
 		"--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=1280,800",
-		"about:blank")
+		"--host-resolver-rules=MAP "+plainHost+" 127.0.0.1", "about:blank")
 	cmd.ExtraFiles = []*os.File{commandsR, answersW}
 	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
@@ -250,14 +285,19 @@ func runInChrome(ctx context.Context, chrome, dir, address string) error {
 		_ = commandsW.Close() // Chrome ends when this closes.
 		_ = cmd.Wait()
 	}()
-	return runTests(&debugger{to: commandsW, from: bufio.NewReader(answersR)}, dir, address)
+	return runTests(&debugger{to: commandsW, from: bufio.NewReader(answersR)}, dir, address, secure)
 }
 
 // runTests opens the page with window focus, and prints what it prints. dir is
-// where it makes the files a test asks for.
-func runTests(c *debugger, dir, address string) error {
+// where it makes the files a test asks for, and secure the address of a secure
+// page of the same server, where it reads and writes the clipboard.
+func runTests(c *debugger, dir, address, secure string) error {
 	// A download the tests make goes nowhere, should one get past them.
 	if err := c.call("", "Browser.setDownloadBehavior", map[string]any{"behavior": "deny"}, nil); err != nil {
+		return err
+	}
+	clip, err := clipboardPage(c, secure)
+	if err != nil {
 		return err
 	}
 	var target struct{ TargetID string }
@@ -286,7 +326,7 @@ func runTests(c *debugger, dir, address string) error {
 			return err
 		}
 	}
-	h := &helper{c: c, session: session, dir: dir}
+	h := &helper{c: c, session: session, dir: dir, clip: clip}
 	var output strings.Builder
 	for {
 		var answer struct{ Result struct{ Value string } }
@@ -322,11 +362,36 @@ func runTests(c *debugger, dir, address string) error {
 	}
 }
 
+// clipboardPage opens the secure page of the server at secure in a tab of its own,
+// lets it read and write the clipboard, and returns its session. It opens before
+// the tests' page, so that page keeps the focus.
+func clipboardPage(c *debugger, secure string) (string, error) {
+	var target struct{ TargetID string }
+	if err := c.call("", "Target.createTarget", map[string]any{"url": secure + "/blank.html"}, &target); err != nil {
+		return "", err
+	}
+	var attached struct{ SessionID string }
+	if err := c.call("", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true}, &attached); err != nil {
+		return "", err
+	}
+	if err := c.call("", "Browser.grantPermissions", map[string]any{
+		"origin": secure, "permissions": []string{"clipboardReadWrite", "clipboardSanitizedWrite"},
+	}, nil); err != nil {
+		return "", err
+	}
+	if err := c.call(attached.SessionID, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}, nil); err != nil {
+		return "", err
+	}
+	return attached.SessionID, nil
+}
+
 // helper does what the tests ask of the runner.
 type helper struct {
 	c       *debugger
 	session string
 	dir     string
+	// clip is the session of the page the clipboard is read and written on.
+	clip string
 	// chosen are the files to choose in the next picker, and made counts the
 	// sets made.
 	chosen []string
@@ -384,6 +449,23 @@ func (h *helper) handle() error {
 	return nil
 }
 
+// tap touches the page at x, y and lifts the finger, as a phone's user taps, with
+// the page taking touches for as long.
+func (h *helper) tap(x, y float64) error {
+	if err := h.c.call(h.session, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 1}, nil); err != nil {
+		return err
+	}
+	defer func() {
+		_ = h.c.call(h.session, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": false}, nil)
+	}()
+	if err := h.c.call(h.session, "Input.dispatchTouchEvent", map[string]any{
+		"type": "touchStart", "touchPoints": []map[string]any{{"x": x, "y": y}},
+	}, nil); err != nil {
+		return err
+	}
+	return h.c.call(h.session, "Input.dispatchTouchEvent", map[string]any{"type": "touchEnd", "touchPoints": []map[string]any{}}, nil)
+}
+
 // maxChosen is the most bytes the files of one choice may take, so a test cannot
 // fill the disk.
 const maxChosen = 400 << 20
@@ -403,6 +485,68 @@ func (h *helper) do(what string, params json.RawMessage) (any, error) {
 			}, nil); err != nil {
 				return nil, err
 			}
+		}
+		return map[string]any{}, nil
+	case "tap":
+		var at struct{ X, Y float64 }
+		if err := json.Unmarshal(params, &at); err != nil {
+			return nil, err
+		}
+		return map[string]any{}, h.tap(at.X, at.Y)
+	case "key":
+		var k struct {
+			Key, Code string
+			Keycode   int
+			Modifiers int
+			Commands  []string
+		}
+		if err := json.Unmarshal(params, &k); err != nil {
+			return nil, err
+		}
+		for _, kind := range []string{"rawKeyDown", "keyUp"} {
+			p := map[string]any{
+				"type": kind, "key": k.Key, "code": k.Code, "windowsVirtualKeyCode": k.Keycode,
+				"nativeVirtualKeyCode": k.Keycode, "modifiers": k.Modifiers,
+			}
+			if kind == "rawKeyDown" && len(k.Commands) > 0 {
+				p["commands"] = k.Commands
+			}
+			if err := h.c.call(h.session, "Input.dispatchKeyEvent", p, nil); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{}, nil
+	case "clipboard":
+		var answer struct {
+			Result           struct{ Value string }
+			ExceptionDetails *struct{ Text string }
+		}
+		if err := h.c.call(h.clip, "Runtime.evaluate", map[string]any{
+			"expression": "navigator.clipboard.readText()", "awaitPromise": true, "userGesture": true,
+		}, &answer); err != nil {
+			return nil, err
+		}
+		if answer.ExceptionDetails != nil {
+			return nil, fmt.Errorf("reading the clipboard: %s", answer.ExceptionDetails.Text)
+		}
+		return map[string]any{"text": answer.Result.Value}, nil
+	case "setClipboard":
+		var text string
+		if err := json.Unmarshal(params, &text); err != nil {
+			return nil, err
+		}
+		quoted, err := json.Marshal(text)
+		if err != nil {
+			return nil, err
+		}
+		var answer struct{ ExceptionDetails *struct{ Text string } }
+		if err := h.c.call(h.clip, "Runtime.evaluate", map[string]any{
+			"expression": "navigator.clipboard.writeText(" + string(quoted) + ")", "awaitPromise": true, "userGesture": true,
+		}, &answer); err != nil {
+			return nil, err
+		}
+		if answer.ExceptionDetails != nil {
+			return nil, fmt.Errorf("writing the clipboard: %s", answer.ExceptionDetails.Text)
 		}
 		return map[string]any{}, nil
 	case "choose":

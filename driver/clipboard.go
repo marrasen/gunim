@@ -30,3 +30,10 @@ type SensitiveClipboard interface {
 	// SetClipboardSensitive put there last it goes by ownership, and reads nothing.
 	ClearClipboardIf(s string) (bool, error)
 }
+
+// SealedClipboard is a window whose program may not read the system clipboard, while its user can paste into a
+// field: a page a browser serves without HTTPS. A paste the user asks for by a button or a menu then needs a field to
+// paste into. ClipboardSealed reports whether that is so now.
+type SealedClipboard interface {
+	ClipboardSealed() bool
+}
