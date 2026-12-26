@@ -160,6 +160,7 @@ var structs = []any{
 	(*widget.NavItem)(nil),
 	(*widget.BarItem)(nil),
 	(*widget.NavList)(nil),
+	(*widget.NavDrawer)(nil),
 	(*widget.Segmented)(nil),
 	(*widget.SegmentedItem)(nil),
 	(*widget.SelectionShape)(nil),

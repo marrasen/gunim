@@ -104,6 +104,8 @@ var bothThemes = map[string]bool{
 	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
+	// A navigation drawer's panel, which follows DialogFill unless a theme sets it.
+	"navdrawer.fill": true,
 	// A top bar's grounds and its hairline, which follow Background, MenubarFill and DividerInk unless a theme sets
 	// them.
 	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,
