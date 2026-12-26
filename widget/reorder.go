@@ -67,6 +67,8 @@ type reorder struct {
 	// and mods holds the keys held with the press.
 	again bool
 	mods  input.Mods
+	// touch says a finger pressed.
+	touch bool
 }
 
 // pickUp is how far the pointer moves before it picks a row up, so a
@@ -103,6 +105,14 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		u.Invalidate()
 		return true
 	case input.PointerDown:
+		if e.Button == input.ButtonSecondary && e.Touch && l.touchSelects() {
+			k, _, ok := l.rowAt(e.Pos.Y)
+			if !ok {
+				return false
+			}
+			l.holdToSelect(k, u)
+			break
+		}
 		if e.Button != input.ButtonPrimary {
 			return false
 		}
@@ -110,10 +120,15 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		if !ok {
 			return false
 		}
-		l.drag = reorder{key: k, pressed: true, from: e.Pos.Y, grab: e.Pos.Y - top, y: top, again: e.Clicks > 1, mods: e.Mods}
+		l.drag = reorder{key: k, pressed: true, from: e.Pos.Y, grab: e.Pos.Y - top, y: top, again: e.Clicks > 1, mods: e.Mods,
+			touch: e.Touch}
 		l.cursor = k
 		l.walk.Animate(0, Settle.Get(th))
 	case input.PointerMove:
+		if l.run.active {
+			l.runTo(e.Pos.Y, u)
+			break
+		}
 		if !l.drag.pressed {
 			return false
 		}
@@ -125,14 +140,21 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 			l.drag.y = e.Pos.Y - l.drag.grab
 		}
 	case input.PointerUp:
+		if l.run.active && e.Button == input.ButtonSecondary {
+			l.run = listRun{}
+			break
+		}
 		if !l.drag.pressed {
 			return false
 		}
 		once := l.ClickOnce && l.drag.again
-		if k, _, ok := l.rowAt(e.Pos.Y); ok && !l.drag.active && k == l.drag.key {
+		if k, _, ok := l.rowAt(e.Pos.Y); ok && !l.drag.active && k == l.drag.key && !l.tapRow(k, u) {
 			picking := l.drag.mods.Has(input.ModControl) || l.drag.mods.Has(input.ModShift)
 			if l.Multi {
 				l.pick(k, l.drag.mods, u)
+			}
+			if picking && l.touchSelects() && len(l.picked) > 0 {
+				l.startSelecting(u)
 			}
 			if l.OnActivate != nil && !once && (!l.Multi || !picking) {
 				act(u, l, gunim.CuePress, l.OnActivate, k)
@@ -148,7 +170,7 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 
 // DragHeld implements [gunim.DragHolder]: a row held up by the pointer
 // scrolls the views around the list when it nears their edges.
-func (l *List) DragHeld() bool { return l.drag.active }
+func (l *List) DragHeld() bool { return l.drag.active || l.run.active }
 
 // drop ends a drag, into the gap, and tells the application of the new
 // order. The row springs into its place from where it was let go.
