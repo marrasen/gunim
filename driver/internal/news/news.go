@@ -99,6 +99,9 @@ func (l *Latest[T]) run(w *watcher[T]) {
 // to hear them. The zero value with a Max is ready.
 type Queue[T any] struct {
 	Max int
+	// Drop, where it is set, lets go of what the queue drops past Max, as one that holds a file closes it. It is
+	// called on the goroutine of Add, after Add has let go of the queue.
+	Drop func(T)
 
 	mu      sync.Mutex
 	fn      func(T)
@@ -109,12 +112,19 @@ type Queue[T any] struct {
 // Add tells v.
 func (q *Queue[T]) Add(v T) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	q.waiting = append(q.waiting, v)
+	var dropped []T
 	if over := len(q.waiting) - q.Max; over > 0 {
+		dropped = q.waiting[:over:over]
 		q.waiting = append([]T(nil), q.waiting[over:]...)
 	}
 	q.start()
+	q.mu.Unlock()
+	if q.Drop != nil {
+		for _, d := range dropped {
+			q.Drop(d)
+		}
+	}
 }
 
 // Hear has fn hear what waits and what comes, in the place of the one before; nil has the news wait.

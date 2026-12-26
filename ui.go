@@ -514,6 +514,55 @@ func (a *App) HasScreenLock() (bool, error) {
 	return false, ErrNoConfirmer
 }
 
+// The errors of [App.TakePhoto]; see [driver.ErrPhotoCancelled], [driver.ErrNoCameraApp], [driver.ErrTakingPhoto],
+// [driver.ErrPhotoFailed] and [driver.ErrCameraPermission].
+var (
+	ErrPhotoCancelled   = driver.ErrPhotoCancelled
+	ErrNoCameraApp      = driver.ErrNoCameraApp
+	ErrTakingPhoto      = driver.ErrTakingPhoto
+	ErrPhotoFailed      = driver.ErrPhotoFailed
+	ErrCameraPermission = driver.ErrCameraPermission
+)
+
+// TakePhoto has the phone's own camera app take a photo, and returns it as a stream, with a name such as
+// IMG_20261226_181502.jpg and its type, image/jpeg for most camera apps. The caller reads it and closes it. The user
+// may go back with no photo, which returns ErrPhotoCancelled. ErrNoCameraApp means there is no camera app, as on a
+// desktop, and an error that wraps ErrPhotoFailed that the camera app gave no photo. ErrTakingPhoto means one is being
+// taken already, and ctx's error that ctx ended, which closes the camera app. It waits for the application to be in
+// front, and blocks, so call it from a goroutine of the application's, never the main one.
+//
+// On Android it asks for MediaStore.ACTION_IMAGE_CAPTURE, which needs no permission: the camera app takes the photo,
+// and writes it to a file of the program's own that only it may write, for that one photo. The file is gone from the
+// program's folder as the stream is handed over, and its last bytes as the stream closes, and what a photo left, as
+// one taken as the phone turned off, goes as the program starts again. A program that declares the camera permission
+// for a camera of its own, as gunimapk's -permissions camera does, is let open the camera app only once the user has
+// granted it: ask for [driver.PermissionCamera] first, or TakePhoto returns ErrCameraPermission.
+//
+// Android often ends the program's process while the camera app shows. The photo then comes to the program as it
+// starts again, through [App.OnPhotoTaken].
+func (a *App) TakePhoto(ctx context.Context) (*input.Stream, error) {
+	if p, ok := a.drv.(driver.PhotoTaker); ok {
+		return p.TakePhoto(ctx)
+	}
+	return nil, ErrNoCameraApp
+}
+
+// OnPhotoTaken has fn hear each photo the camera app took while Android ended the program's process, which comes as
+// the program starts again and its window shows. A photo whose file could not be read comes too, as a stream that
+// fails at its first Read with an error that wraps ErrPhotoFailed, so the program can tell the user the photo was
+// lost. fn runs on a goroutine of the driver's, one call at a time, and closes the stream. A photo that came before
+// OnPhotoTaken was called is heard at once. A later fn takes the place of an earlier. It does nothing where there is no
+// camera app to ask.
+//
+// Call it early in Main. A photo that no fn takes is held, its bytes on the disk, until the program's process ends,
+// and goes as the program next starts afresh; past the last four, the oldest goes at once. A photo whose
+// [App.TakePhoto] left as its ctx ended comes to no fn: it goes, as the camera app closes.
+func (a *App) OnPhotoTaken(fn func(*input.Stream)) {
+	if p, ok := a.drv.(driver.PhotoTaker); ok {
+		p.OnPhotoTaken(fn)
+	}
+}
+
 // NetworkState is what the system says of the network; see [driver.NetworkState].
 type NetworkState = driver.NetworkState
 

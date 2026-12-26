@@ -60,6 +60,10 @@ int gunim_watch_network(long long run, int on);
 void gunim_confirm(long long run, const uint16_t *title, int nt, const uint16_t *text, int nx, int strong);
 void gunim_cancel_confirm(long long run);
 int gunim_has_screen_lock(void);
+// gunim_take_photo opens the camera app for the photo numbered run, whose
+// answer goPhoto takes, and gunim_cancel_photo closes it.
+void gunim_take_photo(long long run);
+void gunim_cancel_photo(long long run);
 // gunim_camera_start runs the camera as the run numbered, whose frames
 // goCameraFrame reads, and gunim_camera_stop stops it.
 void gunim_camera_start(long long run, int front);

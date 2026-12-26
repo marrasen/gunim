@@ -1234,7 +1234,8 @@ var orientations = []string{
 // with work the job service of App.ScheduleWork. The
 // provider hands the files a program shares with gunim's Client.Share to
 // the application they go to, in a process of its own, which outlives the
-// program's. A second one, which provides nothing, watches the program's
+// program's. A second one in that process hands the camera app of App.TakePhoto
+// the one file it writes the photo to. Another, which provides nothing, watches the program's
 // activities. The vibration permission, which the system grants as the
 // program installs, lets it run Client.Vibrate. The
 // program's own parts, o.own, come with it, as does what o says of
@@ -1299,6 +1300,8 @@ func manifestFor(o options) string {
 			</intent-filter>
 ` + opensFilters + `		</activity>
 ` + service + quiet + o.own.inside + `		<provider android:name="gunim.android.GunimFiles" android:authorities="` + id + `.gunim.files"
+			android:exported="false" android:grantUriPermissions="true" android:process=":gunim.files"/>
+		<provider android:name="gunim.android.GunimPhotoFile" android:authorities="` + id + `.gunim.photo"
 			android:exported="false" android:grantUriPermissions="true" android:process=":gunim.files"/>
 		<provider android:name="gunim.android.GunimServed" android:authorities="` + id + `.gunim.served"
 			android:exported="false" android:grantUriPermissions="true"/>

@@ -100,3 +100,23 @@ func TestAQueueKeepsTheLastUntilOneHears(t *testing.T) {
 		}
 	})
 }
+
+// What a queue drops past Max goes to Drop, the oldest first, and what it keeps does not.
+func TestAQueueLetsGoOfWhatItDrops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var dropped []int
+		q := Queue[int]{Max: 2, Drop: func(v int) { dropped = append(dropped, v) }}
+		for v := range 5 {
+			q.Add(v)
+		}
+		if !slices.Equal(dropped, []int{0, 1, 2}) {
+			t.Errorf("it dropped %v, want 0, 1, 2", dropped)
+		}
+		var heard []int
+		q.Hear(func(v int) { heard = append(heard, v) })
+		synctest.Wait()
+		if !slices.Equal(heard, []int{3, 4}) {
+			t.Errorf("it kept %v, want 3, 4", heard)
+		}
+	})
+}

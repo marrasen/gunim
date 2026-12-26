@@ -639,6 +639,20 @@ the program may read where photos were taken; a row gone, one changed
 while it is read and photos taken back each end in an error of their
 own. `driver.OffscreenMedia` is a store in memory for a test.
 
+`App.TakePhoto` has the phone's own camera app take a photo, with
+Android's `MediaStore.ACTION_IMAGE_CAPTURE`, and hands it back as a
+stream with a name and a type. It needs no permission: the camera app
+writes the photo to a file of the program's own, which only it may write,
+for that one photo, and the file is gone once the program has read it, or
+as the program starts again. The user going back with no photo, no camera
+app and a camera app that gave none each end in an error of their own.
+Android often ends the program while the camera app shows: the photo then
+comes to `App.OnPhotoTaken` as the program starts again, and one that
+could not be read comes as a stream that fails, so the user can be told;
+a photo no one takes stays until the program next starts afresh.
+`driver.OffscreenPhotoTaker` plays the camera app in a test, and
+`example/phone` shows it.
+
 `App.ScheduleWork` has the system run the program for work, with no
 window, as Android's JobScheduler does from Android 14: as the user's
 photos or videos change, a while after the last change, or every so

@@ -27,6 +27,9 @@ public class GunimActivity extends Activity {
 			// The process that asked may have ended since.
 			Native.strays.putAll((java.util.HashMap<Integer, Long>) state.getSerializable(CREATING));
 		}
+		// The camera app may answer a photo the process before this one
+		// asked for; what no answer comes for goes.
+		GunimPhoto.restore(this, state);
 		waits = Native.waits();
 		Native.activity = this;
 		GunimView v = view = new GunimView(this);
@@ -61,6 +64,7 @@ public class GunimActivity extends Activity {
 	protected void onSaveInstanceState(Bundle out) {
 		super.onSaveInstanceState(out);
 		out.putBoolean(WAITS, waits);
+		GunimPhoto.save(out);
 		if (!Native.creating.isEmpty()) {
 			out.putSerializable(CREATING, new java.util.HashMap<>(Native.creating));
 		}
@@ -344,11 +348,13 @@ public class GunimActivity extends Activity {
 	protected void onResume() {
 		super.onResume();
 		GunimConfirm.resumed(this);
+		GunimPhoto.resumed(this);
 	}
 
 	@Override
 	protected void onPause() {
 		GunimConfirm.paused(this);
+		GunimPhoto.paused(this);
 		super.onPause();
 	}
 
@@ -373,10 +379,11 @@ public class GunimActivity extends Activity {
 	}
 
 	// The system's document picker closed, with the files chosen or none,
-	// or its chooser of folders, with the folder chosen or none.
+	// or its chooser of folders, with the folder chosen or none, or the
+	// camera app, with a photo or none.
 	@Override
 	protected void onActivityResult(int code, int result, android.content.Intent data) {
-		if (GunimConfirm.result(code, result == RESULT_OK)) {
+		if (GunimConfirm.result(code, result == RESULT_OK) || GunimPhoto.result(this, code, result)) {
 			return;
 		}
 		Long asked = Native.creating.remove(code);

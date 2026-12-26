@@ -31,6 +31,7 @@ static jmethodID midHasCompass, midWatchHeading, midNoBackupDir, midRun, midEnde
 static jmethodID midSetClipboardSensitive, midClearClipboardIf, midSecure;
 static jmethodID midCameraStart, midCameraStop;
 static jmethodID midConfirm, midCancelConfirm, midHasScreenLock;
+static jmethodID midTakePhoto, midCancelPhoto;
 static jmethodID midBackLeaves, midLeaveApp, midLook, midWatchLook;
 static jclass audioClass;
 // mediaClass is GunimMedia, which reads the media store; see gunim_media.
@@ -77,6 +78,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midConfirm = (*env)->GetStaticMethodID(env, c, "confirm", "(JLjava/lang/String;Ljava/lang/String;Z)V");
 	midCancelConfirm = (*env)->GetStaticMethodID(env, c, "cancelConfirm", "(J)V");
 	midHasScreenLock = (*env)->GetStaticMethodID(env, c, "hasScreenLock", "()Z");
+	midTakePhoto = (*env)->GetStaticMethodID(env, c, "takePhoto", "(J)V");
+	midCancelPhoto = (*env)->GetStaticMethodID(env, c, "cancelPhoto", "(J)V");
 	midCameraStart = (*env)->GetStaticMethodID(env, c, "cameraStart", "(JZ)V");
 	midCameraStop = (*env)->GetStaticMethodID(env, c, "cameraStop", "(J)V");
 	midVibrate = (*env)->GetStaticMethodID(env, c, "vibrate", "([J)Z");
@@ -825,6 +828,24 @@ int gunim_has_screen_lock(void) {
 
 JNIEXPORT void JNICALL Java_gunim_android_Native_confirmed(JNIEnv *env, jclass c, jlong run, jint answer) {
 	goConfirmed(run, answer);
+}
+
+void gunim_take_photo(long long run) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midTakePhoto, (jlong)run);
+	envPut(a);
+}
+
+void gunim_cancel_photo(long long run) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midCancelPhoto, (jlong)run);
+	envPut(a);
+}
+
+JNIEXPORT void JNICALL Java_gunim_android_Native_photo(JNIEnv *env, jclass c, jlong run, jint answer, jint fd) {
+	goPhoto(run, answer, fd);
 }
 
 void gunim_camera_start(long long run, int front) {

@@ -5,7 +5,8 @@
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
 // system's settings. The third place shows how much of the user's photos the program may see, and asks for them, or
 // for others where the user picked some, as Android 14 and later let them; it reads the phone's media store, a page of
-// rows at a time, and the bytes of the newest photo. Its switch has the system run the program as new photos or videos
+// rows at a time, and the bytes of the newest photo. Its camera button has the phone's own camera app take a photo,
+// which comes back to the program also where Android ended it while the camera showed. Its switch has the system run the program as new photos or videos
 // come, over a network the user pays nothing more for, and every hour too, from Android 14.
 //
 //	go run ./example/phone -size 390x800
@@ -71,6 +72,9 @@ type answer struct {
 	// Store says the answer is what the program read of the media store.
 	Store bool
 	Read  string
+	// Taken says the answer is what came of a photo the camera app took, in Took.
+	Taken bool
+	Took  string
 	// Uploads says the answer is what the switch to upload by themselves did, in Says.
 	Uploads bool
 	On      bool
@@ -83,6 +87,8 @@ type (
 	photoRead struct{}
 	// storeRead is the user asking the program to read the media store.
 	storeRead struct{}
+	// photoTake is the user asking the camera app to take a photo.
+	photoTake struct{}
 )
 
 // uploads is the user turning the uploads by themselves on or off.
@@ -178,6 +184,10 @@ func run(size geom.Size) error {
 		if err := c.Mount(gunim.Root, "phone", "phone", answer{}); err != nil {
 			return err
 		}
+		// A photo the camera app took as Android ended the program comes once it starts again.
+		a.OnPhotoTaken(func(s *input.Stream) {
+			_ = c.Update("phone", answer{Taken: true, Took: "Taken while the program was away: " + readPhoto(s)})
+		})
 		if stop, err := a.WatchSystemLook(func(l gunim.SystemLook, err error) {
 			th := look(l, err)
 			w.RegisterTheme(th)
@@ -196,6 +206,10 @@ func run(size geom.Size) error {
 			case photoAsk:
 				// The prompt waits for the user, off the loop.
 				go func() { photos(a.AskAccess(driver.PermissionPhotos, driver.PermissionMediaLocation)) }()
+				continue
+			case photoTake:
+				// The camera app waits for the user, off the loop.
+				go func() { _ = c.Update("phone", answer{Taken: true, Took: takePhoto(ctx, a)}) }()
 				continue
 			case storeRead:
 				go func() { _ = c.Update("phone", answer{Store: true, Read: readStore(ctx, a)}) }()
@@ -250,6 +264,7 @@ type phone struct {
 	photos *widget.Label
 	pick   *widget.Button
 	store  *widget.Label
+	took   *widget.Label
 	upload *widget.Switch
 	says   *widget.Label
 }
@@ -283,12 +298,17 @@ func newPhone() *phone {
 	v.store = widget.NewLabel("")
 	read := widget.NewButton("Read the photos")
 	read.OnClick = func(*gunim.UI) gunim.Intent { return storeRead{} }
+	take := widget.NewButton("Take a photo")
+	take.Icon = icon.Camera
+	take.OnClick = func(*gunim.UI) gunim.Intent { return photoTake{} }
+	v.took = widget.NewLabel("")
 	v.upload = widget.NewSwitch("Upload new photos by themselves")
 	v.upload.OnChange = func(on bool, _ *gunim.UI) gunim.Intent { return uploads{on} }
 	v.says = widget.NewLabel("New photos wait for you to open the program.")
-	you := widget.NewPad(widget.Column(
+	// The page scrolls where it is longer than the window, as with large text.
+	you := widget.NewScroll(widget.NewPad(widget.Column(
 		widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."),
-		v.photos, v.pick, read, v.store, v.upload, v.says))
+		v.photos, v.pick, read, v.store, take, v.took, v.upload, v.says)))
 	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
@@ -377,6 +397,11 @@ func (v *phone) answered(s answer, u *gunim.UI) {
 		u.Invalidate()
 		return
 	}
+	if s.Taken {
+		v.took.Text = s.Took
+		u.Invalidate()
+		return
+	}
 	if s.Uploads {
 		// Where the system refused, the switch goes back off.
 		v.upload.SetChecked(s.On, u)
@@ -449,6 +474,33 @@ func readStore(ctx context.Context, a *gunim.App) string {
 		kind = "as it was taken"
 	}
 	return said + fmt.Sprintf(" The newest photo, %s, read whole: %d bytes, %s.", newest.Name, n, kind)
+}
+
+// takePhoto has the camera app take a photo, and reads it to its end. It returns what came of it, in words.
+func takePhoto(ctx context.Context, a *gunim.App) string {
+	s, err := a.TakePhoto(ctx)
+	switch {
+	case errors.Is(err, gunim.ErrPhotoCancelled):
+		return "No photo was taken."
+	case errors.Is(err, gunim.ErrNoCameraApp):
+		return "There is no camera app to take a photo with."
+	case errors.Is(err, gunim.ErrCameraPermission):
+		return "Let the program use the camera, and the camera app opens."
+	case err != nil:
+		return "The camera app failed: " + err.Error()
+	}
+	return "Took " + readPhoto(s)
+}
+
+// readPhoto reads a photo the camera app took to its end, and closes it, as a program that keeps it would. It returns
+// what it read, in words.
+func readPhoto(s *input.Stream) string {
+	defer func() { _ = s.Close() }()
+	n, err := io.Copy(io.Discard, s)
+	if err != nil {
+		return fmt.Sprintf("%s, %s: %v after %d bytes.", s.Name, s.Type, err, n)
+	}
+	return fmt.Sprintf("%s, %s, %d bytes.", s.Name, s.Type, n)
 }
 
 // noteSheet is a sheet with a field to write a note in and a long list of people to share it with.
