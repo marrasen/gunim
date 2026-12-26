@@ -29,7 +29,7 @@ var bothThemes = map[string]bool{
 	"button.primary": true, "button.primary.hover": true, "button.danger": true, "button.danger.hover": true,
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
 	// None, unless a theme casts one.
-	"button.shadow": true, "card.edge": true,
+	"button.shadow": true, "card.edge": true, "snack.edge": true,
 	// Deep fills with white initials on them, which read on either ground.
 	"avatar.fill.1": true, "avatar.fill.2": true, "avatar.fill.3": true, "avatar.fill.4": true,
 	"avatar.fill.5": true, "avatar.fill.6": true, "avatar.fill.7": true, "avatar.fill.8": true, "avatar.ink": true,
