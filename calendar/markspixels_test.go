@@ -33,6 +33,9 @@ func markThemes() []struct {
 		{"contrast", widget.ForLook(widget.Dark(), gunim.SystemLook{TextScale: 1, Contrast: &c}).With(Contrast(c)...).
 			With(phone...)},
 		{"light-text200", theme.ScaleText(light, 2)},
+		// The default cells, as a desktop's, with the text larger.
+		{"light-cell34-text150", theme.ScaleText(widget.Light().With(Light...), 1.5)},
+		{"light-cell34-text200", theme.ScaleText(widget.Light().With(Light...), 2)},
 	}
 }
 
@@ -43,7 +46,7 @@ func TestAMiniMonthDrawsItsMarks(t *testing.T) {
 			day := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
 			m := NewMiniMonth(day)
 			m.SetMarks(func(d time.Time) bool { return d.Day()%3 == 1 || d.Day() == 22 }, nil)
-			w := gunimtest.NewWith(t, gunim.WindowOptions{Size: geom.Sz(412, 420), Root: widget.NewSurface(), Theme: c.th})
+			w := gunimtest.NewWith(t, gunim.WindowOptions{Size: geom.Sz(440, 480), Root: widget.NewSurface(), Theme: c.th})
 			gunim.RegisterView(w, "v", func(struct{}) gunim.Node { return widget.NewPad(m) }, nil)
 			if err := w.Client().Mount(gunim.Root, "v", "v", nil); err != nil {
 				t.Fatal(err)
@@ -57,8 +60,8 @@ func TestAMiniMonthDrawsItsMarks(t *testing.T) {
 				gunimtest.WritePNG(t, filepath.Join(dir, "marks-"+c.name+".png"), img)
 			}
 			live := theme.NewLive(c.th)
-			if m.side != 48 {
-				t.Errorf("the cells are %v, want 48", m.side)
+			if want := max(MiniCell.Get(live), m.markedSide(live)); m.side != want {
+				t.Errorf("the cells are %v, want %v", m.side, want)
 			}
 			// 22 December's dot, in the month laid in the pad.
 			pad := widget.Margin.Get(live)

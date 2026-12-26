@@ -96,8 +96,13 @@ func TestAMiniMonthMarksTheDaysThatHaveSomething(t *testing.T) {
 	for i := range 42 {
 		day := m.day(i)
 		want := day.Day()%5 == 0
+		// This month's days marked in ink and the rest dimmed; the other months' days fainter still, so the month's
+		// edge shows.
 		wantInk := faint
-		if want && day.Month() == m.month.Month() {
+		switch {
+		case day.Month() != m.month.Month():
+			wantInk = paint.Faded(faint, 0.55)
+		case want:
 			wantInk = ink
 		}
 		if dots[i] != want || inks[i] != wantInk {
@@ -171,6 +176,79 @@ func TestAMiniMonthsCellsGrowAsFarAsTheThemeSays(t *testing.T) {
 		m.Layout(gunim.Loose(geom.Sz(412, 900)), gunim.Frame{Scale: 1, Theme: theme.NewLive(th)}, gunim.Children{})
 		if m.side != c.want {
 			t.Errorf("with cells of %v, a month 412 wide has cells %v, want %v", c.cell, m.side, c.want)
+		}
+	}
+}
+
+// Today's fill is rounded 13 in cells of 34 and smaller, as before marks, and rounder in larger cells; and with marks
+// at large text a cell grows, as far as the room allows, for the dot to stand clear of the number and of the cell's
+// edge.
+func TestAMiniMonthsMarksHaveRoomAtLargeText(t *testing.T) {
+	for _, c := range []struct {
+		width, scale float32
+		marks        bool
+		wantSide     float32
+	}{
+		{412, 1, false, 34}, {412, 2, false, 34}, {222, 1, true, 28}, {412, 1.5, true, 0}, {412, 2, true, 0},
+	} {
+		th := theme.NewLive(theme.ScaleText(theme.Make("plain"), c.scale))
+		m := NewMiniMonth(monday)
+		if c.marks {
+			m.SetMarks(func(time.Time) bool { return true }, nil)
+		}
+		m.Layout(gunim.Loose(geom.Sz(c.width, 900)), gunim.Frame{Scale: 1, Theme: th}, gunim.Children{})
+		want := c.wantSide
+		if want == 0 {
+			want = max(34, m.markedSide(th))
+		}
+		if m.side != want {
+			t.Errorf("%v wide at %v× text, marks %v: cells of %v, want %v", c.width, c.scale, c.marks, m.side, want)
+			continue
+		}
+		var p paint.Painter
+		m.Paint(&p, gunim.Frame{Scale: 1, Theme: th, Now: monday.Add(12 * time.Hour)}, geom.Sz(c.width, 400), gunim.Children{})
+		ops := p.Ops()
+		wantRadius := max(13, 13*(m.side-6)/28)
+		today := false
+		for _, op := range ops {
+			if r, ok := op.(*paint.RRectOp); ok && r.Rect.Size().W == m.side-6 && r.Radius == wantRadius {
+				today = true
+			}
+		}
+		if !today || m.side <= 34 && wantRadius != 13 {
+			t.Errorf("in cells of %v, today's fill is not rounded %v", m.side, wantRadius)
+		}
+		size := MiniMarkSize.Get(th)
+		for _, op := range ops {
+			r, ok := op.(*paint.RRectOp)
+			if !ok {
+				continue
+			}
+			if s := r.Rect.Size(); s.W == size && s.H == size && r.Radius == size/2 {
+				// A dot: clear of the cell's edge, 3 in, as today's fill is.
+				i := -1
+				for j := range 42 {
+					if m.cell(j).Contains(r.Rect.Center()) {
+						i = j
+					}
+				}
+				if i < 0 || r.Rect.Max.Y > m.cell(i).Max.Y-3+0.01 {
+					t.Errorf("at %v× text a dot stands at %v, past its cell %v", c.scale, r.Rect, m.cell(i))
+				}
+			}
+		}
+		for _, op := range ops {
+			txt, ok := op.(*paint.TextOp)
+			if !ok || len(txt.Glyphs) == 0 || !c.marks {
+				continue
+			}
+			at := txt.Transform.Apply(txt.Glyphs[0].At)
+			for j := range 42 {
+				// The number's baseline stands above its dot.
+				if cell := m.cell(j); cell.Contains(at) && at.Y > cell.Center().Y+cell.Size().H/2-3-size*1.75+0.01 {
+					t.Errorf("at %v× text the number of day %d stands on %.1f, into its dot", c.scale, j, at.Y)
+				}
+			}
 		}
 	}
 }

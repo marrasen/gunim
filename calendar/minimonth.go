@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"image/color"
+	"math"
 	"strconv"
 	"time"
 
@@ -26,9 +27,9 @@ var (
 	// MiniCell is the most a [MiniMonth]'s day's cell grows to, as the room allows. A phone sets it larger, for a
 	// finger.
 	MiniCell = theme.Length("calendar.mini.cell", 34)
-	// MiniMark is the dot under each day [MiniMonth.SetMarks] marks, where a theme sets it, and else
-	// [widget.Accent]; MiniMarkSize is its size.
-	MiniMark     = theme.Color("calendar.mini.mark", color.NRGBA{R: 0x5e, G: 0x9c, B: 0xff, A: 0xff})
+	// MiniMark is the dot under each day [MiniMonth.SetMarks] marks, where a theme sets it. Unset, the dot takes
+	// [widget.Accent], and the value here is not used. MiniMarkSize is its size.
+	MiniMark     = theme.Color("calendar.mini.mark", color.NRGBA{})
 	MiniMarkSize = theme.Length("calendar.mini.mark.size", 4)
 	// MiniMarked is what a screen reader hears after a marked day's name, such as "Tuesday 22 December 2026,
 	// marked". A program names what its marks mean: "changes", "events".
@@ -155,6 +156,11 @@ func (m *MiniMonth) arrows() (back, next geom.Rect) {
 func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	m.th = f.Theme
 	side := MiniCell.Get(f.Theme)
+	if m.marks != nil {
+		// With marks, a cell grows with the text, as far as the room allows, to hold a day's number and the dot
+		// under it.
+		side = max(side, m.markedSide(f.Theme))
+	}
 	if c.Max.W > 0 {
 		side = min(side, float32(int((c.Max.W-miniWeekW)/7)))
 	}
@@ -175,6 +181,13 @@ func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 	}
 	m.laid = true
 	return c.Constrain(geom.Sz(miniWeekW+7*m.side, miniHeadH+22+6*m.side))
+}
+
+// markedSide is the side a cell needs for a day's number in th with the dot under it, clear of the cell's edge: as
+// Paint places them, the number raised by half the dot, and the dot three quarters of its size under it.
+func (m *MiniMonth) markedSide(th *theme.Live) float32 {
+	n := widget.Font.Get(th).Shape("28", EventText.Get(th))
+	return float32(math.Ceil(float64(n.Height() + 2.5*MiniMarkSize.Get(th) + 8)))
 }
 
 // oneWeekBand returns the band over the marked days, and false unless they show and lie in one week.
@@ -268,15 +281,21 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	for i := range 42 {
 		day, c := m.day(i), m.cell(i)
 		dayInk := ink
-		// With marks, a day without one is dimmed as the other months' days are.
-		if day.Month() != m.month.Month() || m.marks != nil && !marks[i] {
+		switch {
+		case day.Month() != m.month.Month() && m.marks != nil:
+			// With marks, the other months' days are fainter than this month's dimmed days, so the month's edge shows.
+			dayInk = paint.Faded(faint, 0.55)
+		case day.Month() != m.month.Month():
+			dayInk = faint
+		case m.marks != nil && !marks[i]:
+			// With marks, a day of this month without one is dimmed.
 			dayInk = faint
 		}
 		n := regular.Shape(strconv.Itoa(day.Day()), size)
 		dayDot := dot
 		if SameDay(day, now) {
-			// Rounded 13 in a cell of 34, and as much more as the cell grows.
-			p.RRect(c.Inset(geom.Uniform(3)), 13*max(m.side-6, 0)/28, paint.Solid(widget.Accent.Get(th)))
+			// Rounded 13, as before, and in a cell larger than 34 as much more as it grows.
+			p.RRect(c.Inset(geom.Uniform(3)), max(13, 13*(m.side-6)/28), paint.Solid(widget.Accent.Get(th)))
 			dayInk = widget.ButtonStrongInk.Get(th)
 			dayDot = dayInk
 		}
