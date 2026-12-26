@@ -73,7 +73,24 @@ func (sp Spring) Step(s *State, dt time.Duration) bool {
 		s.Velocity = 0
 		return true
 	}
+	if tooFine(s, dt, omega/max(1, zeta)) {
+		s.Position = s.To
+		s.Velocity = 0
+		return true
+	}
 	return false
+}
+
+// tooFine reports whether what is left of the way of a spring that closes in at about rate, a second, is too little for
+// a float32 to hold: a step from here moves the position less than the space between two float32s there, so it rounds
+// back to where it was, and the spring would stand still and never come to rest. That is a hair of a pixel, but only
+// far from zero, as deep in a long list: a float32 near 86,577 holds steps of 1/128.
+func tooFine(s *State, dt time.Duration, rate float32) bool {
+	at := abs32(s.To)
+	gap := math.Nextafter32(at, math.MaxFloat32) - at
+	// A very short frame moves everything little, so it counts as a millisecond, for the way left to stay a hair.
+	t := float32(max(dt, time.Millisecond).Seconds())
+	return abs32(s.Velocity)*t < gap && abs32(s.Position-s.To)*rate*t < 2*gap
 }
 
 // Follow moves x, with velocity v, toward to over dt, for a value too
