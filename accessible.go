@@ -439,6 +439,17 @@ func (u *UI) Announce(text string) bool {
 	return false
 }
 
+// ScreenReader reports whether assistive technology, such as a screen reader, reads the window now, for a node that
+// gives such a reader more time, as a notice that goes by itself stays longer. It reports false on a nil u, and where
+// the driver can't tell.
+func (u *UI) ScreenReader() bool {
+	if u == nil || u.w == nil {
+		return false
+	}
+	pub, ok := u.w.dw.(driver.AccessPublisher)
+	return ok && pub.AccessWanted()
+}
+
 // focusNow tells assistive technology at once when input moved focus,
 // from the tree as the last frame drew it with focus where it is now.
 // A screen reader reading a key press looks for the focus straight

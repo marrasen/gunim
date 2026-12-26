@@ -186,7 +186,13 @@ type listRun struct {
 // pointer, and under the keys' cursor while the list shows it.
 type RowState struct {
 	Selected, Hot, Cursor bool
+	// Focused says the view holds the keyboard, on itself or on a node inside it, as a picked row's fill is
+	// brighter while it does.
+	Focused bool
 }
+
+// holdsKeys reports whether the keyboard is on n or inside it, false with no UI, as a view painted alone.
+func holdsKeys(u *gunim.UI, n gunim.Node) bool { return u != nil && u.HasFocus(n) }
 
 // A RowStater is a row that shows its state itself, as a title and an
 // icon lit while their row is picked. A [List] calls RowState from its
@@ -422,6 +428,7 @@ func mergeOrder(prev, next []Key, leaving map[Key]bool) []Key {
 
 // Layout implements [gunim.Node].
 func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	keys := holdsKeys(f.UI(), l)
 	spacing := ListSpacing.Get(f.Theme)
 	l.spacing = spacing
 	move := Quick.Get(f.Theme)
@@ -485,6 +492,7 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 			Selected: l.isPicked(k),
 			Hot:      lights && r.over && !l.drag.active && r.presence != gunim.Exiting,
 			Cursor:   showsCursor && k == l.cursor,
+			Focused:  keys,
 		}, f)
 
 		size := kid.Layout(gunim.Constraints{

@@ -99,7 +99,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.Window, Background, CardFill, DialogFill, PanelFill, MenuFill, FieldFill, ToolbarFill, MenubarFill,
 			TooltipFill, CurveFill, HistogramFill, OverviewFill, CodeEditorFill, CodeGutterFill, ChordInputFill, Knob,
 			ColorPickerCheckLight, KeyboardFill, SheetFill, DrawerFill, DropZoneFill, FieldDisabledFill, ToastFill, StatusSwitchKnobOff,
-			ToastHover, TypeAheadFill, PinDeleteFill, FabItemFill, FabLabelFill),
+			ToastHover, TypeAheadFill, PinDeleteFill, FabItemFill, FabLabelFill, SnackFill, ListRowLeadFill),
 		set(c.ButtonFace, ButtonFill, ChipFill, ChipCap, SegmentedTrack, KeyboardKeyFill, KeyboardCharFill, TabCountFill),
 		// A chip's fill is a button's face, so its words take the button's text.
 		set(c.ButtonText, ButtonInk, ChipInk),
@@ -112,7 +112,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			ColorPickerCheckDark, ColorPickerEdge, TabCountInk, SliderTickMark, SliderTickInk, DialogCloseInk, DrawerCountInk, SheetEdge,
 			DrawerEdge, SheetHandle, SectionChevronInk, KeyboardEdge, PinWaitInk,
 			ToastInfoInk, ToastSuccessInk, ToastWarningInk, ToastErrorInk, ToastBodyInk, ToastCloseInk, ToastEdge,
-			TypeAheadEdge, TypeAheadHint, TypeAheadInk, FabItemInk, FabLabelInk,
+			TypeAheadEdge, TypeAheadHint, TypeAheadInk, FabItemInk, FabLabelInk, SnackInk, SnackEdge, ListRowLeadInk,
 			DialogProblem, DialogDangerInk, MenuDanger, DropRefusedInk, ChordInputRefused, CodeProblem,
 			SyntaxKeyword, SyntaxBuiltin, SyntaxType, SyntaxFunction, SyntaxString, SyntaxNumber, SyntaxComment,
 			SyntaxOperator, SyntaxVariable),
@@ -130,11 +130,15 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
 			DropZoneEdge, PinKeyEdge),
 		set(c.WindowText, ButtonQuietInk),
+		// An alert dialog's icon and words take the window text, and the icon's disc goes.
+		set(c.WindowText, AlertIconInk, AlertTextInk), set(none, AlertIconFill),
 		// A status dot shows in the window text; the words beside it say the status.
 		set(c.WindowText, StatusOn),
 		set(c.HotLight, LinkInk, LinkHover, LinkPress, LinkVisited),
 		// The word being completed stands out as a link does.
 		set(c.HotLight, CompleteTriggerInk),
+		// A snackbar's action reads as a link does.
+		set(c.HotLight, SnackActionInk),
 		set(c.GrayText, LinkDisabled),
 		set(c.WindowText, InlineCodeEdge),
 		// No shadows.
@@ -145,7 +149,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		set(none, DialogDangerTint, DrawerCountFill, CrumbsLastFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(ToastShadows, []paint.Shadow(nil)),
 			theme.Set(ToolbarShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
-			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(FabShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
+			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(FabShadow, paint.Shadow{}), theme.Set(SnackShadow, paint.Shadow{}),
+			theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},
 		// A scroll bar's track and its edge are the window under the thumb.
 		set(none, ScrollbarTrack, ScrollbarTrackEdge),
 		set(scrim, Scrim),

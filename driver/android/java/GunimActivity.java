@@ -183,13 +183,32 @@ public class GunimActivity extends Activity {
 	// null while the system has it.
 	private Object back;
 
+	// gesture hands the back gesture and Back to Go.
+	private final GunimBack gesture = new GunimBack(new GunimBack.Sys() {
+		@Override
+		public void progress(int phase, float progress, int edge) {
+			Native.backProgress(phase, progress, edge);
+		}
+
+		@Override
+		public void back() {
+			Native.back();
+		}
+
+		@Override
+		public boolean closeKeyboard() {
+			return view != null && view.closeKeyboard();
+		}
+	});
+
 	/**
 	 * applyBack hands the back gesture and button to Go, or leaves them to
 	 * the system, as Go last said, on the UI thread. Android 13 and later
 	 * tell an app of them through this callback rather than as a key, and
 	 * Android 16 only so, for an app built for it. With none they show, as
-	 * the gesture starts, what it leads to. GunimView takes the key on older
-	 * Android.
+	 * the gesture starts, what it leads to. From Android 14 the callback
+	 * hears the gesture as it goes too, and Go its progress, for a page to
+	 * follow it. GunimView takes the key on older Android.
 	 */
 	void applyBack() {
 		if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -211,13 +230,36 @@ public class GunimActivity extends Activity {
 		// The keyboard has a callback of its own while it shows, of the same
 		// priority, and the last to come goes first. One that came before
 		// this is closed here, as it would have closed itself.
-		android.window.OnBackInvokedCallback b = () -> {
-			if (view == null || !view.closeKeyboard()) {
-				Native.back();
-			}
-		};
+		android.window.OnBackInvokedCallback b = android.os.Build.VERSION.SDK_INT >= 34 ? backAnimation()
+			: gesture::invoked;
 		d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, b);
 		back = b;
+	}
+
+	/** backAnimation is the callback that hears the gesture as it goes, from Android 14. */
+	@android.annotation.TargetApi(34)
+	private android.window.OnBackInvokedCallback backAnimation() {
+		return new android.window.OnBackAnimationCallback() {
+			@Override
+			public void onBackStarted(android.window.BackEvent e) {
+				gesture.started(e.getProgress(), GunimBack.edgeOf(e.getSwipeEdge()));
+			}
+
+			@Override
+			public void onBackProgressed(android.window.BackEvent e) {
+				gesture.progressed(e.getProgress(), GunimBack.edgeOf(e.getSwipeEdge()));
+			}
+
+			@Override
+			public void onBackCancelled() {
+				gesture.cancelled();
+			}
+
+			@Override
+			public void onBackInvoked() {
+				gesture.invoked();
+			}
+		};
 	}
 
 	/**

@@ -16,6 +16,11 @@ var bothThemes = map[string]bool{
 	"select.check.off": true, "select.check.edge": true,
 	// The ground under a header held at the top, which follows Background unless a theme sets it.
 	"sticky.fill": true,
+	// A photo viewer stands its pictures on black in both, as a camera's does, and writes light on it.
+	"photo.ground":  true,
+	"photo.loading": true,
+	"photo.ink":     true,
+	"photo.shade":   true,
 	// What a camera shows before it shows anything is dark in both.
 	"viewfinder.fill": true,
 	// A camera reads a QR code dark on light, so it stays so in both.
@@ -24,7 +29,7 @@ var bothThemes = map[string]bool{
 	"button.primary": true, "button.primary.hover": true, "button.danger": true, "button.danger.hover": true,
 	"button.strong.ink": true, "button.primary.ink": true, "check.mark": true, "window.close.hot": true,
 	// None, unless a theme casts one.
-	"button.shadow": true, "card.edge": true,
+	"button.shadow": true, "card.edge": true, "snack.edge": true,
 	// Deep fills with white initials on them, which read on either ground.
 	"avatar.fill.1": true, "avatar.fill.2": true, "avatar.fill.3": true, "avatar.fill.4": true,
 	"avatar.fill.5": true, "avatar.fill.6": true, "avatar.fill.7": true, "avatar.fill.8": true, "avatar.ink": true,
@@ -112,6 +117,8 @@ var bothThemes = map[string]bool{
 	// them.
 	"topbar.fill": true, "topbar.lifted": true, "topbar.edge": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
+	// An alert dialog's icon and its words, which follow Accent and CaptionInk unless a theme sets them.
+	"alert.icon.fill": true, "alert.icon.ink": true, "alert.text.ink": true,
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
 	"toast.fill": true, "toast.hover": true, "toast.edge": true, "toast.body.ink": true, "toast.close.ink": true,
