@@ -153,3 +153,33 @@ func TestCrumbsSetItemsKeepsWhatItShares(t *testing.T) {
 		t.Errorf("the new last place %v runs past the row %v", last, row)
 	}
 }
+
+// Places set with a live UI before the row is mounted, and set again while it shows, all show in order.
+func TestCrumbsSetBeforeMountingAndAfter(t *testing.T) {
+	_, g, run := phoneStage(t, geom.Sz(390, 700), NewLabel("page"))
+	c := NewCrumbs(nil)
+	c.SetItems(longPath()[:3], g.ui)
+	g.ui.Insert(g.ui.Root(), NewThemed(Column(c), Dark().With(Touch()...)))
+	run(30)
+	for i, n := range c.bar.crumbs {
+		if _, ok := g.ui.Bounds(n); !ok {
+			t.Fatalf("place %d is not in the tree", i)
+		}
+	}
+	third := c.bar.crumbs[2]
+	c.SetItems(longPath()[:2], g.ui)
+	run(30)
+	if _, ok := g.ui.Bounds(third); ok || len(c.bar.crumbs) != 2 {
+		t.Errorf("the third place stays in the tree %v, with %d places", ok, len(c.bar.crumbs))
+	}
+	c.SetItems(longPath()[:4], g.ui)
+	run(30)
+	prev := float32(-1e9)
+	for i, n := range c.bar.crumbs {
+		r, ok := g.ui.Bounds(n)
+		if !ok || r.Min.X < prev {
+			t.Fatalf("place %d is in the tree %v at %v, after %v", i, ok, r, prev)
+		}
+		prev = r.Min.X
+	}
+}

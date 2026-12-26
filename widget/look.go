@@ -140,8 +140,9 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// No shadows.
 		set(none, DialogShadow, PanelShadow, MenuShadow, ToolbarShadow, KnobShadow, ButtonShadow, CodeFill, TableHeaderFill,
 			ReorderShadow),
-		// The danger mark's tile and a count's pill go: the mark and the count stand in the window text alone.
-		set(none, DialogDangerTint, DrawerCountFill),
+		// The danger mark's tile, a count's pill and the last crumb's pill go: the mark, the count and the crumb stand in
+		// the window text alone.
+		set(none, DialogDangerTint, DrawerCountFill, CrumbsLastFill),
 		{theme.Set(DialogShadows, []paint.Shadow(nil)), theme.Set(ToastShadows, []paint.Shadow(nil)),
 			theme.Set(ToolbarShadows, []paint.Shadow(nil)), theme.Set(SheetShadow, paint.Shadow{}),
 			theme.Set(DrawerShadow, paint.Shadow{}), theme.Set(ColorPickerKnobShadow, knobShadowIn(none))},

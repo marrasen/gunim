@@ -230,6 +230,8 @@ type crumbBar struct {
 	anim.Group
 	lead   *Button
 	crumbs []*crumb
+	// gone are places taken away, for the next layout to take out of the tree.
+	gone []*crumb
 	// pick runs as the button of n, the i'th place, is pressed, and beside, where set, as a press beside the places
 	// is let go.
 	pick   func(i int, n *crumb, u *gunim.UI)
@@ -238,8 +240,11 @@ type crumbBar struct {
 	// colours the places before the last, lastInk the last, and name names the bar to a screen reader.
 	ground, tall          bool
 	ink, lastInk, chevron theme.Token[color.NRGBA]
-	name                  string
-	home                  *icon.Icon
+	// lastFill, where set, fills a pill behind the last place, pillInset in from the bar's top and foot.
+	lastFill  theme.Token[color.NRGBA]
+	pillInset theme.Token[float32]
+	name      string
+	home      *icon.Icon
 	// from is where the places start, past the lead, at the last layout.
 	from float32
 	ring *anim.Float
@@ -262,19 +267,12 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	for keep < len(cs) && keep < len(c.crumbs) && c.crumbs[keep].path == cs[keep].Path {
 		keep++
 	}
-	// With a nil u the bar is still to be mounted: it mounts the places it holds then, so they are only kept.
-	for _, old := range c.crumbs[keep:] {
-		if u != nil {
-			u.Remove(old)
-		}
-	}
+	// The tree follows at the next layout: the places that went leave it, and the new ones arrive. Before the bar is
+	// mounted, it mounts the places it holds then.
+	c.gone = append(c.gone, c.crumbs[keep:]...)
 	c.crumbs = c.crumbs[:keep]
 	for i := keep; i < len(cs); i++ {
-		n := newCrumb(cs[i], c)
-		c.crumbs = append(c.crumbs, n)
-		if u != nil {
-			u.Insert(c, n)
-		}
+		c.crumbs = append(c.crumbs, newCrumb(cs[i], c))
 	}
 	for i, n := range c.crumbs {
 		n.setLast(i == len(c.crumbs)-1)
@@ -286,6 +284,25 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	}
 	c.shift.Animate(0, Settle.Get(u.Theme()))
 	u.Invalidate()
+}
+
+// keep brings the tree in line with the places: those that went leave it, and the new ones arrive, in order after
+// those that stay. Without a UI, as a bar painted alone, the tree stays as it was.
+func (c *crumbBar) keep(u *gunim.UI, kids gunim.Children) {
+	if u == nil {
+		return
+	}
+	for _, n := range c.gone {
+		if !slices.Contains(c.crumbs, n) {
+			kids.Drop(n)
+		}
+	}
+	c.gone = c.gone[:0]
+	for _, n := range c.crumbs {
+		if kids.Of(n).Node() == nil {
+			kids.Build(n)
+		}
+	}
 }
 
 // Children implements [gunim.Composite]: the lead, and the places set before the bar was mounted, which arrive with
@@ -324,7 +341,8 @@ func (c *crumbBar) Reveal(r geom.Rect, u *gunim.UI) {
 func (c *crumbBar) TabGroup() {}
 
 // Layout implements [gunim.Node].
-func (c *crumbBar) Layout(cs gunim.Constraints, _ gunim.Frame, kids gunim.Children) geom.Size {
+func (c *crumbBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	c.keep(f.UI(), kids)
 	size := cs.Max
 	c.size = size
 	// The lead takes up to a third of the bar, and the places start past it.
@@ -572,6 +590,12 @@ func (n *crumb) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 	}
 	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}.Inset(geom.Uniform(-4)), Opacity: t})()
 	defer p.Push(paint.Translate(geom.Pt(-10*(1-t), 0)))()
+	if n.last && n.bar.lastFill.Key() != "" {
+		th := f.Theme
+		in := min(n.bar.pillInset.Get(th), box.H/4)
+		h := box.H - 2*in
+		p.RRect(geom.Rc(0, in, n.pill, h), min(ButtonRadius.Get(th), h/2), paint.Solid(n.bar.lastFill.Get(th)))
+	}
 	kids.At(0).Paint(p)
 	if !n.last {
 		n.sep.Paint(p, geom.Pt(n.pill+4, (box.H-n.sep.Height())/2), n.bar.chevron.Get(f.Theme))

@@ -17,12 +17,15 @@ var (
 	CrumbsHeight = theme.TextRow("crumbs.height", 48)
 	// CrumbsPadding is the room at either side of a place's name, inside its button.
 	CrumbsPadding = theme.Length("crumbs.padding", 12)
-	// CrumbsLastInk tints the last place, the one showing.
-	CrumbsLastInk = theme.Foreground("crumbs.last", color.NRGBA{R: 0x8f, G: 0xb3, B: 0xff, A: 0xff})
+	// CrumbsLastInk tints the last place, the one showing, and CrumbsLastFill fills a pill behind it, CrumbsPillInset
+	// in from the row's top and foot.
+	CrumbsLastInk   = theme.Foreground("crumbs.last", color.NRGBA{R: 0x8f, G: 0xb3, B: 0xff, A: 0xff})
+	CrumbsLastFill  = theme.Color("crumbs.last.fill", color.NRGBA{R: 0x25, G: 0x31, B: 0x4d, A: 0xff})
+	CrumbsPillInset = theme.Length("crumbs.pill.inset", 6)
 )
 
 // Crumbs shows a path as a row of the places along it, as a phone's file manager shows it under its top bar: a home
-// icon, where Home is set, then each folder, with the last tinted. A tap or a click on a place goes there. The row
+// icon, where Home is set, then each folder, with the last tinted on a pill. A tap or a click on a place goes there. The row
 // shows its end, and where the places are wider than it, a finger's drag, or the wheel, slides them along, and they
 // fade at the edge more lie past.
 //
@@ -48,6 +51,7 @@ func NewCrumbs(cs []Crumb) *Crumbs {
 	c := &Crumbs{bar: newCrumbBar()}
 	c.bar.tall, c.bar.name = true, "Path"
 	c.bar.ink, c.bar.lastInk, c.bar.chevron = AddressCrumbInk, CrumbsLastInk, AddressChevron
+	c.bar.lastFill, c.bar.pillInset = CrumbsLastFill, CrumbsPillInset
 	c.bar.pick = func(i int, _ *crumb, u *gunim.UI) {
 		if c.OnGo != nil {
 			send(u, c, c.OnGo(i, u))
