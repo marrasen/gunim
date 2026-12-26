@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,11 +16,13 @@ import (
 	"github.com/marrasen/gunim/theme"
 )
 
-// searchResults are what a search for "seed" finds in a folder's files.
+// searchResults are what a search for "seed" finds in a folder's files, each name with the part that matched in
+// the mark's colour.
 func searchResults() gunim.Node {
 	row := func(ic *icon.Icon, name, where, size string) gunim.Node {
 		r := NewListRow(name, where)
 		r.Lead, r.End = ic, size
+		r.TitleMarks = matches(name, "seed")
 		return r
 	}
 	return NewScroll(Column(
@@ -29,6 +32,21 @@ func searchResults() gunim.Node {
 		row(icon.FileImage, "Seedlings in the window.jpg", "Cabin 2026", "3.4 MB"),
 		row(icon.FileText, "Seed catalogue notes.md", "Field notes › Reading", "11 KB"),
 	))
+}
+
+// matches marks each place query stands in name, in any case. The names here are in ASCII, whose small letters
+// take as many bytes as their capitals, so the bytes of the name in small letters stand where the name's do.
+func matches(name, query string) []TextMark {
+	var out []TextMark
+	low := strings.ToLower(name)
+	for at := 0; ; {
+		i := strings.Index(low[at:], query)
+		if i < 0 {
+			return out
+		}
+		out = append(out, TextMark{Start: at + i, End: at + i + len(query)})
+		at += i + len(query)
+	}
 }
 
 // The real renderer draws the search bar in a page's top bar's place, and its page open with a query, the results

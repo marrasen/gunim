@@ -47,6 +47,8 @@ var bothThemes = map[string]bool{
 	// which follow Accent and Ink, unless a theme sets them.
 	"button.icon.ink": true, "button.icon.hover": true, "button.active.ink": true, "button.active": true,
 	"button.active.hover": true, "button.active.edge": true, "sliderrow.reset.hover": true,
+	// A mark's colour in a text, which follows Accent and Ink unless a theme sets it.
+	"text.mark.ink": true,
 	// A danger icon's red, which follows ButtonQuietInk unless a theme sets it.
 	"button.danger.icon": true,
 	// No mark behind matched letters and no fill in a keycap, unless a theme draws them.

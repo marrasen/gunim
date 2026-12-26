@@ -197,6 +197,7 @@ var structs = []any{
 	(*widget.Tabs)(nil),
 	(*widget.TextArea)(nil),
 	(*widget.TextField)(nil),
+	(*widget.TextMark)(nil),
 	(*widget.Themed)(nil),
 	(*widget.TileGrid)(nil),
 	(*widget.Tint)(nil),

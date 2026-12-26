@@ -344,8 +344,10 @@ type Run struct {
 	// stops are every place a caret can sit on screen, by x. Where
 	// text of two directions meets, one rune index has two places.
 	stops []stop
-	// owners holds, for each of Glyphs, the runes its cluster draws.
+	// owners holds, for each of Glyphs, the runes its cluster draws, counted from base: from the start of the
+	// paragraph between line breaks that the line is of, in a [Paragraph]. A glyph of an ellipsis draws none, at -1.
 	owners []cluster
+	base   int
 }
 
 // cluster is the runes a glyph draws: n of them from rune at, counted
@@ -433,7 +435,8 @@ func (r Run) Hit(x float32) (i int, caretX float32) {
 // end, counted as Start and End are. In text of two directions the
 // glyphs that draw a run of runes can stand in more than one stretch on
 // screen; Draws tells each glyph apart, where carets alone cannot. It
-// reports false for a run whose Glyphs were changed after shaping.
+// reports false for a run whose Glyphs were changed after shaping, and for
+// the ellipsis of a cut, which draws no rune of the text.
 func (r Run) Draws(g, start, end int) bool {
 	if len(r.owners) != len(r.Glyphs) || g < 0 || g >= len(r.owners) {
 		return false
@@ -482,6 +485,64 @@ func (r Run) Paint(p *paint.Painter, topLeft geom.Point, c color.NRGBA) {
 		Min: geom.Pt(0, -r.Ascent),
 		Max: geom.Pt(r.Advance, r.Descent),
 	})
+}
+
+// A Mark colours a part of a text as [Run.PaintMarked] and [Paragraph.PaintMarked] paint it: the glyphs that draw
+// runes Start to End of the string the run or paragraph was laid out from, in Color.
+type Mark struct {
+	Start, End int
+	Color      color.NRGBA
+}
+
+// PaintMarked draws the run as Paint does, with the glyphs that draw the runes of each of marks in its colour, and the
+// rest in c. The glyphs stay where they are: marks change colours alone, never the shaping, the line's breaks, its
+// width or where it is cut. A glyph that draws runes in a mark and out of it, as a ligature, takes the mark's colour,
+// and a rune two marks hold the first's. The ellipsis of a cut, by [Face.Fit] or [Style.MaxLines], stays c. Each
+// stretch of one colour is one op, and text of two directions can show a mark in more than one stretch. With no
+// mark on the run, it is Paint.
+func (r Run) PaintMarked(p *paint.Painter, topLeft geom.Point, c color.NRGBA, marks []Mark) {
+	if !r.marked(marks) {
+		r.Paint(p, topLeft, c)
+		return
+	}
+	colorOf := func(g int) color.NRGBA {
+		o := r.owners[g]
+		if o.at < 0 {
+			return c
+		}
+		start := r.base + int(o.at)
+		end := start + max(int(o.n), 1)
+		for _, m := range marks {
+			if m.Start < end && m.End > start {
+				return m.Color
+			}
+		}
+		return c
+	}
+	for from := 0; from < len(r.Glyphs); {
+		ink := colorOf(from)
+		to := from + 1
+		for to < len(r.Glyphs) && colorOf(to) == ink {
+			to++
+		}
+		part := r
+		part.Glyphs = r.Glyphs[from:to]
+		part.Paint(p, topLeft, ink)
+		from = to
+	}
+}
+
+// marked reports whether a mark of marks holds a rune of the run, which knows the runes its glyphs draw.
+func (r Run) marked(marks []Mark) bool {
+	if len(marks) == 0 || len(r.owners) != len(r.Glyphs) {
+		return false
+	}
+	for _, m := range marks {
+		if m.Start < r.End && m.End > r.Start && m.Start < m.End {
+			return true
+		}
+	}
+	return false
 }
 
 // PaintFaded draws the run as Paint does, cut at room from its start
@@ -545,7 +606,7 @@ func (f *Face) shapeUncached(s string, st Style) (run Run, gen uint64) {
 	if len(lines) == 0 {
 		return f.emptyRun(st.Size), gen
 	}
-	return f.lineRun(lines[0], st.Size), gen
+	return f.lineRun(lines[0], st.Size, nil), gen
 }
 
 // Align places lines of different widths within a paragraph.
@@ -671,6 +732,23 @@ func (p Paragraph) Paint(painter *paint.Painter, topLeft geom.Point, c color.NRG
 	}
 }
 
+// PaintMarked draws the paragraph as Paint does, with the runes of each of marks in its colour, as
+// [Run.PaintMarked] paints each line: the lines lie and break as they do without marks, and an ellipsis stays c.
+func (p Paragraph) PaintMarked(painter *paint.Painter, topLeft geom.Point, c color.NRGBA, marks []Mark) {
+	if len(marks) == 0 {
+		p.Paint(painter, topLeft, c)
+		return
+	}
+	shown, cull := painter.Visible()
+	for _, l := range p.Lines {
+		at := topLeft.Add(l.At)
+		if h := l.Run.Height(); cull && (at.Y+2*h < shown.Min.Y || at.Y-h > shown.Max.Y) {
+			continue
+		}
+		l.Run.PaintMarked(painter, at, c, marks)
+	}
+}
+
 // Layout sets s as a paragraph in lines at most width logical pixels
 // wide, breaking where Unicode's line breaking rules allow and within a
 // word only when the word alone is wider than width. A path breaks after
@@ -732,9 +810,9 @@ func (f *Face) layoutUncached(s string, st Style, width float32) (out Paragraph,
 			lines = []shaping.Line{nil}
 		}
 		for _, ln := range lines {
-			run := f.lineRun(ln, st.Size)
+			run := f.lineRun(ln, st.Size, ellipsis.Glyphs)
 			run.Ascent, run.Descent = ascent, descent
-			run.Start, run.End = run.Start+base, run.End+base
+			run.Start, run.End, run.base = run.Start+base, run.End+base, base
 			for k := range run.stops {
 				run.stops[k].i += base
 			}
@@ -1113,8 +1191,10 @@ func inkWidths(out *shaping.Output, runes []rune) {
 }
 
 // lineRun lays a wrapped line's runs out left to right in visual order.
-// Each run's glyphs are already in visual order. It runs with mu held.
-func (f *Face) lineRun(ln shaping.Line, size float32) Run {
+// Each run's glyphs are already in visual order. A run of the line that is
+// cut, ellipsis, the ellipsis a line limit adds, draws no rune of the text.
+// It runs with mu held.
+func (f *Face) lineRun(ln shaping.Line, size float32, ellipsis []shaping.Glyph) Run {
 	run := f.emptyRun(size)
 	order := make([]int, len(ln))
 	for i, r := range ln {
@@ -1138,6 +1218,7 @@ func (f *Face) lineRun(ln shaping.Line, size float32) Run {
 			id = face.id
 		}
 		rtl := out.Direction.Progression() == di.TowardTopLeft
+		cut := len(ellipsis) > 0 && len(out.Glyphs) > 0 && &out.Glyphs[0] == &ellipsis[0]
 		for gi := 0; gi < len(out.Glyphs); {
 			// A cluster is one or more glyphs drawn for one or more
 			// runes; its width is shared out among its runes.
@@ -1151,7 +1232,11 @@ func (f *Face) lineRun(ln shaping.Line, size float32) Run {
 					At:   geom.Pt(pen+fromFixed(cg.XOffset), -fromFixed(cg.YOffset)),
 					Face: id,
 				})
-				run.owners = append(run.owners, cluster{at: int32(g.TextIndex()), n: int32(runes)})
+				owner := cluster{at: int32(g.TextIndex()), n: int32(runes)}
+				if cut {
+					owner = cluster{at: -1}
+				}
+				run.owners = append(run.owners, owner)
 				pen += fromFixed(cg.Advance)
 			}
 			for k := range runes + 1 {

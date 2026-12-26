@@ -697,8 +697,6 @@ func (c *activeInk) of(th *theme.Live) color.NRGBA {
 	}
 	c.from, c.made = from, true
 	accent, ink, tints := from[0], from[1], from[2:4]
-	solid := ink
-	solid.A = 0xff
 	var under [10]float64
 	for i, g := range from[4:] {
 		g.A = 0xff
@@ -706,6 +704,15 @@ func (c *activeInk) of(th *theme.Live) color.NRGBA {
 			under[2*i+k] = paint.Luminance(laidOver(tint, g, tint.A))
 		}
 	}
+	c.out = readableToward(accent, ink, under[:])
+	return c.out
+}
+
+// readableToward is accent taken toward ink as little as reads at [readable] on every ground of the luminances
+// under, and at ink's alpha, so it fades with [Ink] through a theme switch as the words do.
+func readableToward(accent, ink color.NRGBA, under []float64) color.NRGBA {
+	solid := ink
+	solid.A = 0xff
 	reads := func(t float32) bool {
 		at := anim.Mix(anim.ColorCodec, accent, solid, t)
 		at.A = 0xff
@@ -730,9 +737,7 @@ func (c *activeInk) of(th *theme.Live) color.NRGBA {
 		t = hi
 	}
 	out := anim.Mix(anim.ColorCodec, accent, solid, t)
-	// It fades with Ink through a theme switch, as the words do.
 	out.A = uint8(int(out.A) * int(ink.A) / 0xff)
-	c.out = out
 	return out
 }
 
