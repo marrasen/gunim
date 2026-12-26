@@ -570,6 +570,13 @@ Three widgets lay out a program for a phone held upright. `example/phone` uses a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
   bar stands as a rail down the left, and it slides from one form to the other as the window changes width. The
   bar keeps clear of the system's navigation bar, and its ground runs on under it. A screen reader hears a tab list.
+- **`NavDrawer`** holds a page and a `NavList` of places at its start edge, under a `Header`. Below `RailFrom` (600)
+  it hides, and slides in over the page with a shade as it is opened, by `SetOpen` or a finger's swipe in from the
+  edge, which it follows and keeps from the system's back gesture (`EdgeSwipeKeeper`). A swipe back, a tap on the
+  shade, Escape, Back and choosing a place close it. Over the page it is a modal. From `RailFrom` it stands as a rail
+  of the places `Rail` names, drawn as a `BottomBar`'s rail, with ☰ over them; from `StayFrom` (840) it stays open
+  beside the page. The forms slide from one to the next as the window changes width. gunim's `Drawer` is another
+  thing: a panel at the end edge that narrows the page.
 - **`BottomSheet`** slides up over the page from the bottom, half open, or as tall as its body where that is
   shorter. It is a modal: mount it over the window's root, as a `Dialog`, and it takes the keyboard and gives it back
   as it closes. Its header holds the title and a close button, as a `Dialog`'s and a `Drawer`'s do, and its body lines

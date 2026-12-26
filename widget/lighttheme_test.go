@@ -100,6 +100,8 @@ var bothThemes = map[string]bool{
 	"dialog.close.ink": true, "dialog.danger.tint": true, "sheet.fill": true, "sheet.edge": true,
 	"sheet.handle": true, "drawer.fill": true, "drawer.edge": true, "drawer.count.fill": true,
 	"drawer.count.ink": true,
+	// A navigation drawer's panel, which follows DialogFill unless a theme sets it.
+	"navdrawer.fill": true,
 	// A slider row's label inks, which follow its readout's ink and Ink unless a theme sets them.
 	"sliderrow.label.ink": true, "sliderrow.label.active.ink": true,
 	// A toast's card and inks, which follow DialogFill, MenuFill, DialogBorder and Ink unless a theme sets them.
