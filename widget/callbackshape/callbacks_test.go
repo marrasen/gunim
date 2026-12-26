@@ -170,6 +170,8 @@ var structs = []any{
 	(*widget.Slider)(nil),
 	(*widget.SliderRow)(nil),
 	(*widget.SliderTick)(nil),
+	(*widget.Snack)(nil),
+	(*widget.Snackbars)(nil),
 	(*widget.Spacer)(nil),
 	(*widget.Split)(nil),
 	(*widget.Stack)(nil),
