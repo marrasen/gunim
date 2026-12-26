@@ -212,7 +212,7 @@ func TestEachViewSaysWhetherTheWheelIsItsOwn(t *testing.T) {
 		{"Table wider than it", true, func(t *testing.T) wheelView { return tableView(t, true) }},
 		{"Table that fits", false, func(t *testing.T) wheelView { return tableView(t, false) }},
 		{"places that overflow", true, func(t *testing.T) wheelView { return crumbView(t, 200, longCrumbs()) }},
-		{"places that fit", false, func(t *testing.T) wheelView { return crumbView(t, 400, []Crumb{{"x", "/x"}}) }},
+		{"places that fit", false, func(t *testing.T) wheelView { return crumbView(t, 400, []Crumb{{Name: "x", Path: "/x"}}) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := c.mk(t)

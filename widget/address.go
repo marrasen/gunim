@@ -32,9 +32,14 @@ type AddressLead struct {
 	Tooltip string
 }
 
-// A Crumb is one place along an [AddressBar]'s path: the name it shows and the path it goes to.
+// A Crumb is one place along an [AddressBar]'s path, or a [Crumbs] row: the name it shows and the path it goes to.
 type Crumb struct {
 	Name, Path string
+	// Icon, where set, shows before the name, as a house on the first place. With IconOnly it shows in place of the
+	// name, which still names the place to a screen reader. A [Crumbs] row's Home takes the place of the first place's
+	// icon.
+	Icon     *icon.Icon
+	IconOnly bool
 }
 
 // AddressBar shows a path as the places along it, as a file manager's address bar does. A click on a place goes
@@ -272,6 +277,7 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	// A place kept takes the new name, as a folder renamed; places with no path are kept by their place alone.
 	for i, n := range c.crumbs[:keep] {
 		n.btn.Label = cs[i].Name
+		n.icon, n.iconOnly = cs[i].Icon, cs[i].IconOnly
 	}
 	c.gone = append(c.gone, c.crumbs[keep:]...)
 	c.crumbs = c.crumbs[:keep]
@@ -280,7 +286,7 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 	}
 	for i, n := range c.crumbs {
 		n.setLast(i == len(c.crumbs)-1)
-		n.setHome(i == 0 && c.home != nil)
+		n.setIcon(i == 0 && c.home != nil)
 	}
 	if u == nil {
 		c.shift.Jump(0)
@@ -505,6 +511,9 @@ type crumb struct {
 	path string
 	last bool
 	btn  *Button
+	// icon is the place's own icon, shown before its name, or in place of it where iconOnly is set.
+	icon     *icon.Icon
+	iconOnly bool
 	// x is where the crumb was placed, and pill its button's width, at the last layout.
 	x, pill float32
 	in      *anim.Float
@@ -514,7 +523,7 @@ type crumb struct {
 }
 
 func newCrumb(c Crumb, bar *crumbBar) *crumb {
-	n := &crumb{path: c.Path, btn: NewButton(c.Name), in: anim.NewFloat(0), bar: bar}
+	n := &crumb{path: c.Path, btn: NewButton(c.Name), in: anim.NewFloat(0), bar: bar, icon: c.Icon, iconOnly: c.IconOnly}
 	n.Add(n.in)
 	n.btn.Ghost, n.btn.KeepFocus = true, true
 	n.btn.OnClick = func(u *gunim.UI) gunim.Intent {
@@ -535,15 +544,17 @@ func (n *crumb) setLast(last bool) {
 	}
 }
 
-// setHome shows the bar's home icon in place of the crumb's name, which still names it to a screen reader, or
-// shows the name.
-func (n *crumb) setHome(home bool) {
-	if home {
+// setIcon shows the bar's home icon in place of the crumb's name, which still names it to a screen reader, where home
+// is set, and else the crumb's own icon before its name, or in place of it, or the name alone.
+func (n *crumb) setIcon(home bool) {
+	switch {
+	case home:
 		n.btn.Icon, n.btn.IconInk = n.bar.home, n.btn.Ink
 		n.btn.SetLabelFolded(true, nil)
-		return
-	}
-	if n.btn.Icon != nil {
+	case n.icon != nil:
+		n.btn.Icon, n.btn.IconInk = n.icon, n.btn.Ink
+		n.btn.SetLabelFolded(n.iconOnly, nil)
+	case n.btn.Icon != nil:
 		n.btn.Icon = nil
 		n.btn.SetLabelFolded(false, nil)
 	}

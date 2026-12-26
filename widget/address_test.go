@@ -21,7 +21,7 @@ func TestAnAddressBarsPlacesAreOneTabStopAndEnterGoesThere(t *testing.T) {
 	focused := focusProbe(t, w, run)
 	type set struct{}
 	gunim.RegisterPatch(w, "stage", func(_ gunim.Node, _ set, u *gunim.UI) {
-		a.SetPath("/x/y/z", []Crumb{{"x", "/x"}, {"y", "/x/y"}, {"z", "/x/y/z"}}, u)
+		a.SetPath("/x/y/z", []Crumb{{Name: "x", Path: "/x"}, {Name: "y", Path: "/x/y"}, {Name: "z", Path: "/x/y/z"}}, u)
 	})
 	if err := w.Client().Patch("stage", set{}); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestTheAddressPlaceWithTheKeyboardSlidesIntoView(t *testing.T) {
 	path := ""
 	for _, name := range []string{"home", "someone", "projects", "gunim", "widget", "testdata", "fonts", "noto"} {
 		path += "/" + name
-		cs = append(cs, Crumb{name, path})
+		cs = append(cs, Crumb{Name: name, Path: path})
 	}
 	a, w, run, press := addressStage(t, 200, cs)
 	u := stageUI(t, w, run)
@@ -132,7 +132,7 @@ func TestTheAddressPlaceWithTheKeyboardSlidesIntoView(t *testing.T) {
 
 func TestALongLastAddressPlaceShowsTheStartOfItsName(t *testing.T) {
 	name := strings.Repeat("a very long folder name ", 8)
-	a, w, run, _ := addressStage(t, 200, []Crumb{{name, "/" + name}})
+	a, w, run, _ := addressStage(t, 200, []Crumb{{Name: name, Path: "/" + name}})
 	u := stageUI(t, w, run)
 	pl := a.Places(u)[0]
 	if pl.Rect.Min.X < 0 || pl.Rect.Max.X > 200 {
@@ -145,7 +145,7 @@ func TestALongLastAddressPlaceShowsTheStartOfItsName(t *testing.T) {
 }
 
 func TestTheAddressBarEditsOnAClickBesideThePlaces(t *testing.T) {
-	a, w, run, _ := addressStage(t, 400, []Crumb{{"x", "/x"}})
+	a, w, run, _ := addressStage(t, 400, []Crumb{{Name: "x", Path: "/x"}})
 	w.Input(input.PointerDown{Pos: geom.Pt(380, 20), Clicks: 1, Time: time.Now()})
 	run(1)
 	if a.Editing() {
@@ -169,7 +169,7 @@ func longCrumbs() []Crumb {
 	path := ""
 	for _, name := range []string{"home", "someone", "projects", "gunim", "widget", "testdata", "fonts", "noto"} {
 		path += "/" + name
-		cs = append(cs, Crumb{name, path})
+		cs = append(cs, Crumb{Name: name, Path: path})
 	}
 	return cs
 }
@@ -211,7 +211,7 @@ func TestTheWheelScrollsAddressPlacesThatOverflow(t *testing.T) {
 
 // Places that fit do not scroll.
 func TestAddressPlacesThatFitDoNotScroll(t *testing.T) {
-	a, w, run, _ := addressStage(t, 400, []Crumb{{"x", "/x"}})
+	a, w, run, _ := addressStage(t, 400, []Crumb{{Name: "x", Path: "/x"}})
 	w.Input(input.Scroll{Pos: geom.Pt(100, 20), Delta: geom.Pt(0, 300)})
 	run(20)
 	if at := a.crumbs.shift.Value(); at != 0 {
@@ -223,7 +223,7 @@ func TestAddressPlacesThatFitDoNotScroll(t *testing.T) {
 // it runs OnLead.
 func TestTheAddressLeadShowsBeforeThePlaces(t *testing.T) {
 	type leadClicked struct{}
-	a, w, run, _ := addressStage(t, 400, []Crumb{{"x", "/x"}, {"y", "/x/y"}})
+	a, w, run, _ := addressStage(t, 400, []Crumb{{Name: "x", Path: "/x"}, {Name: "y", Path: "/x/y"}})
 	u := stageUI(t, w, run)
 	before := a.Places(u)[0].Rect.Min.X
 	a.OnLead = func(*gunim.UI) gunim.Intent { return leadClicked{} }

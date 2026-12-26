@@ -40,8 +40,14 @@ var (
 	// SnackFor is how long a snackbar stands where its Snack gives no time. It stands twice as long while a screen
 	// reader reads the window, and one with an action stands until it is used or sent away then.
 	SnackFor = theme.Choice("snack.for", 4*time.Second)
-	// SnackMin is the least a snackbar stands once another waits to show: a new notice cuts the one showing to it.
+	// SnackMin is the least a snackbar stands once another waits to show: a new notice cuts the one showing to it,
+	// unless the one showing is [Snack.Whole].
 	SnackMin = theme.Choice("snack.min", time.Second)
+	// SnackLines is how many lines a snackbar's words take at most at the theme's own text size. A larger text size
+	// gives them as many more as it is larger, up to SnackMostLines: 3 at 150% and 4 at 200%, so a short notice reads
+	// whole there too.
+	SnackLines     = theme.Number("snack.lines", 2)
+	SnackMostLines = theme.Number("snack.lines.most", 4)
 )
 
 // snackFling is the speed, in logical pixels a second, past which a snackbar let go goes on the way it was swiped.
@@ -60,7 +66,7 @@ func later(a, b time.Time) time.Time {
 
 // Snack is one short notice of [Snackbars]: a line of words and an action, such as Undo.
 type Snack struct {
-	// Text is the notice, which wraps to two lines at most.
+	// Text is the notice, which wraps to two lines at most, [SnackLines], and to more at a larger text size.
 	Text string
 	// Action names a button at the snackbar's end, such as Undo, and OnAction runs on the UI goroutine as it is
 	// pressed; a non-nil result is sent to the application as the snackbars' intent. The snackbar goes once it is.
@@ -68,12 +74,17 @@ type Snack struct {
 	OnAction func(u *gunim.UI) gunim.Intent
 	// For is how long the snackbar stands, and [SnackFor] where it is zero.
 	For time.Duration
+	// Whole has the snackbar stand its whole time though others wait behind it, which a new one cuts to [SnackMin]
+	// otherwise: for an Undo that a person must have the time to press. One shown while a screen reader reads the
+	// window then stands until it is used or sent away.
+	Whole bool
 }
 
 // Snackbars holds a page, and shows short notices at its bottom, one at a time: a line of words and an action, such
 // as "Deleted 2 items" and Undo. A snackbar slides up and fades in, stands for a few seconds, and slides away by
 // itself. A finger's swipe sideways sends it away. A snack shown while another stands waits, and cuts the one showing
-// to [SnackMin].
+// to [SnackMin], unless that one is [Snack.Whole]. Its words take more lines at a larger text size, and its action
+// stays at its end, whole.
 //
 // Snackbars keeps them above the bottom of the page it holds, and above the keyboard on the screen: hold in it the
 // part of the window above any bar at the bottom, as a [BottomBar]'s page or a player's bar. A floating button in the
@@ -187,7 +198,7 @@ func (s *Snackbars) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 			s.lift = s.card.lift
 		}
 		c := s.card
-		if len(s.queue) > 0 && !c.going && !c.until.IsZero() {
+		if len(s.queue) > 0 && !c.going && !c.until.IsZero() && !c.snack.Whole {
 			// Another waits: this one stands SnackMin from when it came, at most.
 			if end := c.since.Add(SnackMin.Get(f.Theme)); c.forever || c.until.After(end) {
 				c.until, c.forever = end, false
@@ -255,7 +266,7 @@ func newSnackCard(s *Snackbars, snack Snack) *snackCard {
 	c := &snackCard{s: s, snack: snack, in: anim.NewFloat(0), dx: anim.NewFloat(0)}
 	c.Add(c.in, c.dx)
 	c.words = &snackWords{NewLabel(snack.Text)}
-	c.words.Color, c.words.MaxLines = SnackInk, 2
+	c.words.Color = SnackInk
 	if snack.Action != "" {
 		c.action = NewButton(snack.Action)
 		c.action.Ghost, c.action.Ink, c.action.KeepFocus = true, SnackActionInk, true
@@ -396,24 +407,56 @@ func (c *snackCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 	w := max(min(SnackWidth.Get(th), size.W-2*margin), 0)
 	actionW, actionH := float32(0), float32(0)
 	ak := gunim.Child{}
+	lines := snackLines(th)
+	c.words.MaxLines = lines
+	wk := kids.Of(c.words)
+	words := func(room float32) geom.Size {
+		room = max(room, 0)
+		return wk.Layout(gunim.Constraints{Min: geom.Sz(room, 0), Max: geom.Sz(room, size.H)})
+	}
+	var ws geom.Size
+	stacked := false
 	if c.action != nil {
 		ak = kids.Of(c.action)
+		label, _ := c.action.Widths(th)
 		s := ak.Layout(gunim.Loose(geom.Sz(w/2, size.H)))
 		actionW, actionH = s.W, max(s.H, SnackHeight.Get(th))
+		ws = words(w - pad.Left - pad.Right - actionW)
+		// With large text, words that need more lines beside the action than SnackLines, or an action wider than
+		// half the card, take a line of their own: the words the card's width, and the action whole under them at
+		// its end.
+		least := int(SnackLines.Get(th) + 0.5)
+		p := c.words.laid.p
+		crowded := c.words.laid.ok && lines > least && (p.Truncated || len(p.Lines) > least)
+		if stacked = crowded || label > w/2+0.5; stacked {
+			s = ak.Layout(gunim.Loose(geom.Sz(w-pad.Left-pad.Right, size.H)))
+			actionW, actionH = s.W, max(s.H, SnackHeight.Get(th))
+			ws = words(w - 2*pad.Left)
+		}
+	} else {
+		ws = words(w - pad.Left - pad.Right)
 	}
-	room := max(w-pad.Left-pad.Right-actionW, 0)
-	wk := kids.Of(c.words)
-	ws := wk.Layout(gunim.Constraints{Min: geom.Sz(room, 0), Max: geom.Sz(room, size.H)})
 	h := max(SnackHeight.Get(th), ws.H+pad.Top+pad.Bottom, actionH)
+	if stacked {
+		h = pad.Top + ws.H + actionH
+	}
 	t := clamp01(c.in.Value())
 	y := size.H - kb - margin - h + (1-t)*(h+margin)
 	c.lift = max(size.H-kb-y, 0)
 	c.card = geom.Rc((size.W-w)/2, y, w, h)
 	dx := c.dx.Value()
-	wk.Place(geom.Pt(c.card.Min.X+pad.Left+dx, y+(h-ws.H)/2))
+	if stacked {
+		wk.Place(geom.Pt(c.card.Min.X+pad.Left+dx, y+pad.Top))
+	} else {
+		wk.Place(geom.Pt(c.card.Min.X+pad.Left+dx, y+(h-ws.H)/2))
+	}
 	if c.action != nil {
 		ak.Layout(gunim.Tight(geom.Sz(actionW, actionH)))
-		ak.Place(geom.Pt(c.card.Max.X-pad.Right-actionW+dx, y+(h-actionH)/2))
+		ay := y + (h-actionH)/2
+		if stacked {
+			ay = y + pad.Top + ws.H
+		}
+		ak.Place(geom.Pt(c.card.Max.X-pad.Right-actionW+dx, ay))
 	}
 	if c.until.IsZero() && f.UI() != nil {
 		d := c.snack.For
@@ -428,6 +471,15 @@ func (c *snackCard) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Child
 		c.since, c.until = f.Now, f.Now.Add(d)
 	}
 	return size
+}
+
+// snackLines is how many lines a snackbar's words take at most: SnackLines, and as many more as the text is larger, up
+// to SnackMostLines.
+func snackLines(th *theme.Live) int {
+	least := max(int(SnackLines.Get(th)+0.5), 1)
+	most := max(int(SnackMostLines.Get(th)+0.5), least)
+	n := int(SnackLines.Get(th)*theme.TextScale.Get(th) + 0.5)
+	return min(max(n, least), most)
 }
 
 // Paint implements [gunim.Node]: the card with its shadow, faded as far as it has come in, or as far aside as it
