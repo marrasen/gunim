@@ -16,9 +16,10 @@ func (l *List) Selecting() bool { return l.selecting }
 
 // SetSelecting starts selecting, with the rows picked as they are, as a program's own Select asks, or stops, letting
 // every row go. It sends no intent. Once laid out the rows glide aside for their check boxes and back; before, they
-// are there at once. u may be nil.
+// are there at once. Without TouchSelect and Multi it does nothing: a list that shows no check boxes doesn't select
+// by them. Selecting started with none picked goes on until the user lets the last one they picked go. u may be nil.
 func (l *List) SetSelecting(on bool, u *gunim.UI) {
-	if on == l.selecting {
+	if on == l.selecting || on && !l.touchSelects() {
 		return
 	}
 	l.selecting = on
@@ -66,11 +67,8 @@ func (l *List) tapRow(k Key, u *gunim.UI) bool {
 		if l.drag.mods.Has(input.ModShift) {
 			mods |= input.ModShift
 		}
+		// Taking the last one away ends selecting, in tellPicked.
 		l.pick(k, mods, u)
-		if len(l.SelectedKeys()) == 0 {
-			// The last one taken away: selecting ends.
-			l.stopSelecting(u)
-		}
 	case l.drag.touch:
 		if l.OnActivate != nil && !l.drag.again {
 			act(u, l, gunim.CuePress, l.OnActivate, k)
@@ -111,6 +109,29 @@ func (l *List) runTo(y float32, u *gunim.UI) {
 	}
 	l.cursor = k
 	l.tellPicked(was, u)
+}
+
+// leaveGone lets the selection go of the rows the program took away, as a layout finds them leaving: a finger
+// dragging a selection picks them no more, and stops where it started on one; and where no row picked is left,
+// selecting ends, without OnSelecting, as the program took them.
+func (l *List) leaveGone() {
+	gone := func(k Key) bool { r, ok := l.rows[k]; return !ok || r.presence == gunim.Exiting }
+	if l.run.active {
+		maps.DeleteFunc(l.run.base, func(k Key, _ bool) bool { return gone(k) })
+		if gone(l.run.from) {
+			l.run = listRun{}
+		}
+	}
+	n := 0
+	for k := range l.picked {
+		if !gone(k) {
+			n++
+		}
+	}
+	if l.selecting && l.pickedWas > 0 && n == 0 {
+		l.selecting, l.run, l.said = false, listRun{}, 0
+	}
+	l.pickedWas = n
 }
 
 // startSelecting starts selecting, for the user, and tells OnSelecting.

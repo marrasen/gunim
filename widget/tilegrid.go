@@ -231,11 +231,20 @@ func NewTileGrid(size geom.Size) *TileGrid {
 // Len returns how many tiles the grid holds.
 func (g *TileGrid) Len() int { return g.n }
 
-// SetLen makes the grid hold n tiles, keeping the selection that is still inside.
+// SetLen makes the grid hold n tiles, keeping the selection that is still inside. A finger dragging a selection
+// stops there, and selecting ends where no tile it held is left.
 func (g *TileGrid) SetLen(n int, u *gunim.UI) {
 	g.n = max(0, n)
 	g.shapes++
+	had := len(g.runs) > 0
 	g.runs = clipRuns(g.runs, g.n)
+	g.endRun()
+	if g.tap.tile >= g.n {
+		g.tap = tileTap{}
+	}
+	if had && len(g.runs) == 0 {
+		g.endSelecting()
+	}
 	if g.cursor >= g.n {
 		g.cursor = -1
 	}
@@ -249,6 +258,9 @@ func (g *TileGrid) SetLen(n int, u *gunim.UI) {
 // next layout builds those in view anew from Tile, and tells OnView again. Pair it with Arrive for the new tiles to
 // come in, and with Depart before it for the old ones to leave first.
 func (g *TileGrid) Rebuild(u *gunim.UI) {
+	// The tiles are other items now: a finger's drag or tap on one stops.
+	g.endRun()
+	g.tap = tileTap{}
 	g.rebuild = true
 	g.shapes++
 	u.Invalidate()
@@ -258,7 +270,7 @@ func (g *TileGrid) Rebuild(u *gunim.UI) {
 // from[j] is where item j was before, or -1 for an item new to the grid. The tiles of items that stay glide from
 // where they were to their new places, those of items gone fade out where they are, and those of new items fade in
 // at theirs as the others make room. The grid then holds len(from) tiles, tells OnView again, and lets the
-// selection go. Tile builds the new items' tiles; the tiles that stay are kept, so the application must know them
+// selection go, ending a finger's drag and selecting. Tile builds the new items' tiles; the tiles that stay are kept, so the application must know them
 // by their new places.
 func (g *TileGrid) Reorder(from []int, u *gunim.UI) {
 	if g.reorder != nil {
@@ -281,6 +293,9 @@ func (g *TileGrid) Reorder(from []int, u *gunim.UI) {
 	g.n = len(from)
 	g.shapes++
 	g.runs, g.cursor, g.anchor, g.hover = nil, -1, -1, -1
+	g.endRun()
+	g.tap = tileTap{}
+	g.endSelecting()
 	g.built = [2]int{}
 	u.Invalidate()
 }
@@ -304,10 +319,15 @@ func (g *TileGrid) Selected() (sel [][2]int, cursor int) { return slices.Clone(g
 // IsSelected reports whether tile i is selected.
 func (g *TileGrid) IsSelected(i int) bool { return hasRun(g.runs, i) }
 
-// SetSelected selects runs, with the keyboard on cursor, without telling OnSelect. Call it from a view's update
-// function.
+// SetSelected selects runs, with the keyboard on cursor, without telling OnSelect. Letting every tile go ends
+// selecting, without OnSelecting. Call it from a view's update function.
 func (g *TileGrid) SetSelected(runs [][2]int, cursor int, u *gunim.UI) {
+	had := len(g.runs) > 0
 	g.runs = clipRuns(slices.Clone(runs), g.n)
+	if had && len(g.runs) == 0 {
+		g.endRun()
+		g.endSelecting()
+	}
 	g.cursor = cursor
 	if cursor >= g.n {
 		g.cursor = -1
@@ -893,12 +913,17 @@ func (g *TileGrid) setRuns(runs [][2]int, u *gunim.UI) {
 	if slices.Equal(runs, g.runs) && !g.moved {
 		return
 	}
+	had := len(g.runs) > 0
 	g.runs, g.moved = runs, false
-	if g.selecting {
+	if g.selecting && len(runs) > 0 {
 		sayCount(u, runsLen(g.runs), &g.said)
 	}
 	if g.OnSelect != nil {
 		send(u, g, g.OnSelect(slices.Clone(g.runs), g.cursor, u))
+	}
+	if g.selecting && had && len(runs) == 0 {
+		// The last one let go, however: selecting ends.
+		g.stopSelecting(u)
 	}
 	u.Invalidate()
 }

@@ -14,9 +14,10 @@ func (g *TileGrid) Selecting() bool { return g.selecting }
 
 // SetSelecting starts selecting, with the tiles selected as they are, as a program's own Select asks, or stops,
 // letting every tile go. It sends no intent. Once laid out the check boxes fade in and out; before, they are there at
-// once. u may be nil.
+// once. Without TouchSelect it does nothing: a grid that shows no check boxes doesn't select by them. Selecting
+// started with none selected goes on until the user lets the last one they selected go. u may be nil.
 func (g *TileGrid) SetSelecting(on bool, u *gunim.UI) {
-	if on == g.selecting {
+	if on == g.selecting || on && !g.TouchSelect {
 		return
 	}
 	g.selecting = on
@@ -71,13 +72,8 @@ func (g *TileGrid) pressTap(e input.PointerDown, i int, u *gunim.UI) bool {
 func (g *TileGrid) tapped(t tileTap, u *gunim.UI) {
 	switch {
 	case g.selecting:
+		// Taking the last one away ends selecting, in setRuns.
 		g.toggle(t.tile, u)
-		if len(g.runs) == 0 {
-			// The last one taken away: selecting ends.
-			g.setCursor(-1, u)
-			g.setRuns(nil, u)
-			g.stopSelecting(u)
-		}
 	case t.check:
 		g.startSelecting(u)
 		g.toggle(t.tile, u)
@@ -132,6 +128,16 @@ func (g *TileGrid) stopSelecting(u *gunim.UI) {
 	g.selecting, g.run, g.tap, g.said = false, tileRun{}, tileTap{}, 0
 	act(u, g, gunim.CueClose, g.OnSelecting, false)
 	u.Invalidate()
+}
+
+// endRun ends a finger's drag of a selection, as the tiles it was over change under it.
+func (g *TileGrid) endRun() { g.run = tileRun{} }
+
+// endSelecting stops selecting for a setter that let every tile go, without OnSelecting, as setters send nothing.
+func (g *TileGrid) endSelecting() {
+	if len(g.runs) == 0 {
+		g.selecting, g.said = false, 0
+	}
 }
 
 // back stops selecting for a phone's Back, letting every tile go.

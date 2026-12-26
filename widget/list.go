@@ -165,6 +165,8 @@ type List struct {
 	// hook takes Back while selecting, and said is the count a screen reader
 	// heard last.
 	selecting bool
+	// pickedWas is how many rows still in the list were picked at the last layout.
+	pickedWas int
 	checksIn  *anim.Float
 	run       listRun
 	hook      *backHook
@@ -443,6 +445,7 @@ func (l *List) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) g
 		delete(l.picked, k)
 		return true
 	})
+	l.leaveGone()
 	lights := l.OnActivate != nil || l.OnReorder != nil || l.Multi
 	showsCursor := (l.ring.Target() > 0 || l.walk.Target() > 0) && !l.drag.active
 	rows := 0
@@ -861,7 +864,8 @@ func (l *List) SelectedKeys() []Key {
 }
 
 // SetSelectedKeys picks the rows with keys, for a list with Multi, and
-// sends no intent. Keys not in the list are left out. Once laid out, the
+// sends no intent. Keys not in the list are left out. Letting every row
+// go ends selecting, at the next layout, without OnSelecting. Once laid out, the
 // rows' fills fade in and out; before, they are there at once. u may be
 // nil.
 func (l *List) SetSelectedKeys(keys []Key, u *gunim.UI) {
@@ -919,12 +923,16 @@ func (l *List) tellPicked(was []Key, u *gunim.UI) {
 	if slices.Equal(was, now) {
 		return
 	}
-	if l.selecting {
+	if l.selecting && len(now) > 0 {
 		sayCount(u, len(now), &l.said)
 	}
 	u.Invalidate()
 	if l.OnSelect != nil {
 		act(u, l, gunim.CueSelect, l.OnSelect, now)
+	}
+	if l.selecting && len(was) > 0 && len(now) == 0 {
+		// The last one let go, however: selecting ends.
+		l.stopSelecting(u)
 	}
 }
 
