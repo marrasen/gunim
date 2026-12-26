@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/marrasen/gunim/access"
@@ -164,6 +165,15 @@ const (
 	PermissionNotifications
 	// PermissionCamera sees through the camera, as [Camera] does.
 	PermissionCamera
+	// PermissionPhotos reads the user's photos and videos, as a phone's
+	// gallery holds them. On Android 14 and later the user may grant it in
+	// part, letting the application see only the photos they pick: see
+	// [Access]. The prompt that asks for it again lets them pick others.
+	PermissionPhotos
+	// PermissionMediaLocation reads where a photo was taken. Without it,
+	// Android takes the place out of the photo's bytes as the
+	// application reads them; see [MediaReader].
+	PermissionMediaLocation
 )
 
 // A Permitter is a [Driver] whose system has the user grant
@@ -175,6 +185,54 @@ const (
 type Permitter interface {
 	Permitted(p Permission) bool
 	Ask(p Permission) bool
+}
+
+// Access is how much of what a permission covers the user lets the
+// application see.
+type Access int
+
+// The answers.
+const (
+	// AccessNone lets the application see nothing.
+	AccessNone Access = iota
+	// AccessLimited lets it see only what the user picked, as the photos
+	// chosen in Android's prompt, and nothing added later, as photos taken
+	// after. The user may pick others when it asks again, and Android may
+	// end the access to some of them on its own.
+	AccessLimited
+	// AccessAll lets it see all of it, what is added later too.
+	AccessAll
+)
+
+// String returns the answer's name, as "limited".
+func (a Access) String() string {
+	switch a {
+	case AccessNone:
+		return "none"
+	case AccessLimited:
+		return "limited"
+	case AccessAll:
+		return "all"
+	}
+	return "access(" + strconv.Itoa(int(a)) + ")"
+}
+
+// An Accesser is a [Permitter] whose user may grant a permission in
+// part, as Android 14 and later let them grant [PermissionPhotos] for the
+// photos they pick. Access reports how much of p is granted, without
+// asking, at any time, as the user may change it in the system's settings
+// while the application runs: for a permission that cannot be granted in
+// part, AccessAll where Permitted and AccessNone where not. Permitted is
+// true for AccessAll alone. AskAccess asks the user for all of ps in one
+// prompt, as Android asks for photos and their places together, also
+// where some are granted in part, so that the user may pick others; it
+// blocks until they answer and returns the access to each of ps, in
+// order. It is called from a goroutine of the application's, never the
+// main one.
+type Accesser interface {
+	Permitter
+	Access(p Permission) Access
+	AskAccess(ps ...Permission) []Access
 }
 
 // UserFolder is a kind of folder the user keeps their things in.

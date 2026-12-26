@@ -602,6 +602,12 @@ func (d *Driver) Permitted(p driver.Permission) bool { return permitted(p) }
 // Ask implements [driver.Permitter]: the system's prompt asks the user.
 func (d *Driver) Ask(p driver.Permission) bool { return ask(p) }
 
+// Access implements [driver.Accesser].
+func (d *Driver) Access(p driver.Permission) driver.Access { return access(p) }
+
+// AskAccess implements [driver.Accesser]: the system's prompt asks the user for all of ps at once.
+func (d *Driver) AskAccess(ps ...driver.Permission) []driver.Access { return askAccess(ps) }
+
 // UserFolder implements [driver.FolderFinder]: the shared folders of
 // the phone's storage, which need permission to read.
 func (d *Driver) UserFolder(f driver.UserFolder) string { return userFolder(f) }

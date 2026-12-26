@@ -3,10 +3,11 @@
 // in a narrow window, which lifts as the list scrolls and tints as messages are selected. The inbox refreshes as it is pulled down, and every
 // third refresh fails. The second place opens a bottom sheet with a field and a long list, which drags between half
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
-// system's settings.
+// system's settings. The third place shows how much of the user's photos the program may see, and asks for them, or
+// for others where the user picked some, as Android 14 and later let them.
 //
 //	go run ./example/phone -size 390x800
-//	go run ./tools/gunimapk -run -name Phone ./example/phone
+//	go run ./tools/gunimapk -run -name Phone -permissions photos,media-location ./example/phone
 package main
 
 import (
@@ -58,7 +59,16 @@ type answer struct {
 	N      int
 	Failed bool
 	At     time.Time
+	// Photos says the answer is how much of the user's photos the program may see, and of their places.
+	Photos         bool
+	Access, Places gunim.Access
 }
+
+// photoAsk is the user asking to let the program see their photos, and photoRead the program reading how much it may.
+type (
+	photoAsk  struct{}
+	photoRead struct{}
+)
 
 func run(size geom.Size) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -83,7 +93,19 @@ func run(size geom.Size) error {
 		}); err == nil {
 			defer stop()
 		}
+		photos := func(got []gunim.Access) {
+			_ = c.Update("phone", answer{Photos: true, Access: got[0], Places: got[1]})
+		}
 		for in := range c.Intents() {
+			switch in.Intent.(type) {
+			case photoRead:
+				photos([]gunim.Access{a.Access(driver.PermissionPhotos), a.Access(driver.PermissionMediaLocation)})
+				continue
+			case photoAsk:
+				// The prompt waits for the user, off the loop.
+				go func() { photos(a.AskAccess(driver.PermissionPhotos, driver.PermissionMediaLocation)) }()
+				continue
+			}
 			q, ok := in.Intent.(asked)
 			if !ok {
 				continue
@@ -109,8 +131,10 @@ func run(size geom.Size) error {
 // phone is the program's one view: the places and their pages.
 type phone struct {
 	*widget.BottomBar
-	inbox *widget.PullRefresh
-	when  *widget.Label
+	inbox  *widget.PullRefresh
+	when   *widget.Label
+	photos *widget.Label
+	pick   *widget.Button
 }
 
 func newPhone() *phone {
@@ -136,7 +160,12 @@ func newPhone() *phone {
 		{Key: "notes", Label: "Notes", Icon: icon.NotebookPen},
 		{Key: "you", Label: "You", Icon: icon.User, Dot: true},
 	}
-	you := widget.NewPad(widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."))
+	v.photos = widget.NewLabel("")
+	v.pick = widget.NewButton("Choose photos")
+	v.pick.OnClick = func(*gunim.UI) gunim.Intent { return photoAsk{} }
+	you := widget.NewPad(widget.Column(
+		widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."),
+		v.photos, v.pick))
 	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
@@ -146,9 +175,31 @@ func newPhone() *phone {
 			items[0].Count = 0
 			v.SetItems(items, u)
 		}
+		if i == 2 {
+			// The user may have changed what the program sees in the system's settings since.
+			return photoRead{}
+		}
 		return nil
 	}
 	return v
+}
+
+// showPhotos shows how much of the user's photos the program may see. The button asks again, so that the user may pick
+// others, until it sees all.
+func (v *phone) showPhotos(s answer, u *gunim.UI) {
+	switch s.Access {
+	case gunim.AccessAll:
+		v.photos.Text = "The program sees all your photos."
+	case gunim.AccessLimited:
+		v.photos.Text = "The program sees only the photos you picked, and none you take later."
+	default:
+		v.photos.Text = "The program sees none of your photos."
+	}
+	if s.Places == gunim.AccessAll {
+		v.photos.Text += " It sees where they were taken."
+	}
+	v.pick.Disabled = s.Access == gunim.AccessAll
+	u.Invalidate()
 }
 
 // inboxBar is the inbox's top bar: its actions fold into a menu where the window is narrow, and it lifts as the
@@ -194,6 +245,10 @@ func inboxBar(list *widget.Scroll) *widget.TopBar {
 
 // answered ends a refresh as the program answers it.
 func (v *phone) answered(s answer, u *gunim.UI) {
+	if s.Photos {
+		v.showPhotos(s, u)
+		return
+	}
 	if s.N == 0 {
 		return
 	}

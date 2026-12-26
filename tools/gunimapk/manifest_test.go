@@ -182,17 +182,20 @@ func TestOwnPartsThatAreNotTheProgramsAreRefused(t *testing.T) {
 
 func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 	want := map[string][]string{
-		"music":         {"READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE"},
-		"microphone":    {"RECORD_AUDIO"},
-		"camera":        {"CAMERA"},
-		"confirm":       {"USE_BIOMETRIC"},
-		"notifications": {"POST_NOTIFICATIONS"},
-		"internet":      {"INTERNET"},
-		"network-state": {"ACCESS_NETWORK_STATE"},
-		"jobs":          {"RUN_USER_INITIATED_JOBS"},
-		"boot":          {"RECEIVE_BOOT_COMPLETED"},
-		"hide-overlays": {"HIDE_OVERLAY_WINDOWS"},
-		"playback":      {"FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"},
+		"music":      {"READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE"},
+		"microphone": {"RECORD_AUDIO"},
+		"camera":     {"CAMERA"},
+		"photos": {"READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED",
+			"READ_EXTERNAL_STORAGE"},
+		"media-location": {"ACCESS_MEDIA_LOCATION"},
+		"confirm":        {"USE_BIOMETRIC"},
+		"notifications":  {"POST_NOTIFICATIONS"},
+		"internet":       {"INTERNET"},
+		"network-state":  {"ACCESS_NETWORK_STATE"},
+		"jobs":           {"RUN_USER_INITIATED_JOBS"},
+		"boot":           {"RECEIVE_BOOT_COMPLETED"},
+		"hide-overlays":  {"HIDE_OVERLAY_WINDOWS"},
+		"playback":       {"FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"},
 	}
 	for _, name := range permissionNames() {
 		d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{name}})
@@ -211,6 +214,27 @@ func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 	}
 	if len(want) != len(permissions) {
 		t.Errorf("%d permissions, and the test knows %d", len(permissions), len(want))
+	}
+}
+
+// A program that reads music and photos asks for the storage before Android 13 once, and one that asks for neither
+// declares none of the photos' permissions.
+func TestPermissionsThatShareALineDeclareItOnce(t *testing.T) {
+	d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"music", "photos", "media-location"}})
+	n := 0
+	for _, u := range d.Uses {
+		if u.Name == "android.permission.READ_EXTERNAL_STORAGE" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the storage's permission is declared %d times", n)
+	}
+	d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"music", "camera"}})
+	for _, u := range d.Uses {
+		if strings.Contains(u.Name, "MEDIA_IMAGES") || strings.Contains(u.Name, "VISUAL") || strings.Contains(u.Name, "MEDIA_LOCATION") {
+			t.Errorf("a program that reads no photos declares %s", u.Name)
+		}
 	}
 }
 

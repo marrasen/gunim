@@ -26,6 +26,9 @@
 //   - music, to read the phone's music once the user lets it
 //   - microphone, to record once the user lets it
 //   - camera, to see through the camera once the user lets it
+//   - photos, to read the user's photos and videos once the user lets
+//     it, all of them or, from Android 14, those they pick
+//   - media-location, to read where each photo was taken
 //   - notifications, to notify once the user lets it, from Android 13
 //   - internet, to reach the network, which a program without it can't
 //   - network-state, to hear which networks there are
@@ -1132,12 +1135,23 @@ func pack(out, linked string, rename func(string) string, files []packed) (err e
 // service, which Google Play asks a developer to explain; a program
 // without it plays while it is in front, and shows no media controls.
 // camera says it can do without one, so that Google Play offers the
-// program to a device with none.
+// program to a device with none. photos reads the user's photos and
+// videos, as App.AskAccess asks for them: all of them, or on Android 14
+// and later only those the user picks, which Google Play lets only a
+// program whose core is the user's photos ask for. media-location reads
+// where each photo was taken, which Android hides without it.
 var permissions = map[string]string{
 	"music": `	<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 `,
 	"microphone": `	<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+`,
+	"photos": `	<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+	<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+	<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+`,
+	"media-location": `	<uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
 `,
 	"camera": `	<uses-permission android:name="android.permission.CAMERA"/>
 	<uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -1214,9 +1228,16 @@ func manifestFor(o options) string {
 		orientationAttr = `
 			android:screenOrientation="` + orientation + `"`
 	}
+	// Two permissions may need the same line, as music and photos the storage's before Android 13: it goes in once.
 	var asks strings.Builder
+	seen := map[string]bool{}
 	for _, p := range perms {
-		asks.WriteString(permissions[p])
+		for line := range strings.Lines(permissions[p]) {
+			if !seen[line] {
+				seen[line] = true
+				asks.WriteString(line)
+			}
+		}
 	}
 	categoryAttr := ""
 	if o.category != "" {

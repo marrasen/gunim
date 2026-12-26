@@ -377,6 +377,29 @@ func ask(p driver.Permission) bool {
 	return permitted(p)
 }
 
+// access returns how much of permission p is granted.
+func access(p driver.Permission) driver.Access { return driver.Access(C.gunim_access(C.int(p))) }
+
+// askAccess asks the user for all of ps in one prompt, and waits for their answer.
+func askAccess(ps []driver.Permission) []driver.Access {
+	mask, ok := permissionMask(ps)
+	if ok {
+		asking.Lock()
+		askCode++
+		code := askCode
+		ch := make(chan bool, 1)
+		answers[code] = ch
+		asking.Unlock()
+		C.gunim_ask_all(C.int(mask), C.int(code))
+		<-ch
+	}
+	out := make([]driver.Access, len(ps))
+	for i, p := range ps {
+		out[i] = access(p)
+	}
+	return out
+}
+
 // answered hands the user's answer to the prompt of code to its ask.
 func answered(code int, granted bool) {
 	asking.Lock()
