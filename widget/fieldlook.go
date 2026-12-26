@@ -85,12 +85,15 @@ func quietEdge(th *theme.Live) color.NRGBA {
 
 // fieldProblem is the problem a text field shows: a red edge, and the words under the field, wrapped to its width on
 // up to fieldProblemLines lines, and cut with "…" past them. It grows in as the problem is set and shrinks away as it
-// is cleared, keeping the last words while they fade.
+// is cleared, keeping the last words while they fade. Words of another height that come while it shows glide to it.
 type fieldProblem struct {
 	// on runs from 0 to 1 as the problem shows. words are the words shown, kept while they fade out.
 	on    *anim.Float
 	words string
-	// room is how tall the words' row is, taken under the field, and grew how far the last step moved on.
+	// tall is how tall the words' rows are, with the gap above them, gliding as the words change while they show.
+	tall *anim.Float
+	// room is tall's value, taken under the field as far as on shows, and grew how far the last step moved the field's
+	// height on.
 	room, grew float32
 	para       laidText
 }
@@ -99,13 +102,17 @@ type fieldProblem struct {
 // the text size in a phone's narrow field.
 const fieldProblemLines = 4
 
-func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0)} }
+func newFieldProblem() fieldProblem { return fieldProblem{on: anim.NewFloat(0), tall: anim.NewFloat(0)} }
 
-// step moves the problem's spring and reports whether it moved.
+// step moves the problem's springs and reports whether they moved.
 func (f *fieldProblem) step(dt time.Duration) bool {
-	was := f.on.Value()
+	was := f.below()
 	moving := f.on.Step(dt)
-	f.grew = (f.on.Value() - was) * f.room
+	if f.tall.Step(dt) {
+		moving = true
+	}
+	f.room = f.tall.Value()
+	f.grew = f.below() - was
 	return moving
 }
 
@@ -126,12 +133,23 @@ func (f *fieldProblem) follow(problem string, laid bool, fr gunim.Frame, w float
 	if f.on.Value() <= 0 && to == 0 {
 		f.words = ""
 	}
-	f.room = 0
-	if f.words != "" {
-		st := fr.TextStyle(FieldErrorSize.Get(th))
-		st.MaxLines = fieldProblemLines
-		f.room = FieldErrorGap.Get(th) + f.para.layout(faceIn(Font, th), f.words, st, max(w, 1)).Size.H
+	if f.words == "" {
+		f.tall.Jump(0)
+		f.room = 0
+		return
 	}
+	st := fr.TextStyle(FieldErrorSize.Get(th))
+	st.MaxLines = fieldProblemLines
+	tall := FieldErrorGap.Get(th) + f.para.layout(faceIn(Font, th), f.words, st, max(w, 1)).Size.H
+	switch {
+	case !laid || f.on.Value() <= 0:
+		// The words come in with the height they have: on grows them in.
+		f.tall.Jump(tall)
+	case f.tall.Target() != tall:
+		// Other words while they show: the field glides to their height, at once with less motion.
+		f.tall.Animate(tall, Quick.Get(th))
+	}
+	f.room = f.tall.Value()
 }
 
 // below is how much room the words take under the field now.

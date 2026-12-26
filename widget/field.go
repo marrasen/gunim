@@ -114,8 +114,9 @@ type TextField struct {
 	Align text.Align
 	// Problem, when set, says what is wrong with the text, such as "Enter a whole address.": the field's edge turns
 	// [FieldError], an alert shows at its end, and the words show under the field in [FieldErrorInk], wrapped to its
-	// width on up to four lines, where its height leaves room. The field grows to hold them, and shrinks back as Problem is cleared. A screen reader reads
-	// them as the field's description.
+	// width on up to four lines, where its height leaves room. The field grows to hold them, glides to the height of
+	// other words while they show, and shrinks back as Problem is cleared. A screen reader reads them as the field's
+	// description.
 	Problem string
 
 	editor
