@@ -199,10 +199,12 @@ final class GunimMedia {
 				whereArgs.add(Long.toString(after));
 				whereArgs.add(Long.toString(after));
 				whereArgs.add(Long.toString(afterID));
-			} else {
+			} else if (after > 0) {
 				where.add("generation_modified > ?");
 				whereArgs.add(Long.toString(after));
 			}
+			// The first read takes every row, those of generation 0 too,
+			// as a row from an older store may hold.
 			order = "generation_modified ASC, _id ASC";
 		} else {
 			where.add("_id > ?");

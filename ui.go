@@ -404,7 +404,10 @@ func (a *App) MediaAlbums(ctx context.Context) ([]MediaAlbum, error) {
 
 // MediaRows returns a page of the rows of the phone's media store that q asks for: of the albums it names, changed
 // after the generation it gives, at most a page's worth. Read the next page with the page's Next while its More is
-// set. With access to the photos the user picked alone, only those are there.
+// set. A generation holds only while the store's version stays the same: keep the version with q.After, and start
+// from 0 where [App.MediaVersion] gives another. With access to the photos the user picked alone, only those are
+// there, and none taken later: an empty page doesn't mean there are no new photos, so read [App.Access] for
+// PermissionPhotos, and tell the user where it is AccessLimited.
 func (a *App) MediaRows(ctx context.Context, q MediaQuery) (MediaPage, error) {
 	if m := a.mediaReader(); m != nil {
 		return m.MediaRows(ctx, q)

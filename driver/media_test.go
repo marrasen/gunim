@@ -30,6 +30,18 @@ func TestAMediaRowIsHeldToBounds(t *testing.T) {
 	if r.AlbumName != "Cam\uFFFDera\uFFFD" {
 		t.Errorf("the album's name is %q", r.AlbumName)
 	}
+	// Bidirectional controls go, so that a name shows as what it is; "/" and ".." stay, as the name is no path.
+	for name, want := range map[string]string{
+		"IMG\u202Egpj.exe":       "IMG\uFFFDgpj.exe",
+		"a\u2066b\u2069c\u200Fd": "a\uFFFDb\uFFFDc\uFFFDd",
+		"../../etc/passwd":       "../../etc/passwd",
+		"..":                     "..",
+		"Ålesund 🌧️.jpg":         "Ålesund 🌧️.jpg",
+	} {
+		if r, _ := BoundMediaRow(MediaRow{ID: 1, Kind: MediaPhoto, Name: name}); r.Name != want {
+			t.Errorf("the name %q came through as %q, want %q", name, r.Name, want)
+		}
+	}
 	if len(r.Path) > MaxMediaPath || r.MIME != "video/mp4" || r.Owner != "com.example.cam" || r.Size != 0 {
 		t.Errorf("path %d bytes, MIME %q, owner %q, size %d", len(r.Path), r.MIME, r.Owner, r.Size)
 	}
@@ -195,6 +207,98 @@ func TestAnOffscreenStoreShowsOnlyWhatTheUserLets(t *testing.T) {
 	cancel()
 	if _, err := m.MediaRows(cancelled, MediaQuery{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("rows with a context ended: %v", err)
+	}
+}
+
+// Rows of one generation, as a scan of a folder makes, page across a break in the order of their IDs, each once, and
+// the first read takes the rows of generation 0 too. A row changed between pages comes again at its new generation,
+// once it was read; one not yet read comes once, where it now stands.
+func TestRowsOfOneGenerationPageAcrossABreak(t *testing.T) {
+	ctx := context.Background()
+	var m OffscreenMedia
+	want := make([]int64, 0, 1205)
+	for range 3 {
+		want = append(want, m.AddMediaIn(0, MediaRow{Kind: MediaPhoto}, []byte("old")).ID)
+	}
+	first := m.AddMedia(MediaRow{Kind: MediaPhoto}, []byte("a"))
+	want = append(want, first.ID)
+	scan := first.GenerationModified + 1
+	for range 1200 {
+		want = append(want, m.AddMediaIn(scan, MediaRow{Kind: MediaVideo}, []byte("v")).ID)
+	}
+	last := m.AddMedia(MediaRow{Kind: MediaPhoto}, []byte("z"))
+	want = append(want, last.ID)
+	if v, _ := m.MediaVersion(ctx); v.Generation != last.GenerationModified || last.GenerationModified != scan+1 {
+		t.Fatalf("the store's newest generation is %d, the last row's %d, the scan's %d", v.Generation,
+			last.GenerationModified, scan)
+	}
+	read := func(q MediaQuery, between func(page int)) []int64 {
+		var got []int64
+		for page := 0; ; page++ {
+			p, err := m.MediaRows(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range p.Rows {
+				got = append(got, r.ID)
+			}
+			if !p.More {
+				return got
+			}
+			if between != nil {
+				between(page)
+			}
+			q = p.Next
+		}
+	}
+	got := read(MediaQuery{Limit: 500}, nil)
+	if len(got) != len(want) {
+		t.Fatalf("read %d rows, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("row %d is %d, want %d", i, got[i], want[i])
+		}
+	}
+	// Between the first page and the second, a row the first read changes, and one the third would.
+	seen, ahead := want[100], want[1100]
+	got = read(MediaQuery{Limit: 500}, func(page int) {
+		if page == 0 {
+			m.ChangeMedia(seen, []byte("edited"))
+			m.ChangeMedia(ahead, []byte("edited"))
+		}
+	})
+	count := map[int64]int{}
+	for _, id := range got {
+		count[id]++
+	}
+	if count[seen] != 2 || count[ahead] != 1 || len(got) != len(want)+1 || got[len(got)-1] != ahead ||
+		got[len(got)-2] != seen {
+		t.Errorf("the row read and changed came %d times, the one changed ahead %d, of %d rows ending %v",
+			count[seen], count[ahead], len(got), got[len(got)-2:])
+	}
+}
+
+// With access to the photos picked alone, a photo taken since never comes: the read finds an empty page and no error,
+// the same as where nothing changed, so a program reads its access to tell the two apart.
+func TestLimitedAccessFindsNoNewPhotos(t *testing.T) {
+	ctx := context.Background()
+	var m OffscreenMedia
+	a := m.AddMedia(MediaRow{Kind: MediaPhoto}, []byte("a"))
+	m.SetMediaAccess(AccessLimited, a.ID)
+	q := MediaQuery{After: a.GenerationModified}
+	quiet, err := m.MediaRows(ctx, q)
+	if err != nil || len(quiet.Rows) != 0 {
+		t.Fatalf("with nothing new: %+v, %v", quiet.Rows, err)
+	}
+	m.AddMedia(MediaRow{Kind: MediaPhoto}, []byte("new"))
+	p, err := m.MediaRows(ctx, q)
+	if err != nil || len(p.Rows) != 0 || p.More {
+		t.Fatalf("a photo taken since came with limited access: %+v, %v", p.Rows, err)
+	}
+	m.SetMediaAccess(AccessAll)
+	if p, err := m.MediaRows(ctx, q); err != nil || len(p.Rows) != 1 {
+		t.Fatalf("with all granted the new photo: %+v, %v", p.Rows, err)
 	}
 }
 
