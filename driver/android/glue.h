@@ -72,6 +72,8 @@ int gunim_open_link(const uint16_t *url, int n);
 int gunim_permitted(int p);
 void gunim_ask(int p, int code);
 int gunim_access(int p);
+unsigned char *gunim_media(int what, long long handle, const long long *albums, int nalbums, long long a, long long b,
+	int flags, int limit, int *n);
 void gunim_ask_all(int mask, int code);
 void gunim_choose_folder(int code);
 void gunim_choose_files(int code, int multiple, const uint16_t *patterns, int n, int streams);

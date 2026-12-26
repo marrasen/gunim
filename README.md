@@ -626,6 +626,18 @@ declares them; a program built without them declares none of them.
 `driver.OffscreenPermitter` answers in the user's place in a test, and
 `example/phone` shows it.
 
+`App.MediaRows` reads the phone's media store, the photos and videos the
+user lets the program see, a page of at most 500 rows at a time: of the
+albums it names, changed after a generation of the store's, each with its
+name, size, type, times, album, path, owner and generations, held to
+bounds, as any app may have written them. `App.MediaAlbums` lists the
+albums with their counts and covers, and `App.MediaVersion` the store's
+version and newest generation, which say whether rows kept from before
+still hold. `App.OpenMedia` streams a row's bytes, the file's own where
+the program may read where photos were taken; a row gone, one changed
+while it is read and photos taken back each end in an error of their
+own. `driver.OffscreenMedia` is a store in memory for a test.
+
 `-permissions` also takes `internet`, which a program needs to reach the
 network, and `camera`, `confirm`, `notifications`, `network-state`,
 `jobs`, `boot` and `hide-overlays`. `-manifest` names a file of the program's own parts
