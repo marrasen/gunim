@@ -171,6 +171,12 @@ public final class Native {
 	static native void backProgress(int phase, float progress, int edge);
 	static native void look();
 	static native void tapped(String tag);
+
+	// A run of the program's driver.Work started, over the network of
+	// that handle, after changed photos and videos, -1 for too many; and
+	// one stopped before it was done. See GunimWork.
+	static native void workStarted(int id, long network, int changed);
+	static native void workStopped(int id);
 	static native void kept(String refused);
 	static native void network(long run, long network, boolean online, boolean internet, boolean metered, boolean blocked,
 		boolean moved);

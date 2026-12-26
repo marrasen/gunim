@@ -1,0 +1,49 @@
+package gunim.android;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+// GunimWorkRun prints the job GunimWork builds for each spec, for the
+// test in workcodec_test.go. Each argument is id:flags:delay:max:every:flex
+// as Go sends them: it prints whether the spec is valid, the job, and
+// whether it comes back the same once kept. Last it prints the IDs of
+// those that wait for changes that a restore schedules again, with the
+// job of ID 2 pending and that of ID 3 running.
+public final class GunimWorkRun {
+	public static void main(String[] args) {
+		List<String> kept = new ArrayList<>();
+		for (String a : args) {
+			String[] f = a.split(":", -1);
+			GunimWorkSpec w = new GunimWorkSpec(Integer.parseInt(f[0]), Integer.parseInt(f[1]), Long.parseLong(f[2]),
+				Long.parseLong(f[3]), Long.parseLong(f[4]), Long.parseLong(f[5]));
+			if (!w.valid()) {
+				System.out.println(a + ": invalid");
+				continue;
+			}
+			GunimWorkSpec back = GunimWorkSpec.decode(w.encode());
+			boolean same = back != null && back.encode().equals(w.encode()) && GunimWorkSpec.idOf(w.jobID()) == w.id;
+			System.out.println(a + ": " + w.describe() + (same ? "" : " NOT KEPT"));
+			kept.add(w.encode());
+		}
+		kept.add("2:1:1:0:0:0:0");
+		kept.add("garbled");
+		Set<Integer> pending = new HashSet<>(Arrays.asList(2));
+		Set<Integer> running = new HashSet<>(Arrays.asList(3));
+		StringBuilder b = new StringBuilder("restore");
+		List<Integer> ids = new ArrayList<>();
+		for (GunimWorkSpec w : GunimWorkSpec.toRestore(kept, pending, running)) {
+			ids.add(w.id);
+		}
+		ids.sort(null);
+		for (int id : ids) {
+			b.append(' ').append(id);
+		}
+		System.out.println(b);
+		System.out.println("not gunim's " + GunimWorkSpec.idOf(7) + " " + GunimWorkSpec.idOf(GunimWorkSpec.BASE)
+			+ " " + GunimWorkSpec.idOf(GunimWorkSpec.BASE + GunimWorkSpec.MAX_ID + 1));
+		System.out.flush();
+	}
+}

@@ -36,6 +36,9 @@
 //     background, a user-initiated job, from Android 14
 //   - boot, to run after the phone restarts, as a job that outlives a
 //     restart does
+//   - work, to run gunim's App.ScheduleWork, work the system runs the
+//     program for as photos or videos change or every so often, from
+//     Android 14; with boot, periodic work goes on after a restart
 //   - confirm, to ask whether it is the user who holds the phone, as
 //     gunim's App.ConfirmPerson does, from Android 11
 //   - hide-overlays, to hide other apps' windows over its own, from
@@ -1139,7 +1142,9 @@ func pack(out, linked string, rename func(string) string, files []packed) (err e
 // videos, as App.AskAccess asks for them: all of them, or on Android 14
 // and later only those the user picks, which Google Play lets only a
 // program whose core is the user's photos ask for. media-location reads
-// where each photo was taken, which Android hides without it.
+// where each photo was taken, which Android hides without it. work holds
+// the job service App.ScheduleWork's work runs in, and the network's
+// state, which JobScheduler needs to wait for a network.
 var permissions = map[string]string{
 	"music": `	<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -1170,6 +1175,8 @@ var permissions = map[string]string{
 	"boot": `	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 `,
 	"hide-overlays": `	<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+`,
+	"work": `	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 `,
 	"playback": `	<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
@@ -1203,7 +1210,8 @@ var orientations = []string{
 // the back gesture through the callback GunimActivity registers, and
 // slides up as the soft keyboard opens, to keep the text caret above it. With
 // playback among o.perms it holds the service a program starts with
-// gunim's App.SetNowPlaying, to play media on in the background. The
+// gunim's App.SetNowPlaying, to play media on in the background, and
+// with work the job service of App.ScheduleWork. The
 // provider hands the files a program shares with gunim's Client.Share to
 // the application they go to, in a process of its own, which outlives the
 // program's. A second one, which provides nothing, watches the program's
@@ -1259,6 +1267,11 @@ func manifestFor(o options) string {
 	if slices.Contains(perms, "playback") {
 		service = `		<service android:name="gunim.android.GunimService" android:exported="false"
 			android:foregroundServiceType="mediaPlayback"/>
+`
+	}
+	if slices.Contains(perms, "work") {
+		service += `		<service android:name="gunim.android.GunimWork" android:exported="false"
+			android:permission="android.permission.BIND_JOB_SERVICE"/>
 `
 	}
 	return `<?xml version="1.0" encoding="utf-8"?>
