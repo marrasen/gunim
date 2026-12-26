@@ -299,26 +299,67 @@ func BenchmarkTileGridSticky100000(b *testing.B) {
 	b.ReportMetric(float64(g.Built()), "tiles/frame")
 }
 
-// Focus moving into a row above the view, as the keyboard or a screen reader moves it, brings the row to rest under
-// the header held at the top, and a part of the header held stays where it is.
+// focusBlock is a block that takes the keyboard, as a header holding a control does.
+type focusBlock struct{ block }
+
+func (*focusBlock) Focusable() bool { return true }
+
+// focusHeads is a sticky list as stickyList's, whose headers take the keyboard, with each header's node by its key.
+func focusHeads(t *testing.T, groups int) (l *VirtualList, heads map[Key]*focusBlock, w *gunim.Window, run func(int)) {
+	heads = map[Key]*focusBlock{}
+	l = NewVirtualList(func(k Key) gunim.Node {
+		if isHead(k) {
+			b := &focusBlock{block{key: k, h: 30}}
+			heads[k] = b
+			return b
+		}
+		return &block{key: k, h: 40}
+	})
+	l.Spacing = theme.Fixed[float32](0)
+	l.Sticky = isHead
+	l.SetKeys(stickyKeys(groups, 20), nil)
+	w, run = stage(t, &frame{child: l, size: geom.Sz(300, 400)})
+	run(2)
+	return l, heads, w, run
+}
+
+// Focus moving into a row above the view, or into a control in a row under the header held at the top, as the
+// keyboard or a screen reader moves it, brings it to rest under the header; focus in the header held itself scrolls
+// nothing.
 func TestARowRevealedByFocusShowsUnderTheHeldHeader(t *testing.T) {
-	l, w, run := stickyList(t, 50)
-	do(t, w, func(*gunim.UI) { l.JumpTo(2890) })
-	run(10)
-	// The rows above were never laid out, and stand where their estimated heights put them: the row is brought to
-	// stand 50 above the top.
-	top, _, _ := l.RowRect("r3-8")
-	do(t, w, func(*gunim.UI) { l.JumpTo(l.offset.Value() + top + 50) })
-	run(10)
-	top, h, ok := l.RowRect("r3-8")
-	if !ok || abs32(top+50) > 0.5 {
-		t.Fatalf("row r3-8 stands at %.1f, want -50", top)
+	l, heads, w, run := focusHeads(t, 50)
+	// standAt puts row r3-8 at y in the view: the rows above were never laid out, and stand where their estimated
+	// heights put them, so it is moved there from where the first jump left it.
+	standAt := func(y float32) float32 {
+		do(t, w, func(*gunim.UI) { l.JumpTo(2890) })
+		run(10)
+		top, _, _ := l.RowRect("r3-8")
+		do(t, w, func(*gunim.UI) { l.JumpTo(l.offset.Value() + top - y) })
+		run(10)
+		top, _, _ = l.RowRect("r3-8")
+		if abs32(top-y) > 0.5 || l.pinned == nil || l.pinY != 0 {
+			t.Fatalf("row r3-8 stands at %.1f, want %.1f, under a header held at 0", top, y)
+		}
+		return top
 	}
-	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(0, top, 300, h), u) })
+	top := standAt(-50)
+	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(0, top, 300, 40), u) })
 	run(60)
-	if top, _, _ = l.RowRect("r3-8"); l.pinned == nil || top < l.pinY+30-0.5 || top > 60 {
+	if top, _, _ = l.RowRect("r3-8"); top < l.pinY+30-0.5 || top > 60 {
 		t.Fatalf("revealed, row r3-8 stands at %.1f, with the header held at %.1f", top, l.pinY)
 	}
+	// A control in the row, 15 down it, wholly where the header stands.
+	top = standAt(-10)
+	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(10, top+15, 100, 20), u) })
+	run(60)
+	if top, _, _ = l.RowRect("r3-8"); top+15 < l.pinY+30-0.5 || top+35 > 400 {
+		t.Fatalf("revealed, the control in row r3-8 stands at %.1f, with the header held at %.1f", top+15, l.pinY)
+	}
+	// Focus in the header held itself.
+	standAt(-10)
+	held := heads[l.pinned.key]
+	do(t, w, func(u *gunim.UI) { u.Focus(held) })
+	run(2)
 	at := l.offset.Value()
 	do(t, w, func(u *gunim.UI) { l.Reveal(geom.Rc(10, l.pinY+5, 100, 20), u) })
 	run(60)
@@ -327,20 +368,49 @@ func TestARowRevealedByFocusShowsUnderTheHeldHeader(t *testing.T) {
 	}
 }
 
-// Focus moving into a tile under the header held at the top brings it to rest under the header.
+// Focus moving into a tile under the header held at the top, or into a control in it where the header stands, brings
+// it to rest under the header; focus in the header held itself scrolls nothing.
 func TestATileRevealedByFocusShowsUnderTheHeldHeader(t *testing.T) {
 	g, w, run := stickyTiles(t, 2000)
-	g.JumpToTile(500, nil)
-	run(10)
-	r := g.TileRect(492)
-	if g.stuck == nil || r.Min.Y >= g.stuckY+40 {
-		t.Fatalf("tile 492 stands at %v, with the header held %v at %.1f: not under it", r, g.stuck != nil, g.stuckY)
+	heads := map[int]*focusBlock{}
+	g.Header = func(k int) gunim.Node {
+		b := &focusBlock{block{h: 40}}
+		heads[k] = b
+		return b
 	}
+	do(t, w, func(u *gunim.UI) { g.Rebuild(u) })
+	run(2)
+	// standAt puts tile 494's top at y in the view.
+	standAt := func(y float32) geom.Rect {
+		do(t, w, func(u *gunim.UI) { g.JumpToTile(500, u) })
+		run(10)
+		r := g.TileRect(494)
+		do(t, w, func(*gunim.UI) { g.JumpTo(g.offset.Value() + r.Min.Y - y) })
+		run(10)
+		r = g.TileRect(494)
+		if abs32(r.Min.Y-y) > 0.5 || g.stuck == nil || g.stuckY != 0 {
+			t.Fatalf("tile 494 stands at %v, want its top at %.1f, under a header held at 0", r, y)
+		}
+		return r
+	}
+	r := standAt(8)
 	do(t, w, func(u *gunim.UI) { g.Reveal(r, u) })
 	run(60)
-	if r = g.TileRect(492); g.stuck == nil || r.Min.Y < g.stuckY+40-0.5 || r.Max.Y > 300 {
-		t.Fatalf("revealed, tile 492 stands at %v, with the header held at %.1f", r, g.stuckY)
+	if r = g.TileRect(494); r.Min.Y < g.stuckY+40-0.5 || r.Max.Y > 300 {
+		t.Fatalf("revealed, tile 494 stands at %v, with the header held at %.1f", r, g.stuckY)
 	}
+	// A control in the tile, 25 down it, wholly where the header stands.
+	r = standAt(-20)
+	do(t, w, func(u *gunim.UI) { g.Reveal(geom.Rc(r.Min.X+5, r.Min.Y+25, 60, 25), u) })
+	run(60)
+	if r = g.TileRect(494); r.Min.Y+25 < g.stuckY+40-0.5 || r.Min.Y+50 > 300 {
+		t.Fatalf("revealed, the control in tile 494 stands at %.1f, with the header held at %.1f", r.Min.Y+25, g.stuckY)
+	}
+	// Focus in the header held itself.
+	standAt(-20)
+	held := heads[g.stuckK]
+	do(t, w, func(u *gunim.UI) { u.Focus(held) })
+	run(2)
 	at := g.offset.Value()
 	do(t, w, func(u *gunim.UI) { g.Reveal(geom.Rc(10, g.stuckY+5, 100, 20), u) })
 	run(60)

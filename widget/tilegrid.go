@@ -363,7 +363,7 @@ func (g *TileGrid) EdgeScroll(p geom.Point, dt time.Duration, u *gunim.UI) geom.
 }
 
 // Reveal implements [gunim.Revealer].
-func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(g.underHeld(r), u) }
+func (g *TileGrid) Reveal(r geom.Rect, u *gunim.UI) { g.reveal(g.underHeld(r, u), u) }
 
 // Step implements [gunim.Animator].
 func (g *TileGrid) Step(dt time.Duration) bool {

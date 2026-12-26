@@ -165,12 +165,13 @@ func (l *VirtualList) pinRoom(i int) float32 {
 }
 
 // underHeld grows r, in the view, by the header a sticky list would hold over it at the top, for Reveal to bring it
-// to rest under the header as RevealKey does. A part of the header held itself stays as it is.
-func (l *VirtualList) underHeld(r geom.Rect) geom.Rect {
+// to rest under the header as RevealKey does. Where the focus is in the header held itself, r stays as it is: what
+// decides is the node, as a control in a row under the header stands where the header is.
+func (l *VirtualList) underHeld(r geom.Rect, u *gunim.UI) geom.Rect {
 	if l.Sticky == nil || len(l.stick) == 0 {
 		return r
 	}
-	if p := l.pinned; p != nil && l.live[p.key] == p && r.Min.Y >= l.pinY-0.5 && r.Max.Y <= l.pinY+p.inner+0.5 {
+	if p := l.pinned; p != nil && l.live[p.key] == p && u != nil && u.HasFocus(p) {
 		return r
 	}
 	i := l.tops.find(float64(r.Center().Y + l.offset.Value()))
@@ -179,12 +180,13 @@ func (l *VirtualList) underHeld(r geom.Rect) geom.Rect {
 }
 
 // underHeld grows r, in the view, by the header a sticky grid holds at the top, for Reveal to bring a tile to rest
-// under it as the keys do. A part of the header held itself stays as it is.
-func (g *TileGrid) underHeld(r geom.Rect) geom.Rect {
+// under it as the keys do. Where the focus is in the header held itself, r stays as it is: what decides is the node,
+// as a control in a tile under the header stands where the header is.
+func (g *TileGrid) underHeld(r geom.Rect, u *gunim.UI) geom.Rect {
 	if !g.sticks() {
 		return r
 	}
-	if g.stuck != nil && r.Min.Y >= g.stuckY-0.5 && r.Max.Y <= g.stuckY+g.lay.head+0.5 {
+	if g.stuck != nil && u != nil && u.HasFocus(g.stuck) {
 		return r
 	}
 	if g.placeAt(r.Center()) < 0 {
