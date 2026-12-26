@@ -89,9 +89,9 @@ type NavDrawer struct {
 	page gunim.Node
 	nav  *NavList
 	// panel holds the header and the list, rail the rail's places and menu its ☰.
-	panel *navPanel
-	rail  *navRail
-	menu  *IconButton
+	panel    *navPanel
+	railNode *navRail
+	menu     *IconButton
 	// open runs from 0, closed, to 1, open over the page. side is the room the drawer takes beside the page:
 	// nothing, the rail's width or the panel's.
 	open, side *anim.Float
@@ -119,7 +119,7 @@ func NewNavDrawer(page gunim.Node, nav *NavList) *NavDrawer {
 	d.Add(d.open, d.side)
 	d.panel = &navPanel{d: d, scroll: NewScroll(nav), ring: anim.NewFloat(0)}
 	d.panel.Add(d.panel.ring)
-	d.rail = newNavRail(d)
+	d.railNode = newNavRail(d)
 	d.menu = NewIconButton(icon.Menu, NavDrawerMenuName.Default())
 	d.menu.IconSize = BarIconSize
 	d.menu.OnClick = func(u *gunim.UI) gunim.Intent {
@@ -171,15 +171,12 @@ func (d *NavDrawer) SetOpen(on bool, u *gunim.UI) {
 // shown is how far the drawer has come in over the page, from 0 to 1.
 func (d *NavDrawer) shown() float32 { return clamp01(d.open.Value()) }
 
-// over reports whether the panel stands over the page, as a modal, rather than beside it.
-func (d *NavDrawer) over() bool { return d.form != NavStand }
-
 // Children implements [gunim.Composite]: the page, the rail and its ☰ where the drawer stands as a rail, and the
 // panel where it shows.
 func (d *NavDrawer) Children() []gunim.Node {
 	out := []gunim.Node{d.page}
 	if d.form == NavRail {
-		out = append(out, d.rail, d.menu)
+		out = append(out, d.railNode, d.menu)
 	}
 	if d.form == NavStand || d.opened {
 		d.panel.modal = d.form != NavStand
@@ -206,6 +203,7 @@ func (d *NavDrawer) sideFor(form NavForm, th *theme.Live) float32 {
 		return NavDrawerRailWidth.Get(th)
 	case NavStand:
 		return d.panelW
+	case NavOver:
 	}
 	return 0
 }
@@ -247,7 +245,7 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		k.Place(geom.Pt(side, 0))
 	}
 	railW := NavDrawerRailWidth.Get(th)
-	if k := kids.Of(d.rail); k.Node() != nil {
+	if k := kids.Of(d.railNode); k.Node() != nil {
 		k.Layout(gunim.Tight(geom.Sz(railW, size.H)))
 		k.Place(geom.Pt(min(side, railW)-railW, 0))
 		if m := kids.Of(d.menu); m.Node() != nil {
@@ -286,13 +284,13 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 	case d.opened || d.open.Value() > 0.002 || d.drag.on:
 		wantPanel, modal = true, true
 	}
-	inRail := kids.Of(d.rail).Node() != nil
+	inRail := kids.Of(d.railNode).Node() != nil
 	switch {
 	case wantRail && !inRail:
-		kids.Build(d.rail)
+		kids.Build(d.railNode)
 		kids.Build(d.menu)
 	case !wantRail && inRail:
-		d.dropAll(u, kids, d.rail, d.menu)
+		d.dropAll(u, kids, d.railNode, d.menu)
 	}
 	in := kids.Of(d.panel).Node() != nil && u.Presence(d.panel) != gunim.Exiting
 	switch {
@@ -326,7 +324,7 @@ func (d *NavDrawer) Paint(p *paint.Painter, _ gunim.Frame, _ geom.Size, kids gun
 	if k := kids.Of(d.page); k.Node() != nil {
 		k.Paint(p)
 	}
-	rail, menu, panel := kids.Of(d.rail), kids.Of(d.menu), kids.Of(d.panel)
+	rail, menu, panel := kids.Of(d.railNode), kids.Of(d.menu), kids.Of(d.panel)
 	side := func() {
 		if panel.Node() != nil && !d.panel.modal {
 			panel.Paint(p)

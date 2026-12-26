@@ -59,7 +59,7 @@ func TestANavDrawerTakesItsFormFromTheWidth(t *testing.T) {
 		if d.Form() != step.form || abs32(last-step.at) > 0.5 {
 			t.Fatalf("at %v the form is %v with the page at %v, want %v at %v", step.width, d.Form(), last, step.form, step.at)
 		}
-		_, rail := g.ui.Bounds(d.rail)
+		_, rail := g.ui.Bounds(d.railNode)
 		_, panel := g.ui.Bounds(d.panel)
 		if rail != (step.form == NavRail) || panel != (step.form == NavStand) {
 			t.Fatalf("at %v the rail is in the tree %v and the panel %v", step.width, rail, panel)
@@ -206,15 +206,15 @@ func TestChoosingAPlaceClosesTheNavDrawer(t *testing.T) {
 func TestANavDrawersRailGoesToItsPlaces(t *testing.T) {
 	d, w, g, run := navStage(t, geom.Sz(700, 700))
 	run(5)
-	rail, _ := g.ui.Bounds(d.rail)
+	rail, _ := g.ui.Bounds(d.railNode)
 	th := g.ui.Theme()
-	slot := d.rail.slot(1, th).Add(rail.Min)
+	slot := d.railNode.slot(1, th).Add(rail.Min)
 	tap(w, run, slot.Center())
 	run(10)
 	if d.nav.Selected() != 2 {
 		t.Fatalf("a tap on the rail's Recent chose row %d", d.nav.Selected())
 	}
-	g.ui.Focus(d.rail)
+	g.ui.Focus(d.railNode)
 	run(1)
 	for _, k := range []input.Key{input.KeyDown, input.KeyEnter} {
 		w.Input(input.KeyPress{Key: k})
@@ -243,7 +243,7 @@ func TestAScreenReaderHearsTheRailsPlaces(t *testing.T) {
 	d, w, _, run := navStage(t, geom.Sz(700, 700))
 	w.Offscreen().ListenForAccess()
 	run(3)
-	info := d.rail.Access()
+	info := d.railNode.Access()
 	if info.Role != access.RoleList || len(info.Parts) != 5 {
 		t.Fatalf("the rail reads as %v with %d parts", info.Role, len(info.Parts))
 	}
