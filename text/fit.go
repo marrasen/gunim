@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-text/typesetting/segmenter"
 )
@@ -72,7 +73,7 @@ func (f *Face) fitKept(s string, st Style, room float32) Run {
 				n--
 			}
 		}
-		return cut(ends, n)
+		return drawsNoEllipsis(cut(ends, n), s, ends, n)
 	}
 	// Elsewhere, search: a longer part is never narrower.
 	ends := graphemeEnds(s, -1)
@@ -85,7 +86,23 @@ func (f *Face) fitKept(s string, st Style, room float32) Run {
 			hi = mid - 1
 		}
 	}
-	return cut(ends, lo)
+	return drawsNoEllipsis(cut(ends, lo), s, ends, lo)
+}
+
+// drawsNoEllipsis returns a copy of run, the first n graphemes of s with "…" after them, whose "…" draws no rune of s,
+// so [Run.Draws] and [Run.PaintMarked] leave it be, as they leave the ellipsis of a line limit.
+func drawsNoEllipsis(run Run, s string, ends []graphemeEnd, n int) Run {
+	at := 0
+	if n > 0 {
+		at = utf8.RuneCountInString(strings.TrimRightFunc(s[:ends[n-1].byteAt], unicode.IsSpace))
+	}
+	run = run.clone()
+	for i, c := range run.owners {
+		if int(c.at) == at {
+			run.owners[i] = cluster{at: -1}
+		}
+	}
+	return run
 }
 
 // reachSlack is how many runes past room [Face.Fit] looks for the ends of graphemes, for the marks and joiners at the

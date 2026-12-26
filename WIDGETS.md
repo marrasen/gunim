@@ -345,6 +345,13 @@ keeps its text in its own case and shows `text.Upper` of it, made once per text,
 `text.LayoutSpans` rounds its lines the same way, so `RichText` steps as a `Label` does. Markdown is for reading at length,
 so it sets taller lines of its own: `View.LineHeight` gives the step for a part drawn beside its first one.
 
+**Marks colour, and move nothing.** The part of a name a search matched shows in `TextMarkInk` through `Label.Marks`
+or `ListRow.TitleMarks`: `TextMark` ranges in bytes of the text, as `strings.Index` gives them. A mark is colour alone,
+painted by `text.Run.PaintMarked` from the runes each glyph draws, so the text is shaped, wrapped, measured and cut
+with "…" as it is without marks, and a screen reader reads it as before. A ligature takes a mark if any of its runes
+has one, and the "…" takes none. Unset, `TextMarkInk` is the accent taken toward the ink until it reads at 4.5:1 on
+every ground and row fill. A label without marks paints as one did before marks.
+
 **Code and selections in text.** Inline code sits on a chip: `RichSpan.Code` in `RichText`, and code in markdown. The
 chip is one `CodeChip` for each line the code sits on, with `text.code.*` tokens; its padding takes room beside the
 code and none above or below it. A selection over lines is drawn by `SelectionShape`: rounded at its two ends and
@@ -653,7 +660,8 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `EndIcon` at the end, all in the middle of its height. It draws its hover, press, glow and keyboard ring with
   `PaintRow`, and the selection and cursor a `VirtualList` tells it, the selection pale while the keyboard is
   elsewhere (`RowState.Focused`). With large text the end's words go under the title where it would keep less than
-  `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`.
+  `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`. `TitleMarks` colours the part of the
+  title a search matched.
 - **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
   long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
   at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),

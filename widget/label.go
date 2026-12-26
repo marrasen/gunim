@@ -74,6 +74,10 @@ type Label struct {
 	// with two texts drawn at once the figure would read as a blur
 	// trailing a frame behind.
 	Fades bool
+	// Marks colours parts of Text, given in its bytes, as the letters a search matched in a result's name. They change
+	// only the colour: the label is laid out, cut and read out as without them. With Fades, the text before keeps
+	// its marks as it fades out, and the new text's fade in with it. See [TextMark].
+	Marks []TextMark
 
 	// ink, when set, gives the text's colour in place of Color: for a
 	// widget of this package that works its label's colour out each
@@ -96,6 +100,10 @@ type Label struct {
 	// label's texts are set to while its box glides.
 	room float32
 	sel  textSelection
+	// marked is Marks in runes of the text shown, nil until it has some, and fading the marks of the text shown
+	// and of the text before while Fades is set, nil until it has marks.
+	marked *textMarks
+	fading *fadeMarks
 	// word is the width of the longest word, for the text, face and style
 	// in wordOf.
 	word   float32
@@ -247,9 +255,16 @@ func (l *Label) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geo
 		if l.swap == nil {
 			l.swap = newTextSwap()
 		}
+		before := l.swap.now
 		size = l.swap.set(l.shown(), l.Color.Key(), size, f.Theme, false)
+		if l.fading != nil || len(l.Marks) > 0 {
+			if l.fading == nil {
+				l.fading = new(fadeMarks)
+			}
+			l.fading.follow(l.swap, before, l.Text, l.Upper, l.Marks)
+		}
 	} else if l.swap != nil {
-		l.swap = nil
+		l.swap, l.fading = nil, nil
 	}
 	return c.Constrain(size)
 }
@@ -279,7 +294,15 @@ func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 		was := l.wasParagraph(f, l.room)
 		across := l.across
 		x, end := l.cut(p, f, box, was.Size.W, &across)
-		was.Paint(p, geom.Pt(x, 0), faded(ink, a))
+		var marks []text.Mark
+		if l.fading != nil {
+			w := &l.fading.was
+			marks = runeMarks(&w.runes, f.Theme, w.text, w.upper, w.marks)
+			for i := range marks {
+				marks[i].Color = faded(marks[i].Color, a)
+			}
+		}
+		was.PaintMarked(p, geom.Pt(x, 0), faded(ink, a), marks)
 		end()
 	}
 	para := l.paragraph(f, l.room)
@@ -293,7 +316,12 @@ func (l *Label) paintFade(p *paint.Painter, f gunim.Frame, box geom.Size) {
 	defer end()
 	l.sel.x = x
 	l.paintFlash(p, f, box, para.Size, x)
-	para.Paint(p, geom.Pt(x, 0), faded(ink, l.swap.nowShown()))
+	a := l.swap.nowShown()
+	marks := runeMarks(&l.marked, f.Theme, l.Text, l.Upper, l.Marks)
+	for i := range marks {
+		marks[i].Color = faded(marks[i].Color, a)
+	}
+	para.PaintMarked(p, geom.Pt(x, 0), faded(ink, a), marks)
 }
 
 // cut is where a paragraph w wide starts in the box, by the label's
@@ -365,7 +393,7 @@ func (l *Label) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Ch
 	if l.swap != nil {
 		ink = l.swap.ink(ink)
 	}
-	para.Paint(p, geom.Pt(x, 0), ink)
+	para.PaintMarked(p, geom.Pt(x, 0), ink, runeMarks(&l.marked, f.Theme, l.Text, l.Upper, l.Marks))
 }
 
 // Selection returns the selected runes' range, start before end.

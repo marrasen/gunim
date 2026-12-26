@@ -61,6 +61,9 @@ type ListRow struct {
 
 	// Title is the row's name, and Detail the line under it, "" for none.
 	Title, Detail string
+	// TitleMarks colours parts of Title, given in its bytes, as the letters a search matched. They change only the
+	// colour: the row is laid out, cut and read out as without them. See [TextMark].
+	TitleMarks []TextMark
 	// Lead is the icon at the row's start, on its soft ground, and Picture a picture shown there instead, as a
 	// photo's thumbnail. LeadFill and LeadInk tint the ground and the icon in place of [ListRowLeadFill] and
 	// [ListRowLeadInk], as a kind of file has a colour of its own.
@@ -85,6 +88,7 @@ type ListRow struct {
 
 	titleRun, detailRun, endRun shapedText
 	titleFit, detailFit, endFit fitText
+	titleMarked                 *textMarks
 	// laid is the row's form at the last layout, which Paint draws.
 	laid listRowForm
 }
@@ -354,7 +358,8 @@ func (r *ListRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 		r.paintLead(p, l.lead, th)
 	}
 	// Layout shaped the lines, and the fits cut them to the room it gave.
-	r.titleFit.fit(&r.titleRun, l.textW).Paint(p, geom.Pt(l.textX, l.titleY), Ink.Get(th))
+	r.titleFit.fit(&r.titleRun, l.textW).PaintMarked(p, geom.Pt(l.textX, l.titleY), Ink.Get(th),
+		runeMarks(&r.titleMarked, th, r.Title, false, r.TitleMarks))
 	soft := CaptionInk.Get(th)
 	if r.Detail != "" {
 		r.detailFit.fit(&r.detailRun, l.textW).Paint(p, geom.Pt(l.textX, l.detailY), soft)
