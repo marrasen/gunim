@@ -204,7 +204,7 @@ func TestANavListsCountGrowsIn(t *testing.T) {
 
 func TestANavListDrawsInsideItsBox(t *testing.T) {
 	items := navPages()
-	items[1].Label = "A page with a name far too long for the list to show whole"
+	items[1].Label = "A page with a name far too long for the list to show whole, even on the three lines a label takes"
 	n := NewNavList(items...)
 	n.SetSelected(1, nil)
 	w, run := stageNav(t, n)

@@ -135,6 +135,21 @@ func (h *panelHead) placeClose(kids gunim.Children, th *theme.Live, right, top, 
 	return s.W + IconGap.Get(th)
 }
 
+// placeCloseBox places the close button as placeClose does, in a box size square centred where a small button's
+// cross stands, so a press anywhere in the box lands on it, and returns the room the small button takes from the row.
+func (h *panelHead) placeCloseBox(kids gunim.Children, th *theme.Live, right, top, rowH, size float32) float32 {
+	k, ok := h.child(kids)
+	if !ok {
+		return 0
+	}
+	h.close.Tooltip = DialogCloseName.Get(th)
+	h.close.IconInk = dialogCloseInk
+	small := ButtonSmallHeight.Get(th)
+	k.Layout(gunim.Tight(geom.Sz(size, size)))
+	k.Place(geom.Pt(right-small/2-size/2, top+(rowH-size)/2))
+	return small + IconGap.Get(th)
+}
+
 // paintTitle paints s, shaped in face at size, from x, centred down the row from top, rowH high, cut to room with
 // "…" where it runs past it.
 func (h *panelHead) paintTitle(p *paint.Painter, face *text.Face, s string, size, x, top, rowH, room float32, ink color.NRGBA) {

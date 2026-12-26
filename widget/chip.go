@@ -20,6 +20,12 @@ var (
 	ChipHeight = theme.TextRow("chip.height", 24)
 	ChipFill   = theme.Color("chip.fill", color.NRGBA{R: 0x2b, G: 0x2f, B: 0x3a, A: 0xff})
 	ChipHover  = theme.Color("chip.hover", color.NRGBA{R: 0x3d, G: 0x45, B: 0x58, A: 0xff})
+	// ChipPress fills a chip with OnClick while it is pressed.
+	ChipPress = theme.Color("chip.press", color.NRGBA{R: 0x4a, G: 0x54, B: 0x6b, A: 0xff})
+	// ChipBox is the height of a chip's box, what a press lands on, with the chip ChipHeight high in its middle. Unset,
+	// 0, the box is the chip. A row of small chips on a phone sets ChipHeight to 32 and ChipBox to 48 round it, in a
+	// [Themed] scope: each chip shows 32 high and takes a finger's press 48 high.
+	ChipBox = theme.Length("chip.box", 0)
 	// ChipInk colours a chip's label, and the keys of a chip that shows keys, where a theme sets it, and else [Ink].
 	ChipInk = theme.Foreground("chip.ink", color.NRGBA{R: 0xec, G: 0xef, B: 0xf4, A: 0xff})
 	// ChipIconInk colours a chip's icon where a theme sets it, and else the chip's ink at 70% of its strength.
@@ -61,6 +67,11 @@ var (
 // cross removes it. It takes the keyboard by Tab, a ring fades in round the
 // cross, and Delete or Backspace removes it. Disabled, it fades faint and
 // takes no clicks, keys or focus.
+//
+// With OnClick, the chip is also a button, as a chip that opens a place: it lights under the pointer and deeper as
+// it is pressed, a finger's press glows from where it landed, and a press on it, or Enter or Space, runs OnClick. The
+// ring goes round the whole chip, and a screen reader hears a button named by its label, with Remove as a second
+// action while it shows its cross. A [ChipRow] holds a row of them that slides sideways where they don't fit.
 type Chip struct {
 	Control
 	// Lead is a node at the chip's start, such as an [Avatar] or a [StatusDot], as far from the chip's start as
@@ -80,6 +91,9 @@ type Chip struct {
 	// OnRemove runs on the UI goroutine when the cross is clicked, or Delete or Backspace is pressed; a non-nil
 	// result is sent to the application as the chip's intent.
 	OnRemove func(u *gunim.UI) gunim.Intent
+	// OnClick, when set, runs on the UI goroutine as the chip is pressed outside its cross, or Enter or Space is
+	// pressed on it; a non-nil result is sent to the application as the chip's intent.
+	OnClick func(u *gunim.UI) gunim.Intent
 
 	fieldText, labelText shapedText
 	fieldEll, labelEll   fitText
@@ -89,7 +103,9 @@ type Chip struct {
 	// the last layout or paint.
 	size   geom.Size
 	crossX float32
-	click  Clicker
+	// face is the chip's own height in its box, from the last layout.
+	face  float32
+	click Clicker
 	// cross is how far the cross has faded in, grew how far the last step took it, and laid that the chip has been
 	// laid out.
 	cross *anim.Float
@@ -161,6 +177,9 @@ func (c *Chip) pad(th *theme.Live, h float32) float32 {
 func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	th := f.Theme
 	h := ChipHeight.Get(th)
+	box := max(ChipBox.Get(th), h)
+	top := (box - h) / 2
+	c.face = h
 	size := ChipSize.Get(th)
 	if size <= 0 {
 		size = TextSize.Get(th) * 0.9
@@ -172,7 +191,7 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	for kid := range kids.All {
 		s := kid.Layout(gunim.Loose(geom.Sz(cs.Max.W, h)))
 		in := max((h-s.H)/2, 0)
-		kid.Place(geom.Pt(in, (h-s.H)/2))
+		kid.Place(geom.Pt(in, top+(h-s.H)/2))
 		c.leadW = in + s.W + gap
 	}
 	if len(c.Keys) > 0 {
@@ -184,7 +203,7 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 		for i, k := range c.Keys {
 			c.capsW += c.caps[i].shape(faceIn(Font, th), k, size).Advance + 2*pad
 		}
-		c.size = cs.Constrain(geom.Sz(c.leadW+c.capsW+h, h))
+		c.size = cs.Constrain(geom.Sz(c.leadW+c.capsW+h, box))
 		c.crossX = c.size.W - h/2
 		return c.size
 	}
@@ -201,7 +220,7 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	}
 	w += c.labelText.shape(faceIn(Font, th), c.Label, size).Advance
 	shown := c.crossShown()
-	c.size = cs.Constrain(geom.Sz(w+pad+shown*(h-pad), h))
+	c.size = cs.Constrain(geom.Sz(w+pad+shown*(h-pad), box))
 	c.crossX = c.size.W - h/2
 	return c.size
 }
@@ -212,24 +231,38 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	// Its springs fade colours and the cross; the chip stays on whole pixels.
 	defer p.Still()()
 	th := f.Theme
-	c.size, c.crossX = box, box.W-box.H/2
+	// The chip stands in the middle of its box, which may be taller, for a finger's press.
+	outer := box
+	if fh := c.face; fh > 0 && fh < box.H {
+		box.H = fh
+	}
+	top := (outer.H - box.H) / 2
+	c.size, c.crossX = outer, box.W-box.H/2
 	if len(c.Keys) > 0 {
 		for kid := range kids.All {
 			kid.Paint(p)
 		}
+		defer p.Push(paint.Translate(geom.Pt(0, top)))()
 		c.paintKeys(p, th, box)
 		return
 	}
+	shift := p.Push(paint.Translate(geom.Pt(0, top)))
 	// The text has the room up to the cross, which takes a square at the end, and takes less of it as it fades.
 	shown := c.crossShown()
 	pad, gap := c.pad(th, box.H), lengthOr(ChipGap, IconGap, th)
 	end := box.W - pad - shown*(box.H-pad)
 	fill := anim.Mix(anim.ColorCodec, ChipFill.Get(th), ChipHover.Get(th), c.hover.Value())
+	if c.OnClick != nil {
+		fill = anim.Mix(anim.ColorCodec, fill, ChipPress.Get(th), min(max(c.squash.Value(), 0), 1))
+	}
 	edged(p, geom.Rect{Max: box.Point()}, box.H/2, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
-	c.paintGlow(p, geom.Rect{Max: box.Point()}, box.H/2, th)
+	shift()
+	// The glow and the lead are where the press and the layout put them, in the whole box.
+	c.paintGlow(p, geom.Rc(0, top, box.W, box.H), box.H/2, th)
 	for kid := range kids.All {
 		kid.Paint(p)
 	}
+	defer p.Push(paint.Translate(geom.Pt(0, top)))()
 	x := pad
 	if c.leadW > 0 {
 		x = c.leadW
@@ -250,10 +283,15 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		run := c.labelEll.fit(&c.labelText, end-x)
 		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ink)
 	}
-	// The ring goes round the cross, which is what the keys act on.
+	// The ring goes round the cross, which is what the keys act on, or round the whole chip where it is a button.
 	r := box.H / 2.6
+	if c.OnClick != nil {
+		c.paintRing(p, geom.Rect{Max: box.Point()}, box.H/2, th)
+	}
 	if shown > 0.01 {
-		c.paintRing(p, geom.Rc(c.crossX-r, box.H/2-r, 2*r, 2*r), r, th)
+		if c.OnClick == nil {
+			c.paintRing(p, geom.Rc(c.crossX-r, box.H/2-r, 2*r, 2*r), r, th)
+		}
 		paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, fadedBy(c.crossInk(th, ink), shown))
 	}
 }
@@ -316,36 +354,101 @@ func (c *Chip) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.PointerMove:
 		to := float32(0)
-		if e.Pos.X >= c.crossX-c.size.H/2 {
+		if c.OnClick != nil || e.Pos.X >= c.crossX-c.faceH()/2 {
 			to = 1
 		}
 		c.hover.Animate(to, Quick.Get(th))
 	case input.PointerLeave:
 		c.hover.Animate(0, Settle.Get(th))
+		c.squash.Animate(0, Settle.Get(th))
 	case input.PointerDown:
-		if e.Button != input.ButtonPrimary || c.onCross(e.Pos) < 0 {
+		at := c.target(e.Pos)
+		if e.Button != input.ButtonPrimary || at < 0 {
 			return false
 		}
-		c.click.Press(e, 0)
+		c.click.Press(e, at)
+		if at == chipBody {
+			c.held = true
+			c.squashIn(th)
+		}
 		return true
 	case input.PointerUp:
-		if c.click.Release(e, c.onCross(e.Pos)) {
-			c.remove(u)
+		// A disable on the way drops held, and the body's press then acts on nothing.
+		held := c.held
+		c.held = false
+		c.squash.Animate(0, Settle.Get(th))
+		if c.click.Release(e, c.target(e.Pos)) {
+			if c.click.at == chipBody {
+				if held {
+					c.fire(u)
+				}
+			} else {
+				c.remove(u)
+			}
 		}
 		return true
 	case input.KeyPress:
-		if (e.Key != input.KeyDelete && e.Key != input.KeyBackspace) || e.Mods != 0 {
-			return false
+		if (e.Key == input.KeyDelete || e.Key == input.KeyBackspace) && e.Mods == 0 {
+			c.remove(u)
+			return true
 		}
-		c.remove(u)
-		return true
+		return c.clickKey(e, u)
+	case input.KeyRelease:
+		return c.clickKey(e, u)
+	case input.FocusLost, input.WindowFocusLost:
+		if c.OnClick != nil {
+			c.keyAct(e, u, true, Settle)
+		}
 	}
 	return c.ringFollows(e, th)
 }
 
-// onCross is the chip's one target, the cross: 0 for pos on it, and -1 elsewhere.
+// The chip's targets: its cross, and its body where it has OnClick.
+const (
+	chipCross = 0
+	chipBody  = 1
+)
+
+// target is the chip's target at pos: the cross, the body where it has OnClick, or -1 for none.
+func (c *Chip) target(pos geom.Point) int {
+	switch {
+	case c.onCross(pos) >= 0:
+		return chipCross
+	case c.OnClick != nil && over(pos, c.size) == 0:
+		return chipBody
+	}
+	return -1
+}
+
+// clickKey follows Enter and Space on a chip with OnClick, which press it, and reports whether it took e.
+func (c *Chip) clickKey(e input.Event, u *gunim.UI) bool {
+	if c.OnClick == nil {
+		return false
+	}
+	act, took := c.keyAct(e, u, true, Settle)
+	if act {
+		c.fire(u)
+	}
+	return took
+}
+
+// fire runs OnClick.
+func (c *Chip) fire(u *gunim.UI) {
+	c.keys.Drop()
+	act0(u, c, gunim.CuePress, c.OnClick)
+}
+
+// faceH is the chip's own height, in its box.
+func (c *Chip) faceH() float32 {
+	if c.face > 0 {
+		return c.face
+	}
+	return c.size.H
+}
+
+// onCross is the cross's target: 0 for pos on it, and -1 elsewhere.
 func (c *Chip) onCross(pos geom.Point) int {
-	if pos.X < c.crossX-c.size.H/2 || c.cross.Target() == 0 {
+	if pos.X < c.crossX-c.faceH()/2 || c.cross.Target() == 0 {
 		return -1
 	}
 	return over(pos, c.size)
@@ -354,22 +457,41 @@ func (c *Chip) onCross(pos geom.Point) int {
 func (c *Chip) remove(u *gunim.UI) { act0(u, c, gunim.CuePress, c.OnRemove) }
 
 // Access implements [gunim.Accessible]: the chip reads as a button that
-// removes it.
+// removes it, or, with OnClick, as a button named by its label, which offers Remove too while it shows its cross.
 func (c *Chip) Access() access.Info {
 	name := c.Label
 	if c.Field != "" {
 		name = c.Field + " " + c.Label
 	}
+	if c.OnClick != nil {
+		info := access.Info{Role: access.RoleButton, Name: c.accessName(name), State: c.accessState(),
+			Actions: []string{access.ActionPress}}
+		if c.cross.Target() > 0 {
+			info.Actions = append(info.Actions, chipRemove)
+		}
+		return c.accessHeld(info)
+	}
 	return c.accessHeld(access.Info{Role: access.RoleButton, Name: "Remove " + name, State: c.accessState(),
 		Actions: []string{access.ActionPress}})
 }
 
+// chipRemove is the screen reader's action that removes a chip with OnClick, whose press opens it.
+const chipRemove = "Remove"
+
 // AccessAct implements [gunim.AccessActor].
 func (c *Chip) AccessAct(r access.Request, u *gunim.UI) bool {
-	if r.Action != access.ActionPress || c.Disabled {
+	if c.Disabled {
 		return false
 	}
-	c.remove(u)
+	switch {
+	case r.Action == access.ActionPress && c.OnClick != nil:
+		c.keyPress(u, Settle)
+		c.fire(u)
+	case r.Action == access.ActionPress, r.Action == chipRemove && c.OnClick != nil:
+		c.remove(u)
+	default:
+		return false
+	}
 	return true
 }
 

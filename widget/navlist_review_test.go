@@ -127,7 +127,7 @@ func TestANavListsRowsGrowWithLargeText(t *testing.T) {
 				continue
 			}
 			top := o.Transform.F - line.Ascent
-			if top >= n.top(i) && top < n.top(i)+n.rowH && top+line.Height() > n.top(i)+n.rowH+0.5 {
+			if h := n.height(i); top >= n.top(i) && top < n.top(i)+h && top+line.Height() > n.top(i)+h+0.5 {
 				t.Errorf("row %d's text runs past its bottom", i)
 			}
 		}

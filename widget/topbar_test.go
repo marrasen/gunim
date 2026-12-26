@@ -434,3 +434,31 @@ func TestATopBarAtRestAllocatesNothingInItsLayout(t *testing.T) {
 		t.Errorf("counting the buttons the bar holds allocates %v times", n)
 	}
 }
+
+// An action set once the bar is laid out that the bar has no room for goes straight into the menu: on no frame does
+// its button show on the bar, whether the program set it with the UI or without, and whether it is new or takes over
+// the button of an action with no Key at its place.
+func TestANewActionWithNoRoomNeverShowsOnTheBar(t *testing.T) {
+	for _, withUI := range []bool{true, false} {
+		b, _, g, run := topBarStage(t, 360, theme.Theme{})
+		run(10)
+		u := g.ui
+		if !withUI {
+			u = nil
+		}
+		// Two keyless actions that fit, and then five, the last three keyless too.
+		b.SetActions([]BarAction{{Icon: icon.Search, Label: "Search"}, {Icon: icon.Grid2x2, Label: "Grid"}}, u)
+		run(30)
+		b.SetActions([]BarAction{{Key: "a", Icon: icon.Star, Label: "Star"}, {Key: "b", Icon: icon.Share2, Label: "Share"},
+			{Icon: icon.Trash, Label: "Delete"}, {Icon: icon.Copy, Label: "Copy"}, {Icon: icon.Pencil, Label: "Rename"}}, u)
+		on, _ := b.fold(360, g.ui.Theme())
+		for frame := range 30 {
+			run(1)
+			for i := on; i < len(b.actions); i++ {
+				if v := b.shown[i].Value(); v > 0.001 {
+					t.Fatalf("with UI %v, frame %d: %q, with no room, shows %v on the bar", withUI, frame, b.actions[i].Label, v)
+				}
+			}
+		}
+	}
+}
