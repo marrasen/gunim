@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -304,5 +305,31 @@ func TestAFloatingButtonsSmallButtonsStayOnAShortScreen(t *testing.T) {
 				placed = append(placed, r)
 			}
 		})
+	}
+}
+
+// At 200% text in a phone's window, the button keeps its shape: the icon alone a 56 square, and a label folded away
+// as the page scrolls folds to that square, though large text makes buttons taller.
+func TestAFloatingButtonKeepsItsShapeAtLargeText(t *testing.T) {
+	for _, base := range []theme.Theme{Dark(), Dark().With(Touch()...)} {
+		b := NewFloatingButton(icon.Plus, "")
+		_, run := stageIn(t, &frame{child: b, size: geom.Sz(360, 640)}, theme.ScaleText(base, 2))
+		run(3)
+		if s := b.mainRect.Size(); s != geom.Sz(56, 56) {
+			t.Fatalf("at 200%% text the + button is %v, want 56 by 56", s)
+		}
+		labelled := NewFloatingButton(icon.Plus, "New")
+		sc := &fixedOffset{}
+		labelled.Shrinks(sc)
+		_, run = stageIn(t, &frame{child: labelled, size: geom.Sz(360, 640)}, theme.ScaleText(base, 2))
+		run(3)
+		if s := labelled.mainRect.Size(); s.H != 56 || s.W <= 56 {
+			t.Fatalf("at 200%% text the button with its label is %v, want 56 tall and wider", s)
+		}
+		sc.v = 100
+		run(30)
+		if s := labelled.mainRect.Size(); math.Abs(float64(s.W-56)) > 0.5 || s.H != 56 {
+			t.Fatalf("its label folded away, the button is %v, want 56 by 56", s)
+		}
 	}
 }

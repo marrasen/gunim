@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/marrasen/gunim"
-	"github.com/marrasen/gunim/anim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
@@ -255,8 +254,8 @@ func TestEveryViewThatScrollsWithTheWheelSaysSo(t *testing.T) {
 	}
 }
 
-// A view new to a window that keeps time by its frames, scrolled before its first layout, as a list that opens on the
-// row picked, keeps its bar up for the linger on the frames' clock. The wall clock, which runs apart from the frames'
+// A view new to a window that keeps time by its frames, whose bar shows before its first layout, as a list that opens
+// scrolling to the row picked, keeps its bar up for the linger on the frames' clock. The wall clock, which runs apart from the frames'
 // in a test or a held-clock shot, has no say in when it fades.
 func TestABarScrolledBeforeItsFirstLayoutLingersOnTheFramesClock(t *testing.T) {
 	w := gunimtest.New(t, geom.Sz(300, 400), nil)
@@ -267,7 +266,7 @@ func TestABarScrolledBeforeItsFirstLayoutLingersOnTheFramesClock(t *testing.T) {
 		w.Frame(time.Second / 60)
 	}
 	l := NewVirtualList(func(k Key) gunim.Node { return &block{key: k, h: 40} })
-	l.ScrollTo(0, anim.Snappy)
+	l.showBar()
 	gunim.RegisterView(w, "v", func(shownKeys) gunim.Node { return l },
 		func(_ gunim.Node, s shownKeys, u *gunim.UI) { l.SetKeys(s.Keys, u) })
 	if err := w.Client().Mount(gunim.Root, "v", "v", shownKeys{keys(100)}); err != nil {

@@ -126,3 +126,32 @@ func TestAChipRowSlidesSideways(t *testing.T) {
 		t.Fatalf("the row reads %+v", info)
 	}
 }
+
+// A screen reader finds a chip slid partly past the row's end where it shows, as a finger can press it, and one slid
+// wholly past whole, to scroll into view. A view that scrolls cuts its rows so too.
+func TestAChipRowsChipsReadWhereTheyShow(t *testing.T) {
+	long := NewChip("", "A very long chip here indeed")
+	row := NewChipRow(NewChip("", "First chip"), NewChip("", "Second chip"), long)
+	w, run := stage(t, &frame{child: row, size: geom.Sz(200, 48)})
+	run(2)
+	u := stageUI(t, w, run)
+	at, _ := u.Bounds(row)
+	second := find(w.Access().Root, access.RoleButton, "Remove Second chip")
+	whole, _ := u.Bounds(row.kids[1])
+	if second == nil || whole.Max.X <= at.Max.X || second.Bounds.Max.X != at.Max.X || second.Bounds.Min.X != whole.Min.X {
+		t.Fatalf("the chip cut at the row's end, drawn at %v, reads at %v; want it cut to the row at %v", whole,
+			second, at)
+	}
+	gone := find(w.Access().Root, access.RoleButton, "Remove A very long chip here indeed")
+	if box, _ := u.Bounds(long); gone == nil || gone.Bounds != box {
+		t.Fatalf("the chip past the row's end reads at %v, want its whole box %v", gone, box)
+	}
+	b := NewButton("Deep")
+	s := NewScroll(Column(&wideRow{pressRow{block: block{h: 300}, presses: new(int)}}, b,
+		&wideRow{pressRow{block: block{h: 600}, presses: new(int)}}))
+	w, run = stage(t, &frame{child: s, size: geom.Sz(300, 320)})
+	run(2)
+	if n := find(w.Access().Root, access.RoleButton, "Deep"); n == nil || n.Bounds.Max.Y != 320 || n.Bounds.Min.Y != 308 {
+		t.Fatalf("the button cut at the view's foot reads at %v, want it cut at 320", n)
+	}
+}
