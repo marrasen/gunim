@@ -49,6 +49,22 @@ type scrolling struct {
 	// NoFade keeps the content from fading where more of it lies past
 	// the top or the bottom edge.
 	NoFade bool
+	// FastScroll turns the bar into a handle for a finger once the content is four views long or more, as a long
+	// list's on a phone: [ScrollHandleLength] long whatever the content's length, so it never grows or shrinks as
+	// more comes, and taken by a finger [ScrollHandleReach] in from the edge. A drag of the handle runs the view
+	// through the whole content. A view with an index shows a tag beside the handle while a finger holds it, with
+	// what the index says of the rows at the top of the view, and so does the mouse dragging the plain bar. The bar
+	// turns into the handle, and back, while it is hidden, or else grows into it. A thumb held stays under the
+	// pointer as the content grows or shrinks.
+	FastScroll bool
+	// tagOf, when set, says what the content at offset at is, as its letter or its day, for the tag beside the
+	// handle. "" shows no tag.
+	tagOf func(at float32) string
+	tag   scrollTag
+	// finger says the last press, move or scroll over the view was a finger's, for the handle.
+	finger bool
+	// gripPart is how far through the content, from 0 to 1, the thumb held stands.
+	gripPart float32
 
 	offset *anim.Float
 	target float32
@@ -101,7 +117,7 @@ type sample struct {
 }
 
 func newScrolling() scrolling {
-	return scrolling{offset: anim.NewFloat(0), bars: newBarFade(), ybar: newScrollBar(false)}
+	return scrolling{offset: anim.NewFloat(0), bars: newBarFade(), ybar: newScrollBar(false), tag: newScrollTag()}
 }
 
 // Offset returns how far the content is scrolled right now.
@@ -146,6 +162,14 @@ func (s *scrolling) shown() float32 { return max(0, s.viewport-s.covered) }
 
 func (s *scrolling) clamp(y float32) float32 { return max(0, min(y, s.end())) }
 
+// part is how far through the content, from 0 to 1, offset y is.
+func (s *scrolling) part(y float32) float32 {
+	if end := s.end(); end > 0 {
+		return min(max(y/end, 0), 1)
+	}
+	return 0
+}
+
 // stretch returns the offset a drag to y shows: y itself inside the
 // content, and past an end, a part of the way there, less the further
 // it goes.
@@ -185,9 +209,11 @@ func (s *scrolling) Step(dt time.Duration) bool {
 	// The linger is counted by the clock, and the window sleeps through
 	// it: WakeIn asks for the frame that fades the bar.
 	kept := moving || s.held || s.over || s.ybar.gripped
+	s.fitHandle()
 	barMoving := s.bars.step(dt, kept, s.th, s.u)
 	wideMoving := s.ybar.step(dt)
-	return moving || barMoving || wideMoving
+	tagMoving := s.stepTag(dt)
+	return moving || barMoving || wideMoving || tagMoving
 }
 
 // WakeIn implements [gunim.Waker]: the frame that fades the bar, once
@@ -203,21 +229,26 @@ func (s *scrolling) ClaimsPointer(p geom.Point) bool { return s.onBar(p, s.u.ByF
 
 // onStrip reports whether p lies on the strip along the right edge that the bar takes the mouse in, or the bar's
 // thumb is held.
-func (s *scrolling) onStrip(p geom.Point) bool {
+func (s *scrolling) onStrip(p geom.Point, finger bool) bool {
 	if s.ybar.gripped {
 		return true
 	}
 	if !s.scrollable() || s.th == nil {
 		return false
 	}
-	return p.X >= s.width-scrollStrip(s.th)
+	strip := scrollStrip(s.th)
+	if finger {
+		// A handle reaches a finger a finger's width in from the edge; the mouse keeps the strip.
+		strip = max(strip, ScrollHandleReach.Get(s.th)*s.ybar.handled())
+	}
+	return p.X >= s.width-strip
 }
 
 // barTakes reports whether the bar takes the pointer at p, by a finger or not. The mouse it takes on the whole strip.
 // A finger scrolls by dragging the content, and on a phone the content runs to the edge, under the strip: the bar
 // takes a finger only while it shows, along its thumb, or while it holds the thumb.
 func (s *scrolling) barTakes(p geom.Point, finger bool) bool {
-	if !s.onStrip(p) {
+	if !s.onStrip(p, finger) {
 		return false
 	}
 	if !finger || s.ybar.gripped {
@@ -258,6 +289,15 @@ func (s *scrolling) onBar(p geom.Point, finger bool) bool {
 // it took e. Other moves, enter and leave it only watches.
 func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
+	case input.PointerMove:
+		s.finger = e.Touch
+	case input.PointerDown:
+		s.finger = e.Touch
+	case input.Scroll:
+		s.finger = e.Touch
+	}
+	s.fitHandle()
+	switch e := e.(type) {
 	case input.PointerEnter:
 		s.over = true
 		s.showBar()
@@ -272,6 +312,7 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 			if to, ok := s.ybar.drag(e.Pos, s.span(u.Theme()), u.Theme()); ok {
 				s.target = to
 				s.offset.Jump(s.target)
+				s.gripPart = s.part(to)
 			}
 			u.Invalidate()
 			return true
@@ -294,6 +335,7 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 			s.reaching = false
 			s.target = s.ybar.grabAt
 			s.offset.Jump(s.ybar.grabAt)
+			s.gripPart = s.part(s.ybar.grabAt)
 		}
 		u.Invalidate()
 		return true
@@ -526,6 +568,16 @@ func (s *scrolling) fit(content float32, view geom.Size, f gunim.Frame) {
 	s.th, s.u = f.Theme, f.UI()
 	grew := content > s.content
 	s.content, s.viewport, s.width = content, view.H, view.W
+	if s.ybar.gripped {
+		// A thumb held stays under the pointer as the content grows or shrinks, and as rows above are measured: the
+		// view keeps the part of the way through the content the thumb stands at.
+		if t := s.clamp(s.gripPart * s.end()); t != s.offset.Value() {
+			s.target = t
+			s.offset.Jump(t)
+		}
+		s.reaching = false
+		return
+	}
 	if s.held || s.flinging {
 		s.reaching = false
 		return
@@ -586,6 +638,7 @@ func fadeFor(past, fade float32) float32 { return max(0, min(past, fade)) }
 // pointer, and the track under it while the pointer is on the bar.
 func (s *scrolling) paintBar(p *paint.Painter, f gunim.Frame) {
 	s.ybar.paint(p, f.Theme, s.span(f.Theme), s.bars.value())
+	s.paintTag(p, f.Theme)
 }
 
 // paintTrack draws a scroll bar's track down r, faded to shown of it: [ScrollbarTrack] with [ScrollbarTrackEdge] down

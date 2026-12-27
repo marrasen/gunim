@@ -334,6 +334,7 @@ func Light() theme.Theme {
 		theme.Set(ScrollbarColor, color.NRGBA{A: 0x40}),
 		theme.Set(ScrollbarHover, color.NRGBA{A: 0x80}),
 		theme.Set(ScrollbarTrack, color.NRGBA{A: 0x0a}),
+		theme.Set(ScrollTagFill, color.NRGBA{R: 0x2f, G: 0x6f, B: 0xe0, A: 0xff}),
 		theme.Set(Gap, 12),
 		theme.Set(HeadingSize, 24),
 		theme.Set(FieldFill, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}),

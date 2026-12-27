@@ -360,13 +360,20 @@ type scrollBar struct {
 	across bool
 	// wide grows the bar from 0 to 1 while the pointer is on it.
 	wide *anim.Float
-	// on is set while the pointer is on the bar's strip, and gripped while it drags the thumb, from grab with the
-	// content scrolled to grabAt.
+	// on is set while the pointer is on the bar's strip, and gripped while it drags the thumb: grab is how far into
+	// the thumb, along it, the pointer took it, and grabAt where the content was scrolled then.
 	on, gripped  bool
 	grab, grabAt float32
+	// fast turns the bar into a handle, from 0 to 1, for a view with [Scroll.FastScroll]. It stays 0 elsewhere.
+	fast *anim.Float
 }
 
-func newScrollBar(across bool) scrollBar { return scrollBar{across: across, wide: anim.NewFloat(0)} }
+func newScrollBar(across bool) scrollBar {
+	return scrollBar{across: across, wide: anim.NewFloat(0), fast: anim.NewFloat(0)}
+}
+
+// handled is how far the bar has turned into a handle, from 0 to 1.
+func (b *scrollBar) handled() float32 { return min(max(b.fast.Value(), 0), 1) }
 
 // along returns how far along the bar p lies.
 func (b *scrollBar) along(p geom.Point) float32 {
@@ -388,7 +395,13 @@ func (b *scrollBar) length(r geom.Rect) float32 {
 func (b *scrollBar) width(th *theme.Live) float32 {
 	rest, grab := ScrollbarWidth.Get(th), ScrollbarGrabWidth.Get(th)
 	// The spring may swing a little past either end; the bar keeps between its two widths.
-	return rest + (grab-rest)*min(max(b.wide.Value(), 0), 1)
+	wide := min(max(b.wide.Value(), 0), 1)
+	bar := rest + (grab-rest)*wide
+	if f := b.handled(); f > 0 {
+		hw := ScrollHandleWidth.Get(th)
+		return lerp(bar, hw+(grab-rest)*wide, f)
+	}
+	return bar
 }
 
 // thumb returns the part of the bar that stands for the view, in s's space: as long as the view is of the content,
@@ -399,6 +412,10 @@ func (b *scrollBar) thumb(s barSpan, th *theme.Live) geom.Rect {
 	n := room
 	if s.content > 0 {
 		n = min(room, max(room*s.view/s.content, 2*w, ScrollbarMinLength.Get(th)))
+	}
+	if f := b.handled(); f > 0 {
+		// A handle keeps one length, whatever the content's.
+		n = lerp(n, min(room, ScrollHandleLength.Get(th)), f)
 	}
 	var off float32
 	if end := s.end(); end > 0 {
@@ -445,21 +462,27 @@ func (b *scrollBar) press(p geom.Point, s barSpan, th *theme.Live) int {
 		return 1
 	}
 	b.gripped = true
-	b.grab, b.grabAt = at, s.clamp(s.at)
+	b.grab, b.grabAt = at-lo, s.clamp(s.at)
 	return 0
 }
 
-// drag returns where a drag of the thumb to p scrolls the content, and false where the thumb has no room to move.
+// drag returns where a drag of the thumb to p scrolls the content, and false where the thumb has no room to move. It
+// goes by where the thumb is to stand, with the pointer as far into it as it took it, so the thumb stays under the
+// pointer however the content's length changed since.
 func (b *scrollBar) drag(p geom.Point, s barSpan, th *theme.Live) (float32, bool) {
 	span := b.length(s.strip) - b.length(b.thumb(s, th))
 	if span <= 0 {
 		return 0, false
 	}
-	return s.clamp(b.grabAt + (b.along(p)-b.grab)*s.end()/span), true
+	top := b.along(p) - b.grab - b.along(s.strip.Min)
+	return s.clamp(top / span * s.end()), true
 }
 
-// step steps the bar's width.
-func (b *scrollBar) step(dt time.Duration) bool { return b.wide.Step(dt) }
+// step steps the bar's width, and its turn into a handle.
+func (b *scrollBar) step(dt time.Duration) bool {
+	wide := b.wide.Step(dt)
+	return b.fast.Step(dt) || wide
+}
 
 // paint draws the bar for s, shown as far as shown: the thumb, one rounded rectangle, which fades between its rest
 // and its shown colour and lights and widens under the pointer, and the track under it while the pointer is on the

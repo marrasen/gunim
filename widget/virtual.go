@@ -123,6 +123,10 @@ type VirtualList struct {
 	// pushes it up and out. It is asked once for each key as the keys come; set it before SetKeys, or call
 	// Restick after it changes its answers.
 	Sticky func(key Key) bool
+	// Index, when set, says what a row is in a word or two, as its letter or its day, for the tag beside the handle
+	// of a list with FastScroll while a finger holds it, or the mouse drags the bar. It is asked for the row at the
+	// top of the view, as the view moves while the thumb is held.
+	Index func(key Key) string
 	// stick says, in order, which rows are headers, and heads holds their places, ascending. pinned is the header
 	// held at the top at the last layout, nil for none, and pinY its top in the view.
 	stick  []bool
@@ -480,7 +484,20 @@ func NewVirtualList(build func(Key) gunim.Node) *VirtualList {
 		animate:   map[Key]bool{},
 		spacers:   map[Key]*spacer{},
 	}
+	l.tagOf = l.indexAt
 	return l
+}
+
+// indexAt is what Index says of the row at offset at, or "".
+func (l *VirtualList) indexAt(at float32) string {
+	if l.Index == nil || len(l.order) == 0 {
+		return ""
+	}
+	i := min(l.tops.find(float64(max(at, 0))), len(l.order)-1)
+	for i < len(l.order)-1 && l.gone[l.order[i]] {
+		i++
+	}
+	return l.Index(l.order[i])
 }
 
 // Len returns how many items the list holds, leaving rows left out.
