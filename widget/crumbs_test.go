@@ -125,7 +125,7 @@ func TestCrumbsReadAsThePath(t *testing.T) {
 	var names []string
 	var walk func(n *access.Node)
 	walk = func(n *access.Node) {
-		if n.Role == access.RoleButton {
+		if n.Role == access.RoleButton || n.Role == access.RoleLabel && n.Description == "Current place" {
 			names = append(names, n.Name)
 		}
 		for _, k := range n.Children {
@@ -284,7 +284,7 @@ func TestACrumbsIconShowsBeforeOrInPlaceOfItsName(t *testing.T) {
 	for _, n := range grp.Children {
 		var walk func(n *access.Node)
 		walk = func(n *access.Node) {
-			if n.Role == access.RoleButton {
+			if n.Role == access.RoleButton || n.Role == access.RoleLabel && n.Description == "Current place" {
 				names = append(names, n.Name)
 			}
 			for _, k := range n.Children {
@@ -307,5 +307,83 @@ func TestACrumbsIconShowsBeforeOrInPlaceOfItsName(t *testing.T) {
 	run(30)
 	if home.Icon != icon.Inbox || !home.folded {
 		t.Errorf("with Home, the first place shows %v, folded %v", home.Icon, home.folded)
+	}
+}
+
+// The last place is the one that shows: a tap, a click or Enter on it goes nowhere, the arrows still pass over it,
+// and a screen reader hears it as text, the current place, with nothing to press. A place tapped becomes it.
+func TestTheLastCrumbIsTheCurrentPlace(t *testing.T) {
+	cs := longPath()[:3]
+	c := NewCrumbs(cs)
+	gone := 0
+	c.OnGo = func(i int, _ *gunim.UI) gunim.Intent { gone++; return nil }
+	w, g, run := crumbsAt(t, c)
+	last := c.bar.crumbs[2]
+	b, _ := g.ui.Bounds(last.btn)
+	tap(w, run, b.Center())
+	w.Input(input.PointerMove{Pos: b.Center(), Time: time.Now()})
+	w.Input(input.PointerDown{Pos: b.Center(), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerUp{Pos: b.Center(), Button: input.ButtonPrimary, Time: time.Now()})
+	run(30)
+	if gone != 0 || last.btn.hover.Value() > 0.01 || last.btn.squash.Value() > 0.01 {
+		t.Fatalf("presses on the last place went %d times, and lit it %v, squashed %v; want none", gone,
+			last.btn.hover.Value(), last.btn.squash.Value())
+	}
+	g.ui.Focus(last.btn)
+	run(1)
+	key(w, run, input.KeyEnter, 0)
+	key(w, run, input.KeySpace, 0)
+	run(2)
+	if gone != 0 {
+		t.Fatalf("Enter and Space on the last place went %d times, want none", gone)
+	}
+	key(w, run, input.KeyLeft, 0)
+	if g.ui.Focused() != gunim.Node(c.bar.crumbs[1].btn) {
+		t.Fatalf("Left from the last place put the keyboard on %v", g.ui.Focused())
+	}
+	w.Offscreen().ListenForAccess()
+	run(2)
+	grp := find(w.Offscreen().AccessTree().Root, access.RoleGroup, "Path")
+	here := find(grp, access.RoleLabel, "Field trips")
+	if here == nil || here.Description != "Current place" || len(here.Actions) != 0 {
+		t.Fatalf("the last place reads as %+v, want text, the current place, with nothing to press", here)
+	}
+	if find(grp, access.RoleButton, "Field trips") != nil || find(grp, access.RoleButton, "Documents") == nil {
+		t.Fatal("the last place reads as a button, or the one before it does not")
+	}
+	if last.btn.AccessAct(access.Request{Action: access.ActionPress}, g.ui) || gone != 0 {
+		t.Fatal("a screen reader's press on the last place went there")
+	}
+	// Documents clicked, the app shows it: it is the last place now, and the light of the mouse on it fades.
+	b, _ = g.ui.Bounds(c.bar.crumbs[1].btn)
+	w.Input(input.PointerMove{Pos: b.Center(), Time: time.Now()})
+	w.Input(input.PointerDown{Pos: b.Center(), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerUp{Pos: b.Center(), Button: input.ButtonPrimary, Time: time.Now()})
+	run(30)
+	if gone != 1 || c.bar.crumbs[1].btn.hover.Value() < 0.99 {
+		t.Fatalf("a click on Documents went %d times, and lit it %v; want once, lit", gone,
+			c.bar.crumbs[1].btn.hover.Value())
+	}
+	c.SetItems(cs[:2], g.ui)
+	run(60)
+	now := c.bar.crumbs[1]
+	if !now.btn.still || c.bar.crumbs[0].btn.still || now.btn.hover.Value() > 0.01 {
+		t.Fatalf("after going to Documents it is still %v, Home %v, Documents lit %v; want Documents alone, unlit",
+			now.btn.still, c.bar.crumbs[0].btn.still, now.btn.hover.Value())
+	}
+	tap(w, run, b.Center())
+	if gone != 1 {
+		t.Fatalf("a tap on Documents, the last place now, went %d times in all, want once", gone)
+	}
+}
+
+// An address bar's last place still edits the path, as before.
+func TestAnAddressBarsLastPlaceStillEdits(t *testing.T) {
+	a := NewAddressBar()
+	a.SetPath("/a/b", []Crumb{{Name: "a", Path: "/a"}, {Name: "b", Path: "/a/b"}}, nil)
+	for _, n := range a.crumbs.crumbs {
+		if n.btn.still {
+			t.Fatalf("the address bar's place %q takes no press", n.btn.Label)
+		}
 	}
 }

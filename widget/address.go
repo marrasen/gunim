@@ -250,6 +250,9 @@ type crumbBar struct {
 	pillInset theme.Token[float32]
 	name      string
 	home      *icon.Icon
+	// here makes the last place the one that shows, which takes no press and reads as the current place: a press on
+	// it would go where the bar already is.
+	here bool
 	// from is where the places start, past the lead, at the last layout.
 	from float32
 	ring *anim.Float
@@ -285,7 +288,7 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 		c.crumbs = append(c.crumbs, newCrumb(cs[i], c))
 	}
 	for i, n := range c.crumbs {
-		n.setLast(i == len(c.crumbs)-1)
+		n.setLast(i == len(c.crumbs)-1, u)
 		n.setIcon(i == 0 && c.home != nil)
 	}
 	if u == nil {
@@ -535,9 +538,11 @@ func newCrumb(c Crumb, bar *crumbBar) *crumb {
 	return n
 }
 
-// setLast makes the crumb the last, the place showing, or one before it.
-func (n *crumb) setLast(last bool) {
+// setLast makes the crumb the last, the place showing, or one before it. On a bar whose last place is where it is,
+// the last takes no press.
+func (n *crumb) setLast(last bool, u *gunim.UI) {
 	n.last = last
+	n.btn.setStill(last && n.bar.here, u)
 	n.btn.Ink = n.bar.lastInk
 	if !last {
 		n.btn.Ink = n.bar.ink
@@ -577,6 +582,9 @@ func (n *crumb) Transition(p gunim.Presence, f gunim.Frame) bool {
 
 // Layout implements [gunim.Node].
 func (n *crumb) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
+	if n.btn.still {
+		n.btn.about = CrumbsHere.Get(f.Theme)
+	}
 	if size := TextSize.Get(f.Theme); n.size != size || len(n.sep.Glyphs) == 0 {
 		n.size, n.sep = size, text.Default().Shape("›", size)
 	}
@@ -623,7 +631,7 @@ func (n *crumb) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim
 // Cursor implements [gunim.CursorShaper].
 func (n *crumb) Cursor(p geom.Point) input.Cursor {
 	if n.bar.beside == nil {
-		if p.X > n.pill {
+		if p.X > n.pill || n.btn.still {
 			return input.CursorArrow
 		}
 		return input.CursorHand
