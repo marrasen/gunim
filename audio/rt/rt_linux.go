@@ -250,8 +250,12 @@ func setFIFO(tid int) bool {
 // RealtimeKit sets.
 func setNormal(tid int) error {
 	attr := unix.SchedAttr{Size: unix.SizeofSchedAttr, Policy: unix.SCHED_NORMAL, Flags: unix.SCHED_FLAG_RESET_ON_FORK}
-	if now, err := unix.SchedGetAttr(tid, 0); err == nil {
-		attr.Nice = now.Nice
+	// SchedGetAttr says a real-time thread's nice is 0, whatever it goes
+	// back to: a program started by nice was then refused, stayed
+	// real-time past the limit, and was killed. The system call gives 20
+	// less the nice.
+	if n, err := unix.Getpriority(unix.PRIO_PROCESS, tid); err == nil {
+		attr.Nice = int32(20 - n)
 	}
 	return unix.SchedSetAttr(tid, &attr, 0)
 }

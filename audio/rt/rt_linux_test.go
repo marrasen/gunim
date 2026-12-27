@@ -132,14 +132,55 @@ func TestSetNormalKeepsTheNice(t *testing.T) {
 	go func() {
 		runtime.LockOSThread() // never unlocked: the thread ends with it
 		tid := unix.Gettid()
-		if err := unix.Setpriority(unix.PRIO_PROCESS, tid, 5); err != nil {
+		if err := unix.Setpriority(unix.PRIO_PROCESS, tid, 15); err != nil {
 			done <- err
 			return
 		}
 		done <- setNormal(tid)
 	}()
 	if err := <-done; err != nil {
-		t.Errorf("at nice 5: %v", err)
+		t.Errorf("at nice 15: %v", err)
+	}
+}
+
+func TestARealTimeThreadGoesBackToItsOwnNice(t *testing.T) {
+	type result struct {
+		policy uint32
+		nice   int32
+		err    error
+		skip   bool
+	}
+	done := make(chan result, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked: the thread ends with it
+		var r result
+		defer func() { done <- r }()
+		tid := unix.Gettid()
+		if r.err = unix.Setpriority(unix.PRIO_PROCESS, tid, 15); r.err != nil {
+			return
+		}
+		if !setFIFO(tid) && !askKit(tid) {
+			r.skip = true
+			return
+		}
+		if r.err = setNormal(tid); r.err != nil {
+			return
+		}
+		a, err := unix.SchedGetAttr(0, 0)
+		if err != nil {
+			r.err = err
+			return
+		}
+		r.policy, r.nice = a.Policy, a.Nice
+	}()
+	r := <-done
+	switch {
+	case r.skip:
+		t.Skip("no real-time scheduling here")
+	case r.err != nil:
+		t.Fatal(r.err)
+	case r.policy != unix.SCHED_NORMAL || r.nice != 15:
+		t.Errorf("it went back to policy %d at nice %d, want normal at 15", r.policy, r.nice)
 	}
 }
 
