@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,10 @@ const (
 	// alsaBreathe is how long the card's thread goes without a sleep, at
 	// the most, though it finds no reason to wait.
 	alsaBreathe = 20 * time.Millisecond
+	// alsaYield is how long the card's thread goes without a word to Go's
+	// scheduler, at the most, as [yield] says: well under the 10 ms after
+	// which the scheduler takes a goroutine off its thread.
+	alsaYield = 4 * time.Millisecond
 )
 
 // alsaCard is a sound card's device, as listed.
@@ -295,6 +300,16 @@ func (d *Device) begin() error {
 	return nil
 }
 
+// yield lets Go's scheduler run what else waits, a test's own in its place.
+//
+// The card's thread waits in system calls the scheduler doesn't see, so to
+// it the goroutine runs on without end. Every 10 ms or so it takes such a
+// goroutine off its thread, wherever it is, and a thread of normal priority
+// has to wake it again: often over a millisecond later, a whole period of 64
+// frames. So the goroutine yields itself, just after a write, when it has the
+// longest until the card needs it again.
+var yield = runtime.Gosched
+
 // run plays until the device closes: one thread, at the system's audio
 // priority, as a card's period is too short for anything else.
 func (d *Device) run() {
@@ -302,6 +317,7 @@ func (d *Device) run() {
 	leave := rt.Enter()
 	defer leave()
 	breathed := time.Now()
+	yielded := breathed
 	for !d.quit.Load() {
 		err := d.cycle()
 		// A song too heavy for the card never waits on it, and the system
@@ -312,6 +328,10 @@ func (d *Device) run() {
 		}
 		switch {
 		case err == nil:
+			if now := time.Now(); now.Sub(yielded) > alsaYield {
+				yield()
+				yielded = time.Now()
+			}
 		case d.quit.Load():
 			return
 		case errors.Is(err, alsa.ErrXrun):

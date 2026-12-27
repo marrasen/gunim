@@ -195,6 +195,95 @@ func TestAThreadRefusedSaysSo(t *testing.T) {
 	}
 }
 
+// refuse has the calling thread count as one RealtimeKit refused, entered n
+// times, until the test ends.
+func refuse(t *testing.T, n int) (tid int) {
+	t.Helper()
+	runtime.LockOSThread()
+	tid = unix.Gettid()
+	mu.Lock()
+	refused[tid] = n
+	mu.Unlock()
+	wasRefused.Store(true)
+	t.Cleanup(func() {
+		mu.Lock()
+		delete(refused, tid)
+		delete(raised, tid)
+		mu.Unlock()
+		wasRefused.Store(false)
+		runtime.UnlockOSThread()
+	})
+	return tid
+}
+
+func counts(tid int) (up, waiting int) {
+	mu.Lock()
+	defer mu.Unlock()
+	return raised[tid], refused[tid]
+}
+
+func TestAThreadRefusedIsRaisedOnceAskedAgain(t *testing.T) {
+	tid := refuse(t, 1)
+	leave := Enter() // nested: it waits with the first
+	if up, waiting := counts(tid); up != 0 || waiting != 2 {
+		t.Fatalf("raised %d, waiting %d", up, waiting)
+	}
+	if !retryRefused(func(int) bool { return false }) {
+		t.Error("refused again, it no longer waits")
+	}
+	if !Refused() {
+		t.Error("refused again, it doesn't say so")
+	}
+	if retryRefused(func(int) bool { return true }) {
+		t.Error("it still waits once raised")
+	}
+	if up, waiting := counts(tid); up != 2 || waiting != 0 {
+		t.Errorf("raised %d, waiting %d", up, waiting)
+	}
+	if Refused() {
+		t.Error("it says it is refused once raised")
+	}
+	leave()
+	lower(tid)
+	if up, waiting := counts(tid); up != 0 || waiting != 0 {
+		t.Errorf("after leaving, raised %d, waiting %d", up, waiting)
+	}
+}
+
+func TestAThreadThatLeavesAsItIsAskedForStaysNormal(t *testing.T) {
+	tid := refuse(t, 1)
+	if retryRefused(func(int) bool {
+		lower(tid)
+		_ = setFIFO(tid) // where the limits allow it, as RealtimeKit would
+		return true
+	}) {
+		t.Error("it still waits after it left")
+	}
+	if up, waiting := counts(tid); up != 0 || waiting != 0 {
+		t.Errorf("raised %d, waiting %d", up, waiting)
+	}
+	if p := policy(t); p != unix.SCHED_NORMAL {
+		t.Errorf("the policy is %d", p)
+	}
+}
+
+func TestOneRefusalEndsTheRoundOfAsking(t *testing.T) {
+	refuse(t, 1)
+	mu.Lock()
+	refused[-1] = 1
+	mu.Unlock()
+	defer func() {
+		mu.Lock()
+		delete(refused, -1)
+		mu.Unlock()
+	}()
+	asks := 0
+	retryRefused(func(int) bool { asks++; return false })
+	if asks != 1 {
+		t.Errorf("it asked %d times", asks)
+	}
+}
+
 func TestAThreadHeldBackOnPurposeIsNotRefused(t *testing.T) {
 	rested(t)
 	wasRefused.Store(false)

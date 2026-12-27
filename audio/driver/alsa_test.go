@@ -231,6 +231,46 @@ func TestACardOutOfTimeIsToldOfAndStartsAgain(t *testing.T) {
 	}
 }
 
+// TestTheCardsThreadYieldsBetweenBlocks has the thread yield to Go's scheduler
+// as it plays, and never while it fills a block.
+func TestTheCardsThreadYieldsBetweenBlocks(t *testing.T) {
+	var yields, inFill atomic.Int64
+	var filling atomic.Bool
+	was := yield
+	yield = func() {
+		yields.Add(1)
+		if filling.Load() {
+			inFill.Add(1)
+		}
+	}
+	defer func() { yield = was }()
+	f := &fakePCM{}
+	d := fakeDevice(f, Config{Fill: func([]float32) { filling.Store(true) }})
+	d.out = &afterWrite{fakePCM: f, wrote: func() { filling.Store(false) }}
+	go d.run()
+	waitFor(t, "the yields", func() bool { return yields.Load() >= 2 })
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := inFill.Load(); n != 0 {
+		t.Errorf("it yielded %d times before the block was written", n)
+	}
+	if y, w := yields.Load(), f.writes.Load(); y >= w {
+		t.Errorf("it yielded %d times in %d blocks", y, w)
+	}
+}
+
+// afterWrite is a card that tells of each write done.
+type afterWrite struct {
+	*fakePCM
+	wrote func()
+}
+
+func (a *afterWrite) Write(b []byte, n int) (int, error) {
+	defer a.wrote()
+	return a.fakePCM.Write(b, n)
+}
+
 func TestACardGoneAsksToBeOpenedAgain(t *testing.T) {
 	var resets, overruns atomic.Int64
 	f := &fakePCM{failAt: 5, fail: alsa.ErrGone}
