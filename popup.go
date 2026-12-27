@@ -1120,20 +1120,22 @@ func (w *Window) Inject(ev input.Event) {
 // route hands an event given to [Client.Input] to the window, or, for a
 // pointer event that lands on an open popup, to the popup, in its own
 // space: a popup has a window of its own, which a real click lands in. A
-// press in a popup keeps the pointer's events going to it until the
+// press in a popup keeps the pointer's events going to it until its
 // button comes up, as the system gives a window the pointer it pressed
 // in.
 func (w *Window) route(ev input.Event) {
 	u := w.ui
 	s, local, ok := u.injectedPopup(ev)
-	switch ev.(type) {
+	switch ev := ev.(type) {
 	case input.PointerDown:
-		u.injectHeld = nil
+		u.injectHeld, u.injectButton = nil, ev.Button
 		if ok {
 			u.injectHeld = s
 		}
 	case input.PointerUp:
-		defer func() { u.injectHeld = nil }()
+		if ev.Button == u.injectButton {
+			defer func() { u.injectHeld = nil }()
+		}
 	}
 	if ok {
 		if u.pointerIn {

@@ -614,9 +614,10 @@ func (n *NumberField) handleDrag(e input.Event, u *gunim.UI) bool {
 }
 
 // Overhear implements [gunim.Overhearer]: another press while one is held ends its drag where it got to, as the press
-// may take the pointer elsewhere, and the release with it.
+// may take the pointer elsewhere, and the release with it. A side button presses nothing.
 func (n *NumberField) Overhear(e input.Event, u *gunim.UI) {
-	if _, ok := e.(input.PointerDown); ok && n.drag.held {
+	d, ok := e.(input.PointerDown)
+	if ok && n.drag.held && d.Button != input.ButtonBack && d.Button != input.ButtonForward {
 		n.endDrag(u)
 	}
 }

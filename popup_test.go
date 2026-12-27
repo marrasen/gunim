@@ -755,6 +755,33 @@ func TestAnInjectedClickOnAPopupReachesThePopup(t *testing.T) {
 	}
 }
 
+// Another button let go, held since before the press, leaves the popup holding the pointer: the pressed button's own
+// release, off the popup, lands off it there too, and picks nothing.
+func TestAnotherButtonsInjectedReleaseLeavesThePopupHoldingThePointer(t *testing.T) {
+	w, _, m, _ := openMenu(t, nil)
+	pw := popupWindow(t, w)
+	main := w.dw.(*driver.OffscreenWindow)
+	at := main.FromScreen(pw.ToScreen(geom.Pt(30, 20)))
+	off := geom.Pt(900, 900)
+	want := pw.FromScreen(main.ToScreen(off))
+	w.Inject(input.PointerDown{Pos: at, Button: input.ButtonSecondary, Time: time.Now()})
+	w.Inject(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Time: time.Now()})
+	w.Inject(input.PointerUp{Pos: at, Button: input.ButtonSecondary, Time: time.Now()})
+	w.Inject(input.PointerUp{Pos: off, Button: input.ButtonPrimary, Time: time.Now()})
+	var last input.PointerUp
+	for _, e := range m.events {
+		if up, ok := e.(input.PointerUp); ok {
+			last = up
+		}
+	}
+	if last.Button != input.ButtonPrimary || !near(last.Pos, want) {
+		t.Fatalf("the menu last heard button %d let go at %v, want the primary at %v", last.Button, last.Pos, want)
+	}
+	if w.ui.injectHeld != nil {
+		t.Fatal("the popup still holds the pointer")
+	}
+}
+
 func TestAnInjectedMoveOntoAPopupKeepsItHovered(t *testing.T) {
 	w, _, m, _ := openMenu(t, nil)
 	pw := popupWindow(t, w)

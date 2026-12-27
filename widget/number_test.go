@@ -621,3 +621,20 @@ func TestAPressAfterALostReleaseEndsTheNumberDrag(t *testing.T) {
 		t.Fatalf("a press after a lost release sent %v, dragging %v; want the end", got, n.Dragging())
 	}
 }
+
+// The mouse's Back and Forward buttons press nothing, and leave a drag running.
+func TestASideButtonLeavesANumberDragRunning(t *testing.T) {
+	n := NewNumberField(0, 1e6)
+	n.SetValue(100, nil)
+	w, run := stage(t, &frame{child: n, size: geom.Sz(200, 32)})
+	w.Input(input.PointerDown{Pos: geom.Pt(100, 16), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, -24), Time: time.Now()})
+	run(1)
+	w.Input(input.PointerDown{Pos: geom.Pt(100, -24), Button: input.ButtonBack, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerUp{Pos: geom.Pt(100, -24), Button: input.ButtonBack, Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, -64), Time: time.Now()})
+	run(1)
+	if n.Value() != 120 || !n.Dragging() {
+		t.Fatalf("after Back the field is at %v, dragging %v; want 120, still dragging", n.Value(), n.Dragging())
+	}
+}

@@ -2728,9 +2728,10 @@ type UI struct {
 	// its order.
 	accessKids []*state
 	// injectHeld is the popup an injected press landed in, which takes
-	// the pointer's injected events until the button comes up; see
-	// Window.inject.
-	injectHeld *surface
+	// the pointer's injected events until injectButton, the button of
+	// that press, comes up; see Window.inject.
+	injectHeld   *surface
+	injectButton input.Button
 	// wakeIn is the soonest a resting [Waker] wants a frame again, as
 	// this frame's nodes say, and wakeAt and wakeStop the timer that will
 	// draw it.

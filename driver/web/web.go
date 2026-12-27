@@ -1043,7 +1043,7 @@ func (d *Driver) listen(doc js.Value) {
 			d.mu.Unlock()
 			return
 		}
-		w := d.pressed
+		w, buttons := d.pressed, slices.Clone(d.buttons)
 		d.pressed = nil
 		d.buttons = d.buttons[:0]
 		var local geom.Point
@@ -1062,7 +1062,9 @@ func (d *Driver) listen(doc js.Value) {
 			return
 		}
 		if cancel {
-			w.in.Push(input.PointerUp{Pos: input.Away, Button: input.ButtonPrimary, Touch: touch, Time: now})
+			for _, b := range buttons {
+				w.in.Push(input.PointerUp{Pos: input.Away, Button: b, Touch: touch, Time: now})
+			}
 			w.in.Push(input.PointerLeave{Time: now})
 			return
 		}
