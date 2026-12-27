@@ -487,7 +487,9 @@ a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.
 nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value
 reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the others, as Shift's "Caps
 lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's wait, comes as a
-`RoleAlert` that appears.
+`RoleAlert` that appears. A node lies, for a screen reader, where it takes a press: one whose box is wider
+than that, as a search bar round its pill, sets `access.Info.Bounds` on its own info, in its own space. Nothing that
+does nothing is a button: a crumb for the place that shows reads as text.
 
 A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` with its `Level` from 1, and
 `PosInSet` and `SetSize` among its branch's rows, as "level 2, 3 of 7". A branch has `StateExpandable`, and
@@ -592,7 +594,7 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   a node with `SetResults`, shows a search under way with `SetSearching` and the count found with `SetFound`, which a
   screen reader hears as it changes, and with none the page says so (`searchbar.nothing`). A phone's keyboard labels
   Enter Search (`input.TextState.Search`), which runs `OnCommit`. A screen reader hears the pill as a button that
-  opens a popup, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
+  opens a popup, lying where the pill does, which alone takes a tap, not across the whole bar, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
   out of the tree takes its page with it, and a disabled bar opens nothing.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
@@ -638,8 +640,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   own `Icon` shows before its name, or with `IconOnly` in place of it, the name still read out. It shares
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
   and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
-  to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
-  the places, and a screen reader hears a group named Path. An empty path takes no room.
+  to the touch and keeps its name on one line. The last, the place that shows, takes no press: a tap, a click,
+  Enter or Space on it goes nowhere, and it does not light. Tab reaches the row as one stop, the arrows, Home and End
+  move between the places, the last among them, and a screen reader hears a group named Path, the last place in it
+  as text described as the current place (`crumbs.here`), with nothing to press. An empty path takes no room.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the

@@ -26,6 +26,9 @@ func (b *Button) Access() access.Info {
 	if name == "" {
 		name = iconName(b.Icon)
 	}
+	if b.still {
+		return access.Info{Role: access.RoleLabel, Name: name, Description: b.about, State: b.accessState()}
+	}
 	info := access.Info{Role: access.RoleButton, Name: name, State: b.state(), Actions: []string{access.ActionPress}}
 	// The tooltip describes the button where it says more than the name
 	if d := TipText(b.Tooltip); d != name {
@@ -66,7 +69,7 @@ func iconName(ic *icon.Icon) string {
 
 // AccessAct implements [gunim.AccessActor].
 func (b *Button) AccessAct(r access.Request, u *gunim.UI) bool {
-	if r.Action != access.ActionPress || b.Disabled {
+	if r.Action != access.ActionPress || b.Disabled || b.still {
 		return false
 	}
 	// It presses as a key does, so it shows however it was reached.
