@@ -3892,6 +3892,11 @@ func (u *UI) Focused() Node {
 // FocusTakesText reports whether the node with keyboard focus takes typed text, as a text field does.
 func (u *UI) FocusTakesText() bool { return takingText(u.focus) }
 
+// ByFinger reports whether the input being delivered, or hit tested for a [PointerClaimer], comes from a finger on a
+// touch screen rather than a mouse or a pen: a scroll bar that a finger has no use for, as a phone's, leaves the
+// finger's presses to what lies under it.
+func (u *UI) ByFinger() bool { return u != nil && u.byFinger }
+
 // HasFocus reports whether the keyboard is on n or on a node inside it.
 func (u *UI) HasFocus(n Node) bool {
 	s, ok := u.index[n]

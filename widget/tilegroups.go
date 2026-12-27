@@ -32,6 +32,9 @@ type tileLayout struct {
 	// xs, for a set count of columns, holds where each column starts, on device pixels, and where the last ends
 	// past one gap: column c spans xs[c] to xs[c+1] less the gap. Nil for columns of one width, step.W apart.
 	xs []float32
+	// lead is the height of the block above the tiles, from SetTop: the padding, the headers and the rows start
+	// under it.
+	lead float32
 }
 
 // newTileLayout lays n tiles out in groups from starts, nil for one run.
@@ -108,17 +111,17 @@ func (l tileLayout) groupOfRow(r int) int {
 // headerY returns where group k's header starts.
 func (l tileLayout) headerY(k int) float32 {
 	if l.just != nil {
-		return l.just.headY[k]
+		return l.lead + l.just.headY[k]
 	}
-	return l.pad + float32(k)*l.head + float32(l.rowBase[k])*l.step.H
+	return l.lead + l.pad + float32(k)*l.head + float32(l.rowBase[k])*l.step.H
 }
 
 // rowY returns where row r starts.
 func (l tileLayout) rowY(r int) float32 {
 	if l.just != nil {
-		return l.just.top[r]
+		return l.lead + l.just.top[r]
 	}
-	return l.pad + float32(l.groupOfRow(r)+1)*l.head + float32(r)*l.step.H
+	return l.lead + l.pad + float32(l.groupOfRow(r)+1)*l.head + float32(r)*l.step.H
 }
 
 // rowH returns how tall row r's tiles are.
@@ -177,7 +180,7 @@ func (l tileLayout) target(i int) geom.Rect {
 			return geom.Rect{}
 		}
 		r, _ := l.rowCol(i)
-		return geom.Rc(j.x[i], j.top[r], j.w[i], j.h[r])
+		return geom.Rc(j.x[i], l.lead+j.top[r], j.w[i], j.h[r])
 	}
 	r, c := l.rowCol(i)
 	if l.xs != nil {
@@ -218,6 +221,7 @@ func (l tileLayout) rowAt(y float32) (int, bool) {
 	}
 	if j := l.just; j != nil {
 		lo, hi := l.rowBase[k], l.rowBase[k+1]
+		y -= l.lead
 		r := max(lo, lo+sort.Search(hi-lo, func(d int) bool { return j.top[lo+d] > y })-1)
 		return r, y <= j.top[r]+j.h[r]
 	}
@@ -228,16 +232,16 @@ func (l tileLayout) rowAt(y float32) (int, bool) {
 	return l.rowBase[k] + local, rel-float32(local)*l.step.H <= l.size.H
 }
 
-// content returns the content's height.
+// content returns the content's height, the block above the tiles with it.
 func (l tileLayout) content(gap float32) float32 {
 	if l.just != nil {
-		return max(0, l.just.bottom+l.pad-gap)
+		return l.lead + max(0, l.just.bottom+l.pad-gap)
 	}
 	groups := float32(0)
 	if l.head > 0 {
 		groups = float32(len(l.starts)) * l.head
 	}
-	return max(0, 2*l.pad+groups+float32(l.rows())*l.step.H-gap)
+	return l.lead + max(0, 2*l.pad+groups+float32(l.rows())*l.step.H-gap)
 }
 
 // headerCell holds a group's header, gliding to its place as the tiles do, and fading in.
@@ -290,8 +294,10 @@ func (g *TileGrid) SetGroups(starts []int, u *gunim.UI) {
 }
 
 // placeHeaders builds the headers of the groups in view, from first to last of the tiles, as wide as the rows, and lays
-// them out; those gone out of view, or of groups that changed, go.
-func (g *TileGrid) placeHeaders(first, last int, offset float32, kids gunim.Children, motion, settle anim.Spring) {
+// them out; those gone out of view, or of groups that changed, go. Fresh, at the first layout of a grid put back where a
+// page built again was, they show at once rather than fading in.
+func (g *TileGrid) placeHeaders(first, last int, offset float32, fresh bool, kids gunim.Children, motion,
+	settle anim.Spring) {
 	children := map[*headerCell]gunim.Child{}
 	for kid := range kids.All {
 		if h, ok := kid.Node().(*headerCell); ok {
@@ -330,6 +336,10 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, kids gunim.Chil
 		if !ok {
 			h = newHeaderCell(g.Header(k), y)
 			h.fade.Animate(1, g.pacedSpring(settle))
+			if fresh {
+				// A page built again shows them where they were at once, as it does its tiles.
+				h.fade.Jump(1)
+			}
 			g.headers[k] = h
 			children[h] = kids.Build(h)
 		}

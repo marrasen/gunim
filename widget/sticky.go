@@ -255,9 +255,14 @@ func (g *TileGrid) paintStuck(p *paint.Painter, f gunim.Frame, box geom.Size, ki
 	kid.Paint(p)
 }
 
-// AccessOrder implements [gunim.AccessOrderer]: with StickyHeaders, a screen reader reads each group's header before
-// its tiles, and the tiles in their order, whatever order they were built in.
+// AccessOrder implements [gunim.AccessOrderer]: a screen reader reads the block above the tiles first, and with
+// StickyHeaders each group's header before its tiles, and the tiles in their order, whatever order they were built
+// in.
 func (g *TileGrid) AccessOrder(child gunim.Node) int {
+	if child != nil && child == g.topBuilt {
+		// The block above the tiles comes first.
+		return math.MinInt
+	}
 	if !g.StickyHeaders {
 		return 0
 	}
