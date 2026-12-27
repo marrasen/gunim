@@ -3,6 +3,7 @@
 package rt
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -125,6 +126,9 @@ func TestOneProcessorStaysFreeOfRealTimeThreads(t *testing.T) {
 	}
 }
 
+// lowest is the highest nice there is, which any thread may take.
+const lowest = 19
+
 func TestSetNormalKeepsTheNice(t *testing.T) {
 	// A lower priority can't be raised again unprivileged, so this runs
 	// on a thread of its own, which ends with the test.
@@ -132,14 +136,22 @@ func TestSetNormalKeepsTheNice(t *testing.T) {
 	go func() {
 		runtime.LockOSThread() // never unlocked: the thread ends with it
 		tid := unix.Gettid()
-		if err := unix.Setpriority(unix.PRIO_PROCESS, tid, 15); err != nil {
+		if err := unix.Setpriority(unix.PRIO_PROCESS, tid, lowest); err != nil {
 			done <- err
 			return
 		}
-		done <- setNormal(tid)
+		if err := setNormal(tid); err != nil {
+			done <- err
+			return
+		}
+		a, err := unix.SchedGetAttr(0, 0)
+		if err == nil && a.Nice != lowest {
+			err = fmt.Errorf("it went to nice %d", a.Nice)
+		}
+		done <- err
 	}()
 	if err := <-done; err != nil {
-		t.Errorf("at nice 15: %v", err)
+		t.Errorf("at nice %d: %v", lowest, err)
 	}
 }
 
@@ -156,7 +168,7 @@ func TestARealTimeThreadGoesBackToItsOwnNice(t *testing.T) {
 		var r result
 		defer func() { done <- r }()
 		tid := unix.Gettid()
-		if r.err = unix.Setpriority(unix.PRIO_PROCESS, tid, 15); r.err != nil {
+		if r.err = unix.Setpriority(unix.PRIO_PROCESS, tid, lowest); r.err != nil {
 			return
 		}
 		if !setFIFO(tid) && !askKit(tid) {
@@ -179,8 +191,8 @@ func TestARealTimeThreadGoesBackToItsOwnNice(t *testing.T) {
 		t.Skip("no real-time scheduling here")
 	case r.err != nil:
 		t.Fatal(r.err)
-	case r.policy != unix.SCHED_NORMAL || r.nice != 15:
-		t.Errorf("it went back to policy %d at nice %d, want normal at 15", r.policy, r.nice)
+	case r.policy != unix.SCHED_NORMAL || r.nice != lowest:
+		t.Errorf("it went back to policy %d at nice %d, want normal at %d", r.policy, r.nice, lowest)
 	}
 }
 

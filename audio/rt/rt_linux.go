@@ -149,8 +149,14 @@ func raise() func() {
 	}
 	wasRefused.Store(false)
 	mu.Lock()
+	defer mu.Unlock()
+	if resting() {
+		// A thread ran too long as this one asked.
+		delete(raised, tid)
+		_ = setNormal(tid)
+		return func() {}
+	}
 	raised[tid] = 1
-	mu.Unlock()
 	return func() { lower(tid) }
 }
 
@@ -232,7 +238,9 @@ func lower(tid int) {
 	raised[tid]--
 	if raised[tid] == 0 {
 		delete(raised, tid)
-		_ = setNormal(tid)
+		if err := setNormal(tid); err != nil {
+			log.Printf("rt: thread %d stays at real-time priority: %v", tid, err)
+		}
 	}
 }
 
@@ -336,18 +344,21 @@ func watchRTTime() {
 }
 
 // lowerAll puts every raised thread back at normal priority, for now and
-// until restAfterTrip has passed, and returns how many there were. Their
-// Enters end as they would.
+// until restAfterTrip has passed, and returns how many it put back. Their
+// Enters end as they would. One the system refuses to put back still counts,
+// for its last leave, or the next call, to try again.
 func lowerAll() int {
 	mu.Lock()
 	defer mu.Unlock()
 	tripped = time.Now()
-	n := len(raised)
+	n := 0
 	for tid := range raised {
 		if err := setNormal(tid); err != nil {
 			log.Printf("rt: thread %d stays at real-time priority: %v", tid, err)
+			continue
 		}
 		delete(raised, tid)
+		n++
 	}
 	// RealtimeKit may have raised one after the wait for its answer ended.
 	for tid := range refused {
