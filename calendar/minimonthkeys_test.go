@@ -98,3 +98,32 @@ func TestASmallMonthsArrowsTakeAFingerUnderTouch(t *testing.T) {
 		}
 	}
 }
+
+// The month's name shows whole where it fits beside the arrows. Where it doesn't, as at twice the text on a small
+// phone, the short name shows with its year, not a name cut off before the year.
+func TestASmallMonthsNameKeepsItsYear(t *testing.T) {
+	december := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	// A phone's touch theme, with cells of a finger's target that fill its page.
+	phone := widget.Light().With(append(widget.Touch(), theme.Set(MiniCell, 48))...)
+	for _, c := range []struct {
+		name  string
+		th    theme.Theme
+		wide  float32
+		words string
+	}{
+		{"touch", phone, 372, "December 2026"},
+		{"touch-text200", theme.ScaleText(phone, 2), 320, "Dec 2026"},
+	} {
+		m := NewMiniMonth(december)
+		f := gunim.Frame{Scale: 1, Theme: theme.NewLive(c.th)}
+		// As wide as a phone's page gives it.
+		m.Layout(gunim.Constraints{Min: geom.Sz(c.wide, 0), Max: geom.Sz(c.wide, 900)}, f, gunim.Children{})
+		back, _ := m.arrows()
+		st := f.TextStyle(widget.TextSize.Get(f.Theme))
+		st.MaxLines = 1
+		words, title := monthTitle(widget.BoldFont.Get(f.Theme), st, back.Min.X-4-8, m.Month())
+		if words != c.words || title.Truncated {
+			t.Errorf("%s: the month says %q, cut %v, want %q whole", c.name, words, title.Truncated, c.words)
+		}
+	}
+}
