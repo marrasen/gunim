@@ -593,7 +593,9 @@ pure Go.
 A tap is a click, and a popup opens over the window that opened it. A
 finger that moves scrolls what it came down on and flings as it lifts,
 unless what it pressed drags by touch, as a slider or the calculator's
-plot does. Two fingers zoom and pan a node that zooms with a pinch
+plot does. The fling goes as on Android: its speed is read from every
+sample the screen took, it runs along Android's curve, and quick flicks
+the same way add up, as they do in Chrome. Two fingers zoom and pan a node that zooms with a pinch
 smoothly, about the point between them, as they do the calculator's
 plot, and zoom anything else that zooms with Ctrl and the wheel a
 notch at a time. A finger held still is a right click, which opens a context

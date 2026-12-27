@@ -187,7 +187,9 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   set, offered to the node under it first and then to those round it. As the finger lifts, `input.ScrollEnd` goes the
   same way. A node that follows the finger, as a sheet dragged by what its body leaves, settles on it and returns
   false, so the nodes round it hear it too. The fling that may follow comes as scrolls with `Fling` set, which such a
-  node leaves alone.
+  node leaves alone. A node that scrolls with a finger moves by each `Touch` scroll's `Delta` on that frame, with no
+  spring to ease it there, and so with each frame of the fling: the engine's fling already runs Android's curve, and a
+  spring after it leaves the content behind the finger.
 - **Every control works from the keyboard.** A part that takes a click (a chip's remove cross, a split's divider, a
   curve's point) has a key too.
 

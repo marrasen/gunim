@@ -1,6 +1,7 @@
 package gunim.android;
 
 import android.content.Context;
+import android.os.Build;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -130,7 +131,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			requestFocus();
 			// In a window that takes fingers the first finger is a
 			// finger of its own too, which Go sends down with the press.
-			if (Native.touch(0, pointer, e.getX(0), e.getY(0), e.getEventTime()) && pointer < 32) {
+			if (Native.touch(0, pointer, e.getX(0), e.getY(0), age(e)) && pointer < 32) {
 				own = 1 << pointer;
 				ownX[pointer] = e.getX(0);
 				ownY[pointer] = e.getY(0);
@@ -170,7 +171,13 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			}
 			int i = e.findPointerIndex(pointer);
 			if (i >= 0) {
-				Native.touch(1, pointer, e.getX(i), e.getY(i), e.getEventTime());
+				// Android hands over a frame's moves together: the
+				// samples before the newest go too, each at its time, for
+				// the finger's speed as it lifts.
+				for (int h = 0; h < e.getHistorySize(); h++) {
+					Native.touch(1, pointer, e.getHistoricalX(i, h), e.getHistoricalY(i, h), age(e, h));
+				}
+				Native.touch(1, pointer, e.getX(i), e.getY(i), age(e));
 			}
 			return true;
 		}
@@ -181,7 +188,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 				pinch(2, e);
 				pinching = false;
 			} else if (!pinching && id == pointer) {
-				Native.touch(2, id, e.getX(i), e.getY(i), e.getEventTime());
+				Native.touch(2, id, e.getX(i), e.getY(i), age(e));
 				pointer = -1;
 			}
 			// The pointer lets go before its finger lifts, so the node
@@ -196,7 +203,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			// The last finger lifts: the touch ends, whatever it became,
 			// and then a finger of its own lifts as itself.
 			int id = e.getPointerId(0);
-			Native.touch(2, id, e.getX(0), e.getY(0), e.getEventTime());
+			Native.touch(2, id, e.getX(0), e.getY(0), age(e));
 			if (isOwn(id)) {
 				Native.finger(2, id, e.getX(0), e.getY(0));
 			}
@@ -206,7 +213,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			return true;
 		}
 		case MotionEvent.ACTION_CANCEL:
-			Native.touch(3, -1, 0, 0, e.getEventTime());
+			Native.touch(3, -1, 0, 0, age(e));
 			Native.finger(3, -1, 0, 0);
 			own = 0;
 			pointer = -1;
@@ -214,6 +221,21 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			return true;
 		}
 		return true;
+	}
+
+	/**
+	 * age returns how long ago e happened, in nanoseconds: its time and
+	 * System.nanoTime both count on the monotonic clock.
+	 */
+	private static long age(MotionEvent e) {
+		long at = Build.VERSION.SDK_INT >= 34 ? e.getEventTimeNanos() : e.getEventTime() * 1000000L;
+		return System.nanoTime() - at;
+	}
+
+	/** age returns how long ago the historical sample h of e was taken. */
+	private static long age(MotionEvent e, int h) {
+		long at = Build.VERSION.SDK_INT >= 34 ? e.getHistoricalEventTimeNanos(h) : e.getHistoricalEventTime(h) * 1000000L;
+		return System.nanoTime() - at;
 	}
 
 	/** isOwn says the finger id was sent to Go as a finger of its own. */

@@ -35,20 +35,16 @@ type LongPresser interface {
 	LongPresses() bool
 }
 
-// Touch slop, long press and fling, in logical pixels and seconds. A
-// finger that moves further than touchSlop from where it went down has
-// chosen between scrolling and dragging, and one held within it for
-// longPress is a long press. A fling slows by e every flingDecay
-// seconds, and stops below flingStop pixels a second.
+// Touch slop and long press, in logical pixels and time. A finger that
+// moves further than touchSlop from where it went down has chosen between
+// scrolling and dragging, and one held within it for longPress is a long
+// press. How a finger flings is in fling.go.
 const (
-	touchSlop  = 8
-	longPress  = 400 * time.Millisecond
-	flingDecay = 0.33
-	flingStop  = 20
-	// speedSpan is the shortest time a finger's speed is read over. Moves
-	// closer than this count together: a pixel of wobble as a finger lifts,
-	// over a tenth of a millisecond, would read as a fling the other way.
-	speedSpan = 4 * time.Millisecond
+	touchSlop = 8
+	longPress = 400 * time.Millisecond
+	// speedSpan is the shortest gap between two samples of a finger's
+	// speed. A sample closer to the one before counts not.
+	speedSpan = 2 * time.Millisecond
 	// heardLate is the least time a press waits after it is heard to be a
 	// long press. A press heard late, behind a page busy for longer than a
 	// long press, has used up its wait by its own time, but its lift may not
@@ -59,8 +55,8 @@ const (
 
 // touchPress follows a finger's press in a window: where it went down,
 // whether its moves have chosen yet, whether it became a long press,
-// and, for a scroll, where it was last, how fast it moves, in logical
-// pixels a second, and where and when that speed was last read. at is
+// and, for a scroll, where it was last and its samples for its speed, and
+// how a fling it makes may add up with the one it landed on. at is
 // when it went down, zero for a press with no time of its own or in a
 // window that keeps time by its frames. stopLong stops the wait for a
 // long press. ripe says the press has lasted as long as one, and frames
@@ -70,26 +66,18 @@ type touchPress struct {
 	root        *state
 	finger      int
 	start, last geom.Point
-	at, lastAt  time.Time
+	at          time.Time
 	chosen      bool
 	scrolling   bool
 	held        bool
-	vel         geom.Point
-	readAt      geom.Point
-	readTime    time.Time
+	speed       speedTracker
+	boost       *flingBoost
 	stopLong    func()
 	ripe        bool
 	frames      int
 	// proven runs once the finger has pressed what it came down on: see
 	// [UI.OncePressed].
 	proven []func()
-}
-
-// touchFling is a scroll coasting on after the finger lifted.
-type touchFling struct {
-	root *state
-	at   geom.Point
-	vel  geom.Point
 }
 
 // touchEvent takes the events of a finger pressing with the primary
@@ -123,13 +111,16 @@ type touchFling struct {
 func (u *UI) touchEvent(root *state, ev any) bool {
 	switch e := ev.(type) {
 	case input.PointerDown:
+		at := u.touchTime(e.Time)
+		boost := boostOn(u.fling, at)
 		u.fling = nil
 		if t := u.touch; t != nil && t.scrolling {
 			u.handleRaw(t.root, input.ScrollEnd{Pos: t.start, Time: e.Time})
 		}
 		u.endTouch()
 		if e.Touch && e.Button == input.ButtonPrimary {
-			t := &touchPress{root: root, finger: u.finger, start: e.Pos, last: e.Pos, lastAt: e.Time}
+			t := &touchPress{root: root, finger: u.finger, start: e.Pos, last: e.Pos, boost: boost}
+			t.speed.add(at, e.Pos)
 			wait := longPress
 			if !u.stepped && !u.byFrames && !u.onHeld && !e.Time.IsZero() {
 				t.at = e.Time
@@ -147,6 +138,8 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		if t.held {
 			return false
 		}
+		at := u.touchTime(e.Time)
+		t.speed.add(at, e.Pos)
 		if !t.chosen {
 			d := e.Pos.Sub(t.start)
 			if math.Hypot(float64(d.X), float64(d.Y)) <= touchSlop {
@@ -161,20 +154,18 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 			t.scrolling = true
 			u.handleRaw(root, input.PointerUp{Pos: input.Away, Button: input.ButtonPrimary, Mods: e.Mods, Touch: true, Time: e.Time})
 			u.fingerGone(e.Time)
-			// The scroll starts from here, with no jump for the slop.
-			t.last, t.lastAt = e.Pos, e.Time
-			t.readAt, t.readTime = e.Pos, e.Time
-			return true
+			t.boost = t.boost.began(at)
+			// The scroll takes the way the finger went past the slop, as
+			// Chrome's does: no jump for the slop, and none of the move
+			// past it lost, which a quick flick's first move has much of.
+			t.last = t.start.Add(d.Mul(touchSlop / float32(math.Hypot(float64(d.X), float64(d.Y)))))
 		}
 		if !t.scrolling {
 			return false
 		}
 		delta := e.Pos.Sub(t.last)
-		if dt := e.Time.Sub(t.readTime); dt >= speedSpan {
-			t.vel = t.vel.Mul(0.6).Add(e.Pos.Sub(t.readAt).Mul(float32(0.4 / dt.Seconds())))
-			t.readAt, t.readTime = e.Pos, e.Time
-		}
-		t.last, t.lastAt = e.Pos, e.Time
+		t.boost = t.boost.moved(delta, at)
+		t.last = e.Pos
 		u.handleRaw(root, input.Scroll{Pos: t.start, Delta: delta, Mods: e.Mods, Touch: true, Time: e.Time})
 		return true
 	case input.PointerUp:
@@ -204,11 +195,18 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 			return false
 		}
 		u.handleRaw(root, input.ScrollEnd{Pos: t.start, Time: e.Time})
-		speed := math.Hypot(float64(t.vel.X), float64(t.vel.Y))
-		if e.Pos != input.Away && e.Time.Sub(t.lastAt) < 100*time.Millisecond && speed > flingStop {
-			u.fling = &touchFling{root: root, at: t.start, vel: t.vel}
-			u.invalid = true
+		if e.Pos == input.Away {
+			return true
 		}
+		at := u.touchTime(e.Time)
+		v := t.speed.speed(at)
+		v = geom.Pt(max(-flingMax, min(v.X, flingMax)), max(-flingMax, min(v.Y, flingMax)))
+		if math.Abs(float64(v.X)) <= flingMin && math.Abs(float64(v.Y)) <= flingMin {
+			return true
+		}
+		v = t.boost.lifted(v, at)
+		u.fling = newFling(root, t.start, v, float64(u.w.dw.Scale()))
+		u.invalid = true
 		return true
 	}
 	return false
@@ -311,19 +309,29 @@ func (u *UI) longPress(t *touchPress) {
 	}
 }
 
-// stepFling scrolls a fling on by dt, slowing it, and reports whether it
-// coasts on.
+// stepFling scrolls a fling on by dt, along its spline, and reports
+// whether it coasts on.
 func (u *UI) stepFling(dt time.Duration) bool {
 	f := u.fling
 	if f == nil || dt <= 0 {
 		return f != nil
 	}
-	s := dt.Seconds()
-	f.vel = f.vel.Mul(float32(math.Exp(-s / flingDecay)))
-	if math.Hypot(float64(f.vel.X), float64(f.vel.Y)) < flingStop {
+	d, on := f.step(dt)
+	if !on {
 		u.fling = nil
-		return false
 	}
-	u.handleRaw(f.root, input.Scroll{Pos: f.at, Delta: f.vel.Mul(float32(s)), Touch: true, Fling: true, Time: u.now})
+	if d == (geom.Point{}) {
+		return on
+	}
+	u.handleRaw(f.root, input.Scroll{Pos: f.at, Delta: d, Touch: true, Fling: true, Time: u.now})
 	return true
+}
+
+// touchTime returns t, a finger's event's own time, or the clock's time
+// for an event with none.
+func (u *UI) touchTime(t time.Time) time.Time {
+	if t.IsZero() {
+		return u.timerClock()
+	}
+	return t
 }

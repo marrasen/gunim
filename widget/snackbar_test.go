@@ -124,7 +124,8 @@ func TestASwipeSendsASnackbarAway(t *testing.T) {
 	if !s.Showing() || s.card.dx.Value() > 1 {
 		t.Fatalf("a short swipe: showing %v, aside %v", s.Showing(), s.card.dx.Value())
 	}
-	fingerDrag(w, run, mid, mid.Add(geom.Pt(-200, 0)), 8, time.Second/5, time.Second/5)
+	// Not so far that the card leaves the point the finger landed on, where the swipe's end goes.
+	fingerDrag(w, run, mid, mid.Add(geom.Pt(-180, 0)), 8, time.Second/5, time.Second/5)
 	if s.Showing() {
 		t.Error("a long swipe left the snackbar")
 	}
