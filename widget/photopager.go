@@ -331,7 +331,8 @@ func (p *PhotoPager) Zoom() float32 {
 }
 
 // Arrive has the picture shown grow from from, in the pager's space, as from the tile it was opened from, as the
-// ground fades in under it. Call it as the pager is put up.
+// ground fades in under it. Where from has another shape than the picture, as a square tile, the picture starts cut to
+// it, as a tile cuts it, and opens out as it grows. Call it as the pager is put up.
 func (p *PhotoPager) Arrive(from geom.Rect, u *gunim.UI) {
 	p.from, p.arriving = from, true
 	p.come.Jump(0)
@@ -1118,19 +1119,33 @@ func (p *PhotoPager) play(u *gunim.UI) {
 }
 
 // drawCropped draws img into r, only the part of it inside view, so a picture zoomed far past the view sends the
-// GPU no more than the view.
+// GPU no more than the view. It covers r, never stretched: see pictureSrc.
 func drawCropped(pt *paint.Painter, img *paint.Image, r, view geom.Rect, op float32) {
 	vis := meet(r, view)
 	if vis.Empty() || r.Size().W <= 0 || r.Size().H <= 0 {
 		return
 	}
 	iw, ih := img.Size()
-	sx, sy := float32(iw)/r.Size().W, float32(ih)/r.Size().H
-	src := geom.Rect{
-		Min: geom.Pt((vis.Min.X-r.Min.X)*sx, (vis.Min.Y-r.Min.Y)*sy),
-		Max: geom.Pt((vis.Max.X-r.Min.X)*sx, (vis.Max.Y-r.Min.Y)*sy),
+	pt.Image(img, vis, paint.ImageOpts{Src: pictureSrc(iw, ih, r, vis), Opacity: op})
+}
+
+// pictureSrc returns the part of a picture of iw by ih pixels that vis, a part of r, shows, with the picture covering
+// r: where r has another shape than the picture, as on its way from a square tile, what doesn't fit is cut off
+// evenly at both ends, as a tile cuts it, rather than the picture stretched.
+func pictureSrc(iw, ih int, r, vis geom.Rect) geom.Rect {
+	w, h := float32(iw), float32(ih)
+	size := r.Size()
+	scale := min(w/size.W, h/size.H)
+	at := geom.Pt((w-size.W*scale)/2, (h-size.H*scale)/2)
+	// The picture's own shape, but for the pixels its place was rounded to or a thumb of a shape a little off: whole.
+	sx, sy := scale, scale
+	if at.X < w/100 && at.Y < h/100 {
+		at, sx, sy = geom.Point{}, w/size.W, h/size.H
 	}
-	pt.Image(img, vis, paint.ImageOpts{Src: src, Opacity: op})
+	return geom.Rect{
+		Min: geom.Pt(at.X+(vis.Min.X-r.Min.X)*sx, at.Y+(vis.Min.Y-r.Min.Y)*sy),
+		Max: geom.Pt(at.X+(vis.Max.X-r.Min.X)*sx, at.Y+(vis.Max.Y-r.Min.Y)*sy),
+	}
 }
 
 // meet returns the part a and b share, empty where they share none.
