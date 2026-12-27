@@ -66,6 +66,14 @@ var (
 	ChipFilterEdge = theme.Color("chip.filter.edge", color.NRGBA{R: 0x6b, G: 0x72, B: 0x80, A: 0xff})
 	ChipChosenFill = theme.Color("chip.chosen.fill", color.NRGBA{R: 0x8f, G: 0xb3, B: 0xf2, A: 0xff})
 	ChipChosenInk  = theme.Foreground("chip.chosen.ink", color.NRGBA{R: 0x0d, G: 0x1b, B: 0x36, A: 0xff})
+	// ChipChosenTick puts a tick at the start of a filter chip that is chosen, in ChipChosenInk, as Material's filter
+	// chips have: it takes the place of the chip's icon, and where there is none the chip widens for it as it is
+	// chosen. ChipChosenEdge rings a chosen chip, ChipEdgeWidth wide, where ChipFilterEdge rings one that is not.
+	// Either tells a chosen chip from the rest by more than its fill, so a theme may fill it in a pale colour: the
+	// edge, or the tick on the fill, keeps 3:1 or more. Unset, there is no tick and the edge is clear, and the fill
+	// alone shows the chip is chosen.
+	ChipChosenTick = theme.Choice("chip.chosen.tick", false)
+	ChipChosenEdge = theme.Color("chip.chosen.edge", color.NRGBA{})
 	// ChipTarget is the least size, each way, of a finger's press on a filter chip: on its body, and on its cross
 	// apart from the body. A filter chip's box is at least that tall, the chip ChipHeight high in its middle, and one
 	// with a cross is wide enough for its body to keep that much room beside the cross's. Its sides reach past its
@@ -96,7 +104,10 @@ type Chip struct {
 	Lead gunim.Node
 	// Field is drawn dim before the label, as the field a filter is on.
 	Field string
-	Label string
+	// AccessField is a field a screen reader hears before the label where Field is unset, and nothing shows: a chip
+	// that shows "Documents", AccessField "Type", is read as "Type, Documents".
+	AccessField string
+	Label       string
 	// Icon shows after the lead and before the field and the label, in [ChipIconInk].
 	Icon *icon.Icon
 	// Keys, when set, draws the chip as a row of keys on a keyboard, one for each name, in place of the lead, the
@@ -146,6 +157,9 @@ type Chip struct {
 	capsW float32
 	// picked is how far a filter chip is drawn as chosen, from 0 to 1.
 	picked *anim.Float
+	// tickW is the room a chosen filter chip widens by for its tick, where it has no icon whose place the tick takes,
+	// from the last layout; tickGrew is how far the last step widened it.
+	tickW, tickGrew float32
 	// natural is how wide the chip's parts are, which a filter chip widened to its target stands its parts in the
 	// middle of; aim is [ChipTarget], and reach how far past its box a finger's press reaches it, all from the last
 	// layout.
@@ -215,10 +229,19 @@ func (c *Chip) crossShown() float32 { return min(max(c.cross.Value(), 0), 1) }
 
 // Step implements [gunim.Animator].
 func (c *Chip) Step(dt time.Duration) bool {
-	was := c.crossShown()
+	was, tick := c.crossShown(), c.tickShown()
 	moving := c.Control.Step(dt)
 	c.grew = c.crossShown() - was
+	c.tickGrew = (c.tickShown() - tick) * c.tickW
 	return moving
+}
+
+// tickShown is how far a filter chip's tick has come in, from 0 to 1.
+func (c *Chip) tickShown() float32 { return clamp01(c.picked.Value()) }
+
+// ticks reports whether the chip shows a tick while it is chosen.
+func (c *Chip) ticks(th *theme.Live) bool {
+	return c.Filter && len(c.Keys) == 0 && ChipChosenTick.Get(th)
 }
 
 // SizeMoved implements [gunim.SizeMover]: the chip's end glides as the cross comes and goes.
@@ -226,7 +249,7 @@ func (c *Chip) SizeMoved() geom.Size {
 	if len(c.Keys) > 0 {
 		return geom.Size{}
 	}
-	return geom.Sz(c.grew*c.size.H/2, 0)
+	return geom.Sz(c.grew*c.size.H/2+c.tickGrew, 0)
 }
 
 // Children implements [gunim.Composite]: the lead, where there is one.
@@ -292,8 +315,12 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	if c.leadW > 0 {
 		w = c.leadW
 	}
+	c.tickW = 0
 	if c.Icon != nil {
 		w += IconSize.Get(th) + gap
+	} else if c.ticks(th) {
+		c.tickW = IconSize.Get(th) + gap
+		w += c.tickShown() * c.tickW
 	}
 	if c.Field != "" {
 		w += c.fieldText.shape(faceIn(BoldFont, th), c.Field, size).Advance + gap
@@ -409,11 +436,24 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 		x = c.leadW
 	}
 	x += slack
-	if c.Icon != nil {
-		if s := IconSize.Get(th); x+s <= end {
-			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), iconInk, 1)
-			x += s + gap
+	switch s := IconSize.Get(th); {
+	case c.Icon != nil && x+s <= end:
+		// A tick takes the icon's place as the chip is chosen, drawn on as the icon fades.
+		r, icons := geom.Rc(x, (box.H-s)/2, s, s), float32(1)
+		if c.ticks(th) {
+			icons = 1 - c.tickShown()
+			drawIcon(p, th, icon.Check, r, ink, c.tickShown())
 		}
+		if icons > 0 {
+			drawIcon(p, th, c.Icon, r, fadedBy(iconInk, icons), 1)
+		}
+		x += s + gap
+	case c.Icon == nil && c.ticks(th) && c.tickShown() > 0:
+		// The chip widens for its tick, which draws on into the room.
+		if x+s <= end {
+			drawIcon(p, th, icon.Check, geom.Rc(x, (box.H-s)/2, s, s), ink, c.tickShown())
+		}
+		x += c.tickShown() * (s + gap)
 	}
 	if c.Field != "" && x < end {
 		run := c.fieldEll.fit(&c.fieldText, end-x)
@@ -448,6 +488,9 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 // chosen fill, which comes up, and over them the light of the pointer and of a press, as rows light.
 func (c *Chip) paintFilter(p *paint.Painter, th *theme.Live, r geom.Rect, radius, on float32) {
 	edge := fadedBy(ChipFilterEdge.Get(th), 1-on)
+	if chosen := ChipChosenEdge.Get(th); chosen.A > 0 {
+		edge = anim.Mix(anim.ColorCodec, ChipFilterEdge.Get(th), chosen, on)
+	}
 	edged(p, r, radius, fadedBy(ChipChosenFill.Get(th), on), edge, ChipEdgeWidth.Get(th))
 	light := fadedBy(RowInk(RowHover, th), clamp01(c.hover.Value()))
 	if c.OnClick != nil {
@@ -642,8 +685,11 @@ func (c *Chip) remove(u *gunim.UI) { act0(u, c, gunim.CuePress, c.OnRemove) }
 // Press with OnClick and Remove with OnRemove.
 func (c *Chip) Access() access.Info {
 	name := c.Label
-	if c.Field != "" {
+	switch {
+	case c.Field != "":
 		name = c.Field + " " + c.Label
+	case c.AccessField != "":
+		name = c.AccessField + ", " + c.Label
 	}
 	if c.Filter {
 		st := c.accessState() | access.StateCheckable
