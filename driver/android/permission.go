@@ -6,7 +6,7 @@ import "github.com/marrasen/gunim/driver"
 // none of them is one it knows.
 func permissionMask(ps []driver.Permission) (mask int32, ok bool) {
 	for _, p := range ps {
-		if p >= driver.PermissionMusic && p <= driver.PermissionMediaLocation {
+		if p >= driver.PermissionMusic && p <= driver.PermissionVideos {
 			mask |= 1 << p
 		}
 	}

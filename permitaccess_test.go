@@ -59,13 +59,14 @@ func TestPhotosGrantedInPartAreAskedForAgain(t *testing.T) {
 	}
 }
 
-// Only photos may be granted in part: another permission a prompt grants is granted whole. A driver with no partial
-// grants answers all or none, and one with no permissions at all, as a desktop's, all.
+// Only photos and videos may be granted in part: another permission a prompt grants is granted whole. A driver with
+// no partial grants answers all or none, and one with no permissions at all, as a desktop's, all.
 func TestAccessWithoutPartialGrants(t *testing.T) {
 	var o driver.OffscreenPermitter
 	o.SetAnswer(driver.PermissionCamera, AccessLimited)
-	if got := o.AskAccess(driver.PermissionCamera); got[0] != AccessAll {
-		t.Errorf("the camera granted in part is %v", got[0])
+	o.SetAnswer(driver.PermissionVideos, AccessLimited)
+	if got := o.AskAccess(driver.PermissionCamera, driver.PermissionVideos); got[0] != AccessAll || got[1] != AccessLimited {
+		t.Errorf("the camera granted in part is %v, and videos %v", got[0], got[1])
 	}
 	d := &permitOnly{granted: map[driver.Permission]bool{driver.PermissionMusic: true}}
 	err := MainWith(context.Background(), d, func(a *App) error {

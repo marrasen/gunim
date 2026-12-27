@@ -85,12 +85,16 @@ final class GunimWorkSpec {
 
 	// toRestore returns those of saved that are neither pending with
 	// JobScheduler nor running, by their work's IDs: those a restart, a
-	// force stop, or a run that ended without its next, let go of.
-	static List<GunimWorkSpec> toRestore(Collection<String> saved, Set<Integer> pending, Set<Integer> running) {
+	// force stop, or a run that ended without its next, let go of. It adds
+	// those that do not decode to bad, and goes on past them.
+	static List<GunimWorkSpec> toRestore(Collection<String> saved, Set<Integer> pending, Set<Integer> running,
+		List<String> bad) {
 		List<GunimWorkSpec> out = new ArrayList<>();
 		for (String s : saved) {
 			GunimWorkSpec w = decode(s);
-			if (w != null && !pending.contains(w.id) && !running.contains(w.id)) {
+			if (w == null) {
+				bad.add(s);
+			} else if (!pending.contains(w.id) && !running.contains(w.id)) {
 				out.add(w);
 			}
 		}

@@ -38,7 +38,13 @@ type manifestDoc struct {
 			} `xml:"intent-filter"`
 		} `xml:"service"`
 		Receivers []struct {
-			Name string `xml:"name,attr"`
+			Name     string `xml:"name,attr"`
+			Exported string `xml:"exported,attr"`
+			Filter   []struct {
+				Actions []struct {
+					Name string `xml:"name,attr"`
+				} `xml:"action"`
+			} `xml:"intent-filter"`
 		} `xml:"receiver"`
 		Providers []struct {
 			Name        string `xml:"name,attr"`
@@ -189,6 +195,7 @@ func TestEachPermissionAsksForItsOwnAndNoMore(t *testing.T) {
 		"camera":     {"CAMERA"},
 		"photos": {"READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED",
 			"READ_EXTERNAL_STORAGE"},
+		"videos":         {"READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "READ_EXTERNAL_STORAGE"},
 		"media-location": {"ACCESS_MEDIA_LOCATION"},
 		"confirm":        {"USE_BIOMETRIC"},
 		"notifications":  {"POST_NOTIFICATIONS"},
@@ -243,7 +250,9 @@ func TestPermissionsThatShareALineDeclareItOnce(t *testing.T) {
 
 // A program that schedules work holds gunim's job service, which only JobScheduler may bind and no other app start,
 // and the network's state, which a job that waits for a network needs; with network-state too, it asks for that
-// once. A program without work holds no job service.
+// once. With boot, it holds a receiver of the phone's start, which no other app may reach, that schedules the work
+// again. A program without work holds no job service and no such receiver, with boot or not, and one with work alone
+// asks for no boot's permission and holds no receiver.
 func TestWorkHoldsTheJobService(t *testing.T) {
 	d := readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "work", "boot"}})
 	names := make([]string, 0, len(d.Uses))
@@ -260,10 +269,28 @@ func TestWorkHoldsTheJobService(t *testing.T) {
 	if s.Name != "gunim.android.GunimWork" || s.Exported != "false" || s.Permission != "android.permission.BIND_JOB_SERVICE" {
 		t.Errorf("the job service is %+v", s)
 	}
-	d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: []string{"network-state", "playback"}})
-	for _, s := range d.App.Services {
-		if s.Name == "gunim.android.GunimWork" {
-			t.Error("a program without work holds the job service")
+	if len(d.App.Receivers) != 1 {
+		t.Fatalf("%d receivers, want the one of the phone's start", len(d.App.Receivers))
+	}
+	r := d.App.Receivers[0]
+	if r.Name != "gunim.android.GunimWorkBoot" || r.Exported != "false" || len(r.Filter) != 1 ||
+		len(r.Filter[0].Actions) != 1 || r.Filter[0].Actions[0].Name != "android.intent.action.BOOT_COMPLETED" {
+		t.Errorf("the receiver of the phone's start is %+v", r)
+	}
+	for _, perms := range [][]string{{"network-state", "playback"}, {"jobs", "boot"}, {"work"}} {
+		d = readManifest(t, options{id: "org.gunim.calc", name: "Calculator", perms: perms})
+		for _, s := range d.App.Services {
+			if s.Name == "gunim.android.GunimWork" && !slices.Contains(perms, "work") {
+				t.Errorf("%q holds the job service", perms)
+			}
+		}
+		if len(d.App.Receivers) != 0 {
+			t.Errorf("%q holds the receivers %+v", perms, d.App.Receivers)
+		}
+		for _, u := range d.Uses {
+			if u.Name == "android.permission.RECEIVE_BOOT_COMPLETED" && !slices.Contains(perms, "boot") {
+				t.Errorf("%q asks to hear the phone start", perms)
+			}
 		}
 	}
 }

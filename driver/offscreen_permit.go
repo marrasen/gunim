@@ -57,8 +57,8 @@ func (o *OffscreenPermitter) Access(p Permission) Access {
 }
 
 // AskAccess implements [Accesser]: the prompt grants what SetAnswer set, where it set any, and leaves the rest as it
-// was. Only photos may be granted in part; an answer of AccessLimited for another permission grants it whole, as
-// Android would.
+// was. Only photos and videos may be granted in part; an answer of AccessLimited for another permission grants it
+// whole, as Android would.
 func (o *OffscreenPermitter) AskAccess(ps ...Permission) []Access {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -66,7 +66,7 @@ func (o *OffscreenPermitter) AskAccess(ps ...Permission) []Access {
 	out := make([]Access, len(ps))
 	for i, p := range ps {
 		if a, ok := o.answers[p]; ok {
-			if a == AccessLimited && p != PermissionPhotos {
+			if a == AccessLimited && p != PermissionPhotos && p != PermissionVideos {
 				a = AccessAll
 			}
 			if o.access == nil {

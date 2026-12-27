@@ -16,8 +16,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -27,9 +29,11 @@ import java.util.Set;
 // says when it is done. Work that waits for photos or videos to change
 // waits for the next change as each run ends, as such a job runs once.
 // It is persisted where Android allows it and the program may hear the
-// phone start; where not, it waits again after the phone restarts only
-// once any of the program's work runs or the program starts. All work is
-// kept, so that what a force stop took comes back as the program starts.
+// phone start; where not, GunimWorkBoot schedules it again as the phone
+// starts, for a program built with -permissions work and boot, and
+// otherwise it waits again only once any of the program's work runs or
+// the program starts. All work is kept, so that what a force stop took
+// comes back as the program starts.
 public final class GunimWork extends JobService {
 	// What call does, as work.go numbers it, and what it answers, as
 	// workcodec.go reads it.
@@ -139,9 +143,9 @@ public final class GunimWork extends JobService {
 		}
 		try {
 			return c.getSystemService(JobScheduler.class).schedule(job) == JobScheduler.RESULT_SUCCESS ? OK : REFUSED;
-		} catch (IllegalArgumentException | SecurityException e) {
-			// As where the service is not declared, or a network is asked
-			// for without ACCESS_NETWORK_STATE.
+		} catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
+			// As where the service is not declared, a network is asked for
+			// without ACCESS_NETWORK_STATE, or the program holds too many jobs.
 			return REFUSED;
 		}
 	}
@@ -188,10 +192,9 @@ public final class GunimWork extends JobService {
 		return b.build();
 	}
 
-	// restore schedules again the work kept that JobScheduler has let go
-	// of: work that waits for changes after a restart where it was not
-	// persisted, and any after a force stop. It runs on the UI thread.
-	static void restore(Context c) {
+	// restore schedules again, on the UI thread, the work kept that
+	// JobScheduler has let go of, and logs what it cannot; see gunimapk.
+	public static void restore(Context c) {
 		if (Build.VERSION.SDK_INT < 34 || c == null) {
 			return;
 		}
@@ -206,8 +209,15 @@ public final class GunimWork extends JobService {
 				saved.add((String) v);
 			}
 		}
-		for (GunimWorkSpec w : GunimWorkSpec.toRestore(saved, pending, runs.keySet())) {
-			submit(c, w);
+		List<String> bad = new ArrayList<>();
+		for (GunimWorkSpec w : GunimWorkSpec.toRestore(saved, pending, runs.keySet(), bad)) {
+			int r = submit(c, w);
+			if (r != OK) {
+				android.util.Log.w("gunim", "work " + w.id + " could not be scheduled again: answer " + r);
+			}
+		}
+		for (String s : bad) {
+			android.util.Log.w("gunim", "work kept as " + s + " could not be read, and is not scheduled again");
 		}
 	}
 
