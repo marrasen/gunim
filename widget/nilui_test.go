@@ -145,6 +145,7 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"Stack.Push":               func() { NewStack(newSpot(1, 1)).Push(newSpot(2, 2), u) },
 		"Stack.Pop":                func() { s := NewStack(newSpot(1, 1)); s.Push(newSpot(2, 2), u); s.Pop(u) },
 		"PinPad.SetWaiting":        func() { NewPinPad(4, "OK").SetWaiting(time.Second, u) },
+		"PinPad.Shake":             func() { NewPinPad(4, "OK").Shake(u) },
 		"PinPad.Clear":             func() { NewPinPad(4, "OK").Clear(u) },
 		"SwatchRow.SetSelected": func() {
 			NewSwatchRow(Swatch{Name: "a"}, Swatch{Name: "b"}).SetSelected(1, u)

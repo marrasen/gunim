@@ -559,7 +559,7 @@ The kit's own widgets:
   the finger's speed. On Android 14 and later the top screen follows the system's back gesture too, moving aside as
   far as `stack.back.follow` of its width, and back where the gesture is called off.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
-  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
+  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). `Shake` shakes the dots with no wait. The digits
   take `pinpad.key.font`, and Delete is a plain icon until it is held. With `Enter` "" it has no key to hand the PIN
   over: the last digit does, and Delete stands at the bottom right, beside 0, as on a phone's own pad.
 - `Keyboard` is a keyboard on the screen, under the content, for a screen with none of its own. It slides up while a

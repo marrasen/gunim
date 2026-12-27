@@ -1408,3 +1408,37 @@ func TestAPinPadShortenedWithDigitsTypedHandsOverWhatFits(t *testing.T) {
 		t.Fatalf("shortened to 4 with 6 typed, the pad handed over %q, want 1234", got)
 	}
 }
+
+// Shake wipes the digits and shakes the dots out and back on every frame, with no wait: the pad takes the next digit
+// at once, and says no wait to a screen reader.
+func TestAPinPadShakesWithNoWait(t *testing.T) {
+	p, w, g, run := pinStage(t)
+	for _, d := range []int{1, 2, 3} {
+		tapKey(w, run, p, pinKey(d))
+	}
+	p.Shake(g.ui)
+	if p.Len() != 0 || p.Waiting() {
+		t.Fatalf("shaken, the pad holds %d digits and waits: %v", p.Len(), p.Waiting())
+	}
+	most, last := float32(0), p.shake.Value()
+	for f := range 90 {
+		run(1)
+		s := p.shake.Value()
+		if s-last > 0.6 || last-s > 0.6 {
+			t.Fatalf("frame %d: the dots went from %v to %v", f, last, s)
+		}
+		most, last = max(most, s), s
+		if f == 2 {
+			tapKey(w, run, p, pinKey(7))
+		}
+	}
+	if most < 0.2 || p.shake.Active() {
+		t.Fatalf("the dots swung %v, still moving %v", most, p.shake.Active())
+	}
+	if p.Len() != 1 || p.digits[0] != '7' {
+		t.Fatalf("a digit tapped as the dots shook typed %q", p.digits)
+	}
+	if info := p.Access(); info.Description != "" {
+		t.Fatalf("a screen reader hears %q of a shake", info.Description)
+	}
+}

@@ -80,7 +80,8 @@ const (
 // does. The delete key is a plain icon until it is held. [PinPad.SetWaiting] shakes the row of dots, for a wrong
 // PIN, and shows the wait in their place in the red of an error, [PinWaitInk]: a ring that drains, and
 // [PinWaitWords], "Wrong PIN. Try again in 3 s", counting down. The pad takes no digits until the wait is over. A
-// screen reader hears the wait as it starts, as an alert, and the time left in the pad's description.
+// screen reader hears the wait as it starts, as an alert, and the time left in the pad's description. [PinPad.Shake]
+// shakes the dots with no wait.
 //
 // The digits live in one array as long as the PIN, made once, and are wiped in place as they are deleted, cleared
 // or handed over, so no copy of them is left behind in memory the pad let go of.
@@ -177,6 +178,20 @@ func (p *PinPad) Len() int { return len(p.digits) }
 
 // Waiting reports whether the pad waits after a wrong PIN, and takes no digits.
 func (p *PinPad) Waiting() bool { return p.waiting }
+
+// Shake wipes the digits typed and shakes the row of dots, as for a wrong PIN, with no wait: the pad takes digits again
+// at once. It is for a PIN refused where the wait, if any, is said elsewhere, or for two PINs chosen that differ.
+// Before the pad is laid out, or with a nil u, it wipes the digits and shakes nothing.
+func (p *PinPad) Shake(u *gunim.UI) {
+	p.wipe(u)
+	if u == nil || !p.laid {
+		return
+	}
+	th := u.Theme()
+	anim.Kick(p.shake, 2*math.Pi/max(Bounce.Get(th).Response, 0.05), Bounce.Get(th))
+	u.Cue(gunim.CueClose, p)
+	u.Invalidate()
+}
 
 // SetWaiting shakes the row of dots, for a wrong PIN, and holds the pad for d: it takes no digits, and a ring in
 // place of the dots drains over d. A d of 0 or less ends a wait. Before the pad is laid out, or with a nil u, the
