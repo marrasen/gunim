@@ -214,9 +214,18 @@ type Node struct {
 	Info
 	// ID stays the same for a node from frame to frame.
 	ID uint64
-	// Bounds is where the node was drawn, in the window's logical
-	// pixels.
+	// Bounds is where the node shows, in the window's logical pixels:
+	// where it was drawn, cut to the clips round it, as a row partly
+	// scrolled out of view is, so it lies where a finger can press it.
+	// One the clips hide whole keeps its whole box. It is what a
+	// screen reader's platform is told.
 	Bounds geom.Rect
+	// Whole is the node's whole box, in the window's logical pixels,
+	// whatever clips it: Bounds where nothing is cut. It is for checks
+	// of how large a node is, such as a test that no button's words
+	// are cut, which a node partly scrolled out of view would fail by
+	// Bounds.
+	Whole geom.Rect
 	// Focusable and Focused come from the engine's focus.
 	Focusable bool
 	Focused   bool
