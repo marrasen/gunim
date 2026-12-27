@@ -857,7 +857,8 @@ and put back where the tiles are, for a page built again.
 floating button.
 `widget.PhotoPager` swipes through a
 program's pictures, zooms them and closes with a drag down, decoding only
-the three about the one shown at the size they stand.
+the three about the one shown at the size they stand. A video shows its
+still with a play mark, which calls back when pressed.
 
 ![phone](example/phone/phone.png)
 

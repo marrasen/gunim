@@ -42,6 +42,10 @@ var (
 	PhotoOf       = theme.Choice("photo.of", "Photo %d of %d")
 	PhotoPrevious = theme.Choice("photo.previous", "Previous photo")
 	PhotoNext     = theme.Choice("photo.next", "Next photo")
+	// PhotoPlay names a video's play mark for a screen reader.
+	PhotoPlay = theme.Choice("photo.play", "Play video")
+	// PhotoPlaySize is the width of a video's play mark, the circle round it.
+	PhotoPlaySize = theme.Length("photo.play.size", 72)
 )
 
 // A Photo is one picture of a [PhotoPager], as the program has it now.
@@ -57,6 +61,9 @@ type Photo struct {
 	Alt string
 	// Failed, when set, says why the picture can't be shown; the pager shows it in its place.
 	Failed string
+	// Video says the item is a video: the pager shows its Image or Thumb where it has one, a still of it, and a play
+	// mark in a circle over it, which OnPlay hears pressed. A video doesn't zoom.
+	Video bool
 }
 
 // PhotoPager shows pictures one at a time over the whole view, as a phone's photo viewer does.
@@ -91,6 +98,9 @@ type PhotoPager struct {
 	// OnDismiss reports that the user closed the pager: by a drag down, Escape or Back. The program takes the pager
 	// away, and it leaves to Home's place, or fades.
 	OnDismiss func(u *gunim.UI) gunim.Intent
+	// OnPlay reports that the user pressed the play mark of video i: by a tap on it, Enter or Space, or a screen
+	// reader's action. The program plays it, as in another app.
+	OnPlay func(i int, u *gunim.UI) gunim.Intent
 	// Home, when set, says where picture i's tile stands, in the pager's space, for the picture to shrink back to as
 	// the pager leaves.
 	Home func(i int) (geom.Rect, bool)
@@ -409,6 +419,9 @@ func (p *PhotoPager) panLimit(fit geom.Rect, z float32) geom.Point {
 
 // zoomMax is how far the picture shown zooms in: PhotoZoomMax, and never less than fitted.
 func (p *PhotoPager) zoomMax() float32 {
+	if p.video(p.at) {
+		return 1
+	}
 	most := float32(5)
 	if p.th != nil {
 		most = PhotoZoomMax.Get(p.th)
@@ -585,6 +598,11 @@ func (p *PhotoPager) key(e input.KeyPress, u *gunim.UI) bool {
 		if e.Mods != 0 || !p.back(u) {
 			return false
 		}
+	case input.KeyEnter, input.KeyKPEnter, input.KeySpace:
+		if e.Mods != 0 || !p.video(p.at) || p.OnPlay == nil {
+			return false
+		}
+		p.play(u)
 	default:
 		return false
 	}
@@ -711,7 +729,10 @@ func (p *PhotoPager) release(e input.PointerUp, u *gunim.UI) {
 	}
 	switch d.mode {
 	case photoUndecided:
-		if d.clicks == 1 && e.Pos != input.Away {
+		switch {
+		case d.clicks == 1 && e.Pos != input.Away && p.onPlay(d.start) && p.onPlay(e.Pos):
+			p.play(u)
+		case d.clicks == 1 && e.Pos != input.Away:
 			p.chrome.Animate(1-p.chrome.Target(), Quick.Get(th))
 		}
 	case photoSwipe:
@@ -1055,6 +1076,45 @@ func (p *PhotoPager) paintPhoto(pt *paint.Painter, i int, r, view geom.Rect, op 
 	default:
 		drawCropped(pt, img, r, view, op)
 	}
+	if k != nil && k.Video && k.Failed == "" {
+		m := playMark(r.Center(), th)
+		pt.RRect(m, m.Size().W/2, paint.Solid(paint.Faded(PhotoShade.Get(th), op)))
+		s := m.Size().W * 0.45
+		c := m.Center()
+		// The triangle's weight sits left of its box: a little to the right, it looks centred.
+		drawIcon(pt, th, icon.Play.Filled(), geom.Rc(c.X-s/2+s*0.06, c.Y-s/2, s, s), paint.Faded(PhotoInk.Get(th), op), 1)
+	}
+}
+
+// playMark is the circle of a video's play mark, round c.
+func playMark(c geom.Point, th *theme.Live) geom.Rect {
+	s := PhotoPlaySize.Get(th)
+	return geom.Rc(c.X-s/2, c.Y-s/2, s, s)
+}
+
+// video says item i is a video, as kept.
+func (p *PhotoPager) video(i int) bool {
+	k := p.kept[i]
+	return k != nil && k.Video && k.Failed == ""
+}
+
+// onPlay says at is on the play mark of the video shown, with OnPlay set.
+func (p *PhotoPager) onPlay(at geom.Point) bool {
+	if !p.video(p.at) || p.OnPlay == nil || p.th == nil {
+		return false
+	}
+	m := playMark(p.paintedAt().Center(), p.th)
+	// A finger finds the mark a little past its edge.
+	return m.Inset(geom.Uniform(-8)).Contains(at)
+}
+
+// play reports a press on the play mark of the video shown, with OnPlay.
+func (p *PhotoPager) play(u *gunim.UI) {
+	if p.OnPlay == nil {
+		return
+	}
+	i := p.at
+	act0(u, p, gunim.CuePress, func(u *gunim.UI) gunim.Intent { return p.OnPlay(i, u) })
 }
 
 // drawCropped draws img into r, only the part of it inside view, so a picture zoomed far past the view sends the
@@ -1099,6 +1159,10 @@ func (p *PhotoPager) Access() access.Info {
 	}
 	info.Name, info.Description = pic.Name, pic.Description
 	info.Parts = []access.Info{pic}
+	if p.video(p.at) && p.OnPlay != nil {
+		info.Parts = append(info.Parts, access.Info{Role: access.RoleButton, Name: PhotoPlay.Get(p.th),
+			Actions: []string{access.ActionPress}, Bounds: playMark(p.fit(p.at).Center(), p.th)})
+	}
 	edge := geom.Rc(0, 0, min(p.box.W/6, 48), p.box.H)
 	if p.at > 0 {
 		info.Parts = append(info.Parts, access.Info{Role: access.RoleButton, Name: PhotoPrevious.Get(p.th),
@@ -1111,7 +1175,7 @@ func (p *PhotoPager) Access() access.Info {
 	return info
 }
 
-// AccessAct implements [gunim.AccessActor]: the actions go to the picture before and after.
+// AccessAct implements [gunim.AccessActor]: the actions play the video shown, and go to the picture before and after.
 func (p *PhotoPager) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Action != access.ActionPress || r.Part < 1 {
 		return false
@@ -1120,9 +1184,12 @@ func (p *PhotoPager) AccessAct(r access.Request, u *gunim.UI) bool {
 	if r.Part >= len(info.Parts) {
 		return false
 	}
-	if info.Parts[r.Part].Name == PhotoPrevious.Get(u.Theme()) {
+	switch info.Parts[r.Part].Name {
+	case PhotoPlay.Get(u.Theme()):
+		p.play(u)
+	case PhotoPrevious.Get(u.Theme()):
 		p.goTo(p.at-1, true, u)
-	} else {
+	default:
 		p.goTo(p.at+1, true, u)
 	}
 	return true
