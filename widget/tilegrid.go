@@ -154,6 +154,10 @@ type TileGrid struct {
 	// [TileGap] and [TilePadding] where they are set: theme.Fixed(0) for tiles edge to edge, as a phone's photo page
 	// sets them, or theme.Fixed(2) for a hairline between them. Unset, they are the theme's.
 	Gap, Padding theme.Token[float32]
+	// Below is room under the last row, past Padding, that scrolls with the tiles, on whole device pixels: a page with
+	// a floating button over its foot sets it to the button's height and the room round it, so the last row can
+	// scroll out from under the button, while tiles edge to edge keep no Padding at their sides. Unset, there is none.
+	Below theme.Token[float32]
 	// Pace is how fast the tiles arrive and depart, from Arrive and Depart, and fade in and out, from Reorder, as a
 	// multiple of their usual pace: 2 is twice as fast. Zero is 1.
 	Pace float32
@@ -1082,7 +1086,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		g.tilesJump = false
 		g.jumpToY(max(0, lead+g.tilesAt))
 	}
-	content := g.lay.content(gap)
+	content := g.lay.content(gap) + max(onPixels(g.Below.GetOr(th, 0), f.Scale), 0)
 	relaid := old.laid() && (!old.same(g.lay) || regrouped)
 	if relaid && g.reorder == nil {
 		g.hold(old)
