@@ -96,6 +96,11 @@ type RadioGroup struct {
 	// OnChange runs on the UI goroutine when the user chooses; a non-nil result is sent to the application as the
 	// group's intent.
 	OnChange func(i int, u *gunim.UI) gunim.Intent
+	// OnPressChosen, when set, runs on the UI goroutine when the user presses the choice already chosen: by a click, a
+	// tap or a screen reader, and with focus by Space or Enter. A non-nil result is sent to the application as the
+	// group's intent. It is for a choice that does more when pressed again, as a sort that turns round. Without it, a
+	// press on the chosen choice does nothing.
+	OnPressChosen func(i int, u *gunim.UI) gunim.Intent
 
 	items    []RadioItem
 	selected int
@@ -188,6 +193,15 @@ func (g *RadioGroup) SetSelected(i int, u *gunim.UI) {
 	g.on.Animate(1, Bounce.Get(th))
 	g.placeRing(th)
 	u.Invalidate()
+}
+
+// press takes a press on choice i: it chooses i, or tells the application of a press on the choice already chosen.
+func (g *RadioGroup) press(i int, u *gunim.UI) {
+	if i == g.selected && i >= 0 && i < len(g.items) && g.OnPressChosen != nil {
+		act(u, g, gunim.CuePress, g.OnPressChosen, i)
+		return
+	}
+	g.choose(i, u)
 }
 
 // choose chooses i and tells the application.
@@ -293,7 +307,7 @@ func (g *RadioGroup) Handle(e input.Event, u *gunim.UI) bool {
 		g.click.Press(e, g.at(e.Pos))
 	case input.PointerUp:
 		if i := g.at(e.Pos); g.click.Release(e, i) {
-			g.choose(i, u)
+			g.press(i, u)
 		}
 	case input.KeyPress:
 		if e.Mods.Has(input.ModControl) || e.Mods.Has(input.ModAlt) || e.Mods.Has(input.ModSuper) {
@@ -308,6 +322,11 @@ func (g *RadioGroup) Handle(e input.Event, u *gunim.UI) bool {
 			g.choose(0, u)
 		case input.KeyEnd:
 			g.choose(len(g.items)-1, u)
+		case input.KeySpace, input.KeyEnter:
+			if g.OnPressChosen == nil {
+				return false
+			}
+			g.press(g.selected, u)
 		default:
 			return false
 		}
@@ -401,6 +420,10 @@ func (g *RadioGroup) ensureView(top, bottom float32) (from, to int) {
 
 // Layout implements [gunim.Node]: as wide as it is given, and as tall as its cards.
 func (g *RadioGroup) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
+	if g.Disabled {
+		// A press made before the group was disabled acts on no release, even once it is enabled again.
+		g.click.Cancel()
+	}
 	th := f.Theme
 	w := c.Max.W
 	if w <= 0 {
@@ -583,12 +606,12 @@ func (g *RadioGroup) Access() access.Info {
 	return g.accessHeld(info)
 }
 
-// AccessAct implements [gunim.AccessActor]: pressing a choice chooses it.
+// AccessAct implements [gunim.AccessActor]: pressing a choice chooses it, or presses the choice already chosen.
 func (g *RadioGroup) AccessAct(r access.Request, u *gunim.UI) bool {
 	i := g.from + r.Part
 	if r.Action != access.ActionPress || r.Part < 0 || i > g.to || i >= len(g.items) || g.Disabled {
 		return false
 	}
-	g.choose(i, u)
+	g.press(i, u)
 	return true
 }

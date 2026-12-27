@@ -73,6 +73,10 @@ type TileGrid struct {
 	//
 	// OnView reports the tiles built, when they change. It runs from the grid's layout, with the window's UI.
 	OnView func(first, count int, u *gunim.UI) gunim.Intent
+	// Index, when set, says what a tile is in a word or two, as its day or its month, for the tag beside the handle
+	// of a grid with FastScroll while a finger holds it. It is asked for the first tile of the row at the top of the
+	// view, on each frame the handle moves the view.
+	Index func(i int) string
 	// OnSelect reports the selection, as runs of tiles, and the tile the keyboard is on.
 	OnSelect func(sel [][2]int, cursor int, u *gunim.UI) gunim.Intent
 	// OnActivate reports a double click on a tile, or Enter, and with TouchSelect a finger's tap while not selecting.
@@ -270,6 +274,7 @@ func NewTileGrid(size geom.Size) *TileGrid {
 		cursor: -1, anchor: -1, hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1,
 		jumpRow: -1, emptyIn: anim.NewFloat(0), checksIn: anim.NewFloat(0)}
 	g.claims = g.barClaims
+	g.tagOf = g.indexAt
 	return g
 }
 
@@ -277,6 +282,18 @@ func NewTileGrid(size geom.Size) *TileGrid {
 // that scrolls, but never over the block above the tiles, whose presses are its own.
 func (g *TileGrid) barClaims(p geom.Point, finger bool) bool {
 	return p.Y+g.offset.Value() >= g.lay.lead && g.barTakes(p, finger)
+}
+
+// indexAt is what Index says of the first tile of the row at offset at, or "".
+func (g *TileGrid) indexAt(at float32) string {
+	if g.Index == nil || g.n == 0 || !g.lay.laid() {
+		return ""
+	}
+	r, _ := g.lay.rowAt(at)
+	if i := g.lay.rowFirst(r); i >= 0 && i < g.n {
+		return g.Index(i)
+	}
+	return ""
 }
 
 // Len returns how many tiles the grid holds.

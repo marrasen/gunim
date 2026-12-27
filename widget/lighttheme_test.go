@@ -96,6 +96,7 @@ var bothThemes = map[string]bool{
 	"histogram.edge": true, "progress.fill": true,
 	// A scroll bar hidden at rest, unless a theme shows a quiet thumb.
 	"scroll.bar.rest": true,
+	"scroll.tag.ink":  true,
 	// No edge down a scroll bar's track, unless a theme draws one.
 	"scroll.bar.track.edge": true,
 	// A segmented control's pill and inks, which follow Accent, Placeholder and ButtonStrongInk unless a theme sets

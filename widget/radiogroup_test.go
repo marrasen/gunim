@@ -210,3 +210,47 @@ func BenchmarkRadioGroup100000(b *testing.B) {
 		paintRadio(g, &p)
 	}
 }
+
+type chosenPressed struct{ I int }
+
+// A press on the choice already chosen tells the application where it asks, by a click, Space, Enter and a screen
+// reader, and chooses nothing; where it doesn't ask, the press does nothing, as before.
+func TestAPressOnTheChosenChoiceTellsTheApplication(t *testing.T) {
+	g := NewRadioGroup(restoreChoices()...)
+	g.OnChange = func(i int, _ *gunim.UI) gunim.Intent { return choiceMade{i} }
+	w, run := stageRadio(t, g)
+	run(1)
+	top, h := g.span(0)
+	click(w, 100, top+h/2)
+	run(1)
+	if got := sent(w); g.Selected() != 0 || len(got) != 0 {
+		t.Fatalf("with no OnPressChosen, a click on the chosen card sent %v", got)
+	}
+	g.OnPressChosen = func(i int, _ *gunim.UI) gunim.Intent { return chosenPressed{i} }
+	click(w, 100, top+h/2)
+	run(1)
+	if got := sent(w); g.Selected() != 0 || len(got) != 1 || got[0] != (chosenPressed{0}) {
+		t.Fatalf("a click on the chosen card chose %d and sent %v; want 0, chosenPressed{0}", g.Selected(), got)
+	}
+	focused := focusProbe(t, w, run)
+	tab(w, run, 0)
+	if f := focused(); f != g {
+		t.Fatalf("Tab put the keyboard on %T, want the group", f)
+	}
+	key(w, run, input.KeySpace, 0)
+	key(w, run, input.KeyEnter, 0)
+	if got := sent(w); len(got) != 2 || got[0] != (chosenPressed{0}) || got[1] != (chosenPressed{0}) {
+		t.Fatalf("Space and Enter on the group sent %v; want chosenPressed{0} twice", got)
+	}
+	if !g.AccessAct(access.Request{Action: access.ActionPress, Part: 0}, stageUI(t, w, run)) {
+		t.Fatal("a screen reader's press on the chosen choice was refused")
+	}
+	run(1)
+	if got := sent(w); len(got) != 1 || got[0] != (chosenPressed{0}) {
+		t.Fatalf("a screen reader's press on the chosen choice sent %v", got)
+	}
+	key(w, run, input.KeyDown, 0)
+	if got := sent(w); g.Selected() != 1 || len(got) != 1 || got[0] != (choiceMade{1}) {
+		t.Fatalf("Down chose %d and sent %v; want 1, choiceMade{1}", g.Selected(), got)
+	}
+}

@@ -168,6 +168,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{TopBarTint, TopBarTintInk},
 			// A chosen filter chip stands in the highlight, its words on it.
 			{ChipChosenFill, ChipChosenInk},
+			// The tag beside a scroll handle stands in the highlight, its words on it.
+			{ScrollTagFill, ScrollTagInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, ChipPress, SearchBarHover, SearchBarPress, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover,
