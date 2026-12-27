@@ -29,6 +29,9 @@ type tileLayout struct {
 	head    float32
 	// just holds the rows, for tiles in justified rows; nil for rows of cols.
 	just *tileRows
+	// xs, for a set count of columns, holds where each column starts, on device pixels, and where the last ends
+	// past one gap: column c spans xs[c] to xs[c+1] less the gap. Nil for columns of one width, step.W apart.
+	xs []float32
 }
 
 // newTileLayout lays n tiles out in groups from starts, nil for one run.
@@ -70,7 +73,7 @@ func (l tileLayout) same(o tileLayout) bool {
 	if l.just != nil || o.just != nil {
 		return l.just == o.just
 	}
-	return l.step == o.step && l.cols == o.cols && l.pad == o.pad
+	return l.step == o.step && l.cols == o.cols && l.pad == o.pad && slices.Equal(l.xs, o.xs)
 }
 
 // end returns group k's end, past its last tile.
@@ -177,7 +180,28 @@ func (l tileLayout) target(i int) geom.Rect {
 		return geom.Rc(j.x[i], j.top[r], j.w[i], j.h[r])
 	}
 	r, c := l.rowCol(i)
+	if l.xs != nil {
+		return geom.Rc(l.xs[c], l.rowY(r), l.xs[c+1]-l.xs[c]-l.gap, l.size.H)
+	}
 	return geom.Rc(l.left+float32(c)*l.step.W, l.rowY(r), l.size.W, l.size.H)
+}
+
+// colAt returns the column whose place, a tile and the gap after it, spans x across the content, -1 before the
+// first, and whether x falls on the tile rather than in the gap.
+func (l tileLayout) colAt(x float32) (int, bool) {
+	if l.xs != nil {
+		if x < l.xs[0] {
+			return -1, false
+		}
+		c := min(sort.Search(l.cols, func(c int) bool { return l.xs[c+1] > x }), l.cols-1)
+		return c, x <= l.xs[c+1]-l.gap
+	}
+	x -= l.left
+	if x < 0 {
+		return -1, false
+	}
+	c := int(math.Floor(float64(x / l.step.W)))
+	return c, x-float32(c)*l.step.W <= l.size.W
 }
 
 // rowAt returns the row at height y in the content, the nearest where y is above or below them all, and whether y

@@ -143,12 +143,8 @@ func (l tileLayout) atX(r int, x float32) int {
 		}
 		return i
 	}
-	x -= l.left
-	if x < 0 {
-		return -1
-	}
-	c := int(x / l.step.W)
-	if c >= l.cols || x-float32(c)*l.step.W > l.size.W {
+	c, on := l.colAt(x)
+	if c < 0 || c >= l.cols || !on {
 		return -1
 	}
 	return l.at(r, c)
@@ -163,13 +159,12 @@ func (l tileLayout) touched(r int, x0, x1 float32) (a, b int) {
 		return a, max(a, b)
 	}
 	col := func(x float32, end bool) int {
-		c := (x - l.left) / l.step.W
+		k, on := l.colAt(x)
 		if end {
-			return min(l.cols-1, int(math.Floor(float64(c))))
+			return min(l.cols-1, k)
 		}
 		// Past a tile's right edge, into the gap, the span has not reached the next.
-		k := int(math.Floor(float64(c)))
-		if x-l.left-float32(k)*l.step.W > l.size.W {
+		if !on && k >= 0 {
 			k++
 		}
 		return max(0, k)
