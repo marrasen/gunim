@@ -211,6 +211,24 @@ func TestWithNoPortalXDGOpenOpensIt(t *testing.T) {
 	}
 }
 
+// xdg-open, and so the program it starts, runs in the root folder, not the app's or the file's.
+func TestXDGOpenStartsInTheRoot(t *testing.T) {
+	dir := t.TempDir()
+	where := filepath.Join(dir, "where")
+	script := "#!/bin/sh\npwd > \"" + where + "\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "xdg-open"), []byte(script), 0o755); err != nil { //nolint:gosec // it must run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Chdir(dir)
+	if err := orXDGOpen("song.hej", filepath.Join(dir, "song.hej"), time.Minute, errors.New("no portal")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(where); strings.TrimSpace(string(b)) != "/" {
+		t.Errorf("xdg-open ran in %q", b)
+	}
+}
+
 // With neither, the error says what the portal said.
 func TestWithNeitherThePortalsWordIsKept(t *testing.T) {
 	why := errors.New("no portal")
