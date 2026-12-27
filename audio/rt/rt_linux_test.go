@@ -267,6 +267,56 @@ func TestAThreadThatLeavesAsItIsAskedForStaysNormal(t *testing.T) {
 	}
 }
 
+func TestAThreadAskedForAgainTakesAPlaceAsItAsks(t *testing.T) {
+	refuse(t, 1)
+	mu.Lock()
+	for i := range maxRaised(runtime.NumCPU()) - 1 {
+		raised[-10-i] = 1
+	}
+	mu.Unlock()
+	defer func() {
+		mu.Lock()
+		for tid := range raised {
+			if tid < 0 {
+				delete(raised, tid)
+			}
+		}
+		mu.Unlock()
+	}()
+	retryRefused(func(int) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if !isFull() {
+			t.Error("another thread could take its place")
+		}
+		return false
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if isFull() {
+		t.Error("it holds its place once refused")
+	}
+}
+
+func TestAThreadRaisedAfterTheAnswerWasDueCounts(t *testing.T) {
+	tid := refuse(t, 1)
+	raisedLate := false
+	retryRefused(func(int) bool {
+		raisedLate = setFIFO(tid)
+		return false
+	})
+	if !raisedLate {
+		t.Skip("the user's limits give no real-time scheduling here")
+	}
+	if up, waiting := counts(tid); up != 1 || waiting != 0 {
+		t.Errorf("raised %d, waiting %d", up, waiting)
+	}
+	lower(tid)
+	if p := policy(t); p != unix.SCHED_NORMAL {
+		t.Errorf("after leaving the policy is %d", p)
+	}
+}
+
 func TestOneRefusalEndsTheRoundOfAsking(t *testing.T) {
 	refuse(t, 1)
 	mu.Lock()
