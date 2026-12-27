@@ -424,7 +424,6 @@ func (b *scrollBar) setOn(on bool, u *gunim.UI) {
 	}
 }
 
-// press takes a press at p on the bar: -1 for one before the thumb, which pages back, 1 for one after it, which pages
 // onThumb reports whether p lies across from the thumb for s: inside the thumb's run along the bar, wherever it is
 // across the strip.
 func (b *scrollBar) onThumb(p geom.Point, s barSpan, th *theme.Live) bool {
@@ -433,6 +432,7 @@ func (b *scrollBar) onThumb(p geom.Point, s barSpan, th *theme.Live) bool {
 	return at >= b.along(thumb.Min) && at < b.along(thumb.Max)
 }
 
+// press takes a press at p on the bar: -1 for one before the thumb, which pages back, 1 for one after it, which pages
 // on, and 0 for one on the thumb, which grips it.
 func (b *scrollBar) press(p geom.Point, s barSpan, th *theme.Live) int {
 	thumb := b.thumb(s, th)
