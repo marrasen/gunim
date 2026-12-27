@@ -271,3 +271,47 @@ func BenchmarkListRow100000Hover(b *testing.B) {
 	w, _, _, _ := listRows(b, 100_000)
 	hoverFrames(b, w)
 }
+
+// A row with Fades fades a new title and new words at its end in as the ones before fade out, on every frame, also
+// to and from no words at the end, and rests with the new ones whole. One without shows the new ones at once.
+func TestAListRowFades(t *testing.T) {
+	r := NewListRow("~/src", "")
+	r.Fades = true
+	plain := NewListRow("~/src", "")
+	w, run := stage(t, &frame{child: Column(r, plain), size: geom.Sz(360, 200)})
+	u := stageUI(t, w, run)
+	th := u.Theme()
+	size := func(n gunim.Node) geom.Size { b, _ := u.Bounds(n); return b.Size() }
+	for _, change := range []struct{ title, end string }{
+		{"htop", ""}, {"htop", "ended"}, {"vim notes.md", "ended"}, {"vim notes.md", ""},
+	} {
+		r.Title, r.End = change.title, change.end
+		plain.Title, plain.End = change.title, change.end
+		u.Invalidate()
+		run(1)
+		if a := textAlphas(paintedIn(plain, size(plain), th)); len(a) != 1 || a[0] < 0.99 {
+			t.Fatalf("%v: the row without Fades paints %v, want its new words whole", change, a)
+		}
+		two := false
+		for i := range 60 {
+			run(1)
+			a := textAlphas(paintedIn(r, size(r), th))
+			switch {
+			case len(a) > 3:
+				t.Fatalf("%v, frame %d: words drawn at %v, want the old and the new at most", change, i, a)
+			case len(a) > 1:
+				two = true
+			}
+		}
+		if !two {
+			t.Fatalf("%v: the words before never faded out under the new", change)
+		}
+		if a := textAlphas(paintedIn(r, size(r), th)); len(a) != 1 || a[0] < 0.99 {
+			t.Fatalf("%v: at rest the row paints %v, want its new words whole", change, a)
+		}
+	}
+	run(30)
+	if !w.Still() {
+		t.Fatal("still asking for frames at rest")
+	}
+}

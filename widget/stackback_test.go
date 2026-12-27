@@ -64,3 +64,42 @@ func TestAPhonesBackTakesAStacksScreensOff(t *testing.T) {
 		t.Fatalf("the dialog was dismissed %d times, and %d screens are left", dismissed, s.Len())
 	}
 }
+
+// A stack that is a page of Pages goes with its screens where they stand as another page is shown, and comes back
+// with them there, however soon: none slides off as if popped, on any frame, and the top one is drawn in place.
+func TestAStackComesBackWithItsScreens(t *testing.T) {
+	for _, away := range []int{0, 1, 5, 60} {
+		home, deeper, other := NewLabel("Home"), NewLabel("Deeper"), NewLabel("Elsewhere")
+		s := NewStack(home)
+		p := NewPages(s)
+		g := &grab{child: p}
+		_, run := stage(t, &frame{child: g, size: geom.Sz(400, 600)})
+		run(2)
+		s.Push(deeper, g.ui)
+		run(60)
+		p.Show(other, geom.Point{}, g.ui)
+		for i := range away {
+			run(1)
+			for _, f := range s.screens {
+				if f.off.Value() > 0.001 {
+					t.Fatalf("away %d, frame %d: a screen of the stack slid %v of the way off", away, i, f.off.Value())
+				}
+			}
+		}
+		p.Show(s, geom.Point{}, g.ui)
+		for i := range 60 {
+			run(1)
+			for _, f := range s.screens {
+				if f.off.Value() > 0.001 {
+					t.Fatalf("away %d, back %d frames: a screen of the stack stands %v of the way off", away, i, f.off.Value())
+				}
+			}
+		}
+		if s.Len() != 2 || !g.ui.Holds(deeper) {
+			t.Fatalf("away %d: back, the stack has %d screens, the top one held: %v", away, s.Len(), g.ui.Holds(deeper))
+		}
+		if b, ok := g.ui.Bounds(deeper); !ok || b.Min.X != 0 {
+			t.Fatalf("away %d: back, the top screen is drawn at %v, %v", away, b, ok)
+		}
+	}
+}

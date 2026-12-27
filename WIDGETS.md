@@ -559,8 +559,9 @@ The kit's own widgets:
   the finger's speed. On Android 14 and later the top screen follows the system's back gesture too, moving aside as
   far as `stack.back.follow` of its width, and back where the gesture is called off.
 - `PinPad` takes a PIN on large keys. Its digits show as dots, never reach a screen reader, and are cleared as they
-  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). The digits
-  take `pinpad.key.font`, and Delete is a plain icon until it is held.
+  are handed over. `SetWaiting` holds it after a wrong PIN, in the red of an error (`pinpad.wait.ink`). `Shake` shakes the dots with no wait. The digits
+  take `pinpad.key.font`, and Delete is a plain icon until it is held. With `Enter` "" it has no key to hand the PIN
+  over: the last digit does, and Delete stands at the bottom right, beside 0, as on a phone's own pad.
 - `Keyboard` is a keyboard on the screen, under the content, for a screen with none of its own. It slides up while a
   field has the focus, and types into it through the same edits a phone's keyboard makes, through `UI.Type`. Shift
   on is a filled key (`keyboard.shift.fill`, `keyboard.shift.ink`).
@@ -661,7 +662,8 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `PaintRow`, and the selection and cursor a `VirtualList` tells it, the selection pale while the keyboard is
   elsewhere (`RowState.Focused`). With large text the end's words go under the title where it would keep less than
   `listrow.title.room` ems, and then the lead goes. In a `List`, set `Plain`. `TitleMarks` colours the part of the
-  title a search matched.
+  title a search matched. With `Fades`, a new title and new end words fade in as the ones before fade out, for a row
+  whose words change while it shows.
 - **`TouchSelect`** has a `List` with `Multi`, or a `TileGrid`, select as a phone's does. A tap opens an item, and a
   long press starts selecting and selects it; a drag on from the long press selects the run to the finger and scrolls
   at the ends. While selecting, each item shows a round check box (`select.check.size`, which grows with the text),

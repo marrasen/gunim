@@ -451,6 +451,75 @@ func TestAPinPadKeepsItsDigitsFromAScreenReader(t *testing.T) {
 	}
 }
 
+// With no key that commits, the last digit hands the PIN over, once, and the dots empty smoothly after it. Delete
+// stands at the bottom right, beside 0, where nothing is left of a key to the left of 0, and a screen reader hears
+// the keys in that order.
+func TestAPinPadWithNoEnterHandsOverTheWholePin(t *testing.T) {
+	p := NewPinPad(6, "")
+	w, g, run := touchStage(t, p, geom.Sz(360, 420))
+	var got []string
+	p.OnCommit = func(pin []byte, _ *gunim.UI) gunim.Intent { got = append(got, string(pin)); return nil }
+	zero, del := p.keys[pinZero], p.keys[pinDelete]
+	if del.Min.Y != zero.Min.Y || del.Min.X <= zero.Max.X || !p.keys[pinEnter].Empty() {
+		t.Fatalf("0 at %v, delete at %v and a key to commit at %v: want delete to the right of 0, and no key to commit", zero, del, p.keys[pinEnter])
+	}
+	if left := geom.Pt(p.keys[6].Center().X, zero.Center().Y); p.keyAt(left) != -1 {
+		t.Fatalf("left of 0 is key %d, want none", p.keyAt(left))
+	}
+	for _, d := range []int{2, 4, 6, 8, 0} {
+		tapKey(w, run, p, pinKey(d))
+	}
+	tapKey(w, run, p, pinDelete)
+	tapKey(w, run, p, pinKey(0))
+	if len(got) != 0 || p.Len() != 5 {
+		t.Fatalf("five digits handed over %q and left %d", got, p.Len())
+	}
+	run(30)
+	tapKey(w, run, p, pinKey(1))
+	if len(got) != 1 || got[0] != "246801" || p.Len() != 0 {
+		t.Fatalf("the sixth digit handed over %q and left %d, want 246801 once and none", got, p.Len())
+	}
+	last := p.dots[0].Value()
+	for f := range 60 {
+		run(1)
+		v := p.dots[0].Value()
+		if v > last+0.01 || last-v > 0.5 {
+			t.Fatalf("frame %d: the first dot went from %v to %v", f, last, v)
+		}
+		last = v
+	}
+	if last > 0.01 {
+		t.Fatalf("handed over, the first dot is %v full, want empty", last)
+	}
+	// Tapping where no key is does nothing.
+	touchDown(w, geom.Pt(p.keys[6].Center().X, zero.Center().Y))
+	run(1)
+	touchUp(w, geom.Pt(p.keys[6].Center().X, zero.Center().Y))
+	run(1)
+	if p.Len() != 0 || len(got) != 1 {
+		t.Fatalf("a tap left of 0 typed %d digits, handed over %q", p.Len(), got)
+	}
+	info := p.Access()
+	names := make([]string, 0, len(info.Parts))
+	for _, part := range info.Parts {
+		names = append(names, part.Name)
+	}
+	if want := "1 2 3 4 5 6 7 8 9 0 Delete"; strings.Join(names, " ") != want {
+		t.Fatalf("a screen reader hears the keys %q, want %q", names, want)
+	}
+	// The parts press the keys they name.
+	p.AccessAct(access.Request{Part: 9, Action: access.ActionPress}, g.ui)
+	run(1)
+	if p.Len() != 1 || p.digits[0] != '0' {
+		t.Fatalf("the part named 0 typed %q", p.digits)
+	}
+	p.AccessAct(access.Request{Part: 10, Action: access.ActionPress}, g.ui)
+	run(1)
+	if p.Len() != 0 {
+		t.Fatalf("the part named Delete left %d digits", p.Len())
+	}
+}
+
 // Each wrong PIN shakes the dots, as far as the first did.
 func TestEveryWrongPinShakesTheDots(t *testing.T) {
 	p, _, g, run := pinStage(t)
@@ -1337,5 +1406,39 @@ func TestAPinPadShortenedWithDigitsTypedHandsOverWhatFits(t *testing.T) {
 	tapKey(w, run, p, pinEnter)
 	if got != "1234" {
 		t.Fatalf("shortened to 4 with 6 typed, the pad handed over %q, want 1234", got)
+	}
+}
+
+// Shake wipes the digits and shakes the dots out and back on every frame, with no wait: the pad takes the next digit
+// at once, and says no wait to a screen reader.
+func TestAPinPadShakesWithNoWait(t *testing.T) {
+	p, w, g, run := pinStage(t)
+	for _, d := range []int{1, 2, 3} {
+		tapKey(w, run, p, pinKey(d))
+	}
+	p.Shake(g.ui)
+	if p.Len() != 0 || p.Waiting() {
+		t.Fatalf("shaken, the pad holds %d digits and waits: %v", p.Len(), p.Waiting())
+	}
+	most, last := float32(0), p.shake.Value()
+	for f := range 90 {
+		run(1)
+		s := p.shake.Value()
+		if s-last > 0.6 || last-s > 0.6 {
+			t.Fatalf("frame %d: the dots went from %v to %v", f, last, s)
+		}
+		most, last = max(most, s), s
+		if f == 2 {
+			tapKey(w, run, p, pinKey(7))
+		}
+	}
+	if most < 0.2 || p.shake.Active() {
+		t.Fatalf("the dots swung %v, still moving %v", most, p.shake.Active())
+	}
+	if p.Len() != 1 || p.digits[0] != '7' {
+		t.Fatalf("a digit tapped as the dots shook typed %q", p.digits)
+	}
+	if info := p.Access(); info.Description != "" {
+		t.Fatalf("a screen reader hears %q of a shake", info.Description)
 	}
 }

@@ -152,7 +152,7 @@ func (s *Stack) Pop(u *gunim.UI) bool {
 	if u == nil || !s.laid {
 		return true
 	}
-	f.poppedAt = u.Now()
+	f.poppedAt, f.popped = u.Now(), true
 	s.gone = append(s.gone, f)
 	u.Cue(gunim.CueClose, f)
 	moveFocus := u.HasFocus(f)
@@ -472,6 +472,9 @@ type stackFrame struct {
 	// a new one was pushed stays where it is under the new one, until it reports the new one has covered it.
 	poppedAt time.Time
 	replaced func() bool
+	// popped says the screen was popped off the stack, so it slides off as it goes. A screen that goes with the
+	// stack, as the stack itself leaves the tree, stays where it is, and is there as the stack comes back.
+	popped bool
 }
 
 // shift returns how far the screen stands aside, in widths: to the right, or to the left, below 0.
@@ -497,9 +500,14 @@ func newStackFrame(child gunim.Node, off float32) *stackFrame {
 	return f
 }
 
-// Transition implements [gunim.Transitioner]: a screen going slides off to the right on Settle, and the engine
-// holds it until it has. One replaced stays where it is until the screen that replaced it has covered it.
+// Transition implements [gunim.Transitioner]: a screen popped slides off to the right on Settle, and the engine
+// holds it until it has. One replaced stays where it is until the screen that replaced it has covered it. One that
+// goes as the stack itself goes, as a page of [Pages] the stack is, stays where it is, for the stack to show it
+// again where it comes back.
 func (f *stackFrame) Transition(p gunim.Presence, fr gunim.Frame) bool {
+	if p == gunim.Exiting && !f.popped {
+		return true
+	}
 	if p == gunim.Exiting && f.replaced != nil {
 		return f.replaced()
 	}
