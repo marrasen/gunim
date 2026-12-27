@@ -43,3 +43,31 @@ func TestAListFollowsTheFingerOnTheFrameItMoves(t *testing.T) {
 		t.Fatal("the fling never stopped")
 	}
 }
+
+// A DataGrid's rows and an address bar's places move with a finger's scroll on the frame it comes, as a list does; a
+// wheel's still glides.
+func TestAGridAndAddressPlacesFollowTheFingerOnTheFrame(t *testing.T) {
+	g := NewDataGrid(GridColumn{Title: "Name"})
+	g.Row = func(i int) (GridRow, bool) { return GridRow{Cells: [][]GridSpan{{{Text: "row"}}}}, true }
+	g.rows = 1000
+	w, run := stage(t, &frame{child: g, size: geom.Sz(400, 300)})
+	run(2)
+	w.Input(input.Scroll{Pos: geom.Pt(100, 150), Delta: geom.Pt(0, -10*g.rowH), Touch: true})
+	run(1)
+	if g.top != 10 {
+		t.Fatalf("a finger's scroll by ten rows left the grid at row %v on its frame", g.top)
+	}
+	w.Input(input.Scroll{Pos: geom.Pt(100, 150), Delta: geom.Pt(0, -10*g.rowH)})
+	run(1)
+	if g.top >= 19.9 {
+		t.Fatalf("a wheel's scroll jumped the grid to row %v at once, want it to glide", g.top)
+	}
+
+	a, aw, arun, _ := addressStage(t, 200, longCrumbs())
+	from := a.crumbs.shift.Value()
+	aw.Input(input.Scroll{Pos: geom.Pt(100, 20), Delta: geom.Pt(30, 0), Touch: true})
+	arun(1)
+	if got := a.crumbs.shift.Value(); abs32(got-(from+30)) > 0.01 {
+		t.Fatalf("a finger's scroll by 30 moved the places from %v to %v on its frame", from, got)
+	}
+}

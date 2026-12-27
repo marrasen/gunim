@@ -150,3 +150,26 @@ func TestInboxMergesEachFingersMoves(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// A finger's moves queued back to back arrive as the last of them, which carries the others, oldest first, each with
+// its own time; a mouse's carry none.
+func TestInboxKeepsAFingersSamples(t *testing.T) {
+	t0 := time.Now()
+	touch := func(y float32, ms int) input.PointerMove {
+		return input.PointerMove{Pos: geom.Pt(0, y), Touch: true, Time: t0.Add(time.Duration(ms) * time.Millisecond)}
+	}
+	q := &Inbox{items: []any{touch(2, 4), touch(3, 8), input.PointerMove{Pos: geom.Pt(9, 9)}, input.PointerMove{Pos: geom.Pt(8, 8)}}}
+	got, ok := q.lastMove(touch(1, 0)).(input.PointerMove)
+	if !ok || got.Pos.Y != 3 || got.Earlier == nil {
+		t.Fatalf("the finger's moves came as %+v", got)
+	}
+	want := input.Samples{{Pos: geom.Pt(0, 1), Time: t0}, {Pos: geom.Pt(0, 2), Time: t0.Add(4 * time.Millisecond)}}
+	if e := *got.Earlier; len(e) != 2 || e[0] != want[0] || e[1] != want[1] {
+		t.Fatalf("the finger's earlier samples are %v, want %v", e, want)
+	}
+	first := q.items[0]
+	q.items = q.items[1:]
+	if m := q.lastMove(first).(input.PointerMove); m.Earlier != nil || m.Pos != geom.Pt(8, 8) {
+		t.Fatalf("the mouse's moves came as %+v", m)
+	}
+}

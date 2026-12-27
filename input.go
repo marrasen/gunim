@@ -392,14 +392,17 @@ func (u *UI) handleRaw(root *state, ev any) {
 		if !u.wheelZoomerAt(root, e.Pos) && u.zoomKey(e) {
 			return
 		}
-		u.dispatchTouch(root, e.Pos, func(local geom.Point) input.Event {
+		mk := func(local geom.Point) input.Event {
 			return input.Scroll{Pos: local, Delta: e.Delta, Notches: e.Notches, Mods: e.Mods, Touch: e.Touch, Fling: e.Fling,
 				Time: e.Time}
-		}, e.Touch)
+		}
+		if t := u.touch; e.Touch && !e.Fling && t != nil && t.root == root && t.scrolling {
+			u.fingerScroll(t, root, e.Pos, mk)
+			return
+		}
+		u.dispatchTouch(root, e.Pos, mk, e.Touch)
 	case input.ScrollEnd:
-		u.dispatchTouch(root, e.Pos, func(local geom.Point) input.Event {
-			return input.ScrollEnd{Pos: local, Time: e.Time}
-		}, true)
+		u.fingerScrollEnd(root, e)
 	case input.Pinch:
 		u.pinchEvent(root, e)
 	case input.Finger:
@@ -1345,7 +1348,12 @@ func (u *UI) dispatchPress(root *state, p geom.Point, mk func(local geom.Point) 
 
 // dispatchUntil is dispatchAt, which stops at a node stop names.
 func (u *UI) dispatchUntil(root *state, p geom.Point, mk func(local geom.Point) input.Event, stop func(*state) bool) *state {
-	for s := u.hit(root, p); s != nil; s = s.parent {
+	return u.dispatchFrom(u.hit(root, p), p, mk, stop)
+}
+
+// dispatchFrom is dispatchUntil from s up, whatever lies under p.
+func (u *UI) dispatchFrom(s *state, p geom.Point, mk func(local geom.Point) input.Event, stop func(*state) bool) *state {
+	for ; s != nil; s = s.parent {
 		if stop(s) {
 			return nil
 		}
@@ -1358,6 +1366,77 @@ func (u *UI) dispatchUntil(root *state, p geom.Point, mk func(local geom.Point) 
 		}
 	}
 	return nil
+}
+
+// fingerScroll hands a scroll of t, a finger that scrolls, on: to what is
+// under the point the finger landed on, as any scroll, while what took
+// the finger's scroll first is there; to that node, wherever it has gone,
+// once it has moved or been covered from under the point. A swiped card
+// keeps the finger's scrolls as it slides from under where the finger
+// landed. A node round it that claims the point (see [PointerClaimer])
+// takes them before it, and one that declines them hands them on to those
+// round it, as anywhere. A node gone from the tree keeps nothing.
+func (u *UI) fingerScroll(t *touchPress, root *state, p geom.Point, mk func(local geom.Point) input.Event) {
+	if s := t.took; s != nil && u.shownStill(s) {
+		if hit := u.hit(root, p); hit == nil || !hit.within(s) {
+			u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger)
+			return
+		}
+	}
+	got := u.dispatchTouch(root, p, mk, true)
+	if got != nil && (t.took == nil || !u.shownStill(t.took)) {
+		t.took = got
+	}
+}
+
+// fingerScrollEnd hands on the end of a finger's scroll: to what is under
+// the point the finger landed on, up through what is round it, as any
+// event; and, where that passed it by, to what took the finger's scroll
+// first and what is round it, so a node that followed the finger from
+// under that point settles all the same.
+func (u *UI) fingerScrollEnd(root *state, e input.ScrollEnd) {
+	mk := func(local geom.Point) input.Event { return input.ScrollEnd{Pos: local, Time: e.Time} }
+	var offered []*state
+	if got := u.dispatchTouch(root, e.Pos, mk, true); got != nil {
+		return
+	}
+	for s := u.hit(root, e.Pos); s != nil; s = s.parent {
+		offered = append(offered, s)
+	}
+	t := u.ending
+	if t == nil || t.took == nil || !u.shownStill(t.took) || slices.Contains(offered, t.took) {
+		return
+	}
+	for s := t.took; s != nil && !slices.Contains(offered, s); s = s.parent {
+		if u.holdsFinger(s) {
+			return
+		}
+		if h, ok := s.node.(Handler); ok {
+			var took bool
+			u.on(s, func() { took = h.Handle(mk(u.local(s, e.Pos)), u) })
+			if took {
+				return
+			}
+		}
+	}
+}
+
+// claimedAbove returns the outermost node round s that claims p, a point
+// in window space, from those inside it (see [PointerClaimer]), or s.
+func (u *UI) claimedAbove(s *state, p geom.Point) *state {
+	from := s
+	for a := s.parent; a != nil; a = a.parent {
+		if c, ok := a.node.(PointerClaimer); ok && c.ClaimsPointer(u.local(a, p)) {
+			from = a
+		}
+	}
+	return from
+}
+
+// shownStill reports whether s is still in the tree, not on its way out,
+// and drawn in the last frame: a node taken out or hidden keeps no finger.
+func (u *UI) shownStill(s *state) bool {
+	return u.index[s.node] == s && !s.leaving() && s.drawn == u.seq
 }
 
 // bubble offers e to s and then to each of its ancestors, and reports

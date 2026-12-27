@@ -329,3 +329,21 @@ func TestASnackbarStandsWhileItsActionHasTheKeyboard(t *testing.T) {
 		t.Error("the snackbar stayed after the keyboard left")
 	}
 }
+
+// A quick swipe that lands near the card's edge and slides the card from under where it landed still ends: the card
+// goes, or comes back to its place, and never stays aside.
+func TestASwipeFromNearTheEdgeEnds(t *testing.T) {
+	for dist := float32(90); dist <= 140; dist += 10 {
+		s, w, g, wait := snackStage(t, geom.Sz(390, 700))
+		run := func(n int) { wait(time.Duration(n) * time.Second / 60) }
+		s.Show(Snack{Text: "Note archived", For: 10 * time.Second}, g.ui)
+		wait(time.Second / 2)
+		c := s.card
+		at := geom.Pt(c.card.Min.X+60, c.card.Center().Y)
+		fingerDrag(w, run, at, at.Add(geom.Pt(dist, 0)), 8, time.Duration(dist)*time.Millisecond*8/9, 0)
+		wait(time.Second)
+		if s.Showing() && abs32(c.dx.Value()) > 0.5 {
+			t.Errorf("a swipe of %v from 60 in left the card %v aside", dist, c.dx.Value())
+		}
+	}
+}

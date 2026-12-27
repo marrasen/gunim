@@ -468,7 +468,12 @@ func (c *crumbBar) Handle(e input.Event, u *gunim.UI) bool {
 		if c.most <= 0 || to == c.shift.Target() {
 			return false
 		}
-		c.shift.Animate(to, Quick.Get(u.Theme()))
+		if e.Touch {
+			// A finger's scroll moves the places with the finger, on this frame.
+			c.shift.Jump(to)
+		} else {
+			c.shift.Animate(to, Quick.Get(u.Theme()))
+		}
 		u.Invalidate()
 		return true
 	case input.KeyPress:

@@ -1694,6 +1694,10 @@ func (g *DataGrid) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		if dy != 0 && g.rowH > 0 {
 			g.goal = g.clampTop(g.goal - float64(dy/g.rowH))
+			if e.Touch {
+				// A finger's scroll moves the rows with the finger, on this frame.
+				g.top, g.vel = g.goal, 0
+			}
 		}
 		if dx != 0 {
 			g.left = max(0, min(g.left-dx, g.contentW-g.bodyWidth(th)))

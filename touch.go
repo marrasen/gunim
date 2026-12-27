@@ -72,9 +72,11 @@ type touchPress struct {
 	held        bool
 	speed       speedTracker
 	boost       *flingBoost
-	stopLong    func()
-	ripe        bool
-	frames      int
+	// took is what took the finger's scroll first: see [UI.fingerScroll].
+	took     *state
+	stopLong func()
+	ripe     bool
+	frames   int
 	// proven runs once the finger has pressed what it came down on: see
 	// [UI.OncePressed].
 	proven []func()
@@ -115,7 +117,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		boost := boostOn(u.fling, at)
 		u.fling = nil
 		if t := u.touch; t != nil && t.scrolling {
-			u.handleRaw(t.root, input.ScrollEnd{Pos: t.start, Time: e.Time})
+			u.endScroll(t, e.Time)
 		}
 		u.endTouch()
 		if e.Touch && e.Button == input.ButtonPrimary {
@@ -137,6 +139,11 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		u.heldUntil(t, e.Time)
 		if t.held {
 			return false
+		}
+		if e.Earlier != nil {
+			for _, s := range *e.Earlier {
+				t.speed.add(s.Time, s.Pos)
+			}
 		}
 		at := u.touchTime(e.Time)
 		t.speed.add(at, e.Pos)
@@ -194,7 +201,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		case !t.scrolling:
 			return false
 		}
-		u.handleRaw(root, input.ScrollEnd{Pos: t.start, Time: e.Time})
+		u.endScroll(t, e.Time)
 		if e.Pos == input.Away {
 			return true
 		}
@@ -325,6 +332,14 @@ func (u *UI) stepFling(dt time.Duration) bool {
 	}
 	u.handleRaw(f.root, input.Scroll{Pos: f.at, Delta: d, Touch: true, Fling: true, Time: u.now})
 	return true
+}
+
+// endScroll hands on the end of t's scroll, at now.
+func (u *UI) endScroll(t *touchPress, now time.Time) {
+	was := u.ending
+	u.ending = t
+	defer func() { u.ending = was }()
+	u.handleRaw(t.root, input.ScrollEnd{Pos: t.start, Time: now})
 }
 
 // touchTime returns t, a finger's event's own time, or the clock's time

@@ -10,52 +10,19 @@ import (
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/internal/flicks"
 )
 
-// The flicks below are a finger on a phone's screen: it lands, speeds up
-// smoothly to its top speed and lifts at it, as a flick does. The screen
-// samples it every samplePeriod, and Android hands the samples over in
-// batches, one a frame at frameRate.
 const (
-	samplePeriod = time.Second / 240
-	framePeriod  = time.Second / 120
+	samplePeriod = flicks.SamplePeriod
+	framePeriod  = flicks.FramePeriod
 )
 
-// flick is a recorded flick: how fast the finger went at its lift, in
-// logical pixels a second up the screen, how long it sped up for, and how
-// long after its lift the next flick of a run lands.
-type flick struct {
-	name string
-	top  float64
-	rise time.Duration
-	gap  time.Duration
-}
-
-// sample is where the finger was, rise in, and when.
-type flickSample struct {
-	at time.Duration
-	y  float64
-}
-
-// samples returns f's samples, from its landing to its last before the
-// lift, and the lift's own time: the finger's speed is top*(1-cos(pi
-// t/rise))/2, top at the lift.
-func (f flick) samples() (s []flickSample, lift time.Duration) {
-	rise := f.rise.Seconds()
-	y := func(t float64) float64 { return f.top / 2 * (t - rise/math.Pi*math.Sin(math.Pi*t/rise)) }
-	for at := time.Duration(0); at <= f.rise; at += samplePeriod {
-		s = append(s, flickSample{at, y(at.Seconds())})
-	}
-	return s, s[len(s)-1].at + time.Millisecond
-}
-
-// flickResult is what came of a flick: the fling's first speed, the
-// distance it went after the lift and how long it ran, in logical pixels,
-// pixels a second and time.
-type flickResult struct {
-	speed, dist float64
-	time        time.Duration
-}
+type (
+	flick       = flicks.Flick
+	flickSample = flicks.Sample
+	flickResult = flicks.Result
+)
 
 // flingRecorder records the fling's scrolls, frame by frame.
 type flingRecorder struct {
@@ -78,7 +45,7 @@ func (r *flingRecorder) Handle(e input.Event, u *UI) bool {
 // each frame taking what was sampled before it: every sample, or, as the
 // driver did before, the newest only, stamped with the frame's time. It
 // returns what came of the last.
-func runFlicks(t *testing.T, zoom float32, newestOnly bool, flicks ...flick) flickResult {
+func runFlicks(t *testing.T, zoom float32, newestOnly bool, run ...flick) flickResult {
 	t.Helper()
 	r := &flingRecorder{}
 	dw := driver.Offscreen(geom.Sz(400*zoom, 800*zoom))
@@ -88,8 +55,8 @@ func runFlicks(t *testing.T, zoom float32, newestOnly bool, flicks ...flick) fli
 	w.Frame(framePeriod)
 	finger := func(ev any) { w.Input(ev) }
 	var res flickResult
-	for _, f := range flicks {
-		s, lift := f.samples()
+	for _, f := range run {
+		s, lift := f.Samples()
 		base := w.clock
 		at := base.Add
 		x := float32(150)
@@ -98,102 +65,52 @@ func runFlicks(t *testing.T, zoom float32, newestOnly bool, flicks ...flick) fli
 		next := 1
 		for end := framePeriod; ; end += framePeriod {
 			var batch []flickSample
-			for next < len(s) && s[next].at <= end {
+			for next < len(s) && s[next].At <= end {
 				batch = append(batch, s[next])
 				next++
 			}
 			if newestOnly && len(batch) > 0 {
-				batch = []flickSample{{end, batch[len(batch)-1].y}}
+				batch = []flickSample{{At: end, Y: batch[len(batch)-1].Y}}
 			}
 			for _, b := range batch {
-				finger(input.PointerMove{Pos: geom.Pt(x, float32(y0-b.y)), Touch: true, Time: at(b.at)})
+				finger(input.PointerMove{Pos: geom.Pt(x, float32(y0-b.Y)), Touch: true, Time: at(b.At)})
 			}
 			if lift <= end {
 				liftAt := lift
 				if newestOnly {
 					liftAt = end
 				}
-				finger(input.PointerUp{Pos: geom.Pt(x, float32(y0-s[len(s)-1].y)), Button: input.ButtonPrimary, Touch: true, Time: at(liftAt)})
+				finger(input.PointerUp{Pos: geom.Pt(x, float32(y0-s[len(s)-1].Y)), Button: input.ButtonPrimary, Touch: true, Time: at(liftAt)})
 				break
 			}
 			r.frame++
 			w.Frame(framePeriod)
 		}
-		res = flickResult{speed: startSpeed(w.ui)}
+		res = flickResult{Speed: startSpeed(w.ui)}
 		r.fling, r.last = 0, r.frame
 		first := r.frame
-		frames := int(f.gap / framePeriod)
-		if f.gap == 0 {
+		frames := int(f.Gap / framePeriod)
+		if f.Gap == 0 {
 			frames = 1200
 		}
 		for range frames {
 			r.frame++
 			w.Frame(framePeriod)
 		}
-		res.dist = r.fling
-		res.time = time.Duration(r.last-first) * framePeriod
+		res.Dist = r.fling
+		res.Time = time.Duration(r.last-first) * framePeriod
 	}
 	return res
 }
 
 var (
-	slowFlick   = flick{name: "slow", top: 400, rise: 200 * time.Millisecond}
-	mediumFlick = flick{name: "medium", top: 1500, rise: 120 * time.Millisecond}
-	fastFlick   = flick{name: "fast", top: 5000, rise: 80 * time.Millisecond}
-	wildFlick   = flick{name: "past the top", top: 12000, rise: 60 * time.Millisecond}
-	runFlick    = flick{name: "one of three", top: 3000, rise: 80 * time.Millisecond, gap: 150 * time.Millisecond}
+	slowFlick    = flicks.Slow
+	mediumFlick  = flicks.Medium
+	fastFlick    = flicks.Fast
+	wildFlick    = flicks.Wild
+	runFlick     = flicks.Run
+	androidFlick = flicks.Android
 )
-
-// androidFlick works out what Android makes of f, from its own formulas
-// as written in VelocityTracker (LSQ2) and OverScroller, apart from the
-// code under test: the finger's speed as it lifts, read from all its
-// samples, and the fling's distance and time, on a screen of density.
-func androidFlick(f flick, density float64) flickResult {
-	s, lift := f.samples()
-	newest := s[len(s)-1]
-	if lift-newest.at > 40*time.Millisecond {
-		return flickResult{}
-	}
-	// A second-degree polynomial through the samples of the last 100 ms,
-	// at most 20, by least squares: the normal equations, solved by
-	// Cramer's rule, and the slope at the newest.
-	var m [3][3]float64
-	var r [3]float64
-	n := 0
-	for i := len(s) - 1; i >= 0 && n < 20 && newest.at-s[i].at <= 100*time.Millisecond; i-- {
-		x := (s[i].at - newest.at).Seconds()
-		p := [3]float64{1, x, x * x}
-		for a := range 3 {
-			for b := range 3 {
-				m[a][b] += p[a] * p[b]
-			}
-			r[a] += p[a] * s[i].y
-		}
-		n++
-	}
-	det := func(m [3][3]float64) float64 {
-		return m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0]) +
-			m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0])
-	}
-	m1 := m
-	for a := range 3 {
-		m1[a][1] = r[a]
-	}
-	v := min(det(m1)/det(m), 8000)
-	if v <= 50 {
-		return flickResult{speed: v}
-	}
-	// The spline's distance and time, in physical pixels at 160 dpi a
-	// unit of density.
-	vp := v * density
-	ppi := 160 * density
-	coef := 9.80665 * 39.37 * ppi * 0.84
-	decel := math.Log(0.78) / math.Log(0.9)
-	l := math.Log(0.35 * vp / (0.015 * coef))
-	secs := math.Exp(l / (decel - 1))
-	dist := 0.015 * coef * math.Exp(decel/(decel-1)*l)
-	return flickResult{speed: v, dist: dist / density, time: time.Duration(secs * float64(time.Second))}
-}
 
 // TestFlickTable prints what the recorded flicks come to, with
 // GUNIM_FLICK_TABLE set: by Android's formulas, and through gunim, its
@@ -205,18 +122,18 @@ func TestFlickTable(t *testing.T) {
 	ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 	row := func(name string, top float64, a, g, n flickResult) {
 		fmt.Printf("| %s | %.0f | %.0f / %.0f / %.0f ms | %.0f / %.0f / %.0f ms | %.0f / %.0f / %.0f ms |\n", name, top,
-			a.speed, a.dist, ms(a.time), g.speed, g.dist, ms(g.time), n.speed, n.dist, ms(n.time))
+			a.Speed, a.Dist, ms(a.Time), g.Speed, g.Dist, ms(g.Time), n.Speed, n.Dist, ms(n.Time))
 	}
 	for _, f := range []flick{slowFlick, mediumFlick, fastFlick, wildFlick} {
-		row(f.name, f.top, androidFlick(f, 2.625), runFlicks(t, 1, false, f), runFlicks(t, 1, true, f))
+		row(f.Name, f.Top, androidFlick(f, 2.625), runFlicks(t, 1, false, f), runFlicks(t, 1, true, f))
 	}
 	last := runFlick
-	last.gap = 0
+	last.Gap = 0
 	one := androidFlick(runFlick, 2.625)
 	three := one
-	three.speed *= 3
-	three.time, three.dist = splineFling(three.speed, 2.625)
-	row("three in a row", runFlick.top, three, runFlicks(t, 1, false, runFlick, runFlick, last), runFlicks(t, 1, true, runFlick, runFlick, last))
+	three.Speed *= 3
+	three.Time, three.Dist = flicks.Spline(three.Speed, 2.625)
+	row("three in a row", runFlick.Top, three, runFlicks(t, 1, false, runFlick, runFlick, last), runFlicks(t, 1, true, runFlick, runFlick, last))
 }
 
 // startSpeed is the speed the fling in u started at, in logical pixels a
@@ -237,23 +154,23 @@ func flickNear(got, want, frac float64) bool { return math.Abs(got-want) <= frac
 func TestRecordedFlicksFlingAsAndroidsListsDo(t *testing.T) {
 	for _, f := range []flick{slowFlick, mediumFlick, fastFlick, wildFlick} {
 		want, got := androidFlick(f, 2.625), runFlicks(t, 1, false, f)
-		if !flickNear(got.speed, want.speed, 0.005) || !flickNear(got.dist, want.dist, 0.01) ||
-			(got.time-want.time).Abs() > 3*framePeriod {
-			t.Errorf("%s: flung at %.0f px/s, %.0f px in %v; Android: %.0f px/s, %.0f px in %v", f.name,
-				got.speed, got.dist, got.time, want.speed, want.dist, want.time)
+		if !flickNear(got.Speed, want.Speed, 0.005) || !flickNear(got.Dist, want.Dist, 0.01) ||
+			(got.Time-want.Time).Abs() > 3*framePeriod {
+			t.Errorf("%s: flung at %.0f px/s, %.0f px in %v; Android: %.0f px/s, %.0f px in %v", f.Name,
+				got.Speed, got.Dist, got.Time, want.Speed, want.Dist, want.Time)
 		}
 	}
 	// A screen that hands over only each frame's newest sample, at the
 	// frame's time, reads much the same.
 	for _, f := range []flick{slowFlick, mediumFlick, fastFlick} {
-		if want, got := androidFlick(f, 1), runFlicks(t, 1, true, f); !flickNear(got.speed, want.speed, 0.1) {
-			t.Errorf("%s, newest samples only: flung at %.0f px/s, want about %.0f", f.name, got.speed, want.speed)
+		if want, got := androidFlick(f, 1), runFlicks(t, 1, true, f); !flickNear(got.Speed, want.Speed, 0.1) {
+			t.Errorf("%s, newest samples only: flung at %.0f px/s, want about %.0f", f.Name, got.Speed, want.Speed)
 		}
 	}
 	slow, fast := runFlicks(t, 1, false, mediumFlick), runFlicks(t, 1, false, fastFlick)
-	if fast.dist/fast.speed < 2*slow.dist/slow.speed {
+	if fast.Dist/fast.Speed < 2*slow.Dist/slow.Speed {
 		t.Errorf("a fast flick went %.2f s worth of its speed, a medium one %.2f: want the fast one much further",
-			fast.dist/fast.speed, slow.dist/slow.speed)
+			fast.Dist/fast.Speed, slow.Dist/slow.Speed)
 	}
 }
 
@@ -261,30 +178,30 @@ func TestRecordedFlicksFlingAsAndroidsListsDo(t *testing.T) {
 // runs, add up as Chrome's do: each flings on at its own speed plus the
 // speed the one before started at.
 func TestFlicksTheSameWayAddUp(t *testing.T) {
-	one := runFlicks(t, 1, false, flick{name: "one", top: runFlick.top, rise: runFlick.rise})
+	one := runFlicks(t, 1, false, flick{Name: "one", Top: runFlick.Top, Rise: runFlick.Rise})
 	last := runFlick
-	last.gap = 0
+	last.Gap = 0
 	three := runFlicks(t, 1, false, runFlick, runFlick, last)
-	if !flickNear(three.speed, 3*one.speed, 0.01) {
-		t.Errorf("the third of three flicks flung at %.0f px/s, want three times one's %.0f", three.speed, one.speed)
+	if !flickNear(three.Speed, 3*one.Speed, 0.01) {
+		t.Errorf("the third of three flicks flung at %.0f px/s, want three times one's %.0f", three.Speed, one.Speed)
 	}
 	// A flick the other way stops the fling and goes its own way at its
 	// own speed.
 	back := last
-	back.top = -back.top
-	if got := runFlicks(t, 1, false, runFlick, back); !flickNear(got.speed, one.speed, 0.01) {
-		t.Errorf("a flick back flung at %.0f px/s, want its own %.0f", got.speed, one.speed)
+	back.Top = -back.Top
+	if got := runFlicks(t, 1, false, runFlick, back); !flickNear(got.Speed, one.Speed, 0.01) {
+		t.Errorf("a flick back flung at %.0f px/s, want its own %.0f", got.Speed, one.Speed)
 	}
 	// A slow drag adds nothing, nor does a flick landing after the fling
 	// has slowed below 350 px/s.
 	slow := slowFlick
-	if got, want := runFlicks(t, 1, false, runFlick, slow), runFlicks(t, 1, false, slow); !flickNear(got.speed, want.speed, 0.01) {
-		t.Errorf("a slow flick after a fast one flung at %.0f px/s, want its own %.0f", got.speed, want.speed)
+	if got, want := runFlicks(t, 1, false, runFlick, slow), runFlicks(t, 1, false, slow); !flickNear(got.Speed, want.Speed, 0.01) {
+		t.Errorf("a slow flick after a fast one flung at %.0f px/s, want its own %.0f", got.Speed, want.Speed)
 	}
 	late := runFlick
-	late.gap = 1500 * time.Millisecond
-	if got := runFlicks(t, 1, false, late, last); !flickNear(got.speed, one.speed, 0.01) {
-		t.Errorf("a flick on a fling nearly run out flung at %.0f px/s, want its own %.0f", got.speed, one.speed)
+	late.Gap = 1500 * time.Millisecond
+	if got := runFlicks(t, 1, false, late, last); !flickNear(got.Speed, one.Speed, 0.01) {
+		t.Errorf("a flick on a fling nearly run out flung at %.0f px/s, want its own %.0f", got.Speed, one.Speed)
 	}
 }
 
@@ -348,11 +265,11 @@ func TestTheSpeedAtTheLiftGoesByTheSamplesTimes(t *testing.T) {
 
 // A fling is no slower than 50 px/s, nor faster than 8000, each way.
 func TestAFlingsSpeedHasAFloorAndACeiling(t *testing.T) {
-	if got := runFlicks(t, 1, false, flick{name: "crawl", top: 45, rise: 400 * time.Millisecond}); got.speed != 0 {
-		t.Errorf("a finger lifting at 45 px/s flung at %.0f", got.speed)
+	if got := runFlicks(t, 1, false, flick{Name: "crawl", Top: 45, Rise: 400 * time.Millisecond}); got.Speed != 0 {
+		t.Errorf("a finger lifting at 45 px/s flung at %.0f", got.Speed)
 	}
-	if got := runFlicks(t, 1, false, wildFlick); got.speed != 8000 {
-		t.Errorf("a finger lifting at 12000 px/s flung at %.0f, want 8000", got.speed)
+	if got := runFlicks(t, 1, false, wildFlick); got.Speed != 8000 {
+		t.Errorf("a finger lifting at 12000 px/s flung at %.0f, want 8000", got.Speed)
 	}
 }
 
@@ -364,8 +281,8 @@ func TestAFlingGoesAsFarAtAnyDensity(t *testing.T) {
 	for _, d := range []float32{2, 2.625, 3.5} {
 		got := runFlicks(t, d, false, fastFlick)
 		want := androidFlick(fastFlick, float64(d))
-		if !flickNear(got.dist, one.dist, 0.001) || !flickNear(got.dist, want.dist, 0.01) || got.time != one.time {
-			t.Errorf("at density %v a fast flick went %.0f px in %v; at 1, %.0f px in %v", d, got.dist, got.time, one.dist, one.time)
+		if !flickNear(got.Dist, one.Dist, 0.001) || !flickNear(got.Dist, want.Dist, 0.01) || got.Time != one.Time {
+			t.Errorf("at density %v a fast flick went %.0f px in %v; at 1, %.0f px in %v", d, got.Dist, got.Time, one.Dist, one.Time)
 		}
 	}
 	// In physical pixels: Android's own numbers for 4000 dp/s at 420 dpi.
@@ -437,5 +354,64 @@ func TestAFlickAddsUpOnlyAsChromesDo(t *testing.T) {
 	f.ran = f.dur - 10*time.Millisecond
 	if boostOn(f, ms(0)) != nil {
 		t.Errorf("a fling at %v px/s took a boost", hypot(f.velocity()))
+	}
+}
+
+// trackSpeed feeds a speed tracker a finger going up the screen at each
+// speed in turn, in px/s, for its time, sampled every step, and returns the
+// speed it reads at a lift a millisecond after the last sample.
+func trackSpeed(step time.Duration, legs ...leg) (k *speedTracker, at time.Time, y float64) {
+	k = &speedTracker{}
+	at = time.Now()
+	k.add(at, geom.Pt(0, 0))
+	for _, l := range legs {
+		for d := step; d <= l.dur; d += step {
+			at = at.Add(step)
+			y -= l.v * step.Seconds()
+			k.add(at, geom.Pt(0, float32(y)))
+		}
+	}
+	return k, at, y
+}
+
+// leg is a stretch of a finger's move: its speed, in px/s, and how long.
+type leg struct {
+	v   float64
+	dur time.Duration
+}
+
+// The speed reading keeps to the last 100 ms of samples: a finger that went
+// slowly and then steadily fast for longer than that reads at its fast
+// speed alone.
+func TestTheSpeedReadsTheLast100ms(t *testing.T) {
+	k, at, _ := trackSpeed(framePeriod, leg{500, 300 * time.Millisecond}, leg{3000, 150 * time.Millisecond})
+	if got := -k.speed(at.Add(time.Millisecond)).Y; !flickNear(float64(got), 3000, 0.001) {
+		t.Fatalf("a finger steady at 3000 px/s for its last 150 ms read at %.0f", got)
+	}
+}
+
+// A finger that stopped for more than 40 ms starts its speed afresh: the
+// samples before the pause count for nothing.
+func TestTheSpeedStartsAfreshAfterAPause(t *testing.T) {
+	k, at, y := trackSpeed(samplePeriod, leg{100, 200 * time.Millisecond})
+	at = at.Add(60 * time.Millisecond)
+	for range 4 {
+		at = at.Add(samplePeriod)
+		y -= 2400 * samplePeriod.Seconds()
+		k.add(at, geom.Pt(0, float32(y)))
+	}
+	if got := -k.speed(at.Add(time.Millisecond)).Y; !flickNear(float64(got), 2400, 0.001) {
+		t.Fatalf("a flick after a pause read at %.0f px/s, want its own 2400", got)
+	}
+}
+
+// A sample within 2 ms of the one before counts not: a pixel of wobble
+// half a millisecond before the lift reads as no fling back.
+func TestASampleTooSoonCountsNot(t *testing.T) {
+	k, at, y := trackSpeed(samplePeriod, leg{2400, 80 * time.Millisecond})
+	at = at.Add(500 * time.Microsecond)
+	k.add(at, geom.Pt(0, float32(y+2)))
+	if got := -k.speed(at.Add(time.Millisecond)).Y; !flickNear(float64(got), 2400, 0.001) {
+		t.Fatalf("a flick with a wobble as it lifted read at %.0f px/s, want 2400", got)
 	}
 }
