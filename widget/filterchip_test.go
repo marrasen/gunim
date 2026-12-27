@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -283,22 +284,31 @@ func TestADisabledFilterChipTakesNoPress(t *testing.T) {
 	}
 }
 
-// With text twice its size, a filter chip in a row no wider than a phone ends its label in an ellipsis rather than
-// grow past the row.
-func TestALargeTextFilterChipEllipsizesInARow(t *testing.T) {
+// With text twice its size, a filter chip in a row no wider than a phone keeps its whole width and its words whole,
+// and the row slides to bring its end into view.
+func TestALargeTextFilterChipKeepsItsWidthInARow(t *testing.T) {
 	c := newFilter("Shared with me by the people in my family")
 	c.Chosen = true
 	row := NewChipRow(c)
-	_, run := stageIn(t, &standsAt{child: row, at: geom.Point{}, size: geom.Sz(360, 200)},
-		theme.ScaleText(phoneChips(Light()), 2))
+	big := theme.ScaleText(phoneChips(Light()), 2)
+	w, run := stageIn(t, &standsAt{child: row, at: geom.Point{}, size: geom.Sz(360, 200)}, big)
 	run(2)
 	pad := ChipRowPadding.Get(theme.NewLive(Light()))
-	if c.size.W > 360-2*pad+0.5 {
-		t.Fatalf("the chip is %v wide in a row 360 wide, want it within the row's padding", c.size.W)
+	if c.size.W < c.natural-0.5 || c.size.W <= 360-2*pad {
+		t.Fatalf("the chip is %v wide in a row 360 wide, want its whole %v", c.size.W, c.natural)
 	}
-	ops := textOps(paintedIn(c, c.size, theme.NewLive(theme.ScaleText(phoneChips(Light()), 2))))
-	if len(ops) != 1 || len(ops[0].Glyphs) >= len(c.labelText.run.Glyphs) {
-		t.Fatal("the label is not cut short")
+	ops := textOps(paintedIn(c, c.size, theme.NewLive(big)))
+	if len(ops) != 1 || len(ops[0].Glyphs) != len(c.labelText.run.Glyphs) {
+		t.Fatal("the label is cut short")
+	}
+	if want := c.size.W + 2*pad - 360; math.Abs(float64(row.most-want)) > 0.5 {
+		t.Fatalf("the row slides %v, want %v, to the chip's end", row.most, want)
+	}
+	w.Input(input.PointerMove{Pos: geom.Pt(180, 20), Time: time.Now()})
+	w.Input(input.Scroll{Pos: geom.Pt(180, 20), Delta: geom.Pt(-2000, 0)})
+	run(60)
+	if at := row.shift.Value(); math.Abs(float64(at-row.most)) > 0.5 {
+		t.Fatalf("the wheel slid the row to %v, want its end at %v", at, row.most)
 	}
 }
 

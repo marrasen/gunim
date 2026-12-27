@@ -851,6 +851,8 @@ there while it scrolls under it, and with `PerRow` and its own `Gap` and
 `SetTop` stands a block above the tiles, as a folder's sort line and rows,
 in the grid's one scroll, and `TilesOffset` and `JumpToTilesOffset` read
 and put back where the tiles are, for a page built again.
+`Below` keeps room under the last row, so it scrolls out from under a
+floating button.
 `widget.PhotoPager` swipes through a
 program's pictures, zooms them and closes with a drag down, decoding only
 the three about the one shown at the size they stand.

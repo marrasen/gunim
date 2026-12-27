@@ -272,10 +272,15 @@ func called(info access.Info, name string) access.Info {
 func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 	id := u.accessID(s)
 	f, focusable := s.node.(Focusable)
+	// A node that says where it lies, as a bar whose pill alone takes a press, is there; else it is its whole box.
+	box := geom.Rect{Max: s.drawnSize().Point()}
+	if !info.Bounds.Empty() {
+		box = info.Bounds
+	}
 	n := &access.Node{
 		Info:      info,
 		ID:        id,
-		Bounds:    s.screenRect(geom.Rect{Max: s.drawnSize().Point()}),
+		Bounds:    s.screenRect(box),
 		Focusable: focusable && f.Focusable(),
 		Focused:   u.aFocus == s && info.Active == 0,
 	}

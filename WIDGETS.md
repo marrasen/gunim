@@ -493,7 +493,9 @@ a cursor shows a screen reader where it is: as `Active` for parts, or as `gunim.
 nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, which only moves the cursor to it. A value
 reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the others, as Shift's "Caps
 lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's wait, comes as a
-`RoleAlert` that appears.
+`RoleAlert` that appears. A node lies, for a screen reader, where it takes a press: one whose box is wider
+than that, as a search bar round its pill, sets `access.Info.Bounds` on its own info, in its own space. Nothing that
+does nothing is a button: a crumb for the place that shows reads as text.
 
 A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` with its `Level` from 1, and
 `PosInSet` and `SetSize` among its branch's rows, as "level 2, 3 of 7". A branch has `StateExpandable`, and
@@ -598,7 +600,7 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   a node with `SetResults`, shows a search under way with `SetSearching` and the count found with `SetFound`, which a
   screen reader hears as it changes, and with none the page says so (`searchbar.nothing`). A phone's keyboard labels
   Enter Search (`input.TextState.Search`), which runs `OnCommit`. A screen reader hears the pill as a button that
-  opens a popup, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
+  opens a popup, lying where the pill does, which alone takes a tap, not across the whole bar, the buttons that show, and the page as a modal dialog with Close, busy while it searches. A bar taken
   out of the tree takes its page with it, and a disabled bar opens nothing.
 - **`BottomBar`** shows one page at a time over a bar of 3 to 5 places, each an icon over a label, with a count or a
   dot on the icon's corner, ringed in the bar's fill (`bar.badge.*`). A pill glides behind the current place's icon. In a window `BarRailFrom` wide or more the
@@ -644,8 +646,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   own `Icon` shows before its name, or with `IconOnly` in place of it, the name still read out. It shares
   the places of `AddressBar`, without its field: a tap or a click goes there through `OnGo`, the row shows its end,
   and a finger's drag or the wheel slides a long path along, fading at the edges. Each place is `CrumbsHeight` tall
-  to the touch and keeps its name on one line. Tab reaches the row as one stop, the arrows, Home and End move between
-  the places, and a screen reader hears a group named Path. An empty path takes no room.
+  to the touch and keeps its name on one line. The last, the place that shows, takes no press: a tap, a click,
+  Enter or Space on it goes nowhere, and it does not light. Tab reaches the row as one stop, the arrows, Home and End
+  move between the places, the last among them, and a screen reader hears a group named Path, the last place in it
+  as text described as the current place (`crumbs.here`), with nothing to press. An empty path takes no room.
 - **`PullRefresh`** holds content that scrolls. Pulled down from its top past `PullReach`, it runs `OnRefresh` with
   the refresh's number, and a disc spins until the program answers with `Done` or `Fail` and that number. A refresh
   unanswered for `Timeout` fails, and a pull during a refresh starts no other. The mouse pulls from a part of the
@@ -703,6 +707,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `TilesOffset` from the grid before and puts the new one there with `JumpToTilesOffset` before its first layout:
   the tiles and the headers then show where they were at once, with nothing fading in, also where the new block is
   taller or shorter. A grid not put back fades its headers in, as ever.
+- **Room under the last row.** `Below` is room under a grid's last row, past `Padding`, on whole device pixels: a page
+  with a floating button over its foot sets it to the button's height and the room round it, a token of the theme's or
+  `theme.Fixed`, so the last row scrolls out from under the button while tiles edge to edge keep no room at their
+  sides. Unset, a grid ends at its last row.
 - **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
   the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
   three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
@@ -719,7 +727,11 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   squarer chips.
   With `Filter` it is a filter chip, as a phone's search page offers over its results. It is outlined in
   `chip.filter.edge` while it is not chosen, and filled in `chip.chosen.fill`, with its words in `chip.chosen.ink`,
-  while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. Its end shows a cross only
+  while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. The fill alone tells a
+  chosen chip unless the theme opts in to more, so the fill must then be strong. With `chip.chosen.tick`, as
+  Material's filter chips have, a chosen chip shows a tick at its start, in the chosen ink: it takes the icon's place,
+  or the chip widens for it as it is chosen. `chip.chosen.edge` rings a chosen chip. With either, a pale fill is
+  enough, the tick on it or the edge on the page at 3:1. Its end shows a cross only
   with `OnRemove`, and `Menu` puts a ▾ there, drawn as an icon, for a chip that opens a menu or a sheet; the whole
   chip is then its body. A press on the body runs `OnClick`, and one on the cross runs `OnRemove`. `chip.target`,
   48 in `Touch`, is the least size each way of a finger's press on each. A filter chip's box is that tall, the chip
@@ -727,11 +739,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   wide enough for its body to keep 48 across beside the cross's. Its sides reach past its box for a finger
   (`TouchReacher`) as far as the cross's target passes its end, so two chips share the gap between them down the
   middle. Delete and Backspace run `OnRemove`. A screen reader hears a checkable button, checked while chosen,
-  opening a popup with `Menu`, with Remove as an action of its own. The app sets `Chosen`, as a press turns the
+  opening a popup with `Menu`, with Remove as an action of its own. `AccessField` gives it a field a screen reader
+  hears first and nothing shows, so a chip that shows "Documents" reads as "Type, Documents". The app sets `Chosen`, as a press turns the
   filter on or off.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
-  sideways, the wheel, and Tab, fading at the edges. Each child, a chip or any other node, is given no more than the
-  row's width inside its padding, so a long label, or large text, ends in an ellipsis rather than run past the screen.
+  sideways, the wheel, and Tab, fading at the edges. Each child, a chip or any other node, keeps its whole width,
+  also one wider than the row, as large text makes: its words stay whole, and the row slides to its end.
 - A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
   `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
   keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is

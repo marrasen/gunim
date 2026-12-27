@@ -22,11 +22,14 @@ var (
 	CrumbsLastInk   = theme.Foreground("crumbs.last", color.NRGBA{R: 0x8f, G: 0xb3, B: 0xff, A: 0xff})
 	CrumbsLastFill  = theme.Color("crumbs.last.fill", color.NRGBA{R: 0x25, G: 0x31, B: 0x4d, A: 0xff})
 	CrumbsPillInset = theme.Length("crumbs.pill.inset", 6)
+	// CrumbsHere is what a screen reader hears of the last place, after its name: it is the place that shows.
+	CrumbsHere = theme.Choice("crumbs.here", "Current place")
 )
 
 // Crumbs shows a path as a row of the places along it, as a phone's file manager shows it under its top bar: a home
 // icon, where Home is set, then each folder, with the last tinted on a pill. A [Crumb] may have an icon of its own,
-// before its name or in place of it. A tap or a click on a place goes there. The row
+// before its name or in place of it. A tap or a click on a place goes there. The last, the place that shows, takes no
+// press, and a screen reader hears it as text, [CrumbsHere]. The row
 // shows its end, and where the places are wider than it, a finger's drag, or the wheel, slides them along, and they
 // fade at the edge more lie past.
 //
@@ -50,7 +53,7 @@ type Crumbs struct {
 // NewCrumbs returns a row of the places cs, first to last.
 func NewCrumbs(cs []Crumb) *Crumbs {
 	c := &Crumbs{bar: newCrumbBar()}
-	c.bar.tall, c.bar.name = true, "Path"
+	c.bar.tall, c.bar.name, c.bar.here = true, "Path", true
 	c.bar.ink, c.bar.lastInk, c.bar.chevron = AddressCrumbInk, CrumbsLastInk, AddressChevron
 	c.bar.lastFill, c.bar.pillInset = CrumbsLastFill, CrumbsPillInset
 	c.bar.pick = func(i int, _ *crumb, u *gunim.UI) {

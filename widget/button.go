@@ -121,6 +121,29 @@ type Button struct {
 	maxLines int
 	// readableActive is the ink of the button on where the theme leaves [ButtonActiveInk] unset.
 	readableActive activeInk
+	// still makes the button take no press, by the pointer, a finger, the keys or a screen reader, and read as a
+	// label, about its words: a crumb for the place that shows. It keeps the keyboard, for a group's arrows to pass
+	// over it.
+	still bool
+	about string
+}
+
+// setStill makes the button still, or a button again; see still. A press under way, and its light, end.
+func (b *Button) setStill(on bool, u *gunim.UI) {
+	if on == b.still {
+		return
+	}
+	b.still = on
+	if !on {
+		return
+	}
+	b.cancelPress(u, Bounce)
+	b.over = false
+	if u == nil {
+		b.hover.Jump(0)
+		return
+	}
+	b.hover.Animate(0, Settle.Get(u.Theme()))
 }
 
 // NewButton returns a button showing label.
@@ -161,6 +184,14 @@ func send(u *gunim.UI, n gunim.Node, in gunim.Intent) {
 
 // Handle implements [gunim.Handler].
 func (b *Button) Handle(e input.Event, u *gunim.UI) bool {
+	if b.still {
+		switch e.(type) {
+		case input.PointerEnter, input.PointerMove, input.PointerLeave, input.PointerDown, input.PointerUp,
+			input.KeyPress, input.KeyRelease:
+			// What lies round it takes them, as a row that slides; nothing lights.
+			return false
+		}
+	}
 	b.showTip(e, u, b.node())
 	th := u.Theme()
 	if b.Disabled {

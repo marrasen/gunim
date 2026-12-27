@@ -243,3 +243,34 @@ func TestASearchBarHoldsLargeText(t *testing.T) {
 		t.Fatalf("at 200%% the field stands at %v and the results at %v", f, r)
 	}
 }
+
+// A screen reader finds the bar's button where the pill is, which alone takes a tap, not across the whole bar, with
+// the lead and the action inside it.
+func TestASearchBarsButtonIsItsPill(t *testing.T) {
+	var log searchLog
+	b := searchSample(&log)
+	w, g, run := searchStage(t, b, Light().With(Touch()...), geom.Sz(412, 800))
+	at, _ := g.ui.Bounds(b)
+	node := find(w.Access().Root, access.RoleButton, "Search Field notes")
+	if node == nil {
+		t.Fatal("no button for the pill")
+	}
+	if want := b.pill.Add(at.Min); node.Bounds != want || node.Bounds.Size().W >= at.Size().W {
+		t.Fatalf("the pill's button lies at %v, want the pill at %v, in the bar at %v", node.Bounds, want, at)
+	}
+	lead := find(w.Access().Root, access.RoleButton, "Open navigation")
+	if lead == nil || !node.Bounds.Contains(lead.Bounds.Center()) {
+		t.Fatalf("the lead at %v lies outside the pill at %v", lead, node.Bounds)
+	}
+	// Beside the pill, inside the bar, a tap opens nothing.
+	tap(w, run, geom.Pt(at.Min.X+b.pill.Min.X/2, node.Bounds.Center().Y))
+	run(30)
+	if b.IsOpen() || log.opened != 0 {
+		t.Fatal("a tap beside the pill opened the page")
+	}
+	tap(w, run, node.Bounds.Center())
+	run(30)
+	if !b.IsOpen() {
+		t.Fatal("a tap in the middle of the pill's button left the page shut")
+	}
+}
