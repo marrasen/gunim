@@ -1,6 +1,7 @@
 // Command phone is a program laid out for a phone held upright: a bar of three places along the bottom, which
 // stands as a rail down the left in a window 600 or more wide. The inbox has a top bar whose actions fold into a menu
-// in a narrow window, which lifts as the list scrolls and tints as messages are selected. The inbox refreshes as it is pulled down, and every
+// in a narrow window, which lifts as the list scrolls and tints as messages are selected, and a row of filter chips
+// under it. The inbox refreshes as it is pulled down, and every
 // third refresh fails. The second place opens a bottom sheet with a field and a long list, which drags between half
 // and full and closes by a fling down, a tap above it or Back. The text is as large as the user has it in the
 // system's settings. The third place shows how much of the user's photos the program may see, and asks for them, or
@@ -280,7 +281,7 @@ func newPhone() *phone {
 	v.inbox = widget.NewPullRefresh(list)
 	v.inbox.Label = "Inbox"
 	v.inbox.OnRefresh = func(n int, _ *gunim.UI) gunim.Intent { return asked{n} }
-	inbox := widget.Column(inboxBar(list), v.inbox).Grow(v.inbox, 1)
+	inbox := widget.Column(inboxBar(list), inboxFilters(), v.inbox).Grow(v.inbox, 1)
 
 	share := widget.NewButton("Share a note")
 	share.OnClick = func(u *gunim.UI) gunim.Intent {
@@ -384,6 +385,42 @@ func inboxBar(list *widget.Scroll) *widget.TopBar {
 		return nil
 	}
 	return bar
+}
+
+// inboxFilters is a row of filter chips under the inbox's bar, 32 high and squarer, as a phone's search page sets
+// them, each in a box 48 high, and a finger's press on a body or a cross has 48 across. Unread and Starred turn on and off. From opens the senders to
+// filter by: here each press picks the next, where a program opens a menu or a sheet. Has files is on, and its cross
+// takes it off.
+func inboxFilters() gunim.Node {
+	toggle := func(label string, ic *icon.Icon) *widget.Chip {
+		c := widget.NewChip("", label)
+		c.Filter, c.Icon = true, ic
+		c.OnClick = func(u *gunim.UI) gunim.Intent {
+			c.Chosen = !c.Chosen
+			u.Invalidate()
+			return nil
+		}
+		return c
+	}
+	senders := []string{"From", "Anna", "Kim"}
+	from, at := widget.NewChip("", senders[0]), 0
+	from.Filter, from.Menu = true, true
+	from.OnClick = func(u *gunim.UI) gunim.Intent {
+		at = (at + 1) % len(senders)
+		from.Label, from.Chosen = senders[at], at > 0
+		u.Invalidate()
+		return nil
+	}
+	files := toggle("Has files", icon.Paperclip)
+	files.Chosen = true
+	row := widget.NewChipRow(toggle("Unread", icon.Mail), toggle("Starred", nil), from, files)
+	row.Label = "Filters"
+	files.OnRemove = func(u *gunim.UI) gunim.Intent {
+		u.Remove(files)
+		return nil
+	}
+	return widget.NewThemed(row, theme.Make("filters", theme.Set(widget.ChipHeight, 32), theme.Set(widget.ChipBox, 48),
+		theme.Set(widget.ChipRadius, 8)))
 }
 
 // answered ends a refresh as the program answers it.

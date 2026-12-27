@@ -687,8 +687,19 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   for a finger round the chip: a phone's row of places sets `chip.height` 32 and `chip.box` 48 in a `Themed` scope.
   `chip.radius` rounds a chip's corners, at most half its height: its default makes a pill, and a theme sets 8 for
   squarer chips.
+  With `Filter` it is a filter chip, as a phone's search page offers over its results. It is outlined in
+  `chip.filter.edge` while it is not chosen, and filled in `chip.chosen.fill`, with its words in `chip.chosen.ink`,
+  while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. Its end shows a cross only
+  with `OnRemove`, and `Menu` puts a ▾ there, drawn as an icon, for a chip that opens a menu or a sheet; the whole
+  chip is then its body. A press on the body runs `OnClick`, and one on the cross runs `OnRemove`. `chip.target`,
+  48 in `Touch`, is the least size each way of a finger's press on each: a lower or narrower chip reaches past its
+  box for a finger (`TouchReacher`), and a chip with a cross is wide enough for its body to keep 48 across beside the
+  cross's. Delete and Backspace run `OnRemove`. A screen reader hears a checkable button, checked while chosen,
+  opening a popup with `Menu`, with Remove as an action of its own. The app sets `Chosen`, as a press turns the
+  filter on or off.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
-  sideways, the wheel, and Tab, fading at the edges.
+  sideways, the wheel, and Tab, fading at the edges. A chip is never wider than the row inside its padding, so a long
+  label, or large text, ends in an ellipsis.
 - A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
   `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
   keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is

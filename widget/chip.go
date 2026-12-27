@@ -60,6 +60,16 @@ var (
 	ChipCapPad    = theme.Length("chip.cap.pad", 7)
 	ChipCapGap    = theme.Length("chip.cap.gap", 3)
 	ChipCapRadius = theme.Length("chip.cap.radius", 4)
+	// ChipFilterEdge rings a [Chip] with Filter set that is not chosen, ChipEdgeWidth wide, on no fill of its own.
+	// ChipChosenFill fills one that is chosen, and ChipChosenInk colours its words, its icon and its end's mark there.
+	ChipFilterEdge = theme.Color("chip.filter.edge", color.NRGBA{R: 0x6b, G: 0x72, B: 0x80, A: 0xff})
+	ChipChosenFill = theme.Color("chip.chosen.fill", color.NRGBA{R: 0x2b, G: 0x3f, B: 0x63, A: 0xff})
+	ChipChosenInk  = theme.Foreground("chip.chosen.ink", color.NRGBA{R: 0xd8, G: 0xe5, B: 0xff, A: 0xff})
+	// ChipTarget is the least size, each way, of a finger's press on a filter chip: on its body, and on its cross
+	// apart from the body. A filter chip lower or narrower than that reaches past its box for a finger, and one with
+	// a cross is wide enough for its body to keep that much room beside the cross's. Unset, 0, a press lands on the
+	// chip alone; [Touch] sets 48.
+	ChipTarget = theme.Length("chip.target", 0)
 )
 
 // Chip is a small rounded label with a cross that removes it, such as
@@ -75,6 +85,8 @@ var (
 // it is pressed, a finger's press glows from where it landed, and a press on it, or Enter or Space, runs OnClick. The
 // ring goes round the whole chip, and a screen reader hears a button named by its label, with Remove as a second
 // action while it shows its cross. A [ChipRow] holds a row of them that slides sideways where they don't fit.
+//
+// With Filter, it is a filter that is on or off, as a phone's search page offers over its results; see Filter.
 type Chip struct {
 	Control
 	// Lead is a node at the chip's start, such as an [Avatar] or a [StatusDot], as far from the chip's start as
@@ -97,6 +109,19 @@ type Chip struct {
 	// OnClick, when set, runs on the UI goroutine as the chip is pressed outside its cross, or Enter or Space is
 	// pressed on it; a non-nil result is sent to the application as the chip's intent.
 	OnClick func(u *gunim.UI) gunim.Intent
+	// Filter draws the chip as a filter that is on or off: outlined in [ChipFilterEdge] on no fill while Chosen is
+	// false, and filled in [ChipChosenFill], its words in [ChipChosenInk], while it is true, gliding between the two
+	// on [Quick] once it is laid out. Its cross shows only with OnRemove, and Menu puts a ▾ in its place. A finger's
+	// press on the body and one on the cross each have [ChipTarget] each way, past the chip's box where it is
+	// smaller. A screen reader hears a button that can be checked, checked while Chosen, with Remove as a second
+	// action where OnRemove is set.
+	Filter bool
+	// Chosen shows a filter chip as on. The app sets it, as OnClick turns the filter on or off, or as a value is
+	// picked in the menu a Menu chip opens.
+	Chosen bool
+	// Menu shows a ▾ at a filter chip's end in place of the cross, for a chip whose press, OnClick, opens a menu or a
+	// sheet of values. A screen reader hears that it opens a popup. Delete and Backspace still run OnRemove.
+	Menu bool
 
 	fieldText, labelText shapedText
 	fieldEll, labelEll   fitText
@@ -117,12 +142,51 @@ type Chip struct {
 	// caps are the keys' names, shaped, and capsW how wide they all are.
 	caps  []shapedText
 	capsW float32
+	// picked is how far a filter chip is drawn as chosen, from 0 to 1.
+	picked *anim.Float
+	// natural is how wide the chip's parts are, which a filter chip widened to its target stands its parts in the
+	// middle of; aim is [ChipTarget], and reach how far past its box a finger's press reaches it, all from the last
+	// layout.
+	natural, aim float32
+	reach        geom.Insets
 }
+
+// What stands at a chip's end: its cross, a filter chip's ▾, or nothing, for a filter chip without OnRemove.
+const (
+	chipEndCross = iota
+	chipEndMenu
+	chipEndNone
+)
+
+// end is what stands at the chip's end.
+func (c *Chip) end() int {
+	switch {
+	case c.Filter && c.Menu:
+		return chipEndMenu
+	case c.Filter && c.OnRemove == nil:
+		return chipEndNone
+	}
+	return chipEndCross
+}
+
+// endShown is how much of the end's room the chip gives it, from 0 to 1.
+func (c *Chip) endShown() float32 {
+	switch c.end() {
+	case chipEndMenu:
+		return 1
+	case chipEndNone:
+		return 0
+	}
+	return c.crossShown()
+}
+
+// crossTaken reports whether a press can land on the cross.
+func (c *Chip) crossTaken() bool { return c.end() == chipEndCross && c.cross.Target() > 0 }
 
 // NewChip returns a chip showing field and label.
 func NewChip(field, label string) *Chip {
-	c := &Chip{Control: newControl(), Field: field, Label: label, cross: anim.NewFloat(1)}
-	c.Add(c.cross)
+	c := &Chip{Control: newControl(), Field: field, Label: label, cross: anim.NewFloat(1), picked: anim.NewFloat(0)}
+	c.Add(c.cross, c.picked)
 	return c
 }
 
@@ -188,8 +252,14 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 		size = TextSize.Get(th) * 0.9
 	}
 	gap := lengthOr(ChipGap, IconGap, th)
+	if on := anim.OnOff(c.Filter && c.Chosen); !c.laid {
+		c.picked.Jump(on)
+	} else if c.picked.Target() != on {
+		c.picked.Animate(on, Quick.Get(th))
+	}
 	c.laid = true
 	c.follow(th)
+	c.reach, c.aim = geom.Insets{}, 0
 	c.leadW = 0
 	for kid := range kids.All {
 		s := kid.Layout(gunim.Loose(geom.Sz(cs.Max.W, h)))
@@ -222,10 +292,50 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 		w += c.fieldText.shape(faceIn(BoldFont, th), c.Field, size).Advance + gap
 	}
 	w += c.labelText.shape(faceIn(Font, th), c.Label, size).Advance
-	shown := c.crossShown()
-	c.size = cs.Constrain(geom.Sz(w+pad+shown*(h-pad), box))
+	shown := c.endShown()
+	c.natural = w + pad + shown*(h-pad)
+	least := float32(0)
+	if c.Filter {
+		c.aim = ChipTarget.Get(th)
+		if c.aim > 0 {
+			// The body keeps the target's width beside the cross's, which stands round the cross's middle.
+			least = c.aim
+			if c.end() == chipEndCross {
+				least += shown * (c.aim/2 + h/2)
+			}
+		}
+	}
+	c.size = cs.Constrain(geom.Sz(max(c.natural, least), box))
 	c.crossX = c.size.W - h/2
+	c.reachFor()
 	return c.size
+}
+
+// reachFor works out how far past its box a finger's press reaches a filter chip h high, to keep [ChipTarget] each
+// way for its body and its cross.
+func (c *Chip) reachFor() {
+	aim := c.aim
+	if aim <= 0 {
+		return
+	}
+	v := max((aim-c.size.H)/2, 0)
+	c.reach = geom.Insets{Top: v, Bottom: v}
+	if c.crossTaken() {
+		c.reach.Right = max(c.crossX+aim/2-c.size.W, 0)
+		c.reach.Left = max(aim-(c.crossX-aim/2), 0)
+		return
+	}
+	side := max((aim-c.size.W)/2, 0)
+	c.reach.Left, c.reach.Right = side, side
+}
+
+// TouchReach implements [gunim.TouchReacher]: a filter chip smaller than [ChipTarget] takes a finger's press from
+// beside it.
+func (c *Chip) TouchReach() geom.Insets {
+	if c.Disabled {
+		return geom.Insets{}
+	}
+	return c.reach
 }
 
 // Paint implements [gunim.Node].
@@ -251,15 +361,31 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	}
 	shift := p.Push(paint.Translate(geom.Pt(0, top)))
 	// The text has the room up to the cross, which takes a square at the end, and takes less of it as it fades.
-	shown := c.crossShown()
+	shown := c.endShown()
 	pad, gap := c.pad(th, box.H), lengthOr(ChipGap, IconGap, th)
 	end := box.W - pad - shown*(box.H-pad)
-	fill := anim.Mix(anim.ColorCodec, ChipFill.Get(th), ChipHover.Get(th), c.hover.Value())
-	if c.OnClick != nil {
-		fill = anim.Mix(anim.ColorCodec, fill, ChipPress.Get(th), min(max(c.squash.Value(), 0), 1))
-	}
 	radius := chipRadius(th, box.H)
-	edged(p, geom.Rect{Max: box.Point()}, radius, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
+	ink := colorOr(ChipInk, Ink, th)
+	iconInk := quietOr(ChipIconInk, th, ink, iconQuiet)
+	fieldInk := ChipField.Get(th)
+	// A filter chip widened to its target stands its parts in the middle of the room before its end.
+	slack := float32(0)
+	if c.Filter {
+		on := clamp01(c.picked.Value())
+		slack = max(box.W-c.natural, 0) / 2
+		end -= slack
+		c.paintFilter(p, th, geom.Rect{Max: box.Point()}, radius, on)
+		chosen := ChipChosenInk.Get(th)
+		ink = anim.Mix(anim.ColorCodec, ink, chosen, on)
+		iconInk = anim.Mix(anim.ColorCodec, iconInk, chosen, on)
+		fieldInk = anim.Mix(anim.ColorCodec, fieldInk, fadedBy(chosen, 0.8), on)
+	} else {
+		fill := anim.Mix(anim.ColorCodec, ChipFill.Get(th), ChipHover.Get(th), c.hover.Value())
+		if c.OnClick != nil {
+			fill = anim.Mix(anim.ColorCodec, fill, ChipPress.Get(th), min(max(c.squash.Value(), 0), 1))
+		}
+		edged(p, geom.Rect{Max: box.Point()}, radius, fill, ChipEdge.Get(th), ChipEdgeWidth.Get(th))
+	}
 	shift()
 	// The glow and the lead are where the press and the layout put them, in the whole box.
 	c.paintGlow(p, geom.Rc(0, top, box.W, box.H), radius, th)
@@ -271,16 +397,16 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if c.leadW > 0 {
 		x = c.leadW
 	}
-	ink := colorOr(ChipInk, Ink, th)
+	x += slack
 	if c.Icon != nil {
 		if s := IconSize.Get(th); x+s <= end {
-			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), quietOr(ChipIconInk, th, ink, iconQuiet), 1)
+			drawIcon(p, th, c.Icon, geom.Rc(x, (box.H-s)/2, s, s), iconInk, 1)
 			x += s + gap
 		}
 	}
 	if c.Field != "" && x < end {
 		run := c.fieldEll.fit(&c.fieldText, end-x)
-		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), ChipField.Get(th))
+		run.Paint(p, geom.Pt(x, (box.H-run.Height())/2), fieldInk)
 		x += run.Advance + gap
 	}
 	if x < end {
@@ -292,11 +418,32 @@ func (c *Chip) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.
 	if c.OnClick != nil {
 		c.paintRing(p, geom.Rect{Max: box.Point()}, radius, th)
 	}
-	if shown > 0.01 {
-		if c.OnClick == nil {
-			c.paintRing(p, geom.Rc(c.crossX-r, box.H/2-r, 2*r, 2*r), r, th)
+	switch c.end() {
+	case chipEndMenu:
+		// The ▾ as large as the cross's square, in the words' ink.
+		s := box.H / 3 * math.Sqrt2
+		paintSmallIcon(p, th, icon.ChevronDown, geom.Rc(c.crossX-s/2, (box.H-s)/2, s, s), ink)
+	case chipEndCross:
+		if shown > 0.01 {
+			if c.OnClick == nil {
+				c.paintRing(p, geom.Rc(c.crossX-r, box.H/2-r, 2*r, 2*r), r, th)
+			}
+			paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, fadedBy(c.crossInk(th, ink), shown))
 		}
-		paintCross(p, th, geom.Pt(c.crossX, box.H/2), box.H/3, fadedBy(c.crossInk(th, ink), shown))
+	}
+}
+
+// paintFilter draws a filter chip's ground in r, on of the way to chosen: its edge, which fades as it is chosen, the
+// chosen fill, which comes up, and over them the light of the pointer and of a press, as rows light.
+func (c *Chip) paintFilter(p *paint.Painter, th *theme.Live, r geom.Rect, radius, on float32) {
+	edge := fadedBy(ChipFilterEdge.Get(th), 1-on)
+	edged(p, r, radius, fadedBy(ChipChosenFill.Get(th), on), edge, ChipEdgeWidth.Get(th))
+	light := fadedBy(RowInk(RowHover, th), clamp01(c.hover.Value()))
+	if c.OnClick != nil {
+		light = anim.Mix(anim.ColorCodec, light, RowInk(RowPress, th), clamp01(c.squash.Value()))
+	}
+	if light.A > 0 {
+		p.RRect(r, radius, paint.Solid(light))
 	}
 }
 
@@ -351,7 +498,7 @@ func paintCross(p *paint.Painter, th *theme.Live, at geom.Point, size float32, c
 }
 
 // Handle implements [gunim.Handler]: a click on the cross removes the
-// chip, and so do Delete and Backspace.
+// chip, and so do Delete and Backspace. A finger's press on a filter chip takes the targets [ChipTarget] gives.
 func (c *Chip) Handle(e input.Event, u *gunim.UI) bool {
 	c.showTip(e, u, c)
 	th := u.Theme()
@@ -369,7 +516,7 @@ func (c *Chip) Handle(e input.Event, u *gunim.UI) bool {
 		c.hover.Animate(0, Settle.Get(th))
 		c.squash.Animate(0, Settle.Get(th))
 	case input.PointerDown:
-		at := c.target(e.Pos)
+		at := c.target(e.Pos, e.Touch)
 		if e.Button != input.ButtonPrimary || at < 0 {
 			return false
 		}
@@ -384,7 +531,7 @@ func (c *Chip) Handle(e input.Event, u *gunim.UI) bool {
 		held := c.held
 		c.held = false
 		c.squash.Animate(0, Settle.Get(th))
-		if c.click.Release(e, c.target(e.Pos)) {
+		if c.click.Release(e, c.target(e.Pos, e.Touch)) {
 			if c.click.at == chipBody {
 				if held {
 					c.fire(u)
@@ -416,12 +563,27 @@ const (
 	chipBody  = 1
 )
 
-// target is the chip's target at pos: the cross, the body where it has OnClick, or -1 for none.
-func (c *Chip) target(pos geom.Point) int {
+// target is the chip's target at pos: the cross, the body where it has OnClick, or -1 for none. A finger's press on
+// a filter chip, touch, reaches it past its box, and the cross's target for it is [ChipTarget] wide round the cross.
+func (c *Chip) target(pos geom.Point, touch bool) int {
+	if !touch || !c.Filter || c.aim <= 0 {
+		switch {
+		case c.onCross(pos) >= 0:
+			return chipCross
+		case c.OnClick != nil && over(pos, c.size) == 0:
+			return chipBody
+		}
+		return -1
+	}
+	in := c.reach
+	if !(geom.Rect{Max: c.size.Point()}).Inset(geom.Insets{Top: -in.Top, Right: -in.Right, Bottom: -in.Bottom,
+		Left: -in.Left}).Contains(pos) {
+		return -1
+	}
 	switch {
-	case c.onCross(pos) >= 0:
+	case c.crossTaken() && pos.X >= min(c.crossX-c.faceH()/2, c.crossX-c.aim/2):
 		return chipCross
-	case c.OnClick != nil && over(pos, c.size) == 0:
+	case c.OnClick != nil:
 		return chipBody
 	}
 	return -1
@@ -455,7 +617,7 @@ func (c *Chip) faceH() float32 {
 
 // onCross is the cross's target: 0 for pos on it, and -1 elsewhere.
 func (c *Chip) onCross(pos geom.Point) int {
-	if pos.X < c.crossX-c.faceH()/2 || c.cross.Target() == 0 {
+	if pos.X < c.crossX-c.faceH()/2 || !c.crossTaken() {
 		return -1
 	}
 	return over(pos, c.size)
@@ -464,11 +626,30 @@ func (c *Chip) onCross(pos geom.Point) int {
 func (c *Chip) remove(u *gunim.UI) { act0(u, c, gunim.CuePress, c.OnRemove) }
 
 // Access implements [gunim.Accessible]: the chip reads as a button that
-// removes it, or, with OnClick, as a button named by its label, which offers Remove too while it shows its cross.
+// removes it, or, with OnClick, as a button named by its label, which offers Remove too while it shows its cross. A
+// filter chip reads as a button that can be checked, checked while Chosen, that opens a popup with Menu, offering
+// Press with OnClick and Remove with OnRemove.
 func (c *Chip) Access() access.Info {
 	name := c.Label
 	if c.Field != "" {
 		name = c.Field + " " + c.Label
+	}
+	if c.Filter {
+		st := c.accessState() | access.StateCheckable
+		if c.Chosen {
+			st |= access.StateChecked
+		}
+		if c.Menu {
+			st |= access.StateExpandable | access.StateHasPopup
+		}
+		info := access.Info{Role: access.RoleButton, Name: c.accessName(name), State: st}
+		if c.OnClick != nil {
+			info.Actions = append(info.Actions, access.ActionPress)
+		}
+		if c.OnRemove != nil {
+			info.Actions = append(info.Actions, chipRemove)
+		}
+		return c.accessHeld(info)
 	}
 	if c.OnClick != nil {
 		info := access.Info{Role: access.RoleButton, Name: c.accessName(name), State: c.accessState(),
@@ -494,7 +675,9 @@ func (c *Chip) AccessAct(r access.Request, u *gunim.UI) bool {
 	case r.Action == access.ActionPress && c.OnClick != nil:
 		c.keyPress(u, Settle)
 		c.fire(u)
-	case r.Action == access.ActionPress, r.Action == chipRemove && c.OnClick != nil:
+	case c.Filter && r.Action == access.ActionPress, c.Filter && r.Action == chipRemove && c.OnRemove == nil:
+		return false
+	case r.Action == access.ActionPress, r.Action == chipRemove && (c.OnClick != nil || c.Filter):
 		c.remove(u)
 	default:
 		return false

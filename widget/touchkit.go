@@ -93,6 +93,7 @@ func Touch() []theme.Entry {
 		theme.Set(SliderRowResetIcon, 24),
 		theme.Set(SegmentedHeight, 48),
 		theme.Set(ChipHeight, 48),
+		theme.Set(ChipTarget, 48),
 		theme.Set(TabHeight, 48),
 
 		theme.Set(MenuRowHeight, 48),

@@ -18,8 +18,8 @@ var (
 	ChipRowPadding = theme.Length("chiprow.padding", 16)
 )
 
-// ChipRow sets chips, or any nodes, in one row, as a phone's row of places under a search bar. Where they are wider
-// than the row, it slides sideways: with a finger's drag that is mostly sideways, which leaves a drag up or down to
+// ChipRow sets chips, or any nodes, in one row, as a phone's row of places under a search bar. Each is as wide as it
+// asks, up to the row's width inside its padding. Where they are wider than the row, it slides sideways: with a finger's drag that is mostly sideways, which leaves a drag up or down to
 // the page round it, with the wheel either way, and to bring the chip with the keyboard into view. The row fades
 // where more chips lie past an edge.
 //
@@ -55,6 +55,11 @@ func (r *ChipRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	free := gunim.Loose(geom.Sz(1e6, max(c.Max.H, 0)))
 	if !bounded(c.Max.H) {
 		free.Max.H = 0
+	}
+	// A chip is never wider than the row inside its padding: a longer one ends its words in an ellipsis, as large
+	// text makes one.
+	if bounded(c.Max.W) {
+		free.Max.W = max(c.Max.W-2*pad, 0)
 	}
 	h, total, n := float32(0), 2*pad, 0
 	for k := range kids.All {
