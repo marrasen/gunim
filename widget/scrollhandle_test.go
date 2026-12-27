@@ -9,6 +9,7 @@ import (
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/paint"
 	"github.com/marrasen/gunim/theme"
 )
 
@@ -434,4 +435,39 @@ func newPressListSized(t *testing.T, size geom.Size) (w *gunim.Window, list *Vir
 	}
 	run(2)
 	return w, list, run, presses
+}
+
+// tallContent is h tall, and as wide as it may be.
+type tallContent struct{ h float32 }
+
+func (b *tallContent) Layout(c gunim.Constraints, _ gunim.Frame, _ gunim.Children) geom.Size {
+	return geom.Sz(c.Max.W, b.h)
+}
+
+func (*tallContent) Paint(*paint.Painter, gunim.Frame, geom.Size, gunim.Children) {}
+
+// A Scroll's handle says where it is too, with Index asked for the child's place at the top of the view, the room
+// above the child left out.
+func TestAScrollsHandleSaysWhereItIs(t *testing.T) {
+	s := NewScroll(&tallContent{h: 20_000})
+	s.Padding = theme.Fixed(geom.Insets{Top: 50})
+	s.FastScroll = true
+	s.Index = func(at float32) string { return "Y" + strconv.Itoa(int(at/1000)) }
+	w, run := stage(t, &frame{child: s, size: geom.Sz(400, 300)})
+	run(2)
+	fingerFlick(w, geom.Pt(100, 150), 30)
+	run(10)
+	th := thumbOf(&s.scrolling)
+	if !sameLength(th.Size().H, ScrollHandleLength.Default()) {
+		t.Fatalf("a Scroll of 20,000 scrolled by a finger shows a thumb %v long", th.Size().H)
+	}
+	touchDown(w, geom.Pt(400-20, th.Center().Y))
+	run(1)
+	w.Input(input.PointerMove{Pos: geom.Pt(400-20, 150), Touch: true, Time: time.Now()})
+	run(20)
+	if want := "Y" + strconv.Itoa(int((s.Offset()-50)/1000)); !s.ybar.gripped || s.tag.words != want || s.Offset() < 5000 {
+		t.Fatalf("a drag of the Scroll's handle held it %v, put it at %v and the tag says %q; want held, far, %q",
+			s.ybar.gripped, s.Offset(), s.tag.words, want)
+	}
+	touchUp(w, geom.Pt(400-20, 150))
 }

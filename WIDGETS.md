@@ -473,7 +473,8 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   whole content. Its length never follows the content's, so it doesn't grow or shrink as rows come or are measured.
   The bar turns into the handle while it is hidden, and grows into it where it shows, never from one frame to the
   next. A `VirtualList`'s or a `TileGrid`'s `Index` names the row or tile at the top of the view, as its letter or
-  its day, and a tag beside the handle says it while a finger holds the handle, or the mouse drags the bar. A thumb
+  its day, and a `Scroll`'s `Index` the place in its child at the top of the view, for a child that knows what lies
+  where, and a tag beside the handle says it while a finger holds the handle, or the mouse drags the bar. A thumb
   held stays under the pointer as the content grows or shrinks. As on Android, a finger level with the handle and
   within its reach takes the handle while it shows, over a row's button at the edge; the mouse keeps the thin strip.
 
