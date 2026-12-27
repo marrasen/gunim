@@ -76,6 +76,9 @@ type ListRow struct {
 	// Plain leaves the hover, the press and the selection to the view round the row, as a [List] draws them. The
 	// press glow and the focus ring still show.
 	Plain bool
+	// Fades, once laid out, fades a new Title and End in as the words before fade out, on [Quick], as a [Label]
+	// with Fades does: for a row whose words change while it shows, as a terminal's title.
+	Fades bool
 	// OnClick runs when the row is pressed: a click, a tap, Space or Enter.
 	OnClick func(u *gunim.UI) gunim.Intent
 
@@ -88,7 +91,12 @@ type ListRow struct {
 
 	titleRun, detailRun, endRun shapedText
 	titleFit, detailFit, endFit fitText
-	titleMarked                 *textMarks
+	// titleSwap and endSwap fade the title and the end's words while Fades is set, and wasTitle and wasEnd are the
+	// words before, shaped.
+	titleSwap, endSwap     *textSwap
+	wasTitle, wasEnd       shapedText
+	wasTitleFit, wasEndFit fitText
+	titleMarked            *textMarks
 	// laid is the row's form at the last layout, which Paint draws.
 	laid listRowForm
 }
@@ -216,9 +224,15 @@ func (r *ListRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 	r.glide(th)
 	titleFace, captionFace := r.faces(th)
 	ts, cs := TextSize.Get(th), CaptionSize.Get(th)
+	r.swap(th, titleFace, captionFace, ts, cs)
 	title := r.titleRun.shape(titleFace, r.Title, ts)
 	detail := r.detailRun.shape(captionFace, r.Detail, cs)
 	end := r.endRun.shape(captionFace, r.End, cs)
+	// Words at the end fading out with none in their place keep their room until they are gone.
+	endText := r.End
+	if endText == "" && r.endSwap != nil && r.endSwap.wasShown() > 0 {
+		endText, end = r.endSwap.was, r.wasEnd.run
+	}
 
 	pad, gap := ListRowPadding.Get(th), ListRowGap.Get(th)
 	lead := ListRowLeadSize.Get(th)
@@ -255,7 +269,7 @@ func (r *ListRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 		}
 		return w
 	}
-	if r.End != "" && textRoom(endW) < min(room, title.Advance) {
+	if endText != "" && textRoom(endW) < min(room, title.Advance) {
 		// The end's words go under the title, and the end keeps its icon alone.
 		l.under = true
 		endW = iconW
@@ -302,7 +316,7 @@ func (r *ListRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 		l.endIcon = geom.Rc(right-iconW, (h-iconW)/2, iconW, iconW)
 		right -= iconW + IconGap.Get(th)
 	}
-	if !l.under && r.End != "" {
+	if !l.under && endText != "" {
 		l.endW = min(end.Advance, max(0, right-x))
 		l.endX = right - l.endW
 		l.endY = (h - end.Height()) / 2
@@ -321,6 +335,34 @@ func (r *ListRow) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) g
 		}
 	}
 	return size
+}
+
+// swap takes the row's words for its fades, with Fades set, and shapes the words fading out. Unset, it drops them.
+func (r *ListRow) swap(th *theme.Live, titleFace, captionFace *text.Face, ts, cs float32) {
+	if !r.Fades {
+		r.titleSwap, r.endSwap = nil, nil
+		return
+	}
+	if r.titleSwap == nil {
+		r.titleSwap, r.endSwap = newTextSwap(), newTextSwap()
+		r.Add(r.titleSwap, r.endSwap)
+	}
+	r.titleSwap.set(r.Title, "", geom.Size{}, th, false)
+	r.endSwap.set(r.End, "", geom.Size{}, th, false)
+	if r.titleSwap.wasShown() > 0 {
+		r.wasTitle.shape(titleFace, r.titleSwap.was, ts)
+	}
+	if r.endSwap.wasShown() > 0 {
+		r.wasEnd.shape(captionFace, r.endSwap.was, cs)
+	}
+}
+
+// swapShown is how strong words of the row are drawn, from 0 to 1, as s fades them: the words now, and those before.
+func swapShown(s *textSwap) (now, was float32) {
+	if s == nil {
+		return 1, 0
+	}
+	return s.nowShown(), s.wasShown()
 }
 
 // glide carries the selection and the cursor's ring to what the list round the row last told it. The first layout
@@ -357,20 +399,28 @@ func (r *ListRow) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.
 	if l.leadShows {
 		r.paintLead(p, l.lead, th)
 	}
-	// Layout shaped the lines, and the fits cut them to the room it gave.
-	r.titleFit.fit(&r.titleRun, l.textW).PaintMarked(p, geom.Pt(l.textX, l.titleY), Ink.Get(th),
+	// Layout shaped the lines, and the fits cut them to the room it gave. Words that changed fade from the ones
+	// before, in the same place.
+	ink, soft := Ink.Get(th), CaptionInk.Get(th)
+	now, was := swapShown(r.titleSwap)
+	if was > 0 {
+		r.wasTitleFit.fit(&r.wasTitle, l.textW).Paint(p, geom.Pt(l.textX, l.titleY), fadedBy(ink, was))
+	}
+	r.titleFit.fit(&r.titleRun, l.textW).PaintMarked(p, geom.Pt(l.textX, l.titleY), fadedBy(ink, now),
 		runeMarks(&r.titleMarked, th, r.Title, false, r.TitleMarks))
-	soft := CaptionInk.Get(th)
 	if r.Detail != "" {
 		r.detailFit.fit(&r.detailRun, l.textW).Paint(p, geom.Pt(l.textX, l.detailY), soft)
 	}
-	if r.End != "" {
-		switch {
-		case l.under:
-			r.endFit.fit(&r.endRun, l.textW).Paint(p, geom.Pt(l.textX, l.endY), soft)
-		case l.endW > 0:
-			r.endFit.fit(&r.endRun, l.endW).Paint(p, geom.Pt(l.endX, l.endY), soft)
-		}
+	now, was = swapShown(r.endSwap)
+	endAt, endW := geom.Pt(l.endX, l.endY), l.endW
+	if l.under {
+		endAt, endW = geom.Pt(l.textX, l.endY), l.textW
+	}
+	if was > 0 && endW > 0 {
+		r.wasEndFit.fit(&r.wasEnd, endW).Paint(p, endAt, fadedBy(soft, was))
+	}
+	if r.End != "" && endW > 0 {
+		r.endFit.fit(&r.endRun, endW).Paint(p, endAt, fadedBy(soft, now))
 	}
 	if r.EndIcon != nil {
 		drawIcon(p, th, r.EndIcon, l.endIcon, soft, 1)

@@ -63,7 +63,8 @@ var (
 	PinWaitWords = theme.Choice("pinpad.wait", "Wrong PIN. Try again in %d s")
 )
 
-// The keys of a [PinPad], in the order they are laid out: 1 to 9, delete, 0 and the key that commits.
+// The keys of a [PinPad]: 1 to 9, delete, 0 and the key that commits, in the order they are laid out where there
+// is a key that commits. With none, delete stands in its place, and the place delete had is left empty.
 const (
 	pinDelete = 9
 	pinZero   = 10
@@ -84,6 +85,9 @@ const (
 // The digits live in one array as long as the PIN, made once, and are wiped in place as they are deleted, cleared
 // or handed over, so no copy of them is left behind in memory the pad let go of.
 //
+// With Enter "" the pad has no key to hand the PIN over: it hands it over as the last of its Length digits is typed,
+// and delete stands at the bottom right, beside 0, as a phone's own PIN pad has it.
+//
 // It also takes a keyboard: the digits, on the number row or the number pad, Backspace to delete, Enter to hand the
 // PIN over and Escape to clear what has been typed.
 type PinPad struct {
@@ -95,11 +99,12 @@ type PinPad struct {
 	// drops those past it.
 	Length int
 	// Enter is the word on the key that hands the PIN over, which says what the PIN is for, as "Unlock". It is set
-	// in a button's face, [ButtonFont].
+	// in a button's face, [ButtonFont]. "" leaves that key out: the PIN is handed over as its last digit is typed,
+	// and Enter on a keyboard still hands over what is typed.
 	Enter string
 	// Face is the face of the digits, and wins over [PinKeyFont].
 	Face theme.Token[*text.Face]
-	// OnCommit runs as the commit key or Enter hands over the digits typed, with them as ASCII digits. The pad has
+	// OnCommit runs as the commit key or Enter hands over the digits typed, or the last digit with no commit key, with them as ASCII digits. The pad has
 	// cleared its own by then. pin is a slice of its own for each call, and the pad wipes it as OnCommit returns,
 	// or panics: check the PIN inside OnCommit, and keep no reference to pin, in the intent or elsewhere. A
 	// reference kept reads zeros, never the next PIN. It runs only with one digit or more.
@@ -276,6 +281,10 @@ func (p *PinPad) press(i int, u *gunim.UI) {
 		p.digits = append(p.digits, digit)
 		p.dot(len(p.digits)-1).Animate(1, Bounce.Get(th))
 		u.Cue(gunim.CueTick, p)
+		if p.Enter == "" && len(p.digits) == p.Length {
+			// No key hands it over: the last digit does.
+			p.commit(u)
+		}
 	}
 	u.Invalidate()
 }
@@ -311,7 +320,7 @@ func (p *PinPad) dot(i int) *anim.Float {
 // keyAt returns the key under pos, or -1.
 func (p *PinPad) keyAt(pos geom.Point) int {
 	for i, r := range p.keys {
-		if r.Contains(pos) {
+		if !r.Empty() && r.Contains(pos) {
 			return i
 		}
 	}
@@ -451,7 +460,16 @@ func (p *PinPad) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	x0 := (p.size.W - (3*w + 2*gap)) / 2
 	p.dotRow = geom.Rc(x0, 0, 3*w+2*gap, row)
 	for i := range pinKeys {
-		col, line := i%3, i/3
+		at := i
+		switch {
+		case p.Enter != "":
+		case i == pinDelete:
+			at = pinEnter
+		case i == pinEnter:
+			p.keys[i] = geom.Rect{}
+			continue
+		}
+		col, line := at%3, at/3
 		p.keys[i] = geom.Rc(x0+float32(col)*(w+gap), row+gap+float32(line)*(h+gap), w, h)
 	}
 	p.moving = p.movingKeys()
@@ -521,7 +539,7 @@ func (p *PinPad) paintKeys(pt *paint.Painter, th *theme.Live, box geom.Size, whi
 	defer Faint(pt, th, box, p.dim.Value())()
 	radius := min(ButtonRadius.Get(th), p.keys[0].Size().H/2)
 	for i, r := range p.keys {
-		if which&(1<<i) != 0 == set {
+		if which&(1<<i) != 0 == set && !r.Empty() {
 			p.paintKey(pt, th, i, r, radius)
 		}
 	}
@@ -683,7 +701,8 @@ func (p *PinPad) Access() access.Info {
 	if p.waiting {
 		info.Description = p.waitWords(nil)
 	}
-	for i, r := range p.keys {
+	for _, i := range p.order() {
+		r := p.keys[i]
 		k := access.Info{Role: access.RoleButton, Name: p.keyName(i), Bounds: r, Actions: []string{access.ActionPress}}
 		if p.waiting || p.Disabled {
 			k.State = access.StateDisabled
@@ -700,11 +719,27 @@ func (p *PinPad) Access() access.Info {
 
 // AccessAct implements [gunim.AccessActor]: a press on a key does what the key does.
 func (p *PinPad) AccessAct(r access.Request, u *gunim.UI) bool {
-	if r.Action != access.ActionPress || r.Part < 0 || r.Part >= pinKeys || p.Disabled || p.waiting {
+	order := p.order()
+	if r.Action != access.ActionPress || r.Part < 0 || r.Part >= len(order) || p.Disabled || p.waiting {
 		return false
 	}
-	p.press(r.Part, u)
+	p.press(order[r.Part], u)
 	return true
+}
+
+// The keys in the order they stand, for a screen reader: with a key that commits, and with none.
+var (
+	pinOrder      = [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8, pinDelete, pinZero, pinEnter}
+	pinOrderWhole = [...]int{0, 1, 2, 3, 4, 5, 6, 7, 8, pinZero, pinDelete}
+)
+
+// order is the pad's keys in the order they stand: those of pinOrder, or with no key that commits, of
+// pinOrderWhole.
+func (p *PinPad) order() []int {
+	if p.Enter == "" {
+		return pinOrderWhole[:]
+	}
+	return pinOrder[:]
 }
 
 // arc appends to pts a ribbon round c at radius r, w wide, from the top clockwise for frac of the way round, and
