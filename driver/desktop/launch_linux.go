@@ -205,6 +205,8 @@ func orXDGOpen(what, target string, wait time.Duration, why error) error {
 		return nil
 	}
 	cmd := exec.CommandContext(context.Background(), "xdg-open", target)
+	// The program xdg-open starts may load files from its working folder.
+	cmd.Dir = "/"
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("desktop: opening %s: %w", what, why)
 	}

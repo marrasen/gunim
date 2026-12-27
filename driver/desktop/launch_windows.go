@@ -35,11 +35,22 @@ func (w *Window) Open(path string) error {
 	if err != nil {
 		return err
 	}
+	return shellOpen(hwnd, path)
+}
+
+// shellOpen opens path with ShellExecute, owned by hwnd. The program starts
+// in the system folder, not the file's, since a program may load files from
+// its working folder.
+func shellOpen(hwnd windows.Handle, path string) error {
 	file, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return fmt.Errorf("desktop: opening %s: %w", path, err)
 	}
-	dir, err := windows.UTF16PtrFromString(filepath.Dir(path))
+	sys, err := windows.GetSystemDirectory()
+	if err != nil {
+		return fmt.Errorf("desktop: opening %s: %w", path, err)
+	}
+	dir, err := windows.UTF16PtrFromString(sys)
 	if err != nil {
 		return fmt.Errorf("desktop: opening %s: %w", path, err)
 	}
