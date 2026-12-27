@@ -602,7 +602,7 @@ func besideRoom(a geom.Rect, room driver.Room) driver.Room {
 // layoutPopup lays out a popup's content and returns the size its
 // window takes.
 func (u *UI) layoutPopup(s *surface, f Frame) geom.Size {
-	s.root.size = s.root.node.Layout(Loose(s.opts.Max), f, Children{ns: s.root.kids, f: f, s: s.root})
+	s.root.size = s.root.layout(Loose(s.opts.Max), f)
 	return geom.Sz(max(1, s.root.size.W), max(1, s.root.size.H))
 }
 

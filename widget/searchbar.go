@@ -370,28 +370,37 @@ func keepKids(u *gunim.UI, kids gunim.Children, built *builtKids, want []gunim.N
 		return
 	}
 	var here []gunim.Node
-	at := map[gunim.Node]int{}
-	i := 0
 	for k := range kids.All {
 		if u.Presence(k.Node()) != gunim.Exiting {
 			here = append(here, k.Node())
-			at[k.Node()] = i
 		}
-		i++
 	}
 	if slices.Equal(here, want) {
 		return
 	}
-	// The new ones go in first, at the places counted before any leaves.
-	next, added := 0, 0
+	// list is the children as they stand, those leaving among them, kept in step with each node brought in, so each
+	// goes in right after the wanted one before it. A leaving node wanted again moves out of its place first, as
+	// BuildAt counts.
+	list := make([]gunim.Node, 0, kids.Len()+len(want))
+	for k := range kids.All {
+		list = append(list, k.Node())
+	}
+	after := -1
 	for _, n := range want {
-		if j, ok := at[n]; ok {
-			next = j + added + 1
+		j := slices.Index(list, n)
+		if slices.Contains(here, n) {
+			after = j
 			continue
 		}
-		built.buildAt(kids, next, n)
-		next++
-		added++
+		if j >= 0 {
+			list = slices.Delete(list, j, j+1)
+			if j <= after {
+				after--
+			}
+		}
+		after++
+		built.buildAt(kids, after, n)
+		list = slices.Insert(list, after, n)
 	}
 	for _, n := range here {
 		if slices.Contains(want, n) {
