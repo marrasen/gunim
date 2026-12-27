@@ -113,14 +113,16 @@ func (l *VirtualList) pin(offset, width float32, keep map[Key]bool, children map
 	}
 	kid.Place(geom.Pt(0, pinY))
 	l.pinned, l.pinY = r, pinY
-	// It stands over the rows, so it takes the pointer before them: it goes last among them.
+	// It stands over the rows, so it takes the pointer before them: it goes last among them. The children kids
+	// holds are those of the layout's start, so rows built since, it among them as a row in view on the first layout,
+	// may stand after it whatever kids says: it goes last again then too.
 	var lastRow gunim.Node
 	for c := range kids.All {
 		if _, ok := c.Node().(*row); ok {
 			lastRow = c.Node()
 		}
 	}
-	if u := f.UI(); u != nil && lastRow != nil && lastRow != gunim.Node(r) {
+	if u := f.UI(); u != nil && (l.builtRows || lastRow != nil && lastRow != gunim.Node(r)) {
 		u.InsertAt(l, math.MaxInt32, r)
 	}
 	return offset
@@ -225,9 +227,14 @@ func (g *TileGrid) onStuck(p geom.Point) bool {
 }
 
 // raiseStuck puts the header held at the top last among the tiles and headers, so it takes the pointer before the
-// tiles under it.
+// tiles under it. The children kids holds are those of the layout's start, so where tiles or headers were built
+// since, as all of them on the first layout, it goes last whatever kids says.
 func (g *TileGrid) raiseStuck(kids gunim.Children, u *gunim.UI) {
 	if g.stuck == nil || u == nil {
+		return
+	}
+	if g.builtCells {
+		u.InsertAt(g, math.MaxInt32, g.stuck)
 		return
 	}
 	var last gunim.Node

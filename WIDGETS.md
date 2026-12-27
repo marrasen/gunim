@@ -687,6 +687,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
   it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
   way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
+  It does so from the first frame it is held, whole at once, also on the frame the grid or list is built or its rows
+  come. A part that must stand over its siblings for the pointer goes last among them with `UI.InsertAt`; the
+  children a layout's `kids` holds are those it began with, so one built in the same layout, before others, is
+  raised whatever `kids` says.
 - **A photo page's tiles.** A `TileGrid` with `PerRow` 4 lays its tiles out four to a line, filling the width between
   its padding exactly. The width comes from the grid's, and the height is the width times `Size.H` over `Size.W`, so a
   square `Size` makes square tiles. Each column's edges, the gap and the padding fall on whole device pixels, and the

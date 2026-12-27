@@ -231,6 +231,8 @@ type TileGrid struct {
 	stuck  *headerCell
 	stuckK int
 	stuckY float32
+	// builtCells says this layout built tiles or headers, which stand after the children it began with.
+	builtCells bool
 	// layShapes is shapes as the rows of one size were last laid out.
 	layShapes int
 	// edges holds where the columns start with PerRow set, as perRowEdges makes them, kept to spare a slice a layout.
@@ -1012,6 +1014,7 @@ func (g *TileGrid) setRuns(runs [][2]int, u *gunim.UI) {
 // Layout implements [gunim.Node].
 func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	keys := holdsKeys(f.UI(), g)
+	g.builtCells = false
 	own := c.Max
 	th := f.Theme
 	g.th, g.viewport = th, own.H
@@ -1258,6 +1261,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 				}
 				g.live[i] = tc
 				children[tc] = kids.Build(tc)
+				g.builtCells = true
 			}
 			if arrive != nil {
 				if r, ok := arrive(i); ok {
