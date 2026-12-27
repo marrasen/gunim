@@ -149,7 +149,9 @@ public final class Native {
 	// it was there, in nanoseconds.
 	static native boolean touch(int action, int id, float x, float y, long age);
 	static native void pinch(int action, float x0, float y0, float x1, float y1);
-	static native void finger(int action, int id, float x, float y);
+	// finger hands Go a finger of its own. age is how long ago it was there,
+	// in nanoseconds.
+	static native void finger(int action, int id, float x, float y, long age);
 	static native void key(boolean down, int code, int meta, int ch, int repeat);
 	static native void focus(boolean focused);
 	static native void shown(boolean shown);

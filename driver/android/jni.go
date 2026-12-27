@@ -62,9 +62,12 @@ func goTouch(action, id C.int, x, y C.float, age C.longlong) C.int {
 	return 0
 }
 
+// goFinger hands on a finger of its own at its own time: age is how long
+// ago, in nanoseconds, the finger was there.
+//
 //export goFinger
-func goFinger(action, id C.int, x, y C.float) {
-	theDriver.finger(int(action), int(id), float32(x), float32(y), time.Now())
+func goFinger(action, id C.int, x, y C.float, age C.longlong) {
+	theDriver.finger(int(action), int(id), float32(x), float32(y), time.Now().Add(-time.Duration(max(age, 0))))
 }
 
 //export goPinch

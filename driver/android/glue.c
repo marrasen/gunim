@@ -972,8 +972,8 @@ JNIEXPORT jboolean JNICALL Java_gunim_android_Native_touch(JNIEnv *env, jclass c
 	return goTouch(action, id, x, y, age) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT void JNICALL Java_gunim_android_Native_finger(JNIEnv *env, jclass c, jint action, jint id, jfloat x, jfloat y) {
-	goFinger(action, id, x, y);
+JNIEXPORT void JNICALL Java_gunim_android_Native_finger(JNIEnv *env, jclass c, jint action, jint id, jfloat x, jfloat y, jlong age) {
+	goFinger(action, id, x, y, age);
 }
 
 JNIEXPORT void JNICALL Java_gunim_android_Native_pinch(JNIEnv *env, jclass c, jint action, jfloat x0, jfloat y0, jfloat x1, jfloat y1) {

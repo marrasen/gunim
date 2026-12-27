@@ -415,3 +415,36 @@ func TestASampleTooSoonCountsNot(t *testing.T) {
 		t.Fatalf("a flick with a wobble as it lifted read at %.0f px/s, want 2400", got)
 	}
 }
+
+// A second finger that scrolls on its own, while the first holds still,
+// reads its speed from every sample too: its moves come a frame at a time,
+// each carrying the samples merged into it.
+func TestASecondFingersFlingReadsEverySample(t *testing.T) {
+	want := runFlicks(t, 1, false, fastFlick)
+	h := touchesStage(t, &recorder{}, &recorder{})
+	h.down(1, 50, 50)
+	base := h.at.Add(time.Second)
+	s, lift := fastFlick.Samples()
+	pos := func(y float64) geom.Point { return geom.Pt(150, float32(90-y)) }
+	h.w.ui.handlePlatform(input.Finger{ID: 2, Pos: pos(0), Phase: input.FingerDown, Time: base})
+	next := 1
+	for end := framePeriod; next < len(s); end += framePeriod {
+		var earlier input.Samples
+		var last flickSample
+		for ; next < len(s) && s[next].At <= end; next++ {
+			if last.At != 0 {
+				earlier = append(earlier, input.Sample{Pos: pos(last.Y), Time: base.Add(last.At)})
+			}
+			last = s[next]
+		}
+		m := input.Finger{ID: 2, Pos: pos(last.Y), Phase: input.FingerMove, Time: base.Add(last.At)}
+		if len(earlier) > 0 {
+			m.Earlier = &earlier
+		}
+		h.w.ui.handlePlatform(m)
+	}
+	h.w.ui.handlePlatform(input.Finger{ID: 2, Pos: pos(s[len(s)-1].Y), Phase: input.FingerUp, Time: base.Add(lift)})
+	if got := startSpeed(h.w.ui); !flickNear(got, want.Speed, 0.005) {
+		t.Fatalf("the second finger flung at %.0f px/s, want %.0f, as from every sample", got, want.Speed)
+	}
+}

@@ -146,7 +146,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 				own |= 1 << id;
 				ownX[id] = e.getX(i);
 				ownY[id] = e.getY(i);
-				Native.finger(0, id, ownX[id], ownY[id]);
+				Native.finger(0, id, ownX[id], ownY[id], age(e));
 				return true;
 			}
 			if (pointer >= 0 && !pinching) {
@@ -159,10 +159,20 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 		case MotionEvent.ACTION_MOVE: {
 			for (int k = 0; own != 0 && k < e.getPointerCount(); k++) {
 				int id = e.getPointerId(k);
-				if (isOwn(id) && (e.getX(k) != ownX[id] || e.getY(k) != ownY[id])) {
-					ownX[id] = e.getX(k);
-					ownY[id] = e.getY(k);
-					Native.finger(1, id, ownX[id], ownY[id]);
+				if (!isOwn(id)) {
+					continue;
+				}
+				// The samples before the newest go too, each at its time,
+				// for a finger's speed as it lifts.
+				for (int h = 0; h <= e.getHistorySize(); h++) {
+					boolean now = h == e.getHistorySize();
+					float x = now ? e.getX(k) : e.getHistoricalX(k, h);
+					float y = now ? e.getY(k) : e.getHistoricalY(k, h);
+					if (x != ownX[id] || y != ownY[id]) {
+						ownX[id] = x;
+						ownY[id] = y;
+						Native.finger(1, id, x, y, now ? age(e) : age(e, h));
+					}
 				}
 			}
 			if (pinching) {
@@ -195,7 +205,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			// holding the finger still holds it as the release passes.
 			if (isOwn(id)) {
 				own &= ~(1 << id);
-				Native.finger(2, id, e.getX(i), e.getY(i));
+				Native.finger(2, id, e.getX(i), e.getY(i), age(e));
 			}
 			return true;
 		}
@@ -205,7 +215,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 			int id = e.getPointerId(0);
 			Native.touch(2, id, e.getX(0), e.getY(0), age(e));
 			if (isOwn(id)) {
-				Native.finger(2, id, e.getX(0), e.getY(0));
+				Native.finger(2, id, e.getX(0), e.getY(0), age(e));
 			}
 			own = 0;
 			pointer = -1;
@@ -214,7 +224,7 @@ final class GunimView extends SurfaceView implements SurfaceHolder.Callback {
 		}
 		case MotionEvent.ACTION_CANCEL:
 			Native.touch(3, -1, 0, 0, age(e));
-			Native.finger(3, -1, 0, 0);
+			Native.finger(3, -1, 0, 0, age(e));
 			own = 0;
 			pointer = -1;
 			pinching = false;
