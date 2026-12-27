@@ -115,6 +115,32 @@ type VirtualList struct {
 	// frame it changes and once as the row is built. Set them from a view's update function, which brings a layout.
 	Picked func(key Key) bool
 	Cursor Key
+	// TouchSelect works the list as a phone's list does. A long press starts selecting and picks its row, and a drag
+	// on from the long press picks the run of rows from there to the finger, scrolling the list near its ends. While
+	// selecting, the rows move aside for a round check box at their left, [SelectCheckSize] across, and a tap adds a
+	// row or takes it away: the list takes every press on its rows then, over what the rows take themselves. Taking
+	// the last one away, Escape and Back stop selecting. A screen reader hears how many rows are picked as that
+	// changes. The rows picked are kept by key, so they stay picked as the list scrolls, rows are built again and keys
+	// come; a key SetKeys takes away leaves them. Unset, a long press goes on to what holds the list.
+	TouchSelect bool
+	// Pickable, when set, says which rows TouchSelect may pick: a row it refuses, as a page's top or a heading,
+	// takes no long press and keeps its own presses while selecting, and neither a run nor SelectAll picks it.
+	Pickable func(key Key) bool
+	// OnSelect, with TouchSelect, runs as the user changes the rows picked, with them in the order shown.
+	OnSelect func(keys []Key, u *gunim.UI) gunim.Intent
+	// OnSelecting, with TouchSelect, reports that the user started selecting or stopped, as to show a bar of what to
+	// do with the rows picked.
+	OnSelecting func(on bool, u *gunim.UI) gunim.Intent
+	// pickedKeys holds the rows picked with TouchSelect, selecting says the list is selecting, and checksIn carries the
+	// check boxes in and out. vrun is the drag after a long press, vtap a press on a row while selecting, hook takes
+	// Back while selecting, and said is the count a screen reader heard last.
+	pickedKeys map[Key]bool
+	selecting  bool
+	checksIn   *anim.Float
+	vrun       vlistRun
+	vtap       vlistTap
+	hook       *backHook
+	said       int
 	// keys says the keyboard is on the list or inside it, at this layout, for its rows' [RowState].
 	keys bool
 
@@ -473,16 +499,18 @@ const overscan = 300
 // build when the row comes into view.
 func NewVirtualList(build func(Key) gunim.Node) *VirtualList {
 	l := &VirtualList{
-		scrolling: newScrolling(),
-		Spacing:   ListSpacing,
-		build:     build,
-		swap:      anim.NewFloat(0),
-		gone:      map[Key]bool{},
-		member:    map[Key]struct{}{},
-		heights:   map[Key]float32{},
-		live:      map[Key]*row{},
-		animate:   map[Key]bool{},
-		spacers:   map[Key]*spacer{},
+		scrolling:  newScrolling(),
+		Spacing:    ListSpacing,
+		build:      build,
+		swap:       anim.NewFloat(0),
+		gone:       map[Key]bool{},
+		member:     map[Key]struct{}{},
+		heights:    map[Key]float32{},
+		live:       map[Key]*row{},
+		animate:    map[Key]bool{},
+		spacers:    map[Key]*spacer{},
+		pickedKeys: map[Key]bool{},
+		checksIn:   anim.NewFloat(0),
 	}
 	l.tagOf = l.indexAt
 	return l
@@ -529,6 +557,7 @@ func (l *VirtualList) Row(key Key) (gunim.Node, bool) {
 func (l *VirtualList) SetKeys(keys []Key, u *gunim.UI) {
 	lo, hi, khi := l.changed(keys)
 	l.takeKeys(keys, lo, hi, khi, u)
+	l.leavePicked()
 }
 
 // takeKeys is SetKeys told the part of the order that keys change, order[lo:hi], and the keys that take its place,
@@ -929,6 +958,9 @@ func (l *VirtualList) height(k Key) float32 {
 // Step implements [gunim.Animator].
 func (l *VirtualList) Step(dt time.Duration) bool {
 	moving := l.scrolling.Step(dt)
+	if l.checksIn.Step(dt) {
+		moving = true
+	}
 	again := l.again
 	l.again = false
 	if l.swap.Step(dt) {
@@ -958,7 +990,12 @@ func (l *VirtualList) Step(dt time.Duration) bool {
 }
 
 // Handle implements [gunim.Handler].
-func (l *VirtualList) Handle(e input.Event, u *gunim.UI) bool { return l.handle(e, u) }
+func (l *VirtualList) Handle(e input.Event, u *gunim.UI) bool {
+	if l.selectEvent(e, u) {
+		return true
+	}
+	return l.handle(e, u)
+}
 
 // Reveal implements [gunim.Revealer]: it scrolls just far enough to
 // bring r, in the list's own space, into view.
@@ -986,6 +1023,15 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	}
 	l.th, l.viewport = f.Theme, own.H
 	l.builtRows = false
+	l.layChecks(kids, f)
+	// While selecting, the rows that may be picked stand aside for their check boxes.
+	gutter := l.gutter(f.Theme)
+	aside := func(k Key) float32 {
+		if gutter == 0 || !l.pickable(k) {
+			return 0
+		}
+		return gutter
+	}
 
 	// Rows the engine has taken out are gone for good.
 	children := make(map[*row]gunim.Child, kids.Len())
@@ -1117,7 +1163,8 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		kid := children[r]
 		r.presence = kid.Presence()
 		l.tell(r)
-		size := kid.Layout(gunim.Constraints{Min: geom.Sz(width, 0), Max: geom.Sz(width, 0)})
+		rowW := width - aside(k)
+		size := kid.Layout(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)})
 		if !l.gone[k] {
 			l.heights[k] = r.inner
 		}
@@ -1138,7 +1185,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		}
 		// Each row stacks under the rows above it, so none is drawn over another.
 		r.y.Jump(y)
-		kid.Place(geom.Pt(0, r.y.Value()-onPixels(offset, f.Scale)))
+		kid.Place(geom.Pt(aside(k), r.y.Value()-onPixels(offset, f.Scale)))
 		y += l.entry[i]
 	}
 	offset = l.pin(offset, width, keep, children, kids, f)
@@ -1173,7 +1220,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		if at := l.stickTo(content, own.H); at != offset {
 			for k := range keep {
 				r := l.live[k]
-				children[r].Place(geom.Pt(0, r.y.Value()-onPixels(at, f.Scale)))
+				children[r].Place(geom.Pt(aside(r.key), r.y.Value()-onPixels(at, f.Scale)))
 			}
 			l.again = true
 		}
@@ -1193,7 +1240,7 @@ func (l *VirtualList) tell(r *row) {
 	}
 	var s RowState
 	if k := r.key; !l.gone[k] {
-		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.Picked != nil && l.Picked(k),
+		s = RowState{Hot: r.over, Cursor: k == l.Cursor && k != "", Selected: l.pickedKeys[k] || l.Picked != nil && l.Picked(k),
 			Focused: l.keys}
 	}
 	if s != r.state || !r.told {
@@ -1236,9 +1283,15 @@ func (l *VirtualList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 		for _, sp := range l.spacers {
 			l.paintPlace(p, sp, box, f)
 		}
+		l.paintPicked(p, box, offset, f.Theme)
 		for kid := range kids.All {
 			// A row dropped as out of view stands where it was, which the order no longer holds.
 			r, ok := kid.Node().(*row)
+			if !ok && l.hook != nil && kid.Node() == l.hook {
+				// The node that takes Back while selecting is drawn, as the engine gives Back only to what it drew.
+				kid.Paint(p)
+				continue
+			}
 			if !ok || l.live[r.key] != r || r == l.pinned {
 				continue
 			}

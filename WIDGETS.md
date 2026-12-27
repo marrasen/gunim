@@ -706,6 +706,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   (`SetLen`, `Reorder`, `Rebuild`, rows taken away) end it, so the selection never holds an item that isn't there.
   `OnSelecting` tells the program, as to tint its top bar; `SetSelecting`, `SelectAll` and `ClearSelection` are its
   setters, and `SetSelecting(true)` does nothing without `TouchSelect`. A screen reader hears the count. With the mouse, a click with Ctrl or Shift starts selecting, and a tile's check box shows under the pointer.
+  A `VirtualList` with `TouchSelect` selects the same way, by key, and keeps its rows picked as it scrolls and builds
+  rows again; a key `SetKeys` takes away leaves them. While selecting it takes every press on its rows, over what the
+  rows take themselves, so a row that is a button adds or takes away rather than opens. Its rows picked cost a frame
+  nothing past the rows built: `SelectAll` on 5,000 rows paints as one.
+  `Pickable` names the rows that may be picked; a row it refuses, such as a heading, keeps its own presses and
+  its place, and neither a run nor `SelectAll` takes it.
 - **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
   `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
   it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
