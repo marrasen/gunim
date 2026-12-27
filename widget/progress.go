@@ -66,6 +66,10 @@ type ProgressBar struct {
 	// laid is set by the first layout. A value set before it shows at
 	// once, with no glide from empty.
 	laid bool
+	// runTo and runFor are a run of SetValueOver asked for before the first layout, which starts it; runFor is 0
+	// for none.
+	runTo  float32
+	runFor time.Duration
 	// grads are the stripe's two gradients, drawn in turn, so a new one
 	// never overwrites the one the frame before drew.
 	grads [2]stripeGradient
@@ -100,6 +104,19 @@ func (b *ProgressBar) SetValue(v float32, u *gunim.UI) {
 	b.value.Animate(v, Settle.Get(u.Theme()))
 }
 
+// SetValueOver moves the fill to v, from 0 to 1, at an even pace over d, as a line that runs for a set time before
+// something goes on by itself. Set before the bar is laid out, the run starts at its first layout, so it is seen
+// whole.
+func (b *ProgressBar) SetValueOver(v float32, d time.Duration, u *gunim.UI) {
+	v = min(max(v, 0), 1)
+	if !b.laid {
+		b.runTo, b.runFor = v, d
+		return
+	}
+	b.value.Animate(v, anim.Tween{Duration: d, Ease: anim.Linear})
+	u.Invalidate()
+}
+
 // Value returns the value the fill is heading for, from 0 to 1.
 func (b *ProgressBar) Value() float32 { return min(max(b.value.Target(), 0), 1) }
 
@@ -127,6 +144,10 @@ func (b *ProgressBar) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Childre
 		b.dim.Animate(off, Quick.Get(f.Theme))
 	}
 	b.laid = true
+	if b.runFor > 0 {
+		b.value.Animate(b.runTo, anim.Tween{Duration: b.runFor, Ease: anim.Linear})
+		b.runFor = 0
+	}
 	return c.Constrain(geom.Sz(c.Max.W, ProgressHeight.Get(f.Theme)))
 }
 
