@@ -42,7 +42,12 @@ type Scroll struct {
 	// For a page of controls, as a settings page; a list or a text that
 	// runs under the bar leaves it unset.
 	Gutter bool
-	child  gunim.Node
+	// Index, when set, says what the content at the top of the view is in a word or two, as its letter or its day,
+	// for the tag beside the handle of a Scroll with FastScroll while a finger holds it, or the mouse drags the bar.
+	// at is how far down the child the view's top stands, in the child's space. It is asked as the view moves while
+	// the thumb is held.
+	Index func(at float32) string
+	child gunim.Node
 	// top is the room above the child at the last layout.
 	top float32
 	// place is where the Scroll stood in its window, for how far a keyboard on the screen covers it.
@@ -51,7 +56,17 @@ type Scroll struct {
 
 // NewScroll returns a Scroll showing child.
 func NewScroll(child gunim.Node) *Scroll {
-	return &Scroll{scrolling: newScrolling(), child: child}
+	s := &Scroll{scrolling: newScrolling(), child: child}
+	s.tagOf = s.indexAt
+	return s
+}
+
+// indexAt is what Index says of the content at offset at, or "".
+func (s *Scroll) indexAt(at float32) string {
+	if s.Index == nil {
+		return ""
+	}
+	return s.Index(max(at-s.top, 0))
 }
 
 // Children implements [gunim.Composite].
