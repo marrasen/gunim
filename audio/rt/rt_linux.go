@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -42,13 +44,25 @@ const (
 // bring it back.
 const restAfterTrip = 30 * time.Second
 
+// retryAfter is how long a thread RealtimeKit refused waits before it is
+// asked for again. RealtimeKit refuses once it has had 25 requests from a user
+// in 20 s, and as it reads the time of day, a clock set back an hour, as after
+// a start with a wrong one, has it refuse for that hour.
+const retryAfter = 30 * time.Second
+
 var (
-	// mu guards raised and tripped. No one holds it across a call to
+	// mu guards raised, refused, asking and tripped. No one holds it across a call to
 	// RealtimeKit, as the guard must never wait on one.
 	mu sync.Mutex
 	// raised counts the Enters of each thread raised, by its ID, and
 	// tripped is when the system last said one ran too long.
-	raised  = map[int]int{}
+	raised = map[int]int{}
+	// refused counts the Enters of each thread RealtimeKit refused, by its
+	// ID, for retryRefused to ask for again.
+	refused = map[int]int{}
+	// asking counts the threads asked for again just now, which take a
+	// place among the raised.
+	asking  int
 	tripped time.Time
 	// kitMu guards viaKit, the system bus, once RealtimeKit has been
 	// asked, and noKit, which says RealtimeKit isn't there, so no thread
@@ -61,10 +75,12 @@ var (
 	// kitAsk and kitAnswer reach the goroutine that asks RealtimeKit.
 	kitAsk    = make(chan int)
 	kitAnswer = make(chan bool)
+	// retry wakes the goroutine that asks again for the threads refused.
+	retry = make(chan struct{}, 1)
 )
 
 // init starts what lets go of real-time scheduling at the soft limit, and
-// what asks RealtimeKit. They start here, not as a thread first enters, as
+// what asks RealtimeKit, and asks again. They start here, not as a thread first enters, as
 // that thread may be a test's in a testing/synctest bubble: what the Go
 // runtime or the bus starts for them would be taken into it, for good.
 func init() {
@@ -72,6 +88,13 @@ func init() {
 	go func() {
 		for tid := range kitAsk {
 			kitAnswer <- askKitNow(tid)
+		}
+	}()
+	go func() {
+		for range retry {
+			for again := true; again; again = retryRefused(askKit) {
+				time.Sleep(retryAfter)
+			}
 		}
 	}()
 }
@@ -91,29 +114,99 @@ func raise() func() {
 		mu.Unlock()
 		return func() { lower(tid) }
 	}
+	if refused[tid] > 0 {
+		refused[tid]++
+		mu.Unlock()
+		return func() { lower(tid) }
+	}
 	// One processor stays free of real-time threads, so a song that keeps
 	// them all busy leaves the window, the collector and the guard room.
-	full := len(raised) >= maxRaised(runtime.NumCPU())
-	resting := !tripped.IsZero() && time.Since(tripped) < restAfterTrip
-	if !full && !resting {
+	held := isFull() || resting()
+	if !held {
 		raised[tid] = 0 // held, so the count above stays true as it asks
 	}
 	mu.Unlock()
-	if full || resting {
+	if held {
 		return func() {}
 	}
 	if !setFIFO(tid) && !askKit(tid) {
-		wasRefused.Store(true)
+		kit := hasKit()
 		mu.Lock()
+		wasRefused.Store(true)
 		delete(raised, tid)
+		if kit {
+			refused[tid] = 1
+		}
 		mu.Unlock()
-		return func() {}
+		if !kit {
+			return func() {}
+		}
+		select {
+		case retry <- struct{}{}:
+		default:
+		}
+		return func() { lower(tid) }
 	}
 	wasRefused.Store(false)
 	mu.Lock()
 	raised[tid] = 1
 	mu.Unlock()
 	return func() { lower(tid) }
+}
+
+// retryRefused asks RealtimeKit, by ask, again for the threads it refused,
+// and reports whether any still wait. It stops at the first refused anew, as
+// the rest would be too.
+func retryRefused(ask func(tid int) bool) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, tid := range slices.Collect(maps.Keys(refused)) {
+		if refused[tid] == 0 {
+			continue // it left meanwhile
+		}
+		if isFull() || resting() {
+			break
+		}
+		asking++ // its place among the raised, as it asks
+		mu.Unlock()
+		given := ask(tid)
+		mu.Lock()
+		asking--
+		// RealtimeKit may have raised it after the wait for its answer ended.
+		given = given || isRealTime(tid)
+		_, entered := raised[tid]
+		switch {
+		case !given:
+		case resting():
+			// A thread ran too long meanwhile.
+			_ = setNormal(tid)
+			given = false
+		case refused[tid] > 0:
+			raised[tid] = refused[tid]
+			delete(refused, tid)
+		case !entered:
+			// It left meanwhile.
+			_ = setNormal(tid)
+		}
+		if !given {
+			break
+		}
+		wasRefused.Store(len(refused) > 0)
+	}
+	return len(refused) > 0
+}
+
+// isFull reports whether as many threads are real-time, or asked for, as may
+// be. mu is held.
+func isFull() bool { return len(raised)+asking >= maxRaised(runtime.NumCPU()) }
+
+// resting reports whether a thread ran too long just now. mu is held.
+func resting() bool { return !tripped.IsZero() && time.Since(tripped) < restAfterTrip }
+
+// isRealTime reports whether thread tid has real-time scheduling.
+func isRealTime(tid int) bool {
+	a, err := unix.SchedGetAttr(tid, 0)
+	return err == nil && (a.Policy == unix.SCHED_FIFO || a.Policy == unix.SCHED_RR)
 }
 
 // maxRaised is how many threads may be real-time on cpus processors.
@@ -124,6 +217,15 @@ func maxRaised(cpus int) int { return cpus - 1 }
 func lower(tid int) {
 	mu.Lock()
 	defer mu.Unlock()
+	if refused[tid] > 0 {
+		refused[tid]--
+		if refused[tid] == 0 {
+			delete(refused, tid)
+			// A retry may have raised it just now.
+			_ = setNormal(tid)
+		}
+		return
+	}
 	if raised[tid] == 0 {
 		return
 	}
@@ -163,6 +265,13 @@ func askKit(tid int) bool {
 	}
 	kitAsk <- tid
 	return <-kitAnswer
+}
+
+// hasKit reports whether RealtimeKit may be asked.
+func hasKit() bool {
+	kitMu.Lock()
+	defer kitMu.Unlock()
+	return !noKit
 }
 
 // askKitNow is askKit's, on the goroutine that asks, with kitMu held.
@@ -235,6 +344,10 @@ func lowerAll() int {
 			log.Printf("rt: thread %d stays at real-time priority: %v", tid, err)
 		}
 		delete(raised, tid)
+	}
+	// RealtimeKit may have raised one after the wait for its answer ended.
+	for tid := range refused {
+		_ = setNormal(tid)
 	}
 	return n
 }

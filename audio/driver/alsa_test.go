@@ -231,6 +231,66 @@ func TestACardOutOfTimeIsToldOfAndStartsAgain(t *testing.T) {
 	}
 }
 
+// TestTheCardsThreadYieldsBetweenBlocks has the thread yield to Go's scheduler
+// as it plays, and never while it fills a block.
+func TestTheCardsThreadYieldsBetweenBlocks(t *testing.T) {
+	var yields, inFill atomic.Int64
+	var filling atomic.Bool
+	was := yield
+	yield = func() {
+		yields.Add(1)
+		if filling.Load() {
+			inFill.Add(1)
+		}
+	}
+	defer func() { yield = was }()
+	f := &fakePCM{}
+	d := fakeDevice(f, Config{Fill: func([]float32) { filling.Store(true) }})
+	d.out = &afterWrite{fakePCM: f, wrote: func() { filling.Store(false) }}
+	go d.run()
+	waitFor(t, "the yields", func() bool { return yields.Load() >= 2 })
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := inFill.Load(); n != 0 {
+		t.Errorf("it yielded %d times before the block was written", n)
+	}
+	if y, w := yields.Load(), f.writes.Load(); y >= w {
+		t.Errorf("it yielded %d times in %d blocks", y, w)
+	}
+}
+
+func TestALateBlockYieldsOnlyWhereTheSchedulerWouldTakeIt(t *testing.T) {
+	const ms, us = time.Millisecond, time.Microsecond
+	const block = 1333 * us
+	for _, c := range []struct {
+		what                string
+		since, waited, busy time.Duration
+		want                bool
+	}{
+		{"on time, just yielded", 2 * ms, 900 * us, 300 * us, false},
+		{"on time", 5 * ms, 900 * us, 300 * us, true},
+		{"a long block", 5 * ms, 900 * us, 1200 * us, false},
+		{"no wait, as after a late block", 5 * ms, 5 * us, 300 * us, false},
+		{"late for long", 9 * ms, 5 * us, 1200 * us, true},
+	} {
+		if got := yieldsNow(c.since, c.waited, c.busy, block); got != c.want {
+			t.Errorf("%s: yields %v", c.what, got)
+		}
+	}
+}
+
+// afterWrite is a card that tells of each write done.
+type afterWrite struct {
+	*fakePCM
+	wrote func()
+}
+
+func (a *afterWrite) Write(b []byte, n int) (int, error) {
+	defer a.wrote()
+	return a.fakePCM.Write(b, n)
+}
+
 func TestACardGoneAsksToBeOpenedAgain(t *testing.T) {
 	var resets, overruns atomic.Int64
 	f := &fakePCM{failAt: 5, fail: alsa.ErrGone}

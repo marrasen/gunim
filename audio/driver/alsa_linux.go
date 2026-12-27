@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,15 @@ const (
 	// alsaBreathe is how long the card's thread goes without a sleep, at
 	// the most, though it finds no reason to wait.
 	alsaBreathe = 20 * time.Millisecond
+	// alsaYield is how long the card's thread goes before it yields to Go's
+	// scheduler, as [yield] says, where the block was on time, and
+	// alsaYieldLate where none is: just under the 10 ms after which the
+	// scheduler takes a goroutine off its thread anyway.
+	alsaYield     = 4 * time.Millisecond
+	alsaYieldLate = 8 * time.Millisecond
+	// alsaWaited is how long a wait for the card takes, at the least, where
+	// the thread truly waited: the card had not a block ready before.
+	alsaWaited = 50 * time.Microsecond
 )
 
 // alsaCard is a sound card's device, as listed.
@@ -154,6 +164,10 @@ type Device struct {
 	gone     atomic.Bool
 	closePCM func()
 	periods  int
+	// block is how long a period plays, and woke when the card last had one
+	// ready, which cycle sets.
+	block time.Duration
+	woke  time.Time
 }
 
 // alsaPCM is an open device, as [Device] needs it: a test's own has no
@@ -265,6 +279,7 @@ func Open(c Config) (*Device, error) {
 		d.info.InputLatency = in.Period
 	}
 	d.periods = out.Periods
+	d.block = time.Duration(out.Period) * time.Second / time.Duration(max(out.Rate, 1))
 	d.loop = newALSALoop(c, out.Period, alsaFormat{out.Format, out.Bytes, out.Channels}, inFormat, played)
 	if err := d.begin(); err != nil {
 		d.closePCM()
@@ -295,6 +310,25 @@ func (d *Device) begin() error {
 	return nil
 }
 
+// yield lets Go's scheduler run what else waits, a test's own in its place.
+//
+// The card's thread waits in system calls the scheduler doesn't see, so to
+// it the goroutine runs on without end. Every 10 ms or so it takes such a
+// goroutine off its thread, wherever it is, and a thread of normal priority
+// has to wake it again: often over a millisecond later, a whole period of 64
+// frames. So the goroutine yields itself, just after a write, when it has the
+// longest until the card needs it again.
+var yield = runtime.Gosched
+
+// yieldsNow says whether the card's thread yields after a block: since the
+// last yield, having waited so long for the card and been busy so long with a
+// block that plays for block. A thread that is late yields only where the
+// scheduler would soon take it anyway, as the card has little left to play.
+func yieldsNow(since, waited, busy, block time.Duration) bool {
+	onTime := waited >= alsaWaited && busy < block/2
+	return since > alsaYieldLate || since > alsaYield && onTime
+}
+
 // run plays until the device closes: one thread, at the system's audio
 // priority, as a card's period is too short for anything else.
 func (d *Device) run() {
@@ -302,7 +336,9 @@ func (d *Device) run() {
 	leave := rt.Enter()
 	defer leave()
 	breathed := time.Now()
+	yielded := breathed
 	for !d.quit.Load() {
+		began := time.Now()
 		err := d.cycle()
 		// A song too heavy for the card never waits on it, and the system
 		// limits how long a real-time thread may run without a sleep.
@@ -312,6 +348,10 @@ func (d *Device) run() {
 		}
 		switch {
 		case err == nil:
+			if now := time.Now(); yieldsNow(now.Sub(yielded), d.woke.Sub(began), now.Sub(d.woke), d.block) {
+				yield()
+				yielded = time.Now()
+			}
 		case d.quit.Load():
 			return
 		case errors.Is(err, alsa.ErrXrun):
@@ -359,10 +399,14 @@ func (d *Device) cycle() error {
 		if _, err := d.in.Read(l.inBytes, l.frames); err != nil {
 			return err
 		}
+		d.woke = time.Now()
 		l.record()
-	} else if err := d.out.Wait(); err != nil {
+	} else {
 		// Fill at the last moment, as with inputs.
-		return err
+		if err := d.out.Wait(); err != nil {
+			return err
+		}
+		d.woke = time.Now()
 	}
 	l.fill()
 	_, err := d.out.Write(l.outBytes, l.frames)
