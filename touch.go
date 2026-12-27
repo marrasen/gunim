@@ -49,6 +49,12 @@ const (
 	// closer than this count together: a pixel of wobble as a finger lifts,
 	// over a tenth of a millisecond, would read as a fling the other way.
 	speedSpan = 4 * time.Millisecond
+	// heardLate is the least time a press waits after it is heard to be a
+	// long press. A press heard late, behind a page busy for longer than a
+	// long press, has used up its wait by its own time, but its lift may not
+	// have come yet: a browser hands over a finger's lift only once the page
+	// has taken its touch.
+	heardLate = 150 * time.Millisecond
 )
 
 // touchPress follows a finger's press in a window: where it went down,
@@ -112,7 +118,8 @@ type touchFling struct {
 // How long the finger was held goes by the events' own times, so a frame
 // that takes long to draw makes a tap behind it no long press, nor a long
 // press a tap. What the finger did meanwhile may still be waiting as the
-// time is up: see [UI.ripen].
+// time is up: see [UI.ripen]. A press heard late waits heardLate all the
+// same, for a lift the platform hands over only after it.
 func (u *UI) touchEvent(root *state, ev any) bool {
 	switch e := ev.(type) {
 	case input.PointerDown:
@@ -126,7 +133,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 			wait := longPress
 			if !u.stepped && !u.byFrames && !u.onHeld && !e.Time.IsZero() {
 				t.at = e.Time
-				wait -= max(0, u.timerClock().Sub(e.Time))
+				wait = max(wait-max(0, u.timerClock().Sub(e.Time)), heardLate)
 			}
 			t.stopLong = u.After(wait, func(u *UI) { u.asFinger(t.finger, func() { u.ripen(t) }) })
 			u.touch = t
