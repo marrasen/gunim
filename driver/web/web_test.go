@@ -426,6 +426,21 @@ func TestBrowser(t *testing.T) {
 		mouse("pointerup", 0, 0)
 		drain(w)
 	})
+	t.Run("a cancelled mouse lets go the buttons it held", func(t *testing.T) {
+		drain(w)
+		mouse("pointerdown", 2, 2)
+		mouse("pointermove", 0, 3)
+		mouse("pointercancel", 0, 0)
+		var up []input.Button
+		for _, e := range drain(w) {
+			if e, ok := e.(input.PointerUp); ok {
+				up = append(up, e.Button)
+			}
+		}
+		if want := []input.Button{input.ButtonSecondary, input.ButtonPrimary}; !slices.Equal(up, want) {
+			t.Fatalf("the cancel let go %v, want %v", up, want)
+		}
+	})
 	t.Run("events carry when they happened, however late they run", func(t *testing.T) {
 		drain(w)
 		r := d.canvas.Call("getBoundingClientRect")

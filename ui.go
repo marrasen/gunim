@@ -2728,9 +2728,10 @@ type UI struct {
 	// its order.
 	accessKids []*state
 	// injectHeld is the popup an injected press landed in, which takes
-	// the pointer's injected events until the button comes up; see
-	// Window.inject.
-	injectHeld *surface
+	// the pointer's injected events until injectButton, the button of
+	// that press, comes up; see Window.inject.
+	injectHeld   *surface
+	injectButton input.Button
 	// wakeIn is the soonest a resting [Waker] wants a frame again, as
 	// this frame's nodes say, and wakeAt and wakeStop the timer that will
 	// draw it.
@@ -2825,8 +2826,9 @@ type UI struct {
 	// until it hears the finger has gone. See fingerGone.
 	fingerOn *state
 	// capture is the node that took the last press and keeps the
-	// pointer until its release.
-	capture *state
+	// pointer until its release. captureButton is the button of that press.
+	capture       *state
+	captureButton input.Button
 	// current is the node whose Handle, update or patch is running.
 	current *state
 	// touch is the finger pressing now, and fling the scroll coasting on
