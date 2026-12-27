@@ -16,7 +16,7 @@ import (
 	"github.com/marrasen/gunim/widget"
 )
 
-// Sizes of a [MiniMonth]: its heading, and its week numbers' column.
+// Sizes of a [MiniMonth]: its heading at the least, and its week numbers' column.
 const (
 	miniHeadH = 36
 	miniWeekW = 26
@@ -38,7 +38,9 @@ var (
 
 // MiniMonth is a small month for picking a day: the month's name with arrows to the months either side, the days
 // in weeks with the weeks' numbers, today ringed, and the days From to To marked, such as the week a calendar shows.
-// A click picks a day, and the arrow keys, Page Up and Page Down move the day picked while it has the keyboard.
+// A click picks a day. While it has the keyboard, the arrow keys, Page Up and Page Down move a cursor from day to day,
+// as a list's keys move its cursor, and Enter or Space picks the day under it. The arrows to the months either side
+// are as large as [widget.ControlHeight], a finger's target under [widget.Touch].
 //
 // With SetMarks, it puts a dot under each day that has something, such as events or changes, and dims the rest.
 type MiniMonth struct {
@@ -50,10 +52,16 @@ type MiniMonth struct {
 	// OnPick runs on the UI goroutine with a day picked. It may act in the window through u, such as for a field to
 	// take the day; a non-nil result is sent to the application as the month's intent.
 	OnPick func(day time.Time, u *gunim.UI) gunim.Intent
+	// OnTurn runs on the UI goroutine with the first day of the month it turned to, by its arrows, the keys, a screen
+	// reader, a pick in another month or SetMarked, such as for a program to fetch that month's marks. A non-nil
+	// result is sent to the application as the month's intent.
+	OnTurn func(month time.Time, u *gunim.UI) gunim.Intent
 
-	// month is the month showing, which the arrows move without picking anything.
-	month time.Time
-	hover int
+	// month is the month showing, which the arrows move without picking anything. cursor is the day the keys
+	// stand on, zero for From.
+	month  time.Time
+	cursor time.Time
+	hover  int
 	// band is the marked days' band while they lie in one week, gliding from week to week; hot is the light under
 	// the pointer, gliding from day to day, and hotIn how much of it shows.
 	band  *anim.Rect
@@ -62,8 +70,8 @@ type MiniMonth struct {
 	hotIn *anim.Float
 	// slide eases the days in from the side the month came from.
 	slide *anim.Float
-	// side is a day's cell's side at the last layout.
-	side float32
+	// side is a day's cell's side at the last layout, arrow an arrow's box's side, and head the heading's height.
+	side, arrow, head float32
 	// tap is a press on an arrow or a day, which acts as the pointer lets go.
 	tap tap
 	// ring runs from 0 to 1 as the month shows that it has the keyboard.
@@ -81,15 +89,20 @@ type MiniMonth struct {
 
 // NewMiniMonth returns a small month showing day's month, with day marked, and weeks starting on Monday.
 func NewMiniMonth(day time.Time) *MiniMonth {
-	m := &MiniMonth{From: Day(day), To: Day(day), FirstWeekday: time.Monday, month: MonthStart(day), hover: -1,
+	m := &MiniMonth{From: Day(day), To: Day(day), FirstWeekday: time.Monday, month: MonthStart(day), hover: -1, arrow: 28,
+		head:  miniHeadH,
 		slide: anim.NewFloat(0), band: anim.NewRect(geom.Rect{}), hot: anim.NewRect(geom.Rect{}), hotIn: anim.NewFloat(0), ring: anim.NewFloat(0)}
 	m.Add(m.slide, m.band, m.hot, m.hotIn, m.ring)
 	return m
 }
 
-// SetMarked marks the days from and to, and shows from's month when it is not showing already.
+// Month returns the first day of the month showing.
+func (m *MiniMonth) Month() time.Time { return m.month }
+
+// SetMarked marks the days from and to, puts the keys' cursor on from, and shows from's month when it is not showing
+// already.
 func (m *MiniMonth) SetMarked(from, to time.Time, u *gunim.UI) {
-	m.From, m.To = Day(from), Day(to)
+	m.From, m.To, m.cursor = Day(from), Day(to), time.Time{}
 	if !SameDay(MonthStart(from), m.month) && !SameDay(MonthStart(to), m.month) {
 		m.show(MonthStart(from), u)
 	}
@@ -129,7 +142,28 @@ func (m *MiniMonth) show(month time.Time, u *gunim.UI) {
 		m.slide.Jump(1)
 	}
 	m.slide.Animate(0, widget.Quick.Get(u.Theme()))
+	turned := !SameDay(month, m.month)
 	m.month = month
+	u.Invalidate()
+	if turned && m.OnTurn != nil {
+		send(u, m, m.OnTurn(month, u))
+	}
+}
+
+// keyDay returns the day the keys' cursor stands on.
+func (m *MiniMonth) keyDay() time.Time {
+	if m.cursor.IsZero() {
+		return m.From
+	}
+	return m.cursor
+}
+
+// moveTo puts the keys' cursor on day, turning to its month.
+func (m *MiniMonth) moveTo(day time.Time, u *gunim.UI) {
+	m.cursor = Day(day)
+	if !SameDay(MonthStart(day), m.month) {
+		m.show(MonthStart(day), u)
+	}
 	u.Invalidate()
 }
 
@@ -141,20 +175,25 @@ func (m *MiniMonth) day(i int) time.Time {
 // cell returns day i's box.
 func (m *MiniMonth) cell(i int) geom.Rect {
 	s := m.side
-	return geom.Rc(miniWeekW+float32(i%7)*s, miniHeadH+22+float32(i/7)*s, s, s)
+	return geom.Rc(miniWeekW+float32(i%7)*s, m.head+22+float32(i/7)*s, s, s)
 }
 
 // arrows returns the boxes of the arrows to the month before and after, at the right, and from the left edge on
 // when the month is narrower than they are.
 func (m *MiniMonth) arrows() (back, next geom.Rect) {
-	right := max(miniWeekW+7*m.side, 2*28)
-	return geom.Rc(right-2*28, 4, 28, 28), geom.Rc(right-28, 4, 28, 28)
+	a := m.arrow
+	right := max(miniWeekW+7*m.side, 2*a)
+	return geom.Rc(right-2*a, 4, a, a), geom.Rc(right-a, 4, a, a)
 }
 
 // Layout implements [gunim.Node]: cells as large as the width and the height allow, up to miniCell. The band over
 // the marked days glides to them when they lie in one week.
 func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	m.th = f.Theme
+	// The arrows are a control's height, 28 as before unless a theme sets it, as a touch theme does for a finger,
+	// and the heading grows to hold them.
+	m.arrow = max(28, widget.ControlHeight.Get(f.Theme))
+	m.head = max(miniHeadH, m.arrow+8)
 	side := MiniCell.Get(f.Theme)
 	if m.marks != nil {
 		// With marks, a cell grows with the text, as far as the room allows, to hold a day's number and the dot
@@ -165,7 +204,7 @@ func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 		side = min(side, float32(int((c.Max.W-miniWeekW)/7)))
 	}
 	if c.Max.H > 0 {
-		side = min(side, float32(int((c.Max.H-miniHeadH-22)/6)))
+		side = min(side, float32(int((c.Max.H-m.head-22)/6)))
 	}
 	side = max(side, 0)
 	resized := side != m.side
@@ -180,7 +219,7 @@ func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 		m.band.Jump(geom.Rect{})
 	}
 	m.laid = true
-	return c.Constrain(geom.Sz(miniWeekW+7*m.side, miniHeadH+22+6*m.side))
+	return c.Constrain(geom.Sz(max(miniWeekW+7*m.side, 2*m.arrow), m.head+22+6*m.side))
 }
 
 // markedSide is the side a cell needs for a day's number in th with the dot under it, clear of the cell's edge: as
@@ -227,17 +266,19 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 		st := f.TextStyle(widget.TextSize.Get(th))
 		st.MaxLines = 1
 		title := bold.Layout(m.month.Format("January 2006"), st, room)
-		title.Paint(p, geom.Pt(8, 4+(28-title.Size.H)/2), ink)
+		title.Paint(p, geom.Pt(8, 4+(m.arrow-title.Size.H)/2), ink)
 	}
-	widget.PaintIcon(p, th, icon.ChevronLeft, back.Inset(geom.Uniform(6)), ink)
-	widget.PaintIcon(p, th, icon.ChevronRight, next.Inset(geom.Uniform(6)), ink)
+	// The chevrons keep their size in a larger box.
+	in := geom.Uniform(6 + (m.arrow-28)/2)
+	widget.PaintIcon(p, th, icon.ChevronLeft, back.Inset(in), ink)
+	widget.PaintIcon(p, th, icon.ChevronRight, next.Inset(in), ink)
 	size := EventText.Get(th)
 	for dd := range 7 {
 		n := regular.Shape(m.day(dd).Format("Mon")[:2], size)
 		c := m.cell(dd)
-		n.Paint(p, geom.Pt(c.Center().X-n.Advance/2, miniHeadH), faint)
+		n.Paint(p, geom.Pt(c.Center().X-n.Advance/2, m.head), faint)
 	}
-	grid := geom.Rc(0, miniHeadH+20, box.W, 6*m.side+4)
+	grid := geom.Rc(0, m.head+20, box.W, 6*m.side+4)
 	defer p.Layer(paint.LayerOpts{Bounds: grid, Opacity: 1, Clip: true})()
 	defer p.Push(paint.Translate(geom.Pt(m.slide.Value()*40, 0)))()
 	for w := range 6 {
@@ -307,6 +348,10 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 			p.RRect(geom.Rc(c.Center().X-dotSize/2, below, dotSize, dotSize), dotSize/2, paint.Solid(dayDot))
 		}
 		n.Paint(p, geom.Pt(c.Center().X-n.Advance/2, top), dayInk)
+		if SameDay(day, m.keyDay()) && day.Month() == m.month.Month() {
+			// The keys' cursor: a ring round its day while the month shows it has the keyboard.
+			widget.FocusRing(p, c.Inset(geom.Uniform(2)), max(13, 13*(m.side-6)/28), m.ring.Value(), th)
+		}
 	}
 }
 
@@ -340,6 +385,7 @@ func (m *MiniMonth) lightCell(i int, u *gunim.UI) {
 
 // pick picks day, turning to its month.
 func (m *MiniMonth) pick(day time.Time, u *gunim.UI) {
+	m.cursor = Day(day)
 	if !SameDay(MonthStart(day), m.month) {
 		m.show(MonthStart(day), u)
 	}
@@ -385,18 +431,19 @@ func (m *MiniMonth) Handle(e input.Event, u *gunim.UI) bool {
 	case input.PointerUp:
 		return e.Button == input.ButtonPrimary && m.tap.release(e.Pos)
 	case input.KeyPress:
+		// The keys move the cursor, as a list's do, and Enter or Space picks the day under it.
 		by := map[input.Key]int{input.KeyLeft: -1, input.KeyRight: 1, input.KeyUp: -7, input.KeyDown: 7}[e.Key]
 		switch {
 		case by != 0:
-			m.pick(AddDays(m.From, by), u)
+			m.moveTo(AddDays(m.keyDay(), by), u)
 		case e.Key == input.KeyPageUp:
-			m.pick(m.From.AddDate(0, -1, 0), u)
+			m.moveTo(m.keyDay().AddDate(0, -1, 0), u)
 		case e.Key == input.KeyPageDown:
-			m.pick(m.From.AddDate(0, 1, 0), u)
-		case e.Key == input.KeyEnter:
-			// Held down, Enter picks the day once.
+			m.moveTo(m.keyDay().AddDate(0, 1, 0), u)
+		case e.Key == input.KeyEnter || e.Key == input.KeyKPEnter || e.Key == input.KeySpace:
+			// Held down, the key picks the day once.
 			if !e.Repeat {
-				m.pick(m.From, u)
+				m.pick(m.keyDay(), u)
 			}
 		default:
 			return false
