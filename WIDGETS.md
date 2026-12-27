@@ -701,6 +701,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `TilesOffset` from the grid before and puts the new one there with `JumpToTilesOffset` before its first layout:
   the tiles and the headers then show where they were at once, with nothing fading in, also where the new block is
   taller or shorter. A grid not put back fades its headers in, as ever.
+- **Room under the last row.** `Below` is room under a grid's last row, past `Padding`, on whole device pixels: a page
+  with a floating button over its foot sets it to the button's height and the room round it, a token of the theme's or
+  `theme.Fixed`, so the last row scrolls out from under the button while tiles edge to edge keep no room at their
+  sides. Unset, a grid ends at its last row.
 - **A finger on a grid's bar.** A finger scrolls a `TileGrid` by dragging its tiles: the bar's strip takes it only
   while the bar shows, along its thumb, so on a phone the last column's tiles take a press to their outermost pixel.
   The mouse keeps the strip beside the tiles, where a press pages. `UI.ByFinger` tells a `PointerClaimer` which it
