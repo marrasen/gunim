@@ -302,8 +302,8 @@ var (
 // of it under way.
 // The system starts the program for a run where it is not running, with no window; [App.OnWork] hears the run. It
 // works on Android 14 and later, for which gunimapk needs -permissions work, and boot for work that goes on after
-// the phone restarts, which work that runs every so often needs. It returns an error that says what is wrong with w, ErrWorkRefused
-// where the system refused it, and ErrNoWork elsewhere, as on a desktop.
+// the phone restarts, which work that runs every so often needs. It returns an error that says what is wrong with
+// w, ErrWorkRefused where the system refused it, and ErrNoWork elsewhere, as on a desktop.
 func (a *App) ScheduleWork(w Work) error {
 	if err := driver.CheckWork(w); err != nil {
 		return err

@@ -16,8 +16,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -141,9 +143,9 @@ public final class GunimWork extends JobService {
 		}
 		try {
 			return c.getSystemService(JobScheduler.class).schedule(job) == JobScheduler.RESULT_SUCCESS ? OK : REFUSED;
-		} catch (IllegalArgumentException | SecurityException e) {
-			// As where the service is not declared, or a network is asked
-			// for without ACCESS_NETWORK_STATE.
+		} catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
+			// As where the service is not declared, a network is asked for
+			// without ACCESS_NETWORK_STATE, or the program holds too many jobs.
 			return REFUSED;
 		}
 	}
@@ -190,14 +192,8 @@ public final class GunimWork extends JobService {
 		return b.build();
 	}
 
-	// restore schedules again the work kept that JobScheduler has let go
-	// of: work that waits for changes after a restart where it was not
-	// persisted, and any after a force stop. Work JobScheduler holds,
-	// pending or running, is left as it is, so calling it again submits
-	// nothing twice. It runs on the UI thread, as a receiver's onReceive
-	// does: a program's own receiver of the phone's start may call it, as
-	// GunimWorkBoot does, and it starts no Go. It does nothing before
-	// Android 14, where no work is scheduled.
+	// restore schedules again, on the UI thread, the work kept that
+	// JobScheduler has let go of, and logs what it cannot; see gunimapk.
 	public static void restore(Context c) {
 		if (Build.VERSION.SDK_INT < 34 || c == null) {
 			return;
@@ -213,8 +209,15 @@ public final class GunimWork extends JobService {
 				saved.add((String) v);
 			}
 		}
-		for (GunimWorkSpec w : GunimWorkSpec.toRestore(saved, pending, runs.keySet())) {
-			submit(c, w);
+		List<String> bad = new ArrayList<>();
+		for (GunimWorkSpec w : GunimWorkSpec.toRestore(saved, pending, runs.keySet(), bad)) {
+			int r = submit(c, w);
+			if (r != OK) {
+				android.util.Log.w("gunim", "work " + w.id + " could not be scheduled again: answer " + r);
+			}
+		}
+		for (String s : bad) {
+			android.util.Log.w("gunim", "work kept as " + s + " could not be read, and is not scheduled again");
 		}
 	}
 

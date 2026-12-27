@@ -17,9 +17,9 @@ import (
 // or both, with its delays; periodic work, kept over a restart, with its window or the whole period; each network as
 // JobScheduler takes it, an unmetered one or one that need not reach the internet as a request of its own; and the
 // battery's conditions. Each comes back the same once kept. A restore schedules again the work kept that is neither
-// pending nor running, periodic work too, as after a force stop; scheduling work again is left out only where the same
-// is pending, so that a program that schedules its work as it starts doesn't stop the run it was started for. A job not
-// gunim's is none of its work.
+// pending nor running, periodic work too, as after a force stop, and tells those it can't read, going on past them;
+// scheduling work again is left out only where the same is pending, so that a program that schedules its work as it
+// starts doesn't stop the run it was started for. A job not gunim's is none of its work.
 func TestTheJobsGunimWorkBuilds(t *testing.T) {
 	bin := ""
 	if jh := os.Getenv("JAVA_HOME"); jh != "" {
@@ -71,7 +71,7 @@ func TestTheJobsGunimWorkBuilds(t *testing.T) {
 		"0:1:0:0:0:0: invalid",
 		"6:1:0:0:900000:0: invalid",
 		"7:0:0:0:0:0: invalid",
-		fmt.Sprintf("restore 1 4 5 %d", driver.MaxWorkID),
+		fmt.Sprintf("restore 1 4 5 77 %d bad [garbled]", driver.MaxWorkID),
 		"same ynnn",
 		"not gunim's 0 0 0",
 	}

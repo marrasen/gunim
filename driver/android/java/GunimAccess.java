@@ -82,15 +82,15 @@ final class GunimAccess {
 		return all.toArray(new String[0]);
 	}
 
-	// access returns how much of p is granted on Android sdk. Photos are
-	// all where either reading images or videos is granted, videos where
-	// reading videos is, and either is limited where only those the user
-	// picked are, on Android 14 and later; a photo's place is granted where
-	// nothing hides it. Messages are left to the caller, as the user may
-	// turn them off apart from the permission.
+	// access returns how much of p is granted on Android sdk: from Android
+	// 13, photos are all where reading images is granted and videos where
+	// reading videos is, and either is limited from Android 14 where only
+	// those the user picked are. A photo's place is granted where nothing
+	// hides it. Messages are left to the caller, as the user may turn them
+	// off apart from the permission.
 	static int access(int p, int sdk, Granted g) {
 		if ((p == PHOTOS || p == VIDEOS) && sdk >= 33) {
-			if (g.has(VIDEO) || (p == PHOTOS && g.has(IMAGES))) {
+			if (g.has(p == PHOTOS ? IMAGES : VIDEO)) {
 				return ALL;
 			}
 			return sdk >= 34 && g.has(SELECTED) ? LIMITED : NONE;

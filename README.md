@@ -623,10 +623,10 @@ pick, and none they take later: `App.Access` reads how much it sees,
 where each was taken, in one prompt, and asks again where the user
 picked some, so they may pick others. `-permissions photos,media-location`
 declares them; a program built without them declares none of them.
-Android 13 and later grant photos and videos apart, and photos are
-`AccessAll` where either is: `driver.PermissionVideos` reads the videos
-alone, `AccessAll` where the user lets the program see all its videos,
-and asks for videos alone. `-permissions videos` declares it for a
+Android 13 and later grant photos and videos apart: photos are
+`AccessAll` where the user lets the program see all its photos, and
+`driver.PermissionVideos` reads the videos, `AccessAll` where they let
+it see all its videos, and asks for videos alone. `-permissions videos` declares it for a
 program that reads no photos.
 `driver.OffscreenPermitter` answers in the user's place in a test, and
 `example/phone` shows it.

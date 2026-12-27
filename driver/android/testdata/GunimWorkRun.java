@@ -11,7 +11,8 @@ import java.util.Set;
 // as Go sends them: it prints whether the spec is valid, the job, and
 // whether it comes back the same once kept. Then it prints the IDs of
 // those a restore schedules again, with the job of ID 2 pending and that
-// of ID 3 running, and whether scheduling the first again is left out, y
+// of ID 3 running, and the entries it could not read, with a good one
+// after them, and whether scheduling the first again is left out, y
 // or n:
 // kept the same and pending, kept the same and not pending, kept with
 // another delay and pending, and kept as nothing and pending.
@@ -35,19 +36,23 @@ public final class GunimWorkRun {
 			System.out.println(a + ": " + w.describe() + (same ? "" : " NOT KEPT"));
 			kept.add(w.encode());
 		}
-		kept.add("2:1:1:0:0:0:0");
+		kept.add("1:2:1:0:0:0:0");
 		kept.add("garbled");
 		Set<Integer> pending = new HashSet<>(Arrays.asList(2));
 		Set<Integer> running = new HashSet<>(Arrays.asList(3));
 		StringBuilder b = new StringBuilder("restore");
 		List<Integer> ids = new ArrayList<>();
-		for (GunimWorkSpec w : GunimWorkSpec.toRestore(kept, pending, running)) {
+		// The garbled entry is told, and those after it still restored.
+		kept.add(new GunimWorkSpec(77, GunimWorkSpec.PHOTOS, 0, 0, 0, 0).encode());
+		List<String> bad = new ArrayList<>();
+		for (GunimWorkSpec w : GunimWorkSpec.toRestore(kept, pending, running, bad)) {
 			ids.add(w.id);
 		}
 		ids.sort(null);
 		for (int id : ids) {
 			b.append(' ').append(id);
 		}
+		b.append(" bad ").append(bad);
 		System.out.println(b);
 		GunimWorkSpec first = GunimWorkSpec.decode(kept.get(0));
 		GunimWorkSpec other = new GunimWorkSpec(first.id, first.flags, first.delay + 1, first.maxDelay + 1, first.every,

@@ -169,9 +169,11 @@ const (
 	// gallery holds them. On Android 14 and later the user may grant it in
 	// part, letting the application see only the photos they pick: see
 	// [Access]. The prompt that asks for it again lets them pick others.
-	// Android 13 and later grant photos and videos apart, and its access is
-	// all where either is granted whole: [PermissionVideos] tells the
-	// videos' alone.
+	// Android 13 and later grant photos and videos apart: its access is all
+	// where photos are granted whole, and [PermissionVideos] tells the
+	// videos'. Videos alone granted, through PermissionVideos, leave photos
+	// none, or limited where the user picked some, so asking for photos
+	// asks again.
 	PermissionPhotos
 	// PermissionMediaLocation reads where a photo was taken. Without it,
 	// Android takes the place out of the photo's bytes as the

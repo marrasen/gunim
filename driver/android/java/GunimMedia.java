@@ -51,7 +51,9 @@ final class GunimMedia {
 		if (cx == null) {
 			return GunimMediaCodec.fail(GunimMediaCodec.FAILED, "no application");
 		}
-		if (Native.access(GunimAccess.PHOTOS) == GunimAccess.NONE) {
+		// The store shows what either permission lets the program see.
+		if (Native.access(GunimAccess.PHOTOS) == GunimAccess.NONE
+			&& Native.access(GunimAccess.VIDEOS) == GunimAccess.NONE) {
 			return GunimMediaCodec.fail(GunimMediaCodec.PERMISSION, null);
 		}
 		CancellationSignal signal = new CancellationSignal();
