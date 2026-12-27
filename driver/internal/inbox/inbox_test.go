@@ -173,3 +173,23 @@ func TestInboxKeepsAFingersSamples(t *testing.T) {
 		t.Fatalf("the mouse's moves came as %+v", m)
 	}
 }
+
+// A finger that moves on its own keeps its samples the same way, each finger its own.
+func TestInboxKeepsEachFingersSamples(t *testing.T) {
+	t0 := time.Now()
+	finger := func(id int, y float32, ms int) input.Finger {
+		return input.Finger{ID: id, Pos: geom.Pt(0, y), Phase: input.FingerMove, Time: t0.Add(time.Duration(ms) * time.Millisecond)}
+	}
+	q := &Inbox{items: []any{finger(1, 50, 2), finger(2, 2, 4), finger(2, 3, 8)}}
+	got, ok := q.lastMove(finger(2, 1, 0)).(input.Finger)
+	if !ok || got.Pos.Y != 3 || got.Earlier == nil {
+		t.Fatalf("the second finger's moves came as %+v", got)
+	}
+	want := input.Samples{{Pos: geom.Pt(0, 1), Time: t0}, {Pos: geom.Pt(0, 2), Time: t0.Add(4 * time.Millisecond)}}
+	if e := *got.Earlier; len(e) != 2 || e[0] != want[0] || e[1] != want[1] {
+		t.Fatalf("the second finger's earlier samples are %v, want %v", e, want)
+	}
+	if f := q.items[0].(input.Finger); f.ID != 1 || f.Earlier != nil {
+		t.Fatalf("the first finger's move came as %+v", f)
+	}
+}

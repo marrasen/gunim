@@ -185,8 +185,12 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   pointer position on every frame of the scroll.
 - **A finger's scroll that ends.** A finger dragged on a touch screen reaches nodes as `input.Scroll` with `Touch`
   set, offered to the node under it first and then to those round it. As the finger lifts, `input.ScrollEnd` goes the
-  same way. The node that took the finger's first scroll keeps its scrolls and hears their end even once it slides
-  from under where the finger landed, as a snackbar swiped aside does; one taken out or hidden meanwhile does not. A node that follows the finger, as a sheet dragged by what its body leaves, settles on it and returns
+  same way. The node that took the finger's latest scroll keeps its scrolls, its fling's too, and hears their end
+  even once it slides from under where the finger landed, as a snackbar swiped aside does; one taken out or hidden
+  meanwhile does not, and its fling ends. A fling never goes to what lies behind under the landing point: one that the
+  node and those round it decline ends. A node built again while it flings goes on, though: where the one taken out
+  lay under the landing point, what replaced it there takes the rest of the fling, so a list built again with more
+  rows, at the same offset, flings on. A card swiped from under the point and then taken out still ends its fling. A node that follows the finger, as a sheet dragged by what its body leaves, settles on it and returns
   false, so the nodes round it hear it too. The fling that may follow comes as scrolls with `Fling` set, which such a
   node leaves alone. A node that scrolls with a finger moves by each `Touch` scroll's `Delta` on that frame, with no
   spring to ease it there, and so with each frame of the fling: the engine's fling already runs Android's curve, and a

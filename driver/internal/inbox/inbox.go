@@ -150,24 +150,37 @@ func (q *Inbox) lastMove(ev any) any {
 // samples and ev itself among its Earlier, each with its own time, for the
 // finger's speed.
 func merged(ev, next any) any {
-	old, ok := ev.(input.PointerMove)
-	m, ok2 := next.(input.PointerMove)
-	if !ok || !ok2 || !m.Touch || old.Time.IsZero() || m.Time.IsZero() {
-		return next
+	switch m := next.(type) {
+	case input.PointerMove:
+		if old, ok := ev.(input.PointerMove); ok && m.Touch && !old.Time.IsZero() && !m.Time.IsZero() {
+			m.Earlier = samples(old.Earlier, input.Sample{Pos: old.Pos, Time: old.Time}, m.Earlier)
+			return m
+		}
+	case input.Finger:
+		if old, ok := ev.(input.Finger); ok && !old.Time.IsZero() && !m.Time.IsZero() {
+			m.Earlier = samples(old.Earlier, input.Sample{Pos: old.Pos, Time: old.Time}, m.Earlier)
+			return m
+		}
 	}
+	return next
+}
+
+// samples returns the samples a move carries that was merged into one
+// after it: its own earlier ones, itself, and the later move's earlier
+// ones, the newest MaxSamples of them.
+func samples(before *input.Samples, old input.Sample, after *input.Samples) *input.Samples {
 	var s input.Samples
-	if old.Earlier != nil {
-		s = append(s, *old.Earlier...)
+	if before != nil {
+		s = append(s, *before...)
 	}
-	s = append(s, input.Sample{Pos: old.Pos, Time: old.Time})
-	if m.Earlier != nil {
-		s = append(s, *m.Earlier...)
+	s = append(s, old)
+	if after != nil {
+		s = append(s, *after...)
 	}
 	if len(s) > input.MaxSamples {
 		s = s[len(s)-input.MaxSamples:]
 	}
-	m.Earlier = &s
-	return m
+	return &s
 }
 
 // moveKey is what moves have in common that merge: the finger, or the pointer with the modifiers held.

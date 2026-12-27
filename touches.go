@@ -196,7 +196,9 @@ func (u *UI) touchFinger(root *state, e input.Finger) {
 		case ts.pinch != nil && ts.pinch.other == p:
 			u.moveTouchPinch(e)
 		case !p.spent:
-			u.as(p, func() { u.handleOn(p.root, input.PointerMove{Pos: e.Pos, Touch: true, Time: e.Time}) })
+			u.as(p, func() {
+				u.handleOn(p.root, input.PointerMove{Pos: e.Pos, Touch: true, Time: e.Time, Earlier: e.Earlier})
+			})
 		}
 	case input.FingerUp:
 		if p != nil {

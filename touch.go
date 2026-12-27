@@ -72,8 +72,11 @@ type touchPress struct {
 	held        bool
 	speed       speedTracker
 	boost       *flingBoost
-	// took is what took the finger's scroll first: see [UI.fingerScroll].
+	// took is what took the finger's latest scroll, which keeps the rest
+	// and its fling: see [UI.fingerScroll]. under is whether, when that
+	// node was last seen, it lay under the point the finger landed on.
 	took     *state
+	under    bool
 	stopLong func()
 	ripe     bool
 	frames   int
@@ -213,6 +216,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		}
 		v = t.boost.lifted(v, at)
 		u.fling = newFling(root, t.start, v, float64(u.w.dw.Scale()))
+		u.fling.took, u.fling.under = t.took, u.landedIn(root, t.start, t.took, t.under)
 		u.invalid = true
 		return true
 	}
@@ -324,14 +328,16 @@ func (u *UI) stepFling(dt time.Duration) bool {
 		return f != nil
 	}
 	d, on := f.step(dt)
-	if !on {
+	d, f.owed = d.Add(f.owed), geom.Point{}
+	if d != (geom.Point{}) {
+		// The last step goes where the others went, so the fling is
+		// let go only after it.
+		u.handleRaw(f.root, input.Scroll{Pos: f.at, Delta: d, Touch: true, Fling: true, Time: u.now})
+	}
+	if !on && f.owed == (geom.Point{}) && u.fling == f {
 		u.fling = nil
 	}
-	if d == (geom.Point{}) {
-		return on
-	}
-	u.handleRaw(f.root, input.Scroll{Pos: f.at, Delta: d, Touch: true, Fling: true, Time: u.now})
-	return true
+	return d != (geom.Point{}) || on || f.owed != (geom.Point{})
 }
 
 // endScroll hands on the end of t's scroll, at now.

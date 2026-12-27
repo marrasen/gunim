@@ -400,6 +400,10 @@ func (u *UI) handleRaw(root *state, ev any) {
 			u.fingerScroll(t, root, e.Pos, mk)
 			return
 		}
+		if f := u.fling; e.Touch && e.Fling && f != nil && f.root == root && f.took != nil {
+			u.flingScroll(f, root, e, mk)
+			return
+		}
 		u.dispatchTouch(root, e.Pos, mk, e.Touch)
 	case input.ScrollEnd:
 		u.fingerScrollEnd(root, e)
@@ -1369,30 +1373,83 @@ func (u *UI) dispatchFrom(s *state, p geom.Point, mk func(local geom.Point) inpu
 }
 
 // fingerScroll hands a scroll of t, a finger that scrolls, on: to what is
-// under the point the finger landed on, as any scroll, while what took
-// the finger's scroll first is there; to that node, wherever it has gone,
-// once it has moved or been covered from under the point. A swiped card
-// keeps the finger's scrolls as it slides from under where the finger
-// landed. A node round it that claims the point (see [PointerClaimer])
-// takes them before it, and one that declines them hands them on to those
-// round it, as anywhere. A node gone from the tree keeps nothing.
+// under the point the finger landed on, as any scroll, while what took the
+// finger's latest scroll is there; to that node, wherever it has gone, once
+// it has moved or been covered from under the point. A swiped card keeps
+// the finger's scrolls as it slides from under where the finger landed. A
+// node round it that claims the point (see [PointerClaimer]) takes them
+// before it, and one that declines them hands them on to those round it,
+// as anywhere. A node gone from the tree, or hidden, keeps nothing.
+//
+// Only the nodes round the one that took the scroll may claim it then: a
+// claimer elsewhere under the landing point, as a page beside a card that
+// lies over the whole window, has to wait for the next finger.
 func (u *UI) fingerScroll(t *touchPress, root *state, p geom.Point, mk func(local geom.Point) input.Event) {
+	t.under = u.landedIn(root, t.start, t.took, t.under)
 	if s := t.took; s != nil && u.shownStill(s) {
 		if hit := u.hit(root, p); hit == nil || !hit.within(s) {
-			u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger)
+			if got := u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger); got != nil {
+				t.took = got
+			}
 			return
 		}
 	}
-	got := u.dispatchTouch(root, p, mk, true)
-	if got != nil && (t.took == nil || !u.shownStill(t.took)) {
+	if got := u.dispatchTouch(root, p, mk, true); got != nil {
 		t.took = got
 	}
 }
 
+// flingScroll hands on a scroll of fling f: to what took the finger's
+// latest scroll, wherever it is now, and from it up through the nodes round it, as
+// a list in a list that reaches its end hands the rest to the list round
+// it. A node round it that claims the point takes it first. Where none of
+// them takes it, or what took the scroll has gone or been hidden, the
+// fling ends: it never goes to what lies under where the finger landed,
+// as the page behind a card swiped aside.
+//
+// A node that lay under the landing point when it went, as a list a page
+// builds again with more rows, at the same offset, hands the fling on to
+// what replaced it there: what lies under the point takes it, as any
+// scroll, and keeps the rest. Where that is not laid out yet, the step
+// waits a frame for it. A node that slid from under the point first, as
+// a card swiped away and then taken out, still ends its fling.
+func (u *UI) flingScroll(f *touchFling, root *state, e input.Scroll, mk func(local geom.Point) input.Event) {
+	p, s := e.Pos, f.took
+	switch {
+	case u.shownStill(s):
+		f.under = u.landedIn(root, p, s, f.under)
+		if u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger) != nil {
+			return
+		}
+	case f.under && (u.index[s.node] != s || s.leaving()):
+		if got := u.dispatchTouch(root, p, mk, true); got != nil {
+			f.took, f.held = got, false
+			return
+		}
+		if !f.held {
+			f.held, f.owed = true, e.Delta
+			return
+		}
+	}
+	if u.fling == f {
+		u.fling = nil
+	}
+}
+
+// landedIn reports whether s, while it shows, lies under p, the point a
+// finger landed on, and was where s shows no longer.
+func (u *UI) landedIn(root *state, p geom.Point, s *state, was bool) bool {
+	if s == nil || !u.shownStill(s) {
+		return was
+	}
+	hit := u.hit(root, p)
+	return hit != nil && hit.within(s)
+}
+
 // fingerScrollEnd hands on the end of a finger's scroll: to what is under
 // the point the finger landed on, up through what is round it, as any
-// event; and, where that passed it by, to what took the finger's scroll
-// first and what is round it, so a node that followed the finger from
+// event; and, where that passed it by, to what took the finger's latest
+// scroll and what is round it, so a node that followed the finger from
 // under that point settles all the same.
 func (u *UI) fingerScrollEnd(root *state, e input.ScrollEnd) {
 	mk := func(local geom.Point) input.Event { return input.ScrollEnd{Pos: local, Time: e.Time} }

@@ -45,9 +45,12 @@ type PointerMove struct {
 	Finger int
 	Time   time.Time
 	// Earlier holds a finger's moves merged into this one as they waited
-	// to be read, oldest first: nil for none. A touch screen samples a
-	// finger more often than frames are drawn, and the engine reads the
-	// finger's speed from every sample, but scrolls once for them all.
+	// to be read, oldest first, in the window's space: nil for none. A
+	// touch screen samples a finger more often than frames are drawn, and
+	// the engine reads the finger's speed from every sample, but scrolls
+	// once for them all. It is for the engine: the moves a node hears carry
+	// none, and only an Overhearer, which hears the move as it came, sees
+	// them.
 	Earlier *Samples
 }
 
@@ -157,11 +160,13 @@ func (s Scroll) Turns() geom.Point {
 // or a list pulled down, settles as it hears it, and returns false, so the nodes round it hear it too. A fling may
 // follow it, in scrolls with Fling set.
 //
-// A finger's scrolls go to what is under the point it landed on, Pos. What took the first of them keeps them, and
-// hears their end, even once it has slid from under that point, as a card swiped aside does: the rest go to it
-// wherever it is, and from it up through the nodes round it, a PointerClaimer among them that claims the point
-// taking them first. A node taken out or hidden meanwhile keeps nothing: the rest, and the end, go to what is under
-// Pos, and the node lets go of its drag as the next finger comes down.
+// A finger's scrolls go to what is under the point it landed on, Pos. What took the latest of them keeps them, its
+// fling's scrolls too, and hears their end, even once it has slid from under that point, as a card swiped aside does:
+// the rest go to it wherever it is, and from it up through the nodes round it, a PointerClaimer among them that claims
+// the point taking them first; only those round it may claim them then. A fling none of them takes ends. A node taken
+// out or hidden meanwhile keeps nothing: the rest of the drag, and its end, go to what is under Pos, and the node lets
+// go of its drag as the next finger comes down. Its fling ends, unless the node lay under Pos when it went and was
+// taken out, as a list a page builds again with more rows: then what replaced it under Pos takes the fling on.
 type ScrollEnd struct {
 	Pos  geom.Point
 	Time time.Time
@@ -198,6 +203,10 @@ type Finger struct {
 	Pos   geom.Point
 	Phase FingerPhase
 	Time  time.Time
+	// Earlier holds a FingerMove's moves merged into it, as
+	// [PointerMove.Earlier] does: for the engine, which reads the speed of
+	// a finger that scrolls on its own from them. A node hears none.
+	Earlier *Samples
 }
 
 // PadFinger carries a finger on a touchpad, in a window that takes them: see gunim's Client.TakePadFingers. Each finger

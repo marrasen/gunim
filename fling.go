@@ -128,16 +128,24 @@ func splineFling(v, density float64) (dur time.Duration, dist float64) {
 // touchFling is a scroll coasting on after the finger lifted, along
 // Android's spline: v0 is its speed at the start, dir the unit way it
 // goes, dist and dur how far and how long it goes, ran how long it has
-// run and done how far it has gone.
+// run and done how far it has gone. took is what took the finger's
+// latest scroll, which its scrolls go to; nil where nothing did.
 type touchFling struct {
 	root *state
 	at   geom.Point
-	v0   geom.Point
-	dir  geom.Point
-	dist float64
-	dur  time.Duration
-	ran  time.Duration
-	done float64
+	took *state
+	// under is whether took lay under at when it was last seen, so that what
+	// replaces it there takes the fling on; owed is a step held for a frame
+	// while what replaces it is not yet laid out.
+	under bool
+	held  bool
+	owed  geom.Point
+	v0    geom.Point
+	dir   geom.Point
+	dist  float64
+	dur   time.Duration
+	ran   time.Duration
+	done  float64
 }
 
 // newFling starts a fling at v from at, on a screen of density.
