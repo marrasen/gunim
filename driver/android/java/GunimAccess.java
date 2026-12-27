@@ -12,7 +12,8 @@ final class GunimAccess {
 	static final int NONE = 0, LIMITED = 1, ALL = 2;
 
 	// driver.Permission's numbers.
-	static final int MUSIC = 1, MICROPHONE = 2, NOTIFICATIONS = 3, CAMERA = 4, PHOTOS = 5, MEDIA_LOCATION = 6;
+	static final int MUSIC = 1, MICROPHONE = 2, NOTIFICATIONS = 3, CAMERA = 4, PHOTOS = 5, MEDIA_LOCATION = 6,
+		VIDEOS = 7;
 
 	static final String STORAGE = "android.permission.READ_EXTERNAL_STORAGE";
 	static final String AUDIO = "android.permission.READ_MEDIA_AUDIO";
@@ -32,7 +33,8 @@ final class GunimAccess {
 	// where there is none to ask for. Reading music is its own permission
 	// since Android 13, and part of reading storage before; so are photos
 	// and videos, which Android 14 and later grant in part where the
-	// permission for the photos picked is asked for too. Messages need
+	// permission for the photos picked is asked for too. Videos alone ask
+	// for videos alone, and for those picked, which cover both kinds. Messages need
 	// asking for since Android 13 alone, and a photo's place since Android
 	// 10, before which nothing hid it.
 	static String[] names(int p, int sdk) {
@@ -52,6 +54,11 @@ final class GunimAccess {
 			return sdk >= 33 ? new String[] {IMAGES, VIDEO} : new String[] {STORAGE};
 		case MEDIA_LOCATION:
 			return sdk >= 29 ? new String[] {LOCATION} : null;
+		case VIDEOS:
+			if (sdk >= 34) {
+				return new String[] {VIDEO, SELECTED};
+			}
+			return sdk >= 33 ? new String[] {VIDEO} : new String[] {STORAGE};
 		default:
 			return null;
 		}
@@ -76,13 +83,14 @@ final class GunimAccess {
 	}
 
 	// access returns how much of p is granted on Android sdk. Photos are
-	// all where either reading images or videos is granted, and limited
-	// where only those the user picked are, on Android 14 and later; a
-	// photo's place is granted where nothing hides it. Messages are left to
-	// the caller, as the user may turn them off apart from the permission.
+	// all where either reading images or videos is granted, videos where
+	// reading videos is, and either is limited where only those the user
+	// picked are, on Android 14 and later; a photo's place is granted where
+	// nothing hides it. Messages are left to the caller, as the user may
+	// turn them off apart from the permission.
 	static int access(int p, int sdk, Granted g) {
-		if (p == PHOTOS && sdk >= 33) {
-			if (g.has(IMAGES) || g.has(VIDEO)) {
+		if ((p == PHOTOS || p == VIDEOS) && sdk >= 33) {
+			if (g.has(VIDEO) || (p == PHOTOS && g.has(IMAGES))) {
 				return ALL;
 			}
 			return sdk >= 34 && g.has(SELECTED) ? LIMITED : NONE;

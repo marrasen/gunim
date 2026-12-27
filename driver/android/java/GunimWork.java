@@ -27,9 +27,11 @@ import java.util.Set;
 // says when it is done. Work that waits for photos or videos to change
 // waits for the next change as each run ends, as such a job runs once.
 // It is persisted where Android allows it and the program may hear the
-// phone start; where not, it waits again after the phone restarts only
-// once any of the program's work runs or the program starts. All work is
-// kept, so that what a force stop took comes back as the program starts.
+// phone start; where not, GunimWorkBoot schedules it again as the phone
+// starts, for a program built with -permissions work and boot, and
+// otherwise it waits again only once any of the program's work runs or
+// the program starts. All work is kept, so that what a force stop took
+// comes back as the program starts.
 public final class GunimWork extends JobService {
 	// What call does, as work.go numbers it, and what it answers, as
 	// workcodec.go reads it.
@@ -190,8 +192,13 @@ public final class GunimWork extends JobService {
 
 	// restore schedules again the work kept that JobScheduler has let go
 	// of: work that waits for changes after a restart where it was not
-	// persisted, and any after a force stop. It runs on the UI thread.
-	static void restore(Context c) {
+	// persisted, and any after a force stop. Work JobScheduler holds,
+	// pending or running, is left as it is, so calling it again submits
+	// nothing twice. It runs on the UI thread, as a receiver's onReceive
+	// does: a program's own receiver of the phone's start may call it, as
+	// GunimWorkBoot does, and it starts no Go. It does nothing before
+	// Android 14, where no work is scheduled.
+	public static void restore(Context c) {
 		if (Build.VERSION.SDK_INT < 34 || c == null) {
 			return;
 		}

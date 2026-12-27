@@ -28,6 +28,8 @@
 //   - camera, to see through the camera once the user lets it
 //   - photos, to read the user's photos and videos once the user lets
 //     it, all of them or, from Android 14, those they pick
+//   - videos, to read the user's videos alone, as photos does, for a
+//     program that asks for driver.PermissionVideos and not for photos
 //   - media-location, to read where each photo was taken
 //   - notifications, to notify once the user lets it, from Android 13
 //   - internet, to reach the network, which a program without it can't
@@ -38,7 +40,11 @@
 //     restart does
 //   - work, to run gunim's App.ScheduleWork, work the system runs the
 //     program for as photos or videos change or every so often, from
-//     Android 14; with boot, periodic work goes on after a restart
+//     Android 14; with boot, all of it goes on after a restart, as a
+//     receiver of gunim's hears the phone start and schedules again the
+//     work the restart let go of. A program with a receiver of its own
+//     for the phone's start may call gunim.android.GunimWork.restore(Context)
+//     from it, which does nothing to work already scheduled
 //   - confirm, to ask whether it is the user who holds the phone, as
 //     gunim's App.ConfirmPerson does, from Android 11
 //   - hide-overlays, to hide other apps' windows over its own, from
@@ -1141,7 +1147,10 @@ func pack(out, linked string, rename func(string) string, files []packed) (err e
 // program to a device with none. photos reads the user's photos and
 // videos, as App.AskAccess asks for them: all of them, or on Android 14
 // and later only those the user picks, which Google Play lets only a
-// program whose core is the user's photos ask for. media-location reads
+// program whose core is the user's photos ask for. videos reads the
+// user's videos alone, as App.AskAccess asks for driver.PermissionVideos,
+// all of them or on Android 14 and later those the user picks; photos
+// holds it too. media-location reads
 // where each photo was taken, which Android hides without it. work holds
 // the job service App.ScheduleWork's work runs in, and the network's
 // state, which JobScheduler needs to wait for a network.
@@ -1153,6 +1162,10 @@ var permissions = map[string]string{
 `,
 	"photos": `	<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
 	<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+	<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+`,
+	"videos": `	<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
 	<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
 	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
 `,
@@ -1231,7 +1244,8 @@ var orientations = []string{
 // slides up as the soft keyboard opens, to keep the text caret above it. With
 // playback among o.perms it holds the service a program starts with
 // gunim's App.SetNowPlaying, to play media on in the background, and
-// with work the job service of App.ScheduleWork. The
+// with work the job service of App.ScheduleWork, and with boot too the
+// receiver of the phone's start that schedules that work again. The
 // provider hands the files a program shares with gunim's Client.Share to
 // the application they go to, in a process of its own, which outlives the
 // program's. A second one in that process hands the camera app of App.TakePhoto
@@ -1284,6 +1298,16 @@ func manifestFor(o options) string {
 		service += `		<service android:name="gunim.android.GunimWork" android:exported="false"
 			android:permission="android.permission.BIND_JOB_SERVICE"/>
 `
+		// With boot, a receiver of the phone's start schedules again the work a restart let go of. A broadcast the
+		// system sends reaches a receiver that is not exported, and no other app's does.
+		if slices.Contains(perms, "boot") {
+			service += `		<receiver android:name="gunim.android.GunimWorkBoot" android:exported="false">
+			<intent-filter>
+				<action android:name="android.intent.action.BOOT_COMPLETED"/>
+			</intent-filter>
+		</receiver>
+`
+		}
 	}
 	return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="` + androidNS + `" package="` + id + `">

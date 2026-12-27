@@ -44,10 +44,9 @@ type Work struct {
 	// after the first, however the changes go on; 0 leaves each to the system. Once a run ends, the work waits for the
 	// next change.
 	//
-	// After the phone restarts, the work goes on waiting only on the Android releases that keep such work over a
-	// restart, and with gunimapk's -permissions boot. Elsewhere it doesn't run for new photos until the user opens the
-	// program or another of its Work runs: schedule a periodic Work too where photos taken after a restart must not
-	// wait for that.
+	// After the phone restarts, the work goes on waiting with gunimapk's -permissions boot: kept over the restart
+	// where Android keeps such work, and scheduled again as the phone starts where it does not. Without boot, it
+	// doesn't run for new photos until the user opens the program or another of its Work runs.
 	Photos, Videos  bool
 	Delay, MaxDelay time.Duration
 	// Every runs it again and again, at most once in that time, MinWorkEvery or more, at any time in the last Flex of

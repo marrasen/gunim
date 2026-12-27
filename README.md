@@ -623,6 +623,11 @@ pick, and none they take later: `App.Access` reads how much it sees,
 where each was taken, in one prompt, and asks again where the user
 picked some, so they may pick others. `-permissions photos,media-location`
 declares them; a program built without them declares none of them.
+Android 13 and later grant photos and videos apart, and photos are
+`AccessAll` where either is: `driver.PermissionVideos` reads the videos
+alone, `AccessAll` where the user lets the program see all its videos,
+and asks for videos alone. `-permissions videos` declares it for a
+program that reads no photos.
 `driver.OffscreenPermitter` answers in the user's place in a test, and
 `example/phone` shows it.
 
@@ -657,21 +662,25 @@ a photo no one takes stays until the program next starts afresh.
 window, as Android's JobScheduler does from Android 14: as the user's
 photos or videos change, a while after the last change, or every so
 often, and then after the phone restarts too. After a restart, work
-that waits for photos goes on only where Android keeps such work;
-elsewhere it waits until the program has run, or another of its work
-has. Either waits for a network, any or one the user pays nothing more
+that waits for photos goes on where Android keeps such work, and where
+not, a receiver of gunim's hears the phone start and schedules it
+again; without `boot` it waits until the program has run, or another of
+its work has. Either waits for a network, any or one the user pays nothing more
 for, which may be one that doesn't reach the internet, and for the
 battery not to be low or the phone to charge. Scheduling the same work
 again changes nothing, so a program schedules it as it starts.
 `App.OnWork` hears each run, of about 10 minutes at most, and the
 program says when it is done. `-permissions work` declares the job service, with
-`boot` for the work that goes on after a restart.
+`boot` for the work that goes on after a restart and the receiver of the
+phone's start. A program with a receiver of its own for it may call
+`gunim.android.GunimWork.restore(context)` there, which schedules nothing
+twice.
 `driver.OffscreenWorker` runs work in a test, and `example/phone`
 shows it.
 
 `-permissions` also takes `internet`, which a program needs to reach the
 network, and `camera`, `confirm`, `notifications`, `network-state`,
-`jobs`, `boot`, `work` and `hide-overlays`. `-manifest` names a file of the program's own parts
+`jobs`, `boot`, `work`, `videos` and `hide-overlays`. `-manifest` names a file of the program's own parts
 of the manifest, such as its services, in Android's own form. `-min-sdk`
 sets the oldest Android the program runs on.
 

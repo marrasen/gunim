@@ -169,11 +169,24 @@ const (
 	// gallery holds them. On Android 14 and later the user may grant it in
 	// part, letting the application see only the photos they pick: see
 	// [Access]. The prompt that asks for it again lets them pick others.
+	// Android 13 and later grant photos and videos apart, and its access is
+	// all where either is granted whole: [PermissionVideos] tells the
+	// videos' alone.
 	PermissionPhotos
 	// PermissionMediaLocation reads where a photo was taken. Without it,
 	// Android takes the place out of the photo's bytes as the
 	// application reads them; see [MediaReader].
 	PermissionMediaLocation
+	// PermissionVideos reads the user's videos, apart from their photos,
+	// for gunimapk's -permissions videos or photos. Its access is all where
+	// the user lets the application see all their videos, and on Android 14
+	// and later limited where they let it see only the photos and videos
+	// they pick: Android grants those picked as one, whatever their kind,
+	// so the application finds which are videos as it reads them. Before
+	// Android 13, which grants photos and videos together, it is granted as
+	// [PermissionPhotos] is. Asked for alone, from Android 13, the prompt
+	// asks for videos alone.
+	PermissionVideos
 )
 
 // A Permitter is a [Driver] whose system has the user grant
