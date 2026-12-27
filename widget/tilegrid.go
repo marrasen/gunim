@@ -60,8 +60,9 @@ var (
 // it. With SetEmpty, a node stands in the grid while it holds no tiles.
 //
 // With SetTop, a block of the page's own stands above the tiles and scrolls with them, as a folder's sort line
-// and rows over its photos: the grid is the page's one scroll, and still builds only the tiles in view. Offset reads
-// where the view is and JumpTo puts it back, for a page built again that stays where it was.
+// and rows over its photos: the grid is the page's one scroll, and still builds only the tiles in view. TilesOffset
+// reads where the view is, past the top of the tiles, and JumpToTilesOffset puts a page built again back there, its
+// tiles where they were whatever the new block's height.
 type TileGrid struct {
 	scrolling
 
@@ -208,7 +209,11 @@ type TileGrid struct {
 	emptyIn     *anim.Float
 	// top is the block above the tiles, from SetTop, and topBuilt the node built for it, in the tree.
 	top, topBuilt gunim.Node
-	laid          bool
+	// tilesAt is where JumpToTilesOffset puts the view at the next layout, past the top of the tiles, while
+	// tilesJump says it waits to.
+	tilesAt   float32
+	tilesJump bool
+	laid      bool
 	// selecting says the grid is selecting, with TouchSelect, and checksIn carries the check boxes in and out. run
 	// is the drag after a long press, tap a tap on a tile waiting to be let go, and hook takes Back while selecting.
 	// said is the count a screen reader heard last.
@@ -255,9 +260,31 @@ type tileLift struct {
 
 // NewTileGrid returns an empty grid of tiles of size.
 func NewTileGrid(size geom.Size) *TileGrid {
-	return &TileGrid{scrolling: newScrolling(), Size: size, live: map[int]*tileCell{}, headers: map[int]*headerCell{}, cursor: -1, anchor: -1,
-		hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1, jumpRow: -1,
-		emptyIn: anim.NewFloat(0), checksIn: anim.NewFloat(0)}
+	g := &TileGrid{scrolling: newScrolling(), Size: size, live: map[int]*tileCell{}, headers: map[int]*headerCell{},
+		cursor: -1, anchor: -1, hover: -1, band: anim.NewRect(geom.Rect{}), bandIn: anim.NewFloat(0), revealNext: -1,
+		jumpRow: -1, emptyIn: anim.NewFloat(0), checksIn: anim.NewFloat(0)}
+	g.claims = g.barClaims
+	return g
+}
+
+// ClaimsPointer implements [gunim.PointerClaimer]: the bar's strip along the right edge, as barClaims says.
+func (g *TileGrid) ClaimsPointer(p geom.Point) bool { return g.barClaims(p, g.u.ByFinger()) }
+
+// barClaims reports whether the bar takes the pointer at p, by a finger or not: on its strip, but never over the
+// block above the tiles, whose presses are its own. A finger scrolls by dragging the tiles, and on a phone the last
+// column's tiles run to the edge: it takes the bar only while the bar shows, along its thumb, or holds it.
+func (g *TileGrid) barClaims(p geom.Point, finger bool) bool {
+	if p.Y+g.offset.Value() < g.lay.lead || !g.scrolling.ClaimsPointer(p) {
+		return false
+	}
+	if !finger || g.ybar.gripped {
+		return true
+	}
+	if g.th == nil || g.bars.value() < 0.5 {
+		return false
+	}
+	thumb := g.ybar.thumb(g.span(g.th), g.th)
+	return p.Y >= thumb.Min.Y && p.Y < thumb.Max.Y
 }
 
 // Len returns how many tiles the grid holds.
@@ -481,6 +508,15 @@ func (g *TileGrid) SetTop(n gunim.Node, u *gunim.UI) {
 
 // Top returns the block above the tiles, from SetTop.
 func (g *TileGrid) Top() gunim.Node { return g.top }
+
+// TilesOffset returns how far the view is scrolled past the top of the tiles, under the block above them: less than
+// nought while the block shows.
+func (g *TileGrid) TilesOffset() float32 { return g.offset.Value() - g.lay.lead }
+
+// JumpToTilesOffset puts the view y past the top of the tiles at once, at the next layout, once the block above them
+// has been laid out, as TilesOffset read it: a page built again whose block has grown or shrunk keeps its tiles where
+// they were. Less than nought shows that much of the block.
+func (g *TileGrid) JumpToTilesOffset(y float32) { g.tilesAt, g.tilesJump = y, true }
 
 // target returns where tile i belongs, in the content's space, as last laid out.
 func (g *TileGrid) target(i int) geom.Rect { return g.lay.target(i) }
@@ -997,6 +1033,8 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	}
 	motion := TileMotion.Get(th)
 	lead, topKid := g.layTop(own.W, f.Scale, kids)
+	// A grid put somewhere before its first layout, as a page built again, shows its headers there at once.
+	putBack := g.jumped || g.jumpRow >= 0 || g.tilesJump
 
 	old := g.lay
 	g.pad = pad
@@ -1040,6 +1078,10 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		g.moveLead(old.lead, d)
 		old.lead = lead
 	}
+	if g.tilesJump {
+		g.tilesJump = false
+		g.jumpToY(max(0, lead+g.tilesAt))
+	}
 	content := g.lay.content(gap)
 	relaid := old.laid() && (!old.same(g.lay) || regrouped)
 	if relaid && g.reorder == nil {
@@ -1047,7 +1089,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	}
 	if i := min(g.jumpRow, g.n-1); i >= 0 {
 		y := g.target(i).Min.Y - pad
-		if r, c := g.lay.rowCol(i); r == 0 {
+		if r, c := g.lay.rowCol(i); r == 0 && g.lay.lead > 0 {
 			// The first row shows the block above the tiles too, and the first header.
 			y = 0
 		} else if c == 0 && r == g.lay.rowBase[g.lay.groupOf(i)] {
@@ -1143,7 +1185,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if g.topBuilt != nil {
 		topKid.Place(geom.Pt(0, -placed))
 	}
-	g.placeHeaders(first, last, placed, !old.laid(), kids, motion, Settle.Get(th))
+	g.placeHeaders(first, last, placed, !old.laid() && putBack && g.arrive == nil, kids, motion, Settle.Get(th))
 	from := g.reorder
 	g.reorder = nil
 	if from != nil {
@@ -1294,13 +1336,16 @@ func (g *TileGrid) perRowEdges(w, gap, pad, scale float32) (xs []float32, size g
 func (g *TileGrid) layTop(w, scale float32, kids gunim.Children) (float32, gunim.Child) {
 	var kid gunim.Child
 	if g.topBuilt != g.top {
-		if g.topBuilt != nil {
-			kids.Drop(g.topBuilt)
-		}
+		// The new block is built before the old one goes, so the nodes it takes over from it, as a field with the
+		// keyboard, move to it and keep their focus.
+		old := g.topBuilt
 		g.topBuilt = nil
 		if g.top != nil {
 			kid = kids.Build(g.top)
 			g.topBuilt = g.top
+		}
+		if old != nil {
+			kids.Drop(old)
 		}
 	} else if g.topBuilt != nil {
 		kid = kids.Of(g.topBuilt)
@@ -1328,6 +1373,9 @@ func (g *TileGrid) moveLead(was, d float32) {
 	if g.was.laid() {
 		g.was.lead += d
 	}
+	// A band under way stays on the tiles it was drawn from.
+	g.bandFrom.Y += d
+	anim.Shift(g.band, geom.Rect{Min: geom.Pt(0, d), Max: geom.Pt(0, d)})
 	if at := g.offset.Value(); at > 0 && at >= was {
 		g.shift(d)
 	}

@@ -840,8 +840,8 @@ A `VirtualList` with `Sticky` and a
 there while it scrolls under it, and with `PerRow` and its own `Gap` and
 `Padding` a `TileGrid` lays a photo page out four to a line, edge to edge.
 `SetTop` stands a block above the tiles, as a folder's sort line and rows,
-in the grid's one scroll, and `Offset` and `JumpTo` read and put back
-where it is, for a page built again.
+in the grid's one scroll, and `TilesOffset` and `JumpToTilesOffset` read
+and put back where the tiles are, for a page built again.
 `widget.PhotoPager` swipes through a
 program's pictures, zooms them and closes with a drag down, decoding only
 the three about the one shown at the size they stand.

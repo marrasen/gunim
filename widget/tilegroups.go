@@ -294,8 +294,8 @@ func (g *TileGrid) SetGroups(starts []int, u *gunim.UI) {
 }
 
 // placeHeaders builds the headers of the groups in view, from first to last of the tiles, as wide as the rows, and lays
-// them out; those gone out of view, or of groups that changed, go. Fresh, at the grid's first layout, they show at once
-// rather than fading in.
+// them out; those gone out of view, or of groups that changed, go. Fresh, at the first layout of a grid put back where a
+// page built again was, they show at once rather than fading in.
 func (g *TileGrid) placeHeaders(first, last int, offset float32, fresh bool, kids gunim.Children, motion,
 	settle anim.Spring) {
 	children := map[*headerCell]gunim.Child{}
@@ -337,7 +337,7 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, fresh bool, kid
 			h = newHeaderCell(g.Header(k), y)
 			h.fade.Animate(1, g.pacedSpring(settle))
 			if fresh {
-				// At the grid's first layout, as a page built again, they show at once, as the tiles do.
+				// A page built again shows them where they were at once, as it does its tiles.
 				h.fade.Jump(1)
 			}
 			g.headers[k] = h

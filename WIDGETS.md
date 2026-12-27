@@ -688,11 +688,17 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   out as tall as its view, the view it builds tiles for. The block stands across the grid's width, as tall as it
   lays out, and scrolls with the tiles in the grid's one scroll, which still builds only the tiles in view. A block
   that grows or shrinks moves the tiles with it at once, and where it is out of view above the view moves with it,
-  so what shows stays still. Its presses are its own, the wheel and a finger over it scroll the page, a screen
-  reader reads it first, and the sticky headers are held at the top of the view once it has scrolled away. The
-  first row, brought into view, brings the block with it. A page built again reads `Offset` from the grid before
-  and puts the new one there with `JumpTo` before its first layout: the tiles and the headers then show where they
-  were at once, with nothing fading in.
+  so what shows stays still, a band being drawn too. A new block is built before the old one goes, so a node it
+  takes over keeps the keyboard. Its presses are its own, the scroll bar's strip included, the wheel and a finger
+  over it scroll the page, a screen reader reads it first, and the sticky headers are held at the top of the view
+  once it has scrolled away. The first row, brought into view, brings the block with it. A page built again reads
+  `TilesOffset` from the grid before and puts the new one there with `JumpToTilesOffset` before its first layout:
+  the tiles and the headers then show where they were at once, with nothing fading in, also where the new block is
+  taller or shorter. A grid not put back fades its headers in, as ever.
+- **A finger on a grid's bar.** A finger scrolls a `TileGrid` by dragging its tiles: the bar's strip takes it only
+  while the bar shows, along its thumb, so on a phone the last column's tiles take a press to their outermost pixel.
+  The mouse keeps the strip beside the tiles, where a press pages. `UI.ByFinger` tells a `PointerClaimer` which it
+  is.
 - **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
   the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
   three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.

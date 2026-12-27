@@ -85,6 +85,9 @@ type scrolling struct {
 
 	// over is set while the pointer is over the widget.
 	over bool
+	// claims, when set, says where the bar takes the pointer, in place of ClaimsPointer, as a press by a finger or
+	// not: for a widget whose content may hold parts the strip must leave alone.
+	claims func(p geom.Point, finger bool) bool
 	// ybar is the bar down the right edge.
 	ybar scrollBar
 }
@@ -216,6 +219,14 @@ func (s *scrolling) span(th *theme.Live) barSpan {
 		at: s.offset.Value(), to: s.base()}
 }
 
+// onBar reports whether the bar takes the pointer at p, by a finger or not.
+func (s *scrolling) onBar(p geom.Point, finger bool) bool {
+	if s.claims != nil {
+		return s.claims(p, finger)
+	}
+	return s.ClaimsPointer(p)
+}
+
 // barEvent follows the pointer over the widget and takes what is aimed
 // at the bar: presses on it and drags of its thumb. It reports whether
 // it took e. Other moves, enter and leave it only watches.
@@ -224,7 +235,7 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 	case input.PointerEnter:
 		s.over = true
 		s.showBar()
-		s.ybar.setOn(s.ClaimsPointer(e.Pos), u)
+		s.ybar.setOn(s.onBar(e.Pos, false), u)
 		u.Invalidate()
 	case input.PointerLeave:
 		s.over = false
@@ -241,9 +252,9 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 		}
 		// A move only passes over the bar: a drag of the content, or
 		// the widget's own, goes on under it.
-		s.ybar.setOn(s.ClaimsPointer(e.Pos), u)
+		s.ybar.setOn(s.onBar(e.Pos, e.Touch), u)
 	case input.PointerDown:
-		if e.Button != input.ButtonPrimary || !s.ClaimsPointer(e.Pos) {
+		if e.Button != input.ButtonPrimary || !s.onBar(e.Pos, e.Touch) {
 			return false
 		}
 		s.flinging = false
@@ -265,7 +276,7 @@ func (s *scrolling) barEvent(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		s.ybar.gripped = false
-		s.ybar.setOn(s.over && s.ClaimsPointer(e.Pos), u)
+		s.ybar.setOn(s.over && s.onBar(e.Pos, e.Touch), u)
 		return true
 	}
 	return false

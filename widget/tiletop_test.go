@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -288,18 +289,37 @@ func TestStickyHeadersUnderATopBlock(t *testing.T) {
 	}
 }
 
-// A screen reader reads the block above the tiles before them, with sticky headers or without.
+// A screen reader reads the block above the tiles before them, with sticky headers or without, though the tiles
+// were built first.
 func TestTheTopBlockReadsFirst(t *testing.T) {
-	g, top, _, _ := topPage(t, 100, 200)
-	var tile gunim.Node
-	for _, tc := range g.live {
-		tile = tc
-		break
-	}
+	g, top, w, run := topPage(t, 100, 200)
+	top.name = "Sort by date"
 	for _, sticky := range []bool{false, true} {
-		g.StickyHeaders = sticky
-		if a, b := g.AccessOrder(top), g.AccessOrder(tile); a >= b {
-			t.Fatalf("sticky %v: the block reads at %d and a tile at %d", sticky, a, b)
+		do(t, w, func(u *gunim.UI) {
+			g.StickyHeaders = sticky
+			u.Invalidate()
+		})
+		run(2)
+		var order []*access.Node
+		var walk func(n *access.Node)
+		walk = func(n *access.Node) {
+			order = append(order, n)
+			for _, k := range n.Children {
+				walk(k)
+			}
+		}
+		walk(w.Access().Root)
+		block, tile := -1, -1
+		for i, n := range order {
+			if n.Name == "Sort by date" && block < 0 {
+				block = i
+			}
+			if n.Role == access.RoleListItem && tile < 0 {
+				tile = i
+			}
+		}
+		if block < 0 || tile < 0 || block > tile {
+			t.Fatalf("sticky %v: a screen reader reads the block at %d and the first tile at %d", sticky, block, tile)
 		}
 	}
 }
@@ -384,5 +404,214 @@ func TestAnEmptyGridStandsUnderItsTopBlock(t *testing.T) {
 	if g.content != 200 || probe.box != geom.Sz(360, 440) {
 		t.Fatalf("an empty page under a block 200 tall is %v tall, its empty node in %v; want 200, and 360 by 440",
 			g.content, probe.box)
+	}
+}
+
+// The bar's strip down the right edge leaves the block above the tiles alone, by the mouse and by a finger. A finger
+// takes the last column's tiles to their outermost pixel, and the bar only while it shows, along its thumb; the
+// mouse keeps the strip beside the tiles, where a press pages.
+func TestTheBarsStripLeavesTheBlockAndAFingersTilesAlone(t *testing.T) {
+	g, top, w, run := topPage(t, 20000, 200)
+	edge := float32(360 - 2)
+	press(w, geom.Pt(edge, 100), 1, 0)
+	run(2)
+	tap(w, run, geom.Pt(edge, 120))
+	run(2)
+	if len(top.presses) != 2 || top.presses[0] != geom.Pt(edge, 100) || g.Offset() != 0 {
+		t.Fatalf("presses at the block's right edge reached it at %v, and the view went to %v", top.presses, g.Offset())
+	}
+	do(t, w, func(*gunim.UI) { g.JumpTo(1000) })
+	run(120)
+	if g.bars.value() > 0.01 {
+		t.Fatalf("setup: the bar shows, at %v", g.bars.value())
+	}
+	y := float32(300)
+	last := g.TileAt(geom.Pt(359.9, y))
+	if _, c := g.lay.rowCol(last); last < 0 || c != 3 {
+		t.Fatalf("setup: the last column's tile at the edge is %d", last)
+	}
+	tap(w, run, geom.Pt(359.5, y))
+	run(2)
+	if _, cur := g.Selected(); cur != last || g.Offset() != 1000 {
+		t.Fatalf("a finger at the last tile's outermost pixel picked %d, the view at %v; want %d, at 1000", cur,
+			g.Offset(), last)
+	}
+	// The bar shown, a finger off its thumb takes the tile, and on it grips the bar.
+	w.Input(input.Scroll{Pos: geom.Pt(100, 400), Delta: geom.Pt(0, -40)})
+	run(30)
+	if g.bars.value() < 0.99 {
+		t.Fatalf("setup: the wheel left the bar at %v", g.bars.value())
+	}
+	thumb := g.ybar.thumb(g.span(g.th), g.th)
+	// The window is 600 tall: the press goes where the thumb is not.
+	off := float32(500)
+	if thumb.Max.Y > 400 {
+		off = 40
+	}
+	at := g.Offset()
+	pick := g.TileAt(geom.Pt(359.5, off))
+	touchDown(w, geom.Pt(359.5, off))
+	run(1)
+	touchUp(w, geom.Pt(359.5, off))
+	run(2)
+	if _, cur := g.Selected(); cur != pick || pick < 0 || math.Abs(float64(g.Offset()-at)) > 0.5 {
+		t.Fatalf("a finger off the thumb picked %d, the view going from %v to %v; want %d, the view still", cur, at,
+			g.Offset(), pick)
+	}
+	w.Input(input.Scroll{Pos: geom.Pt(100, 400), Delta: geom.Pt(0, -40)})
+	run(5)
+	thumb = g.ybar.thumb(g.span(g.th), g.th)
+	touchDown(w, geom.Pt(359, thumb.Center().Y))
+	run(1)
+	if !g.ybar.gripped {
+		t.Fatal("a finger on the thumb of the bar shown did not grip it")
+	}
+	touchUp(w, geom.Pt(359, thumb.Center().Y))
+	run(2)
+	// The mouse pages from the strip beside the tiles, the bar hidden or not.
+	run(120)
+	at = g.Offset()
+	w.Input(input.PointerMove{Pos: geom.Pt(359.5, 500), Time: time.Now()})
+	run(1)
+	press(w, geom.Pt(359.5, 500), 1, 0)
+	run(60)
+	if g.Offset() <= at {
+		t.Fatalf("the mouse in the strip beside the tiles left the view at %v from %v, want it paged on", g.Offset(), at)
+	}
+}
+
+// A new block that takes over a node of the one before, as a page built again does with its search field, keeps the
+// keyboard on it.
+func TestANewBlockKeepsTheFocusOfANodeItTakesOver(t *testing.T) {
+	g, _, w, run := topPage(t, 200, 200)
+	field := NewTextField()
+	do(t, w, func(u *gunim.UI) { g.SetTop(Column(field), u) })
+	run(2)
+	do(t, w, func(u *gunim.UI) {
+		if !u.Focus(field) {
+			t.Error("setup: the field took no focus")
+		}
+	})
+	run(2)
+	do(t, w, func(u *gunim.UI) { g.SetTop(Column(NewLabel("3 selected"), field), u) })
+	for _, n := range []int{1, 30} {
+		run(n)
+		do(t, w, func(u *gunim.UI) {
+			if !u.HasFocus(field) {
+				t.Errorf("the field the new block took over has lost the keyboard after %d frames", n)
+			}
+		})
+	}
+}
+
+// A band drawn across the tiles stays on the tiles it was drawn from as the block above them grows out of view,
+// as a line that counts the tiles selected would: the next move selects what the pointer covers, no more.
+func TestABandStaysOnItsTilesAsTheBlockGrows(t *testing.T) {
+	g, top, w, run := topPage(t, 20000, 200)
+	do(t, w, func(u *gunim.UI) { g.JumpToTile(5000, u) })
+	run(30)
+	r := g.TileRect(g.TileAt(geom.Pt(30, 300)))
+	from := geom.Pt(r.Max.X+1, r.Min.Y+10)
+	to := geom.Pt(200, r.Min.Y+20)
+	w.Input(input.PointerDown{Pos: from, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	run(1)
+	w.Input(input.PointerMove{Pos: to, Time: time.Now()})
+	run(1)
+	was, _ := g.Selected()
+	if len(was) != 1 {
+		t.Fatalf("setup: the band selected %v, want one run", was)
+	}
+	do(t, w, func(u *gunim.UI) {
+		top.h += 100
+		u.Invalidate()
+	})
+	run(1)
+	w.Input(input.PointerMove{Pos: to.Add(geom.Pt(0, 1)), Time: time.Now()})
+	run(1)
+	if got, _ := g.Selected(); !slices.Equal(got, was) {
+		t.Fatalf("the block grown out of view, the band selects %v, want %v as before", got, was)
+	}
+	w.Input(input.PointerUp{Pos: to, Button: input.ButtonPrimary, Time: time.Now()})
+	run(1)
+}
+
+// A page built again whose block has grown or shrunk keeps its tiles where they were, put back by how far it was
+// scrolled past the top of the tiles, with the block scrolled away and with part of it in view.
+func TestAPageBuiltAgainWithANewBlockHeightKeepsItsTiles(t *testing.T) {
+	for _, c := range []struct {
+		at   float32
+		tile int
+		h    float32
+	}{{0, 9001, 260}, {100, 2, 260}, {100, 2, 140}, {0, 9001, 140}} {
+		a, _, w, run := topPage(t, 20000, 200)
+		if c.tile > 100 {
+			do(t, w, func(u *gunim.UI) { a.JumpToTile(c.tile, u) })
+		} else {
+			do(t, w, func(*gunim.UI) { a.JumpTo(c.at) })
+		}
+		run(30)
+		was, past := a.TileRect(c.tile), a.TilesOffset()
+
+		b := photoGrid(20000, theme.Fixed[float32](2), theme.Fixed[float32](0))
+		b.Tile = func(int) gunim.Node { return &blank{} }
+		b.SetTop(&topBlock{h: c.h}, nil)
+		b.JumpToTilesOffset(past)
+		_, _ = stage(t, &frame{child: b, size: geom.Sz(360, 640)})
+		if r := b.TileRect(c.tile); r != was {
+			t.Fatalf("a block of %v in place of 200: tile %d is at %v, want %v as before", c.h, c.tile, r, was)
+		}
+		if got := b.TilesOffset(); got != past {
+			t.Fatalf("a block of %v: %v past the tiles' top, want %v", c.h, got, past)
+		}
+	}
+}
+
+// Without a block, a grid is as it was: a tile in the first row past its first column, brought into view under
+// groups without sticky headers, scrolls the first header out of view, and the headers fade in at a grid's first
+// layout. Put back before its first layout, as a page built again, the headers show at once, but not while its
+// tiles arrive with Arrive.
+func TestAGridWithoutABlockIsAsItWas(t *testing.T) {
+	newGrid := func() *TileGrid {
+		g := photoGrid(2000, theme.Fixed[float32](2), theme.Fixed[float32](0))
+		g.Tile = func(int) gunim.Node { return &blank{} }
+		g.Header, g.HeaderHeight = func(int) gunim.Node { return &blank{} }, 32
+		g.SetGroups([]int{0, 40, 900}, nil)
+		return g
+	}
+	g := newGrid()
+	w, run := stage(t, &frame{child: g, size: geom.Sz(360, 640)})
+	for _, h := range g.headers {
+		if h.fade.Value() >= 1 {
+			t.Fatal("at a grid's first layout, a header showed at once, without fading in")
+		}
+	}
+	do(t, w, func(u *gunim.UI) { g.JumpToTile(3000, u) })
+	run(30)
+	do(t, w, func(u *gunim.UI) { g.JumpToTile(2, u) })
+	run(2)
+	if g.Offset() != 32 {
+		t.Fatalf("tile 2 brought into view leaves the view at %v, want 32, the header out of view", g.Offset())
+	}
+
+	put := newGrid()
+	put.JumpTo(5000)
+	_, _ = stage(t, &frame{child: put, size: geom.Sz(360, 640)})
+	if len(put.headers) == 0 {
+		t.Fatal("setup: no header built")
+	}
+	for _, h := range put.headers {
+		if h.fade.Value() < 1 {
+			t.Fatal("a grid put back before its first layout faded a header in")
+		}
+	}
+
+	flies := newGrid()
+	flies.JumpTo(5000)
+	flies.Arrive(func(int) (geom.Rect, bool) { return geom.Rc(0, 0, 10, 10), true }, nil)
+	_, _ = stage(t, &frame{child: flies, size: geom.Sz(360, 640)})
+	for _, h := range flies.headers {
+		if h.fade.Value() >= 1 {
+			t.Fatal("a grid whose tiles arrive showed a header at once")
+		}
 	}
 }
