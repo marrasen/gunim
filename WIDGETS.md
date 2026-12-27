@@ -680,7 +680,9 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   rounding, and the rows stand on the same pixels as they scroll. `Gap` and `Padding` set the room for one grid over
   `tiles.gap` and `tiles.padding`. Unset, they are the theme's, and `theme.Fixed(0)` puts tiles edge to edge. Groups,
   sticky headers, the keys by row, building only the tiles in view, and keeping the first tile shown in view as the
-  screen turns all work as with columns of `Size`.
+  screen turns all work as with columns of `Size`. A width too narrow for `PerRow` tiles of a device pixel each lays
+  out as many as it holds, one at the least, so no tile is less than nought wide. `HeaderHeight` is held to whole
+  device pixels, so the rows under a header do too.
 - **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
   the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
   three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
