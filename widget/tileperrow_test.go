@@ -228,16 +228,109 @@ func TestArrowsMoveByRowFourToALine(t *testing.T) {
 			t.Fatalf("after %v the keyboard is on %d, want %d", c.key, cur, c.want)
 		}
 	}
-	// Every point of the first rows finds the tile drawn there.
-	for y := float32(31); y < 300; y += 7 {
+	// Every point of the first rows, the headers between them included, finds the tile drawn there, and a point
+	// under none finds none.
+	hits := 0
+	for y := float32(0.25); y < 300; y += 7 {
 		for x := float32(0.25); x < 361; x += 5 {
-			i := g.TileAt(geom.Pt(x, y))
-			if i < 0 {
-				continue
+			pt, want := geom.Pt(x, y), -1
+			for i := range 30 {
+				if g.target(i).Contains(pt) {
+					want = i
+					break
+				}
 			}
-			if r := g.target(i); !r.Contains(geom.Pt(x, y)) {
-				t.Fatalf("at (%v, %v) the grid finds tile %d at %v", x, y, i, r)
+			if got := g.TileAt(pt); got != want {
+				t.Fatalf("at %v the grid finds tile %d, want %d", pt, got, want)
+			}
+			if want >= 0 {
+				hits++
 			}
 		}
+	}
+	if hits == 0 {
+		t.Fatal("no point of the first rows fell on a tile")
+	}
+}
+
+// A grid too narrow for its tiles PerRow to a line, with their gaps and its padding, lays out as many as it holds,
+// one at the least, and no tile less than nought wide: each a device pixel wide or more where the width holds one.
+func TestANarrowGridLaysOutNoTileLessThanNoughtWide(t *testing.T) {
+	live := theme.NewLive(Dark())
+	for _, scale := range []float32{1, 2.625} {
+		px := 1 / scale
+		for _, gp := range [][2]float32{{0, 0}, {2, 0}, {2, 8}, {6, 3}} {
+			for _, w := range []float32{0, 0.4, 1, 3, 6, 9, 13, 16, 40} {
+				g := photoGrid(12, theme.Fixed(gp[0]), theme.Fixed(gp[1]))
+				g.Layout(gunim.Tight(geom.Sz(w, 400)), gunim.Frame{Scale: scale, Theme: live}, gunim.Children{})
+				gap, pad := g.lay.gap, g.lay.pad
+				what := "at " + ftoa(scale) + "x, " + ftoa(w) + " wide, gap " + ftoa(gap) + ", padding " + ftoa(pad)
+				n := g.Columns()
+				if n < 1 || n > 4 {
+					t.Fatalf("%s: %d columns, want 1 to 4", what, n)
+				}
+				// As many as hold a device pixel each past a gap, four at the most.
+				if want := max(1, min(4, int((max(w-2*pad, 0)+gap)/(gap+px)+1e-3))); n != want {
+					t.Fatalf("%s: %d columns, want %d", what, n, want)
+				}
+				holds := w-2*pad >= px-1e-3
+				for i := range 12 {
+					r := g.target(i)
+					if r.Size().W < 0 || r.Size().H < 0 {
+						t.Fatalf("%s: tile %d is %v, less than nought", what, i, r.Size())
+					}
+					if holds && r.Size().W < px-1e-3 {
+						t.Fatalf("%s: tile %d is %v wide, want a device pixel at least", what, i, r.Size().W)
+					}
+				}
+				// Where the width holds a tile, the row ends on the device pixel nearest the padding.
+				if end := g.target(n - 1).Max.X; holds && end > w-pad+px/2+1e-3 {
+					t.Fatalf("%s: the row ends at %v, past the padding", what, end)
+				}
+			}
+		}
+	}
+}
+
+// A header's height is held to device pixels, so the rows under it stand on whole pixels too, and the headers stand
+// across the rows between the padding, at its left.
+func TestTileHeadersStandOnDevicePixelsBetweenThePadding(t *testing.T) {
+	live := theme.NewLive(Dark())
+	for _, scale := range []float32{1, 2, 2.625, 3.5} {
+		g := photoGrid(40, theme.Fixed[float32](2), theme.Fixed[float32](8))
+		g.HeaderHeight = 30.3
+		g.groups = []int{0, 6, 17}
+		g.regroup = true
+		g.Layout(gunim.Tight(geom.Sz(1080/scale, 800)), gunim.Frame{Scale: scale, Theme: live}, gunim.Children{})
+		if !onDevice(g.lay.head, scale) || math.Abs(float64(g.lay.head-30.3)) > 0.5/float64(scale)+1e-3 {
+			t.Fatalf("at %vx the headers are %v high, want 30.3 on the nearest device pixel", scale, g.lay.head)
+		}
+		for k := range 3 {
+			if y := g.lay.headerY(k); !onDevice(y, scale) {
+				t.Fatalf("at %vx header %d starts at %v, off device pixels", scale, k, y)
+			}
+		}
+		for _, i := range []int{0, 5, 6, 10, 17, 39} {
+			if r := g.target(i); !onDevice(r.Min.Y, scale) || !onDevice(r.Max.Y, scale) {
+				t.Fatalf("at %vx tile %d at %v is off device pixels", scale, i, r)
+			}
+		}
+	}
+
+	g := photoGrid(1000, theme.Fixed[float32](2), theme.Fixed[float32](8))
+	g.Tile = func(int) gunim.Node { return &blank{} }
+	var headW []float32
+	g.Header = func(int) gunim.Node { return &sizeProbe{seen: &headW} }
+	// 360.4 wide, off device pixels: the row ends on the pixel nearest the padding, at 352, and the headers with it.
+	w, run := stage(t, &frame{child: g, size: geom.Sz(360.4, 640)})
+	do(t, w, func(u *gunim.UI) { g.SetGroups([]int{0, 37, 500}, u) })
+	run(30)
+	last := g.target(3)
+	if len(headW) == 0 || headW[len(headW)-1] != 344 || last.Max.X != 352 {
+		t.Fatalf("the headers were laid out %v wide and the row ends at %v, want 344 wide, from 8 to 352", headW,
+			last.Max.X)
+	}
+	if g.lay.left != 8 {
+		t.Fatalf("the headers stand at %v, want at the padding, 8", g.lay.left)
 	}
 }
