@@ -12,6 +12,7 @@ import (
 	"github.com/marrasen/gunim/icon"
 	"github.com/marrasen/gunim/input"
 	"github.com/marrasen/gunim/paint"
+	"github.com/marrasen/gunim/text"
 	"github.com/marrasen/gunim/theme"
 	"github.com/marrasen/gunim/widget"
 )
@@ -255,6 +256,18 @@ func (m *MiniMonth) bandOf(first, last int) geom.Rect {
 	return geom.Rect{Min: geom.Pt(a.Min.X+2, a.Min.Y+3), Max: geom.Pt(b.Max.X-2, b.Max.Y-3)}
 }
 
+// monthTitle lays out month's name and year in face and st on a line room wide: the whole name where it fits, else the
+// short name, which keeps the year, cut short only where that doesn't fit either. It gives the words too.
+func monthTitle(face *text.Face, st text.Style, room float32, month time.Time) (string, text.Paragraph) {
+	words := month.Format("January 2006")
+	title := face.Layout(words, st, room)
+	if title.Truncated {
+		words = month.Format("Jan 2006")
+		title = face.Layout(words, st, room)
+	}
+	return words, title
+}
+
 // Paint implements [gunim.Node].
 func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ gunim.Children) {
 	th := f.Theme
@@ -264,11 +277,12 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	regular, bold := widget.Font.Get(th), widget.BoldFont.Get(th)
 	now := f.Now.In(m.month.Location())
 	back, next := m.arrows()
-	// The month's name keeps to one line left of the arrows, cut short with an ellipsis.
+	// The month's name keeps to one line left of the arrows. Where it doesn't fit whole, as with large text on a small
+	// screen, the month's short name keeps the year, and only then is it cut short with an ellipsis.
 	if room := back.Min.X - 4 - 8; room > 0 {
 		st := f.TextStyle(widget.TextSize.Get(th))
 		st.MaxLines = 1
-		title := bold.Layout(m.month.Format("January 2006"), st, room)
+		_, title := monthTitle(bold, st, room, m.month)
 		title.Paint(p, geom.Pt(8, 4+(m.arrow-title.Size.H)/2), ink)
 	}
 	// The chevrons keep their size in a larger box.
