@@ -37,6 +37,7 @@ var bothThemes = map[string]bool{
 	"button.quiet": true, "button.quiet.hover": true, "button.quiet.edge": true,
 	// No edge, unless a theme draws one.
 	"button.edge": true, "button.primary.edge": true, "button.danger.edge": true, "chip.edge": true, "badge.edge": true,
+	"chip.chosen.edge": true,
 	// Inks that follow Ink unless a theme sets them, as a contrast theme does.
 	"button.ink": true, "menu.hot.ink": true, "menu.check.ink": true, "button.chevron": true, "menu.mark.ink": true,
 	"form.label.ink": true, "form.heading.ink": true,

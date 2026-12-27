@@ -19,8 +19,8 @@ var (
 )
 
 // ChipRow sets chips, or any nodes, in one row, as a phone's row of places under a search bar. Each is as wide as it
-// asks, up to the row's width inside its padding: that holds for every child, a chip or any other node, so one that
-// would be wider is laid out at that width, as a long chip ends its words in an ellipsis. Where they are wider than the row, it slides sideways: with a finger's drag that is mostly sideways, which leaves a drag up or down to
+// asks, also one wider than the row, as large text makes a long chip, whose words stay whole. Where they are wider
+// than the row, it slides sideways: with a finger's drag that is mostly sideways, which leaves a drag up or down to
 // the page round it, with the wheel either way, and to bring the chip with the keyboard into view. The row fades
 // where more chips lie past an edge.
 //
@@ -57,11 +57,8 @@ func (r *ChipRow) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children
 	if !bounded(c.Max.H) {
 		free.Max.H = 0
 	}
-	// No child, a chip or any other node, is given more than the row's width inside its padding: a longer chip ends
-	// its words in an ellipsis, as large text makes one.
-	if bounded(c.Max.W) {
-		free.Max.W = max(c.Max.W-2*pad, 0)
-	}
+	// Each child keeps its whole width, however long: one wider than the row slides into view as the rest do, its
+	// words whole.
 	h, total, n := float32(0), 2*pad, 0
 	for k := range kids.All {
 		if k.Presence() == gunim.Exiting {

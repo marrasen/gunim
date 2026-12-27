@@ -717,7 +717,11 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   squarer chips.
   With `Filter` it is a filter chip, as a phone's search page offers over its results. It is outlined in
   `chip.filter.edge` while it is not chosen, and filled in `chip.chosen.fill`, with its words in `chip.chosen.ink`,
-  while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. Its end shows a cross only
+  while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. The fill alone tells a
+  chosen chip unless the theme opts in to more, so the fill must then be strong. With `chip.chosen.tick`, as
+  Material's filter chips have, a chosen chip shows a tick at its start, in the chosen ink: it takes the icon's place,
+  or the chip widens for it as it is chosen. `chip.chosen.edge` rings a chosen chip. With either, a pale fill is
+  enough, the tick on it or the edge on the page at 3:1. Its end shows a cross only
   with `OnRemove`, and `Menu` puts a ▾ there, drawn as an icon, for a chip that opens a menu or a sheet; the whole
   chip is then its body. A press on the body runs `OnClick`, and one on the cross runs `OnRemove`. `chip.target`,
   48 in `Touch`, is the least size each way of a finger's press on each. A filter chip's box is that tall, the chip
@@ -725,11 +729,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   wide enough for its body to keep 48 across beside the cross's. Its sides reach past its box for a finger
   (`TouchReacher`) as far as the cross's target passes its end, so two chips share the gap between them down the
   middle. Delete and Backspace run `OnRemove`. A screen reader hears a checkable button, checked while chosen,
-  opening a popup with `Menu`, with Remove as an action of its own. The app sets `Chosen`, as a press turns the
+  opening a popup with `Menu`, with Remove as an action of its own. `AccessField` gives it a field a screen reader
+  hears first and nothing shows, so a chip that shows "Documents" reads as "Type, Documents". The app sets `Chosen`, as a press turns the
   filter on or off.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
-  sideways, the wheel, and Tab, fading at the edges. Each child, a chip or any other node, is given no more than the
-  row's width inside its padding, so a long label, or large text, ends in an ellipsis rather than run past the screen.
+  sideways, the wheel, and Tab, fading at the edges. Each child, a chip or any other node, keeps its whole width,
+  also one wider than the row, as large text makes: its words stay whole, and the row slides to its end.
 - A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
   `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
   keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is
