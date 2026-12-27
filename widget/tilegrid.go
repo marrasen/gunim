@@ -135,6 +135,18 @@ type TileGrid struct {
 	// hears how many are selected as that changes. Unset, a long press goes on to what holds the grid, as a right
 	// click does.
 	TouchSelect bool
+	// PerRow, more than 0, lays the tiles out PerRow to a row, as a phone's photo page shows four, filling the
+	// width between the padding exactly: the tiles' width comes from the grid's, Size's width is not used, and a
+	// tile is as tall as its width times Size.H over Size.W, so a grid made with a square Size has square tiles. Each
+	// column's edges, the padding and the gap fall on whole device pixels: the pixels left over go one each to
+	// columns spread across the row, so the row ends at the padding with no seam, no column drops for rounding, and
+	// the rows stand on the same pixels as they scroll. Zero lays out as many columns of Size as fit, in the middle.
+	// It does nothing in justified rows, with Aspect set.
+	PerRow int
+	// Gap is the room between tiles and Padding the room round them all, for this grid alone, over the theme's
+	// [TileGap] and [TilePadding] where they are set: theme.Fixed(0) for tiles edge to edge, as a phone's photo page
+	// sets them, or theme.Fixed(2) for a hairline between them. Unset, they are the theme's.
+	Gap, Padding theme.Token[float32]
 	// Pace is how fast the tiles arrive and depart, from Arrive and Depart, and fade in and out, from Reorder, as a
 	// multiple of their usual pace: 2 is twice as fast. Zero is 1.
 	Pace float32
@@ -168,10 +180,10 @@ type TileGrid struct {
 	jumpRow    int
 	// rebuild drops the tiles built at the next layout.
 	rebuild bool
-	// gap, less one, is the tile the keyboard waits at with no tile
+	// waitAt, less one, is the tile the keyboard waits at with no tile
 	// selected, as SetGap puts it; 0 for none.
-	gap  int
-	lift tileLift
+	waitAt int
+	lift   tileLift
 	// reorder is where each tile was, for the next layout to carry the tiles from there, as Reorder sets it; leaving
 	// holds the tiles of items gone, fading out, and of items that moved out of view, gliding there.
 	reorder []int
@@ -204,6 +216,8 @@ type TileGrid struct {
 	stuckY float32
 	// layShapes is shapes as the rows of one size were last laid out.
 	layShapes int
+	// edges holds where the columns start with PerRow set, as perRowEdges makes them, kept to spare a slice a layout.
+	edges []float32
 }
 
 // tileRun is a finger's drag after a long press, which selects the run of tiles from the one pressed, from, to the
@@ -355,9 +369,9 @@ func (g *TileGrid) SetSelected(runs [][2]int, cursor int, u *gunim.UI) {
 // other arrows from its place, as they would have from the tile gone. -1
 // takes it away, and so does any tile selected.
 func (g *TileGrid) SetGap(i int) {
-	g.gap = 0
+	g.waitAt = 0
 	if i >= 0 {
-		g.gap = i + 1
+		g.waitAt = i + 1
 	}
 }
 
@@ -789,9 +803,9 @@ func (g *TileGrid) key(e input.KeyPress, u *gunim.UI) bool {
 // a tile was taken away.
 func (g *TileGrid) keyFrom() (at int, gap bool) {
 	at = g.cursor
-	gap = at < 0 && g.gap > 0 && g.gap-1 <= g.n
+	gap = at < 0 && g.waitAt > 0 && g.waitAt-1 <= g.n
 	if gap {
-		at = min(g.gap-1, g.n-1)
+		at = min(g.waitAt-1, g.n-1)
 		// Shift selects from the tile the keys reach.
 		g.anchor = -1
 	}
@@ -817,7 +831,7 @@ func (g *TileGrid) keyTo(k input.Key, at int, gap bool) (int, bool) {
 	case input.KeyRight:
 		to = at + 1
 		if gap {
-			to = g.gap - 1
+			to = g.waitAt - 1
 		}
 	case input.KeyUp:
 		to = rowsBy(-1)
@@ -918,7 +932,7 @@ func (g *TileGrid) pick(i int, mods input.Mods, u *gunim.UI) {
 // setCursor puts the keyboard on tile i; the setRuns that follows tells OnSelect.
 func (g *TileGrid) setCursor(i int, _ *gunim.UI) {
 	if i >= 0 {
-		g.gap = 0
+		g.waitAt = 0
 	}
 	if i != g.cursor {
 		g.cursor, g.moved = i, true
@@ -951,12 +965,17 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	own := c.Max
 	th := f.Theme
 	g.th, g.viewport = th, own.H
-	gap, pad := TileGap.Get(th), TilePadding.Get(th)
+	gap, pad := lengthOr(g.Gap, TileGap, th), lengthOr(g.Padding, TilePadding, th)
+	size := g.Size
+	var xs []float32
+	if g.PerRow > 0 && g.Aspect == nil {
+		xs, size, gap, pad = g.perRowEdges(own.W, gap, pad, f.Scale)
+	}
 	motion := TileMotion.Get(th)
 
 	old := g.lay
 	g.pad = pad
-	g.step = geom.Sz(g.Size.W+gap, g.Size.H+gap)
+	g.step = geom.Sz(size.W+gap, size.H+gap)
 	head := g.HeaderHeight
 	if head <= 0 {
 		head = 40
@@ -973,12 +992,18 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	} else {
 		g.cols = max(1, int((own.W-2*pad+gap)/g.step.W))
 		g.left = max(pad, (own.W-float32(g.cols)*g.step.W+gap)/2)
+		if xs != nil {
+			g.cols, g.left = len(xs)-1, pad
+		}
 		// The rows of many groups take time in their count to lay out: they are laid out again only as what they
 		// depend on changes.
 		if !old.laid() || old.just != nil || regrouped || g.layShapes != g.shapes || old.n != g.n || old.cols != g.cols ||
-			old.left != g.left || old.pad != pad || old.gap != gap || old.step != g.step || old.size != g.Size ||
-			old.head != head && len(g.groups) > 0 {
-			g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, g.Size, g.groups, head)
+			old.left != g.left || old.pad != pad || old.gap != gap || old.step != g.step || old.size != size ||
+			old.head != head && len(g.groups) > 0 || !slices.Equal(old.xs, xs) {
+			g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, size, g.groups, head)
+			if xs != nil {
+				g.lay.xs = slices.Clone(xs)
+			}
 			g.layShapes = g.shapes
 		}
 	}
@@ -1191,6 +1216,26 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 		}
 	}
 	return own
+}
+
+// perRowEdges lays out PerRow columns across a grid w wide, at scale device pixels to a logical one: where each column
+// starts and where the last ends past a gap, all on device pixels, the size of a tile of the average width, and the
+// gap and the padding, held to device pixels too.
+func (g *TileGrid) perRowEdges(w, gap, pad, scale float32) (xs []float32, size geom.Size, gapOut, padOut float32) {
+	gap, pad = max(onPixels(gap, scale), 0), max(onPixels(pad, scale), 0)
+	n := g.PerRow
+	room := max(w-2*pad+gap, 0)
+	xs = g.edges[:0]
+	for c := range n + 1 {
+		xs = append(xs, pad+onPixels(room*float32(c)/float32(n), scale))
+	}
+	g.edges = xs
+	tw := max(room/float32(n)-gap, 0)
+	shape := float32(1)
+	if g.Size.W > 0 && g.Size.H > 0 {
+		shape = g.Size.H / g.Size.W
+	}
+	return xs, geom.Sz(tw, onPixels(tw*shape, scale)), gap, pad
 }
 
 // layEmpty lays out the node that stands in an empty grid, building it the first time, centred in own, and fades it

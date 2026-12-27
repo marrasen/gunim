@@ -673,6 +673,14 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
   it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives
   way to it, a row or tile brought into view comes to rest under it, and a screen reader reads it before its group.
+- **A photo page's tiles.** A `TileGrid` with `PerRow` 4 lays its tiles out four to a line, filling the width between
+  its padding exactly. The width comes from the grid's, and the height is the width times `Size.H` over `Size.W`, so a
+  square `Size` makes square tiles. Each column's edges, the gap and the padding fall on whole device pixels, and the
+  pixels left over go one each to columns spread across the row: no seam at the right edge, no column dropped for
+  rounding, and the rows stand on the same pixels as they scroll. `Gap` and `Padding` set the room for one grid over
+  `tiles.gap` and `tiles.padding`. Unset, they are the theme's, and `theme.Fixed(0)` puts tiles edge to edge. Groups,
+  sticky headers, the keys by row, building only the tiles in view, and keeping the first tile shown in view as the
+  screen turns all work as with columns of `Size`.
 - **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
   the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
   three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.
