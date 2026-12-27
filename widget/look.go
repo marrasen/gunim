@@ -127,7 +127,7 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 		// An active button's words sit on a tint of the highlight, and take the window text on it.
 		set(c.WindowText, ButtonActiveInk),
 		// Edges ring every control that has one, so each shows where it is.
-		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, BadgeEdge,
+		set(c.WindowText, ButtonEdge, ButtonPrimaryEdge, ButtonDangerEdge, ButtonQuietEdge, ChipEdge, ChipFilterEdge, BadgeEdge,
 			DropZoneEdge, PinKeyEdge),
 		set(c.WindowText, ButtonQuietInk),
 		// An alert dialog's icon and words take the window text, and the icon's disc goes.
@@ -166,6 +166,8 @@ func contrastSorted(c gunim.ContrastColors) contrastGroups {
 			{KeyboardShiftFill, KeyboardShiftInk},
 			// A tinted top bar stands in the highlight, its title and icons on it.
 			{TopBarTint, TopBarTintInk},
+			// A chosen filter chip stands in the highlight, its words on it.
+			{ChipChosenFill, ChipChosenInk},
 		},
 		tints: []theme.Token[color.NRGBA]{ButtonQuietFill, ButtonQuietHover, ListSelected, Selection, FieldPressed, SliderRowActive, ButtonHover,
 			ChipHover, ChipPress, SearchBarHover, SearchBarPress, MenubarHot, WindowButtonHot, WindowButtonPressed, OverviewHover,
