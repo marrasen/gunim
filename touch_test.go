@@ -546,6 +546,42 @@ func TestATapBehindASlowFrameStaysATap(t *testing.T) {
 	}
 }
 
+// TestATapHeardLateWhoseLiftComesAfterIsATap: a press heard long after the finger came down, as behind a page busy
+// for longer than a long press, with its lift a little after it, as a browser hands over a lift only once the page has
+// taken the touch, is a tap: the lift's own time says the finger came up at once.
+func TestATapHeardLateWhoseLiftComesAfterIsATap(t *testing.T) {
+	for _, after := range []time.Duration{0, 5 * time.Millisecond, 20 * time.Millisecond, 60 * time.Millisecond} {
+		h, d := touchLoop(t)
+		at := time.Now().Add(-time.Second)
+		d.Post(input.PointerDown{Pos: geom.Pt(50, 50), Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: at})
+		if e, ok := h.next(t).(input.PointerDown); !ok || e.Button != input.ButtonPrimary {
+			t.Fatalf("the node heard %#v first, want the press", e)
+		}
+		time.Sleep(after)
+		d.Post(input.PointerUp{Pos: geom.Pt(50, 50), Button: input.ButtonPrimary, Touch: true, Time: at.Add(80 * time.Millisecond)})
+		if e, ok := h.next(t).(input.PointerUp); !ok || e.Button != input.ButtonPrimary || e.Pos == input.Away {
+			t.Errorf("with the lift %v after the press was heard, the node heard %#v next, want the press let go where it was", after, e)
+		}
+	}
+}
+
+// TestAFingerHeldHeardLateIsALongPress: with nothing more heard of it, it is a long press once heardLate is over.
+func TestAFingerHeldHeardLateIsALongPress(t *testing.T) {
+	h, d := touchLoop(t)
+	d.Post(input.PointerDown{Pos: geom.Pt(50, 50), Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: time.Now().Add(-time.Second)})
+	h.next(t)
+	heard := time.Now()
+	if e, ok := h.next(t).(input.PointerUp); !ok || e.Pos != input.Away {
+		t.Fatalf("the node heard %#v, want the press let go away from it", e)
+	}
+	if e, ok := h.next(t).(input.PointerDown); !ok || e.Button != input.ButtonSecondary {
+		t.Fatalf("the node heard %#v, want the secondary button", e)
+	}
+	if took := time.Since(heard); took < heardLate-20*time.Millisecond || took > longPress {
+		t.Errorf("it came %v after the press was heard, want about %v", took, heardLate)
+	}
+}
+
 // TestAPressGoesByTheEventsTimes: whatever the window hears late, it was what the finger did.
 func TestAPressGoesByTheEventsTimes(t *testing.T) {
 	at := time.Now().Add(-2 * time.Second)
