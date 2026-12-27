@@ -364,7 +364,12 @@ func (b *Button) fire(u *gunim.UI) {
 // Layout implements [gunim.Node].
 func (b *Button) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	th := f.Theme
+	// Given less height than it asks, as a floating button keeps its own while large text makes a button's taller,
+	// the button is as tall as it is given: an icon alone stays square, and a label folds away to that square.
 	h := b.height(th)
+	if bounded(c.Max.H) {
+		h = max(min(h, c.Max.H), 0)
+	}
 	w := h
 	switch {
 	case b.Label != "" || b.Icon == nil || b.Chevron:

@@ -198,3 +198,38 @@ func TestAFingerPicksAMenusRowUnderItsBar(t *testing.T) {
 			want, d.Selected(), m.scroll.Offset())
 	}
 }
+
+// A page that puts its view back where it already stands, as one built again does, or reveals what shows already at
+// the end, leaves the bar hidden, and a finger on the right edge presses what lies there, where the thumb would be. A
+// ScrollTo that moves the view shows the bar.
+func TestPuttingAViewWhereItStandsLeavesTheBarHidden(t *testing.T) {
+	presses := new(int)
+	s := NewScroll(&wideRow{pressRow{block: block{h: 4000}, presses: presses}})
+	s.JumpTo(1500)
+	w, run := stage(t, &frame{child: s, size: geom.Sz(300, 400)})
+	run(2)
+	u := stageUI(t, w, run)
+	s.ScrollTo(1500, Quick.Get(u.Theme()))
+	run(1)
+	thumb := s.ybar.thumb(s.span(s.th), s.th)
+	if s.bars.value() > 0.01 || s.bars.shown.Target() > 0 {
+		t.Fatalf("the view put back where it stood showed the bar, at %v", s.bars.value())
+	}
+	tap(w, run, geom.Pt(298, thumb.Center().Y))
+	if *presses != 1 || s.ybar.gripped {
+		t.Fatalf("a finger where the hidden thumb lies made %d presses, gripped %v; want 1, not gripped", *presses,
+			s.ybar.gripped)
+	}
+	s.JumpTo(3600)
+	run(2)
+	s.Reveal(geom.Rc(0, 300, 10, 200), u)
+	run(1)
+	if s.Offset() != 3600 || s.bars.shown.Target() > 0 {
+		t.Fatalf("a reveal at the end moved the view to %v, and showed the bar %v", s.Offset(), s.bars.shown.Target())
+	}
+	s.ScrollTo(2000, Quick.Get(u.Theme()))
+	run(10)
+	if s.bars.value() < 0.5 {
+		t.Fatalf("a ScrollTo that moved the view left the bar at %v, want it shown", s.bars.value())
+	}
+}

@@ -153,7 +153,8 @@ type Info struct {
 	// Bounds is where a part lies, in its node's space. The engine
 	// finds a node's own bounds, its whole box, unless the node sets
 	// Bounds too, in its own space, where only part of its box is what
-	// it says, as a search bar's pill is.
+	// it says, as a search bar's pill is. A tree's node gives it cut
+	// to the clips round the node, where they hide part of it.
 	Bounds geom.Rect
 	// Key, set on a part, names what the part shows, such as a row's
 	// number, so a screen reader holding the part keeps it as the

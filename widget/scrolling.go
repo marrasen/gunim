@@ -122,12 +122,18 @@ func (s *scrolling) jumpToY(y float32) {
 }
 
 // ScrollTo sets the target offset, clamped to the content, and carries
-// the content there with motion.
+// the content there with motion. The bar shows only where the view
+// moves: a page that puts its view back where it already stands, or a
+// reveal of what shows already at an end, leaves it hidden, so a
+// finger at the edge presses what lies there.
 func (s *scrolling) ScrollTo(y float32, motion anim.Motion) {
 	s.flinging, s.reaching = false, false
 	s.target = s.clamp(y)
+	moves := abs32(s.target-s.offset.Value()) >= 0.5 || abs32(s.target-s.offset.Target()) >= 0.5
 	s.offset.Retarget(s.target, motion)
-	s.showBar()
+	if moves {
+		s.showBar()
+	}
 }
 
 func (s *scrolling) showBar() { s.bars.show(s.th) }

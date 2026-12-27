@@ -268,6 +268,20 @@ func called(info access.Info, name string) access.Info {
 	return info
 }
 
+// shownRect returns the box in the window that r, in s's own space, showed in, cut to the clips round s, as a row that
+// slides or a view that scrolls clips what lies partly past its edge: a screen reader finds a node where a finger can
+// press it. A box the clips hide whole stays whole, for a screen reader to scroll it into view, and so does one under
+// a perspective, whose box the clips can't be held against.
+func (s *state) shownRect(r geom.Rect) geom.Rect {
+	box := s.screenRect(r)
+	clip, clipped := s.clip.Bounds()
+	if !clipped || s.proj != nil || !meets(box, clip) {
+		return box
+	}
+	return geom.Rect{Min: geom.Pt(max(box.Min.X, clip.Min.X), max(box.Min.Y, clip.Min.Y)),
+		Max: geom.Pt(min(box.Max.X, clip.Max.X), min(box.Max.Y, clip.Max.Y))}
+}
+
 // accessNode makes s's node from what it said.
 func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 	id := u.accessID(s)
@@ -280,7 +294,7 @@ func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 	n := &access.Node{
 		Info:      info,
 		ID:        id,
-		Bounds:    s.screenRect(box),
+		Bounds:    s.shownRect(box),
 		Focusable: focusable && f.Focusable(),
 		Focused:   u.aFocus == s && info.Active == 0,
 	}
@@ -325,7 +339,7 @@ func (u *UI) accessParts(s *state, parts []access.Info, id uint64, focusable boo
 		part := &access.Node{
 			Info:      p,
 			ID:        id | uint64(num)<<partBits,
-			Bounds:    s.screenRect(p.Bounds),
+			Bounds:    s.shownRect(p.Bounds),
 			Focusable: focusable,
 			Focused:   u.aFocus == s && active == *k,
 		}

@@ -494,8 +494,10 @@ nodes. A row a press opens, as a tree's, also offers `access.ActionSelect`, whic
 reads as it shows, as a slider's does through its row's `Format`. A state reads apart from the others, as Shift's "Caps
 lock" does from Shift on for one letter, and news the user must hear at once, as a PIN pad's wait, comes as a
 `RoleAlert` that appears. A node lies, for a screen reader, where it takes a press: one whose box is wider
-than that, as a search bar round its pill, sets `access.Info.Bounds` on its own info, in its own space. Nothing that
-does nothing is a button: a crumb for the place that shows reads as text.
+than that, as a search bar round its pill, sets `access.Info.Bounds` on its own info, in its own space. The engine cuts
+a node's bounds, and its parts', to the clips round it, so a row partly scrolled or slid out reads where it shows; one
+the clips hide whole keeps its whole box, for a screen reader to scroll it in. Nothing that does nothing is a button:
+a crumb for the place that shows reads as text.
 
 A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` with its `Level` from 1, and
 `PosInSet` and `SetSize` among its branch's rows, as "level 2, 3 of 7". A branch has `StateExpandable`, and
