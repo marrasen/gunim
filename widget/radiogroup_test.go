@@ -213,8 +213,8 @@ func BenchmarkRadioGroup100000(b *testing.B) {
 
 type chosenPressed struct{ I int }
 
-// A press on the choice already chosen tells the application where it asks, by a click, Space, Enter and a screen
-// reader, and chooses nothing; where it doesn't ask, the press does nothing, as before.
+// A press on the choice already chosen tells the application where it asks, by a click, Space and a screen reader,
+// and chooses nothing, and Enter goes on to a dialog's main button; where it doesn't ask, the press does nothing, as before.
 func TestAPressOnTheChosenChoiceTellsTheApplication(t *testing.T) {
 	g := NewRadioGroup(restoreChoices()...)
 	g.OnChange = func(i int, _ *gunim.UI) gunim.Intent { return choiceMade{i} }
@@ -239,8 +239,8 @@ func TestAPressOnTheChosenChoiceTellsTheApplication(t *testing.T) {
 	}
 	key(w, run, input.KeySpace, 0)
 	key(w, run, input.KeyEnter, 0)
-	if got := sent(w); len(got) != 2 || got[0] != (chosenPressed{0}) || got[1] != (chosenPressed{0}) {
-		t.Fatalf("Space and Enter on the group sent %v; want chosenPressed{0} twice", got)
+	if got := sent(w); len(got) != 1 || got[0] != (chosenPressed{0}) {
+		t.Fatalf("Space and Enter on the group sent %v; want chosenPressed{0} once, Enter left to a dialog", got)
 	}
 	if !g.AccessAct(access.Request{Action: access.ActionPress, Part: 0}, stageUI(t, w, run)) {
 		t.Fatal("a screen reader's press on the chosen choice was refused")

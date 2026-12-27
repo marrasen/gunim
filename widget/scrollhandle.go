@@ -47,8 +47,10 @@ const (
 // the top of the view.
 type scrollTag struct {
 	shown *anim.Float
-	// words is what the tag says, kept as it fades out.
+	// words is what the tag says, kept as it fades out, of the view at offset at, which asked says was asked.
 	words  string
+	at     float32
+	asked  bool
 	shaped shapedText
 }
 
@@ -88,9 +90,10 @@ func (s *scrolling) fitHandle() {
 	s.ybar.fast.Animate(to, Quick.Get(s.th))
 }
 
-// stepTag shows the tag while a finger holds the handle of a view with an index, and steps its fade.
+// stepTag shows the tag while the thumb of a view with FastScroll and an index is held, by a finger on its handle or
+// the mouse on the plain bar, and steps its fade.
 func (s *scrolling) stepTag(dt time.Duration) bool {
-	on := s.ybar.gripped && s.tagOf != nil && s.ybar.fast.Value() > 0.5
+	on := s.ybar.gripped && s.tagOf != nil && s.FastScroll
 	switch {
 	case on && s.tag.shown.Target() != 1:
 		s.tag.shown.Animate(1, Quick.Get(s.th))
@@ -100,26 +103,45 @@ func (s *scrolling) stepTag(dt time.Duration) bool {
 	return s.tag.shown.Step(dt)
 }
 
+// tagBox is where the tag stands, with its words shaped, and false where the view has no room for it. The tag keeps
+// inside the view: in a narrow one it takes the room left of the handle, and its words fade out where they run past
+// it.
+func (s *scrolling) tagBox(th *theme.Live) (geom.Rect, text.Run, bool) {
+	face := widgetFace(theme.Token[*text.Face]{}, ScrollTagFont, th)
+	run := s.tag.shaped.shape(face, s.tag.words, ScrollTagSize.Get(th))
+	h, pad := ScrollTagHeight.Get(th), ScrollTagPadding.Get(th)
+	thumb := s.ybar.thumb(s.span(th), th)
+	room := thumb.Min.X - ScrollTagGap.Get(th)
+	if room < h {
+		return geom.Rect{}, run, false
+	}
+	w := min(max(h, run.Advance+2*pad), room)
+	mid := (thumb.Min.Y + thumb.Max.Y) / 2
+	y := max(0, min(mid-h/2, s.viewport-h))
+	return geom.Rc(room-w, y, w, h), run, true
+}
+
 // paintTag draws the tag beside the handle, faded as far as it shows: what the index says of the rows at the top of
 // the view, on a rounded fill, level with the handle and kept inside the view.
 func (s *scrolling) paintTag(p *paint.Painter, th *theme.Live) {
-	if s.tagOf != nil && s.ybar.gripped {
-		s.tag.words = s.tagOf(s.offset.Value())
+	if at := s.offset.Value(); s.tagOf != nil && s.ybar.gripped && (!s.tag.asked || at != s.tag.at) {
+		// The index is asked only as the view moves.
+		s.tag.words, s.tag.at, s.tag.asked = s.tagOf(at), at, true
+	}
+	if !s.ybar.gripped {
+		s.tag.asked = false
 	}
 	t := min(max(s.tag.shown.Value(), 0), 1)
 	if t < 0.001 || s.tag.words == "" || !s.scrollable() {
 		return
 	}
-	face := widgetFace(theme.Token[*text.Face]{}, ScrollTagFont, th)
-	run := s.tag.shaped.shape(face, s.tag.words, ScrollTagSize.Get(th))
-	h := ScrollTagHeight.Get(th)
-	w := max(h, run.Advance+2*ScrollTagPadding.Get(th))
-	thumb := s.ybar.thumb(s.span(th), th)
-	mid := (thumb.Min.Y + thumb.Max.Y) / 2
-	y := max(0, min(mid-h/2, s.viewport-h))
-	x := thumb.Min.X - ScrollTagGap.Get(th) - w
-	box := geom.Rc(x, y, w, h)
+	box, run, ok := s.tagBox(th)
+	if !ok {
+		return
+	}
+	x, y, w, h, pad := box.Min.X, box.Min.Y, box.Size().W, box.Size().H, ScrollTagPadding.Get(th)
 	defer p.Layer(paint.LayerOpts{Bounds: box, Opacity: t})()
 	p.RRect(box, h/2, paint.Solid(ScrollTagFill.Get(th)))
-	run.PaintFaded(p, geom.Pt(x+(w-run.Advance)/2, y+(h-run.Height())/2), ScrollTagInk.Get(th), w, TextFade.Get(th))
+	tx := x + max((w-run.Advance)/2, pad)
+	run.PaintFaded(p, geom.Pt(tx, y+(h-run.Height())/2), ScrollTagInk.Get(th), max(x+w-pad-tx, 0), TextFade.Get(th))
 }

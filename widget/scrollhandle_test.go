@@ -267,3 +267,171 @@ func TestTheHandleAndItsTagDrawInTheirColours(t *testing.T) {
 		}
 	}
 }
+
+// A thumb held stays under the finger as the list grows under it, and a small move then moves the list a little: the
+// handle, and the plain bar held by the mouse.
+func TestAHeldThumbStaysUnderThePointerAsTheListGrows(t *testing.T) {
+	for _, finger := range []bool{true, false} {
+		w, l, run := handleList(t, 200)
+		x := float32(300 - 20)
+		if finger {
+			fingerFlick(w, geom.Pt(100, 200), 30)
+		} else {
+			l.FastScroll = false
+			x = 298
+			w.Input(input.PointerMove{Pos: geom.Pt(x, 20), Time: time.Now()})
+		}
+		run(10)
+		th := thumbOf(&l.scrolling)
+		grab := th.Center().Y
+		down := func(p geom.Point) {
+			if finger {
+				touchDown(w, p)
+				return
+			}
+			w.Input(input.PointerDown{Pos: p, Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+		}
+		move := func(p geom.Point) { w.Input(input.PointerMove{Pos: p, Touch: finger, Time: time.Now()}) }
+		down(geom.Pt(x, grab))
+		run(1)
+		move(geom.Pt(x, 200))
+		run(2)
+		if !l.ybar.gripped {
+			t.Fatalf("finger %v: the thumb isn't held", finger)
+		}
+		if err := w.Client().Update("v", shownKeys{keys(3000)}); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			run(1)
+			if c := thumbOf(&l.scrolling).Center().Y; c < 198 || c > 202 {
+				t.Fatalf("finger %v, the list growing: the thumb's middle is at %v, the pointer at 200", finger, c)
+			}
+		}
+		under := func(what string, y float32) {
+			t.Helper()
+			if c := thumbOf(&l.scrolling).Center().Y; c < y-1 || c > y+1 {
+				t.Fatalf("finger %v, %s: the thumb's middle is at %v, the pointer at %v", finger, what, c, y)
+			}
+		}
+		under("the list grown to 3,000 rows", 200)
+		part := func() float32 { return l.Offset() / l.end() }
+		at := part()
+		move(geom.Pt(x, 202))
+		run(2)
+		under("2 px on", 202)
+		// The list's length still settles as its new rows come; the part of the way through it moves by 2 px of
+		// the thumb's travel.
+		if d := part() - at; d < 0 || d > 0.01 {
+			t.Fatalf("finger %v: 2 px moved the list %v of the way through it", finger, d)
+		}
+		w.Input(input.PointerUp{Pos: geom.Pt(x, 202), Button: input.ButtonPrimary, Touch: finger, Time: time.Now()})
+		run(2)
+	}
+}
+
+// A finger takes a grid's handle where it stands over the grid's top block.
+func TestAFingerTakesAGridsHandleOverItsTopBlock(t *testing.T) {
+	g, w, run := tileStage(t, 2000)
+	g.FastScroll = true
+	g.SetTop(&block{h: 200}, nil)
+	run(2)
+	fingerFlick(w, geom.Pt(100, 250), 20)
+	run(5)
+	th := thumbOf(&g.scrolling)
+	if th.Max.Y > 200-g.Offset() {
+		t.Fatalf("setup: the handle at %v doesn't lie over the block, the grid at %v", th, g.Offset())
+	}
+	touchDown(w, geom.Pt(400-20, th.Center().Y))
+	run(1)
+	if !g.ybar.gripped {
+		t.Fatal("a finger on the handle over the top block didn't take it")
+	}
+	touchUp(w, geom.Pt(400-20, th.Center().Y))
+}
+
+// The mouse keeps the thin strip while the handle turns back: a click 40 px in from the edge reaches the row.
+func TestTheMouseKeepsTheThinStrip(t *testing.T) {
+	w, l, run, presses := newPressList(t)
+	l.FastScroll = true
+	fingerFlick(w, geom.Pt(100, 200), 30)
+	run(3)
+	if l.ybar.handled() < 0.99 {
+		t.Fatalf("setup: the bar is %v a handle", l.ybar.handled())
+	}
+	at, was := l.Offset(), *presses
+	p := geom.Pt(300-40, 200)
+	w.Input(input.PointerMove{Pos: p, Time: time.Now()})
+	press(w, p, 1, 0)
+	run(2)
+	if *presses != was+1 || l.Offset() != at {
+		t.Fatalf("a click 40 px in from the edge pressed the row %d times and moved the list from %v to %v",
+			*presses-was, at, l.Offset())
+	}
+}
+
+// The mouse dragging the plain bar of a list with FastScroll and an index shows the tag, which asks the index only
+// as the view moves.
+func TestTheMouseDraggingTheBarShowsTheTag(t *testing.T) {
+	w, l, run := handleList(t, 200)
+	asked := 0
+	index := l.Index
+	l.Index = func(k Key) string { asked++; return index(k) }
+	w.Input(input.PointerMove{Pos: geom.Pt(298, 20), Time: time.Now()})
+	run(10)
+	th := thumbOf(&l.scrolling)
+	w.Input(input.PointerDown{Pos: geom.Pt(298, th.Center().Y), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	run(1)
+	w.Input(input.PointerMove{Pos: geom.Pt(298, 200), Time: time.Now()})
+	run(20)
+	if l.tag.shown.Value() < 0.99 || l.tag.words != l.indexAt(l.Offset()) {
+		t.Fatalf("the mouse dragging the bar shows the tag at %v, saying %q", l.tag.shown.Value(), l.tag.words)
+	}
+	was := asked
+	run(20)
+	if asked != was {
+		t.Fatalf("the view standing still, the index was asked %d more times", asked-was)
+	}
+	w.Input(input.PointerUp{Pos: geom.Pt(298, 200), Button: input.ButtonPrimary, Time: time.Now()})
+	run(2)
+}
+
+// The tag keeps inside a narrow view, with a month and a year in it.
+func TestTheTagKeepsInsideANarrowView(t *testing.T) {
+	w, l, run, _ := newPressListSized(t, geom.Sz(200, 400))
+	l.FastScroll = true
+	l.Index = func(Key) string { return "September 2026" }
+	run(2)
+	fingerFlick(w, geom.Pt(100, 200), 30)
+	run(10)
+	th := thumbOf(&l.scrolling)
+	touchDown(w, geom.Pt(200-20, th.Center().Y))
+	run(1)
+	w.Input(input.PointerMove{Pos: geom.Pt(200-20, 200), Touch: true, Time: time.Now()})
+	run(20)
+	box, _, ok := l.tagBox(l.th)
+	if !ok || box.Min.X < 0 || box.Max.X > thumbOf(&l.scrolling).Min.X {
+		t.Fatalf("in a view 200 wide the tag stands at %v (%v), the handle at %v", box, ok, thumbOf(&l.scrolling))
+	}
+	touchUp(w, geom.Pt(200-20, 200))
+}
+
+// newPressListSized is newPressList in a window of size.
+func newPressListSized(t *testing.T, size geom.Size) (w *gunim.Window, list *VirtualList, run func(int), presses *int) {
+	t.Helper()
+	presses = new(int)
+	list = NewVirtualList(func(k Key) gunim.Node { return &pressRow{block: block{key: k, h: 40}, presses: presses} })
+	w = gunimtest.New(t, size, nil)
+	gunim.RegisterView(w, "v", func(shownKeys) gunim.Node { return list },
+		func(_ gunim.Node, s shownKeys, u *gunim.UI) { list.SetKeys(s.Keys, u) })
+	if err := w.Client().Mount(gunim.Root, "v", "v", shownKeys{keys(200)}); err != nil {
+		t.Fatal(err)
+	}
+	run = func(n int) {
+		for range n {
+			w.Frame(time.Second / 60)
+		}
+	}
+	run(2)
+	return w, list, run, presses
+}

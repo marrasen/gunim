@@ -360,8 +360,8 @@ type scrollBar struct {
 	across bool
 	// wide grows the bar from 0 to 1 while the pointer is on it.
 	wide *anim.Float
-	// on is set while the pointer is on the bar's strip, and gripped while it drags the thumb, from grab with the
-	// content scrolled to grabAt.
+	// on is set while the pointer is on the bar's strip, and gripped while it drags the thumb: grab is how far into
+	// the thumb, along it, the pointer took it, and grabAt where the content was scrolled then.
 	on, gripped  bool
 	grab, grabAt float32
 	// fast turns the bar into a handle, from 0 to 1, for a view with [Scroll.FastScroll]. It stays 0 elsewhere.
@@ -462,17 +462,20 @@ func (b *scrollBar) press(p geom.Point, s barSpan, th *theme.Live) int {
 		return 1
 	}
 	b.gripped = true
-	b.grab, b.grabAt = at, s.clamp(s.at)
+	b.grab, b.grabAt = at-lo, s.clamp(s.at)
 	return 0
 }
 
-// drag returns where a drag of the thumb to p scrolls the content, and false where the thumb has no room to move.
+// drag returns where a drag of the thumb to p scrolls the content, and false where the thumb has no room to move. It
+// goes by where the thumb is to stand, with the pointer as far into it as it took it, so the thumb stays under the
+// pointer however the content's length changed since.
 func (b *scrollBar) drag(p geom.Point, s barSpan, th *theme.Live) (float32, bool) {
 	span := b.length(s.strip) - b.length(b.thumb(s, th))
 	if span <= 0 {
 		return 0, false
 	}
-	return s.clamp(b.grabAt + (b.along(p)-b.grab)*s.end()/span), true
+	top := b.along(p) - b.grab - b.along(s.strip.Min)
+	return s.clamp(top / span * s.end()), true
 }
 
 // step steps the bar's width, and its turn into a handle.

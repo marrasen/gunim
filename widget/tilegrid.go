@@ -74,8 +74,8 @@ type TileGrid struct {
 	// OnView reports the tiles built, when they change. It runs from the grid's layout, with the window's UI.
 	OnView func(first, count int, u *gunim.UI) gunim.Intent
 	// Index, when set, says what a tile is in a word or two, as its day or its month, for the tag beside the handle
-	// of a grid with FastScroll while a finger holds it. It is asked for the first tile of the row at the top of the
-	// view, on each frame the handle moves the view.
+	// of a grid with FastScroll while a finger holds it, or the mouse drags the bar. It is asked for the first tile
+	// of the row at the top of the view, as the view moves while the thumb is held.
 	Index func(i int) string
 	// OnSelect reports the selection, as runs of tiles, and the tile the keyboard is on.
 	OnSelect func(sel [][2]int, cursor int, u *gunim.UI) gunim.Intent
@@ -279,9 +279,13 @@ func NewTileGrid(size geom.Size) *TileGrid {
 }
 
 // barClaims reports whether the bar takes the pointer at p, by a finger or not: where the bar takes it in any view
-// that scrolls, but never over the block above the tiles, whose presses are its own.
+// that scrolls; over the block above the tiles, whose presses are its own, only a finger on the thumb.
 func (g *TileGrid) barClaims(p geom.Point, finger bool) bool {
-	return p.Y+g.offset.Value() >= g.lay.lead && g.barTakes(p, finger)
+	if p.Y+g.offset.Value() < g.lay.lead {
+		// Over the block, the thumb alone takes a finger: a handle is a target aimed at, wherever it stands.
+		return finger && g.barTakes(p, true)
+	}
+	return g.barTakes(p, finger)
 }
 
 // indexAt is what Index says of the first tile of the row at offset at, or "".

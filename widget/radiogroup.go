@@ -97,8 +97,8 @@ type RadioGroup struct {
 	// group's intent.
 	OnChange func(i int, u *gunim.UI) gunim.Intent
 	// OnPressChosen, when set, runs on the UI goroutine when the user presses the choice already chosen: by a click, a
-	// tap or a screen reader, and with focus by Space or Enter. A non-nil result is sent to the application as the
-	// group's intent. It is for a choice that does more when pressed again, as a sort that turns round. Without it, a
+	// tap or a screen reader, and with focus by Space. Enter goes on to what holds the group, as a dialog's main
+	// button. A non-nil result is sent to the application as the group's intent. It is for a choice that does more when pressed again, as a sort that turns round. Without it, a
 	// press on the chosen choice does nothing.
 	OnPressChosen func(i int, u *gunim.UI) gunim.Intent
 
@@ -322,7 +322,7 @@ func (g *RadioGroup) Handle(e input.Event, u *gunim.UI) bool {
 			g.choose(0, u)
 		case input.KeyEnd:
 			g.choose(len(g.items)-1, u)
-		case input.KeySpace, input.KeyEnter:
+		case input.KeySpace:
 			if g.OnPressChosen == nil {
 				return false
 			}

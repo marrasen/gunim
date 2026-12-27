@@ -124,8 +124,8 @@ type VirtualList struct {
 	// Restick after it changes its answers.
 	Sticky func(key Key) bool
 	// Index, when set, says what a row is in a word or two, as its letter or its day, for the tag beside the handle
-	// of a list with FastScroll while a finger holds it. It is asked for the row at the top of the view, on each
-	// frame the handle moves the view.
+	// of a list with FastScroll while a finger holds it, or the mouse drags the bar. It is asked for the row at the
+	// top of the view, as the view moves while the thumb is held.
 	Index func(key Key) string
 	// stick says, in order, which rows are headers, and heads holds their places, ascending. pinned is the header
 	// held at the top at the last layout, nil for none, and pinY its top in the view.
