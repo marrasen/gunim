@@ -129,6 +129,8 @@ type VirtualList struct {
 	heads  []int
 	pinned *row
 	pinY   float32
+	// builtRows says this layout built rows, which stand after the children it began with.
+	builtRows bool
 
 	// entry holds each row's height and the spacing after it, in
 	// order, and tops sums them, so finding the row at an offset and
@@ -966,6 +968,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		l.stuck = !l.held && !l.ybar.gripped && !l.flinging && (!l.laidOut && l.openAt == "" || l.laidOut && l.AtEnd())
 	}
 	l.th, l.viewport = f.Theme, own.H
+	l.builtRows = false
 
 	// Rows the engine has taken out are gone for good.
 	children := make(map[*row]gunim.Child, kids.Len())
@@ -1090,6 +1093,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			r.y.Jump(y)
 			l.live[k] = r
 			children[r] = kids.Build(r)
+			l.builtRows = true
 		}
 		keep[k] = true
 		r.at = i

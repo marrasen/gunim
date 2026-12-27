@@ -342,11 +342,14 @@ func (g *TileGrid) placeHeaders(first, last int, offset float32, fresh bool, kid
 			}
 			g.headers[k] = h
 			children[h] = kids.Build(h)
+			g.builtCells = true
 		}
 		switch {
 		case k == top:
-			// Held at the top, it follows the view on every frame.
+			// Held at the top, it follows the view on every frame. It stands whole on the ground the grid paints
+			// under it, from its first frame, so a press there is the header's, never a tile's under it.
 			h.y.Jump(topY)
+			h.fade.Jump(1)
 			g.stuck, g.stuckK, g.stuckY = h, k, topY-offset
 		case h == was:
 			// Let go, it stands where it belongs, out of view.
