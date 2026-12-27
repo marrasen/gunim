@@ -42,7 +42,12 @@ func (w *Window) Open(path string) error {
 // in the system folder, not the file's, since a program may load files from
 // its working folder.
 func shellOpen(hwnd windows.Handle, path string) error {
-	file, err := windows.UTF16PtrFromString(path)
+	// A path from the app's own working folder would be looked up in the system folder.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("desktop: opening %s: %w", path, err)
+	}
+	file, err := windows.UTF16PtrFromString(abs)
 	if err != nil {
 		return fmt.Errorf("desktop: opening %s: %w", path, err)
 	}

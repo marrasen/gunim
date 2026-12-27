@@ -17,7 +17,9 @@ func TestOpenStartsInTheSystemFolder(t *testing.T) {
 	if err := os.WriteFile(script, []byte("@cd > \"%~dp0where.txt\"\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := shellOpen(0, script); err != nil {
+	// By its name alone, from the app's working folder: it still finds the file there.
+	t.Chdir(dir)
+	if err := shellOpen(0, filepath.Base(script)); err != nil {
 		t.Fatal(err)
 	}
 	sys, err := windows.GetSystemDirectory()
