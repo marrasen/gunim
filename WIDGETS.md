@@ -755,6 +755,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   Escape and Back zoom out, then put the details away, then close, and pass on with none of that to do. With `Key`,
   `SetLen` after a delete or an insert keeps the picture shown. It can grow from the tile it was opened from (`Arrive`) and shrink back to
   it (`Home`). A screen reader hears each picture's name and place, and has Previous and Next.
+  An item can be a video (`Photo.Video`): the pager shows its still, `Image` or `Thumb`, or a dim box where it has
+  none, with a play mark over it, a light triangle in a dark circle `photo.play.size` wide. A tap on the mark, a
+  finger's 8 dp round it included, Enter and Space, and a screen reader's Play video (`photo.play`) all call `OnPlay`;
+  a tap beside it shows and hides the bar, as on a picture. A video doesn't zoom.
 - **`Chip`** with `OnClick` is a button too, as a chip that opens a place: it lights, deepens as it is pressed
   (`chip.press`) and glows from a finger, Enter and Space press it, the ring goes round it whole, and a screen reader
   hears a button named by its label, with Remove beside while it shows its cross. `chip.box` gives it a taller box
