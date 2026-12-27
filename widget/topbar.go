@@ -128,6 +128,7 @@ type TopBar struct {
 	tinted     bool
 	scroll     interface{ Offset() float32 }
 	laid       bool
+	built      builtKids
 	// ink is the icons' colour as last handed to the buttons.
 	ink       color.NRGBA
 	inkOK     bool
@@ -344,20 +345,20 @@ func (b *TopBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	top := (b.row - bw) / 2
 	tight := gunim.Tight(geom.Sz(bw, bw))
 	x := pad
-	if k := kids.Of(b.leadButton); k.Node() != nil && b.Lead != LeadNone {
+	if k := b.built.of(kids, b.leadButton); k.Node() != nil && b.Lead != LeadNone {
 		k.Layout(tight)
 		k.Place(geom.Pt(x, top))
 		x += bw
 	}
 	b.titleX = x + TopBarTitleGap.Get(th)
 	end := w - pad
-	if k := kids.Of(b.more); k.Node() != nil {
+	if k := b.built.of(kids, b.more); k.Node() != nil {
 		end -= bw * clamp01(b.moreV.Value())
 		k.Layout(tight)
 		k.Place(geom.Pt(end, top))
 	}
 	for i := len(b.buttons) - 1; i >= 0; i-- {
-		k := kids.Of(b.buttons[i])
+		k := b.built.of(kids, b.buttons[i])
 		if k.Node() == nil {
 			continue
 		}
@@ -368,7 +369,7 @@ func (b *TopBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children)
 	b.titleRoom = max(end-b.titleX-TopBarTitleGap.Get(th)/2, 0)
 	h := b.row
 	if b.Under != nil {
-		if k := kids.Of(b.Under); k.Node() != nil {
+		if k := b.built.of(kids, b.Under); k.Node() != nil {
 			s := k.Layout(gunim.Constraints{Min: geom.Sz(w, 0), Max: geom.Sz(w, c.Max.H)})
 			k.Place(geom.Pt(0, h))
 			h += s.H
@@ -426,8 +427,10 @@ type menuLine struct {
 }
 
 // keep brings the buttons that show into the tree and takes those that have folded away out, and gives the bar's
-// next button the keyboard a folding one had. Without a UI, as a bar painted alone, the tree stays as it was.
+// next button the keyboard a folding one had. What it brings goes in b.built, so the layout that brings it places it.
+// Without a UI, as a bar painted alone, the tree stays as it was.
 func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
+	b.built.reset()
 	u := f.UI()
 	if u == nil {
 		return
@@ -463,12 +466,12 @@ func (b *TopBar) keep(f gunim.Frame, kids gunim.Children) {
 	// Built in order, so Tab keeps to the order on screen.
 	b.order(func(n gunim.Node) {
 		if b.wants(n) && kids.Of(n).Node() == nil {
-			kids.Build(n)
+			b.built.build(kids, n)
 		}
 	})
 	if had != nil {
 		// The keyboard goes where the action went: to the menu's button.
-		if kids.Of(b.more).Node() != nil {
+		if b.built.of(kids, b.more).Node() != nil {
 			u.Focus(b.more)
 		} else {
 			u.FocusFirst(b)

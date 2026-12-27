@@ -121,7 +121,7 @@ func (t *TextField) SetShown(on bool, u *gunim.UI) {
 }
 
 // eyeChild finds the eye among the field's children. A field made Secret after it was put in the tree builds its
-// eye here, and lays it out from the next frame. A type that embeds TextField and has children of its own gets no
+// eye here, and lays it out in the same layout. A type that embeds TextField and has children of its own gets no
 // eye, so its own children stay as they are; Alt+F8 still shows its text.
 func (t *TextField) eyeChild(kids gunim.Children, f gunim.Frame) (gunim.Child, bool) {
 	others := false
@@ -132,7 +132,8 @@ func (t *TextField) eyeChild(kids gunim.Children, f gunim.Frame) (gunim.Child, b
 		others = true
 	}
 	if t.wantsEye() && !others && f.UI() != nil {
-		kids.Build(t.eyeNode())
+		// Laid out and placed in the layout that brings it, so its first frame paints it in place.
+		return kids.Build(t.eyeNode()), true
 	}
 	return gunim.Child{}, false
 }

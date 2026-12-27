@@ -392,6 +392,11 @@ Everything moves; nothing jumps once the user can see it.
 - **The first layout jumps.** Keep a `laid` flag. Before the first layout, put every spring at its target, so a value
   set early shows at once instead of gliding up from zero. For an entrance the app asks for, give the widget a method
   that says so, as `Split.SlideFrom(v)` opens a split at share v and glides it to its share.
+- **A part built in a layout shows in that frame.** `Children.Build` and `BuildAt` return the new child, which that
+  layout's `Children` leave out: keep it and lay it out and place it in the same layout, as `TopBar` keeps its in a
+  `builtKids`. The engine paints nothing of a node never laid out, so a part found only from the next layout shows
+  a frame late, and a container that counts its parts to place the rest puts them in the wrong place for a frame.
+  `GUNIM_DEBUG_UNLAID=1` logs each node painted before it was ever laid out.
 - **A live graph's history jumps in.** `LiveGraph.Fill(samples)` swaps in a whole span at once, the head on the
   newest sample. This is the one jump on purpose: replaying the span through `Add` slides through it at its own
   pace, so old values show as current. Call `Fill` once for the span, when a page opens or a filter changes, and

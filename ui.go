@@ -2724,6 +2724,8 @@ type windowStats struct {
 // that call.
 // Use it and let it go.
 type UI struct {
+	// unlaidLogged holds the nodes GUNIM_DEBUG_UNLAID has logged.
+	unlaidLogged map[*state]bool
 	// accessKids holds, while the access tree is gathered, the children of each [AccessOrderer] on the way down, in
 	// its order.
 	accessKids []*state
@@ -3689,7 +3691,7 @@ func (u *UI) InsertAt(parent Node, i int, child Node) {
 		return
 	}
 	cs := &state{node: child, parent: ps, presence: Entering}
-	ps.kids = insertKid(ps.kids, i, cs)
+	ps.kids = insertKid(ps, i, cs)
 	u.index[child] = cs
 	u.noteHeadingNode(cs)
 	u.noteBackNode(cs)
@@ -3727,17 +3729,41 @@ func (u *UI) move(s, ps *state, i int) bool {
 	if ps.within(s) {
 		panic("gunim: Insert would put a node inside its own subtree")
 	}
-	s.parent.kids = slices.DeleteFunc(s.parent.kids, func(k *state) bool { return k == s })
+	s.parent.kids = dropKid(s.parent, s)
 	s.parent = ps
-	ps.kids = insertKid(ps.kids, i, s)
+	ps.kids = insertKid(ps, i, s)
 	return true
 }
 
-func insertKid(kids []*state, i int, s *state) []*state {
-	if i < 0 || i > len(kids) {
+// insertKid returns ps's children with s put at i, or at the end where i
+// is out of range. While ps lays out, it moves no child within their
+// array: the layout, whose Children hold the slice it was given, still
+// sees each child it had, in its place, as it builds or moves one. Else it
+// shifts them in place, as a list that orders its rows moves each.
+func insertKid(ps *state, i int, s *state) []*state {
+	kids := ps.kids
+	if i < 0 || i >= len(kids) {
+		// Past the end of what a running layout holds: it sees none of it.
 		return append(kids, s)
 	}
+	if ps.laying > 0 {
+		return slices.Concat(kids[:i:i], []*state{s}, kids[i:])
+	}
 	return slices.Insert(kids, i, s)
+}
+
+// dropKid returns ps's children without s, leaving their array as it was
+// while ps lays out, as insertKid does.
+func dropKid(ps, s *state) []*state {
+	kids := ps.kids
+	i := slices.Index(kids, s)
+	if i < 0 {
+		return kids
+	}
+	if ps.laying > 0 {
+		return slices.Concat(kids[:i:i], kids[i+1:])
+	}
+	return slices.Delete(kids, i, i+1)
 }
 
 // reenter turns s and the part of its subtree that was leaving with it
@@ -4294,7 +4320,7 @@ func (u *UI) frame(now, present time.Time, delta time.Duration) {
 	size := u.w.dw.Size()
 	f = scoped(f, u.root.node)
 	u.root.laid = u.seq
-	u.root.size = u.root.node.Layout(Tight(size), f, Children{ns: u.root.kids, f: f, s: u.root})
+	u.root.size = u.root.layout(Tight(size), f)
 	// A node asked to take the keyboard once laid out takes it now, so this frame paints it with the keyboard.
 	u.focusLaidOut()
 

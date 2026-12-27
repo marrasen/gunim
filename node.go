@@ -754,7 +754,9 @@ type Children struct {
 // out and place. It is for a node that makes its children as it lays
 // them out, such as a list that builds only the rows in view. The child
 // is [Entering], so its Transition runs from the next frame. It is left
-// out of this Children, and the next layout sees it among the rest.
+// out of this Children, and the next layout sees it among the rest: keep
+// the child Build returns, and lay it out and place it in this layout, or
+// it shows only from the next frame (see [Child.Paint]).
 //
 // Build may be called only from Layout.
 func (c Children) Build(n Node) Child {
@@ -763,6 +765,27 @@ func (c Children) Build(n Node) Child {
 		panic("gunim: Children.Build outside layout")
 	}
 	u.Insert(c.s.node, n)
+	return Child{n: u.index[n], f: c.f}
+}
+
+// BuildAt is [Children.Build] with n put at i among the children, as
+// [UI.InsertAt] puts it. Like Build, it returns n ready to lay out and
+// place in this layout, which this Children leaves it out of: they hold
+// every child they had, each in its place, through the rest of this
+// layout.
+//
+// A node already in the tree is moved, as InsertAt moves it, and returned:
+// out of its place first, so i counts the children without it, and back
+// to [Entering] where it was leaving. One that was among these children
+// stays among them, where it was, for the rest of this layout.
+//
+// BuildAt may be called only from Layout.
+func (c Children) BuildAt(i int, n Node) Child {
+	u := c.f.u
+	if u == nil || c.s == nil {
+		panic("gunim: Children.BuildAt outside layout")
+	}
+	u.InsertAt(c.s.node, i, n)
 	return Child{n: u.index[n], f: c.f}
 }
 
@@ -863,7 +886,7 @@ func (c Child) Layout(cs Constraints) geom.Size {
 		return c.n.size
 	}
 	c.n.laid = c.f.seq
-	c.n.size = c.n.node.Layout(cs, f, Children{ns: c.n.kids, f: f, s: c.n})
+	c.n.size = c.n.layout(cs, f)
 	if kp := c.n.keep; kp != nil && kp.key != nil {
 		kp.note(cs, c.n.size, kp.key, c.f.seq)
 	}
@@ -901,7 +924,7 @@ func (c Child) Measure(cs Constraints) geom.Size {
 		}
 	}
 	u.measuring++
-	s := n.node.Layout(cs, f, Children{ns: n.kids, f: f, s: n})
+	s := n.layout(cs, f)
 	u.measuring--
 	n.measured, n.measuredCS, n.measuredSize = c.f.seq, cs, s
 	if steady {
@@ -950,8 +973,20 @@ func (c Child) SizeMoved() (grew, shrank geom.Size) {
 // positions in its own space. A child receives them only where it is
 // visible: inside every clipping layer around it, and only when its
 // parent painted it at all.
+//
+// A child never laid out paints nothing: it has no size and no place yet,
+// and would show at its parent's corner for a frame, as one a parent
+// built in its layout and found only in the next. Lay out and place a
+// child in the layout that brings it, as [Children.Build] returns it.
+// GUNIM_DEBUG_UNLAID=1 logs each such child, once.
 func (c Child) Paint(p *paint.Painter) {
 	if c.n == nil {
+		return
+	}
+	if c.n.laid == 0 {
+		if unlaidDebug {
+			c.f.u.logUnlaid(c.n)
+		}
 		return
 	}
 	u := c.f.u
@@ -1084,9 +1119,21 @@ type keeping struct {
 	snapped paint.Snap
 }
 
+// layout lays s's node out within cs, in f, with its children as they
+// stand. While it runs, s.laying says so: a child put in or taken out of
+// s meanwhile leaves the slice this layout's Children hold as it was.
+func (s *state) layout(cs Constraints, f Frame) geom.Size {
+	s.laying++
+	size := s.node.Layout(cs, f, Children{ns: s.kids, f: f, s: s})
+	s.laying--
+	return size
+}
+
 // state is the engine's bookkeeping for one node. It stays inside the
 // package.
 type state struct {
+	// laying counts the layouts of the node running now: see [state.layout].
+	laying int32
 	// touched is the frame, by UI.touches, in which input, a command or
 	// Invalidate reached the node or a node inside it.
 	touched  uint64
