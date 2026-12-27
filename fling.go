@@ -134,12 +134,18 @@ type touchFling struct {
 	root *state
 	at   geom.Point
 	took *state
-	v0   geom.Point
-	dir  geom.Point
-	dist float64
-	dur  time.Duration
-	ran  time.Duration
-	done float64
+	// under is whether took lay under at when it was last seen, so that what
+	// replaces it there takes the fling on; owed is a step held for a frame
+	// while what replaces it is not yet laid out.
+	under bool
+	held  bool
+	owed  geom.Point
+	v0    geom.Point
+	dir   geom.Point
+	dist  float64
+	dur   time.Duration
+	ran   time.Duration
+	done  float64
 }
 
 // newFling starts a fling at v from at, on a screen of density.

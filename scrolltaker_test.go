@@ -293,3 +293,111 @@ func TestAFlingGoesToWhatTookTheLatestScrollOffItsCard(t *testing.T) {
 			card.scrolls, card.flung, d.scrolls, d.flings)
 	}
 }
+
+// offsetList is a list that scrolls by every scroll up or down, a fling's too, its offset held in its page's data, as a
+// list built again with more rows keeps where it was.
+type offsetList struct{ off *float32 }
+
+func (l *offsetList) Handle(e input.Event, u *UI) bool {
+	s, ok := e.(input.Scroll)
+	if !ok || s.Delta.Y == 0 {
+		return false
+	}
+	*l.off += s.Delta.Y
+	u.Invalidate()
+	return true
+}
+
+func (l *offsetList) Layout(c Constraints, _ Frame, _ Children) geom.Size { return c.Max }
+func (l *offsetList) Paint(*paint.Painter, Frame, geom.Size, Children)    {}
+
+// listPage holds a list over the whole window, and while hide is set lays out and paints nothing.
+type listPage struct{ hide bool }
+
+func (p *listPage) Layout(c Constraints, _ Frame, kids Children) geom.Size {
+	if !p.hide {
+		for k := range kids.All {
+			k.Layout(Tight(c.Max))
+		}
+	}
+	return c.Max
+}
+
+func (p *listPage) Paint(pt *paint.Painter, _ Frame, _ geom.Size, kids Children) {
+	if !p.hide {
+		for k := range kids.All {
+			k.Paint(pt)
+		}
+	}
+}
+
+// listFling flicks a list up and lets the fling run out. swap, where set, is called with the page and its list as
+// the fling goes on, after the frames given, -1 between the lift and the fling's first step; it returns the list
+// that shows from then. listFling returns how far the list scrolled, and whether the fling still ran at the end.
+func listFling(t *testing.T, at int, swap func(w *Window, p *listPage, l *offsetList) *offsetList) (float32, bool) {
+	t.Helper()
+	var off float32
+	page, list := &listPage{}, &offsetList{off: &off}
+	w, finger := touchStage(t, page)
+	w.ui.Insert(page, list)
+	w.Frame(framePeriod)
+	when, pos := w.clock, geom.Pt(200, 300)
+	finger(input.PointerDown{Pos: pos, Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: when})
+	for range 6 {
+		when, pos = when.Add(8*time.Millisecond), pos.Add(geom.Pt(0, -16))
+		finger(input.PointerMove{Pos: pos, Touch: true, Time: when})
+		w.Frame(framePeriod)
+	}
+	finger(input.PointerUp{Pos: pos, Button: input.ButtonPrimary, Touch: true, Time: when.Add(time.Millisecond)})
+	if w.ui.fling == nil {
+		t.Fatal("the flick made no fling")
+	}
+	for i := -1; i < 600; i++ {
+		if swap != nil && i == at {
+			list = swap(w, page, list)
+		}
+		if i >= 0 {
+			w.Frame(framePeriod)
+		}
+	}
+	return off, w.ui.fling != nil
+}
+
+// rebuild swaps the page's list for a new one at the same offset, as a page built again when more rows arrive.
+func rebuild(w *Window, p *listPage, l *offsetList) *offsetList {
+	w.ui.Remove(l)
+	n := &offsetList{off: l.off}
+	w.ui.Insert(p, n)
+	return n
+}
+
+// A list built again while it flings, a new one in the old one's place at the same offset, flings on to where it
+// would have stopped, whether it is built again mid-fling or between the finger's lift and the fling's first step.
+func TestAFlingGoesOnInWhatReplacesItsList(t *testing.T) {
+	want, _ := listFling(t, 0, nil)
+	if want > -300 {
+		t.Fatalf("the flick scrolled the list only %.0f", want)
+	}
+	for _, at := range []int{-1, 0, 10, 40} {
+		got, on := listFling(t, at, rebuild)
+		if on || math.Abs(float64(got-want)) > 0.01 {
+			t.Fatalf("the list built again after %d frames scrolled %.2f, fling on %v; want %.2f, as never built again",
+				at, got, on, want)
+		}
+	}
+}
+
+// A fling whose list is hidden ends: it goes on to nothing.
+func TestAFlingWhoseListIsHiddenEnds(t *testing.T) {
+	var at float32
+	got, on := listFling(t, 10, func(w *Window, p *listPage, l *offsetList) *offsetList {
+		p.hide = true
+		w.ui.Invalidate()
+		w.Frame(framePeriod)
+		at = *l.off
+		return l
+	})
+	if on || got != at {
+		t.Fatalf("the hidden list scrolled from %.0f to %.0f, fling on %v", at, got, on)
+	}
+}

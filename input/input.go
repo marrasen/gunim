@@ -164,8 +164,9 @@ func (s Scroll) Turns() geom.Point {
 // fling's scrolls too, and hears their end, even once it has slid from under that point, as a card swiped aside does:
 // the rest go to it wherever it is, and from it up through the nodes round it, a PointerClaimer among them that claims
 // the point taking them first; only those round it may claim them then. A fling none of them takes ends. A node taken
-// out or hidden meanwhile keeps nothing: the rest of the drag, and its end, go to what is under Pos, its fling ends,
-// and the node lets go of its drag as the next finger comes down.
+// out or hidden meanwhile keeps nothing: the rest of the drag, and its end, go to what is under Pos, and the node lets
+// go of its drag as the next finger comes down. Its fling ends, unless the node lay under Pos when it went and was
+// taken out, as a list a page builds again with more rows: then what replaced it under Pos takes the fling on.
 type ScrollEnd struct {
 	Pos  geom.Point
 	Time time.Time

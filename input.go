@@ -401,7 +401,7 @@ func (u *UI) handleRaw(root *state, ev any) {
 			return
 		}
 		if f := u.fling; e.Touch && e.Fling && f != nil && f.root == root && f.took != nil {
-			u.flingScroll(f, e.Pos, mk)
+			u.flingScroll(f, root, e, mk)
 			return
 		}
 		u.dispatchTouch(root, e.Pos, mk, e.Touch)
@@ -1385,6 +1385,7 @@ func (u *UI) dispatchFrom(s *state, p geom.Point, mk func(local geom.Point) inpu
 // claimer elsewhere under the landing point, as a page beside a card that
 // lies over the whole window, has to wait for the next finger.
 func (u *UI) fingerScroll(t *touchPress, root *state, p geom.Point, mk func(local geom.Point) input.Event) {
+	t.under = u.landedIn(root, t.start, t.took, t.under)
 	if s := t.took; s != nil && u.shownStill(s) {
 		if hit := u.hit(root, p); hit == nil || !hit.within(s) {
 			if got := u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger); got != nil {
@@ -1405,12 +1406,44 @@ func (u *UI) fingerScroll(t *touchPress, root *state, p geom.Point, mk func(loca
 // them takes it, or what took the scroll has gone or been hidden, the
 // fling ends: it never goes to what lies under where the finger landed,
 // as the page behind a card swiped aside.
-func (u *UI) flingScroll(f *touchFling, p geom.Point, mk func(local geom.Point) input.Event) {
-	if !u.shownStill(f.took) || u.dispatchFrom(u.claimedAbove(f.took, p), p, mk, u.holdsFinger) == nil {
-		if u.fling == f {
-			u.fling = nil
+//
+// A node that lay under the landing point when it went, as a list a page
+// builds again with more rows, at the same offset, hands the fling on to
+// what replaced it there: what lies under the point takes it, as any
+// scroll, and keeps the rest. Where that is not laid out yet, the step
+// waits a frame for it. A node that slid from under the point first, as
+// a card swiped away and then taken out, still ends its fling.
+func (u *UI) flingScroll(f *touchFling, root *state, e input.Scroll, mk func(local geom.Point) input.Event) {
+	p, s := e.Pos, f.took
+	switch {
+	case u.shownStill(s):
+		f.under = u.landedIn(root, p, s, f.under)
+		if u.dispatchFrom(u.claimedAbove(s, p), p, mk, u.holdsFinger) != nil {
+			return
+		}
+	case f.under && (u.index[s.node] != s || s.leaving()):
+		if got := u.dispatchTouch(root, p, mk, true); got != nil {
+			f.took, f.held = got, false
+			return
+		}
+		if !f.held {
+			f.held, f.owed = true, e.Delta
+			return
 		}
 	}
+	if u.fling == f {
+		u.fling = nil
+	}
+}
+
+// landedIn reports whether s, while it shows, lies under p, the point a
+// finger landed on, and was where s shows no longer.
+func (u *UI) landedIn(root *state, p geom.Point, s *state, was bool) bool {
+	if s == nil || !u.shownStill(s) {
+		return was
+	}
+	hit := u.hit(root, p)
+	return hit != nil && hit.within(s)
 }
 
 // fingerScrollEnd hands on the end of a finger's scroll: to what is under
