@@ -55,8 +55,17 @@ func BenchmarkTileGridSelecting100000(b *testing.B) {
 
 // BenchmarkTileGridPerRow100000 times a frame of a phone's photo page of 100,000 square tiles, four to a line edge to
 // edge under sticky headers, scrolling, with tiles built and dropped as they pass.
-func BenchmarkTileGridPerRow100000(b *testing.B) {
+func BenchmarkTileGridPerRow100000(b *testing.B) { benchPerRow(b, false) }
+
+// BenchmarkTileGridPerRowUnderATop100000 is the same, with a folder page's sort line and rows above the tiles, in
+// the grid's one scroll.
+func BenchmarkTileGridPerRowUnderATop100000(b *testing.B) { benchPerRow(b, true) }
+
+func benchPerRow(b *testing.B, top bool) {
 	g := photoGrid(100_000, theme.Fixed[float32](2), theme.Fixed[float32](0))
+	if top {
+		g.SetTop(Column(NewLabel("Sort by date"), NewLabel("Holiday"), NewLabel("Shared with you")), nil)
+	}
 	g.Tile = func(int) gunim.Node { return &blank{} }
 	g.Header = func(int) gunim.Node { return &blank{} }
 	g.StickyHeaders = true
