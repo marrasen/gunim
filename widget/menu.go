@@ -676,7 +676,7 @@ func (m *Menu) Handle(e input.Event, u *gunim.UI) bool {
 			m.follow = true
 			return true
 		case input.PointerUp:
-			if m.scroll.ClaimsPointer(e.Pos) {
+			if up, ok := in.(input.PointerUp); ok && m.scroll.onBar(up.Pos, e.Touch) {
 				// The end of a press on the bar's track, which paged.
 				return true
 			}

@@ -267,24 +267,10 @@ func NewTileGrid(size geom.Size) *TileGrid {
 	return g
 }
 
-// ClaimsPointer implements [gunim.PointerClaimer]: the bar's strip along the right edge, as barClaims says.
-func (g *TileGrid) ClaimsPointer(p geom.Point) bool { return g.barClaims(p, g.u.ByFinger()) }
-
-// barClaims reports whether the bar takes the pointer at p, by a finger or not: on its strip, but never over the
-// block above the tiles, whose presses are its own. A finger scrolls by dragging the tiles, and on a phone the last
-// column's tiles run to the edge: it takes the bar only while the bar shows, along its thumb, or holds it.
+// barClaims reports whether the bar takes the pointer at p, by a finger or not: where the bar takes it in any view
+// that scrolls, but never over the block above the tiles, whose presses are its own.
 func (g *TileGrid) barClaims(p geom.Point, finger bool) bool {
-	if p.Y+g.offset.Value() < g.lay.lead || !g.scrolling.ClaimsPointer(p) {
-		return false
-	}
-	if !finger || g.ybar.gripped {
-		return true
-	}
-	if g.th == nil || g.bars.value() < 0.5 {
-		return false
-	}
-	thumb := g.ybar.thumb(g.span(g.th), g.th)
-	return p.Y >= thumb.Min.Y && p.Y < thumb.Max.Y
+	return p.Y+g.offset.Value() >= g.lay.lead && g.barTakes(p, finger)
 }
 
 // Len returns how many tiles the grid holds.
