@@ -38,6 +38,9 @@ var flingDecay = anim.Decay{Tau: 0.33}
 // widens the thumb, lights it in [ScrollbarHover] and lays a track
 // under it; dragging the thumb scrolls with it, and a press on the
 // track either side of the thumb pages toward the press.
+//
+// A finger the bar takes only while it shows, and only on its thumb:
+// elsewhere on the strip a finger's press is the content's.
 type scrolling struct {
 	// DragScroll lets the pointer drag the content and fling it. A
 	// press the content's own nodes take, such as a button's, is
@@ -188,9 +191,13 @@ func (s *scrolling) WakeIn() time.Duration { return s.bars.wakeIn(s.u) }
 // scrollable reports whether the content is taller than the view.
 func (s *scrolling) scrollable() bool { return s.content > s.shown() }
 
-// ClaimsPointer implements [gunim.PointerClaimer]: the strip along the
-// right edge is the bar's, over whatever content lies under it.
-func (s *scrolling) ClaimsPointer(p geom.Point) bool {
+// ClaimsPointer implements [gunim.PointerClaimer]: the bar, over whatever content lies under it, where onBar says it
+// takes the press in hand.
+func (s *scrolling) ClaimsPointer(p geom.Point) bool { return s.onBar(p, s.u.ByFinger()) }
+
+// onStrip reports whether p lies on the strip along the right edge that the bar takes the mouse in, or the bar's
+// thumb is held.
+func (s *scrolling) onStrip(p geom.Point) bool {
 	if s.ybar.gripped {
 		return true
 	}
@@ -198,6 +205,19 @@ func (s *scrolling) ClaimsPointer(p geom.Point) bool {
 		return false
 	}
 	return p.X >= s.width-scrollStrip(s.th)
+}
+
+// barTakes reports whether the bar takes the pointer at p, by a finger or not. The mouse it takes on the whole strip.
+// A finger scrolls by dragging the content, and on a phone the content runs to the edge, under the strip: the bar
+// takes a finger only while it shows, along its thumb, or while it holds the thumb.
+func (s *scrolling) barTakes(p geom.Point, finger bool) bool {
+	if !s.onStrip(p) {
+		return false
+	}
+	if !finger || s.ybar.gripped {
+		return true
+	}
+	return s.bars.shows(s.th) && s.ybar.onThumb(p, s.span(s.th), s.th)
 }
 
 // scrollStrip is how wide the strip along the right edge is that the pointer takes for the bar, and that the track
@@ -224,7 +244,7 @@ func (s *scrolling) onBar(p geom.Point, finger bool) bool {
 	if s.claims != nil {
 		return s.claims(p, finger)
 	}
-	return s.ClaimsPointer(p)
+	return s.barTakes(p, finger)
 }
 
 // barEvent follows the pointer over the widget and takes what is aimed

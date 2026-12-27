@@ -449,6 +449,12 @@ it. The test helper `spills(ops, box, reach)` lists anything drawn outside.
   up scrolls past the row by however far the view was already scrolled.
 - **A view that scrolls itself** on both axes, as a grid, a timeline or a map, implements `BarView` and sits in a
   `ScrollBars`, which lays a `Scroll`'s bars over it, from the same code and tokens.
+- **A finger on a bar.** A finger scrolls by dragging the content, and on a phone the content runs to the edge,
+  under the bar's strip. So a bar takes a finger only while it shows, faded in or kept at rest by `ScrollbarRest`, and
+  only along its thumb, which it then drags; everywhere else a finger's press is the content's, a row's or the last
+  column's tile's to its outermost pixel. The mouse keeps the whole strip, where a press beside the thumb pages.
+  `Scroll`, `VirtualList`, `Menu`, `TileGrid` and `ScrollBars` all keep this rule; a new view that scrolls gets it
+  from `scrolling`. `UI.ByFinger` tells a `PointerClaimer` which it is.
 
 **Work only on what shows.** A widget that holds a collection does work for the items in view, per frame, per key
 and on open. 100 000 items must cost the same per frame as 100.
@@ -705,10 +711,6 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   with a floating button over its foot sets it to the button's height and the room round it, a token of the theme's or
   `theme.Fixed`, so the last row scrolls out from under the button while tiles edge to edge keep no room at their
   sides. Unset, a grid ends at its last row.
-- **A finger on a grid's bar.** A finger scrolls a `TileGrid` by dragging its tiles: the bar's strip takes it only
-  while the bar shows, along its thumb, so on a phone the last column's tiles take a press to their outermost pixel.
-  The mouse keeps the strip beside the tiles, where a press pages. `UI.ByFinger` tells a `PointerClaimer` which it
-  is.
 - **`PhotoPager`** shows a program's pictures one at a time on a dark ground, in every theme. The program decodes:
   the pager asks for the picture shown and those either side at the size they stand (`want`), keeps only those
   three, and asks again, larger, up to `MaxPixels`, for one zoomed past what was decoded, and smaller once it is not.

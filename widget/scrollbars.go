@@ -45,8 +45,9 @@ type BarView interface {
 // [ScrollbarRest]. The pointer on a bar widens its thumb and lays its track under it. A drag of the thumb scrolls the
 // view with it, and a press on the track either side of the thumb pages toward the press.
 //
-// The bars take the pointer only on their strips; the view takes it everywhere else. The wheel, a drag of the
-// content and the keys are the view's own: a wheel turned over a bar goes on to the view.
+// The bars take the mouse only on their strips, and a finger only on a thumb while they show; the view takes the
+// pointer everywhere else. The wheel, a drag of the content and the keys are the view's own: a wheel turned over a
+// bar goes on to the view.
 type ScrollBars struct {
 	view BarView
 	fade barFade
@@ -125,13 +126,27 @@ func (b *ScrollBars) held() (*scrollBar, barSpan) {
 	return nil, barSpan{}
 }
 
-// ClaimsPointer implements [gunim.PointerClaimer]: a bar's strip is the bar's, over whatever the view draws under
-// it, and so is the pointer while it drags a thumb.
+// takes returns the bar that takes the pointer at p, by a finger or not, and its span, or nil. The mouse a bar takes on
+// its whole strip. A finger drags the view, whose content runs under the strips: a bar takes it only while the bars
+// show, and only along its thumb.
+func (b *ScrollBars) takes(p geom.Point, finger bool) (*scrollBar, barSpan) {
+	bar, s := b.barAt(p)
+	if bar == nil || !finger {
+		return bar, s
+	}
+	if !b.fade.shows(b.th) || !bar.onThumb(p, s, b.th) {
+		return nil, barSpan{}
+	}
+	return bar, s
+}
+
+// ClaimsPointer implements [gunim.PointerClaimer]: a bar is the pointer's where takes says, over whatever the view
+// draws under it, and so is the pointer while it drags a thumb.
 func (b *ScrollBars) ClaimsPointer(p geom.Point) bool {
 	if b.x.gripped || b.y.gripped {
 		return true
 	}
-	bar, _ := b.barAt(p)
+	bar, _ := b.takes(p, b.u.ByFinger())
 	return bar != nil
 }
 
@@ -144,9 +159,9 @@ func (b *ScrollBars) ScrollsAlong(delta geom.Point) bool {
 // DragsTouch implements [gunim.TouchDragger]: a finger on a thumb drags it.
 func (b *ScrollBars) DragsTouch() bool { return b.x.gripped || b.y.gripped }
 
-// hover widens the bar under p, and narrows the other.
-func (b *ScrollBars) hover(p geom.Point, u *gunim.UI) {
-	bar, _ := b.barAt(p)
+// hover widens the bar that takes the pointer at p, by a finger or not, and narrows the other.
+func (b *ScrollBars) hover(p geom.Point, finger bool, u *gunim.UI) {
+	bar, _ := b.takes(p, finger)
 	b.x.setOn(bar == &b.x, u)
 	b.y.setOn(bar == &b.y, u)
 }
@@ -168,7 +183,7 @@ func (b *ScrollBars) Handle(e input.Event, u *gunim.UI) bool {
 	case input.PointerEnter:
 		b.over = true
 		b.fade.show(th)
-		b.hover(e.Pos, u)
+		b.hover(e.Pos, false, u)
 		u.Invalidate()
 	case input.PointerLeave:
 		b.over = false
@@ -183,9 +198,9 @@ func (b *ScrollBars) Handle(e input.Event, u *gunim.UI) bool {
 			u.Invalidate()
 			return true
 		}
-		b.hover(e.Pos, u)
+		b.hover(e.Pos, e.Touch, u)
 	case input.PointerDown:
-		bar, s := b.barAt(e.Pos)
+		bar, s := b.takes(e.Pos, e.Touch)
 		if bar == nil || e.Button != input.ButtonPrimary {
 			return false
 		}
@@ -209,7 +224,7 @@ func (b *ScrollBars) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		bar.gripped = false
 		if b.over {
-			b.hover(e.Pos, u)
+			b.hover(e.Pos, e.Touch, u)
 		} else {
 			bar.setOn(false, u)
 		}
@@ -314,6 +329,11 @@ func (b *barFade) lingered(u *gunim.UI) time.Duration {
 // value is how far the bars show, from 0 to 1.
 func (b *barFade) value() float32 { return min(max(b.shown.Value(), 0), 1) }
 
+// shows reports whether the bars can be seen: faded in at least half way, or kept at rest in a colour that shows.
+func (b *barFade) shows(th *theme.Live) bool {
+	return b.value() >= 0.5 || (th != nil && ScrollbarRest.Get(th).A > 0)
+}
+
 // barSpan is where a scroll bar runs and what it stands for: the strip it takes the pointer in and lays its track
 // over, how long the view and the content are along it, and how far the content is scrolled.
 type barSpan struct {
@@ -402,6 +422,14 @@ func (b *scrollBar) setOn(on bool, u *gunim.UI) {
 		b.wide.Animate(to, Quick.Get(u.Theme()))
 		u.Invalidate()
 	}
+}
+
+// onThumb reports whether p lies across from the thumb for s: inside the thumb's run along the bar, wherever it is
+// across the strip.
+func (b *scrollBar) onThumb(p geom.Point, s barSpan, th *theme.Live) bool {
+	thumb := b.thumb(s, th)
+	at := b.along(p)
+	return at >= b.along(thumb.Min) && at < b.along(thumb.Max)
 }
 
 // press takes a press at p on the bar: -1 for one before the thumb, which pages back, 1 for one after it, which pages
