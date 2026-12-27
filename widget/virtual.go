@@ -123,6 +123,9 @@ type VirtualList struct {
 	// changes. The rows picked are kept by key, so they stay picked as the list scrolls, rows are built again and keys
 	// come; a key SetKeys takes away leaves them. Unset, a long press goes on to what holds the list.
 	TouchSelect bool
+	// Pickable, when set, says which rows TouchSelect may pick: a row it refuses, as a page's top or a heading,
+	// takes no long press and keeps its own presses while selecting, and neither a run nor SelectAll picks it.
+	Pickable func(key Key) bool
 	// OnSelect, with TouchSelect, runs as the user changes the rows picked, with them in the order shown.
 	OnSelect func(keys []Key, u *gunim.UI) gunim.Intent
 	// OnSelecting, with TouchSelect, reports that the user started selecting or stopped, as to show a bar of what to
@@ -1021,9 +1024,14 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	l.th, l.viewport = f.Theme, own.H
 	l.builtRows = false
 	l.layChecks(kids, f)
-	// While selecting, the rows stand aside for their check boxes.
+	// While selecting, the rows that may be picked stand aside for their check boxes.
 	gutter := l.gutter(f.Theme)
-	width -= gutter
+	aside := func(k Key) float32 {
+		if gutter == 0 || !l.pickable(k) {
+			return 0
+		}
+		return gutter
+	}
 
 	// Rows the engine has taken out are gone for good.
 	children := make(map[*row]gunim.Child, kids.Len())
@@ -1155,7 +1163,8 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		kid := children[r]
 		r.presence = kid.Presence()
 		l.tell(r)
-		size := kid.Layout(gunim.Constraints{Min: geom.Sz(width, 0), Max: geom.Sz(width, 0)})
+		rowW := width - aside(k)
+		size := kid.Layout(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)})
 		if !l.gone[k] {
 			l.heights[k] = r.inner
 		}
@@ -1176,7 +1185,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		}
 		// Each row stacks under the rows above it, so none is drawn over another.
 		r.y.Jump(y)
-		kid.Place(geom.Pt(gutter, r.y.Value()-onPixels(offset, f.Scale)))
+		kid.Place(geom.Pt(aside(k), r.y.Value()-onPixels(offset, f.Scale)))
 		y += l.entry[i]
 	}
 	offset = l.pin(offset, width, keep, children, kids, f)
@@ -1211,7 +1220,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		if at := l.stickTo(content, own.H); at != offset {
 			for k := range keep {
 				r := l.live[k]
-				children[r].Place(geom.Pt(gutter, r.y.Value()-onPixels(at, f.Scale)))
+				children[r].Place(geom.Pt(aside(r.key), r.y.Value()-onPixels(at, f.Scale)))
 			}
 			l.again = true
 		}

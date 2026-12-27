@@ -53,7 +53,7 @@ func (l *VirtualList) SelectedKeys() []Key {
 func (l *VirtualList) SetSelectedKeys(keys []Key, u *gunim.UI) {
 	clear(l.pickedKeys)
 	for _, k := range keys {
-		if l.holds(k) {
+		if l.holds(k) && l.pickable(k) {
 			l.pickedKeys[k] = true
 		}
 	}
@@ -80,7 +80,7 @@ func (l *VirtualList) SelectAll(u *gunim.UI) {
 		return
 	}
 	for _, k := range l.order {
-		if !l.gone[k] {
+		if l.pickable(k) {
 			l.pickedKeys[k] = true
 		}
 	}
@@ -167,13 +167,18 @@ func (l *VirtualList) back(u *gunim.UI) bool {
 // TakesEscape implements [gunim.EscapeTaker]: Escape stops selecting.
 func (l *VirtualList) TakesEscape(*gunim.UI) bool { return l.selecting }
 
-// rowKeyAt returns the key of the row drawn at y in the view, leaving out a row leaving.
+// rowKeyAt returns the key of the row drawn at y in the view that may be picked, leaving out a row leaving.
 func (l *VirtualList) rowKeyAt(y float32) (Key, bool) {
 	k, ok := l.drawnAt(y)
-	if !ok || l.gone[k] {
+	if !ok || !l.pickable(k) {
 		return "", false
 	}
 	return k, true
+}
+
+// pickable reports whether row k may be picked: a row the list holds, which Pickable, where set, allows.
+func (l *VirtualList) pickable(k Key) bool {
+	return !l.gone[k] && (l.Pickable == nil || l.Pickable(k))
 }
 
 // selectEvent takes what selecting by touch does with e, and reports whether it took it: a long press picks its row
@@ -274,7 +279,7 @@ func (l *VirtualList) runTo(y float32, u *gunim.UI) {
 	clear(l.pickedKeys)
 	maps.Copy(l.pickedKeys, l.vrun.base)
 	for _, o := range l.order[min(a, b) : max(a, b)+1] {
-		if !l.gone[o] {
+		if l.pickable(o) {
 			l.pickedKeys[o] = true
 		}
 	}
@@ -340,7 +345,7 @@ func (l *VirtualList) paintPicked(p *paint.Painter, box geom.Size, offset float3
 	s, gutter := SelectCheckSize.Get(th), l.gutter(th)
 	radius := RowRadius.Get(th)
 	for k, r := range l.live {
-		if l.gone[k] {
+		if !l.pickable(k) {
 			continue
 		}
 		top := r.y.Value() - offset

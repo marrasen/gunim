@@ -229,3 +229,31 @@ func TestAVirtualListSelectingDrawsItsChecks(t *testing.T) {
 		})
 	}
 }
+
+// A row Pickable refuses takes no long press, keeps its own presses while selecting, stands where it is, and neither
+// a run nor SelectAll picks it.
+func TestARowNotPickableStaysOutOfTheSelection(t *testing.T) {
+	w, l, run, presses := selectList(t, 200)
+	l.Pickable = func(k Key) bool { return k != "0" && k != "3" }
+	holdFinger(w, run, geom.Pt(100, middleOfRow(l, 0)))
+	liftFinger(w, run, geom.Pt(100, middleOfRow(l, 0)))
+	if l.Selecting() {
+		t.Fatal("a long press on a row not pickable started selecting")
+	}
+	holdFinger(w, run, geom.Pt(100, middleOfRow(l, 1)))
+	moveFinger(w, run, geom.Pt(100, middleOfRow(l, 5)))
+	liftFinger(w, run, geom.Pt(100, middleOfRow(l, 5)))
+	if want := []Key{"1", "2", "4", "5"}; !slices.Equal(l.SelectedKeys(), want) {
+		t.Fatalf("a run from row 1 to row 5 picked %v, want %v", l.SelectedKeys(), want)
+	}
+	run(30)
+	at := *presses
+	fingerTap(w, run, geom.Pt(100, middleOfRow(l, 0)))
+	if *presses != at+1 {
+		t.Fatalf("a tap on a row not pickable while selecting pressed it %d times, want once", *presses-at)
+	}
+	l.SelectAll(nil)
+	if l.IsPicked("0") || l.IsPicked("3") || l.PickedCount() != 198 {
+		t.Fatalf("SelectAll picked rows 0 %v and 3 %v, %d in all; want 198", l.IsPicked("0"), l.IsPicked("3"), l.PickedCount())
+	}
+}
