@@ -165,6 +165,7 @@ func (u *UI) accessTree(root *state, title string) *access.Tree {
 		Info:   access.Info{Role: access.RoleWindow, Name: title},
 		ID:     u.accessID(root),
 		Bounds: geom.Rect{Max: root.size.Point()},
+		Whole:  geom.Rect{Max: root.size.Point()},
 	}
 	ids[top.ID] = root
 	u.gather(root, top, ids, new(string))
@@ -295,6 +296,7 @@ func (u *UI) accessNode(s *state, info access.Info) *access.Node {
 		Info:      info,
 		ID:        id,
 		Bounds:    s.shownRect(box),
+		Whole:     s.screenRect(box),
 		Focusable: focusable && f.Focusable(),
 		Focused:   u.aFocus == s && info.Active == 0,
 	}
@@ -340,6 +342,7 @@ func (u *UI) accessParts(s *state, parts []access.Info, id uint64, focusable boo
 			Info:      p,
 			ID:        id | uint64(num)<<partBits,
 			Bounds:    s.shownRect(p.Bounds),
+			Whole:     s.screenRect(p.Bounds),
 			Focusable: focusable,
 			Focused:   u.aFocus == s && active == *k,
 		}

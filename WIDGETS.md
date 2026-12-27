@@ -496,7 +496,9 @@ lock" does from Shift on for one letter, and news the user must hear at once, as
 `RoleAlert` that appears. A node lies, for a screen reader, where it takes a press: one whose box is wider
 than that, as a search bar round its pill, sets `access.Info.Bounds` on its own info, in its own space. The engine cuts
 a node's bounds, and its parts', to the clips round it, so a row partly scrolled or slid out reads where it shows; one
-the clips hide whole keeps its whole box, for a screen reader to scroll it in. Nothing that does nothing is a button:
+the clips hide whole keeps its whole box, for a screen reader to scroll it in. `access.Node.Bounds` is that box, for
+a screen reader and a finger; `access.Node.Whole` is the node's whole box, uncut, for a test that checks how large a
+node is. Nothing that does nothing is a button:
 a crumb for the place that shows reads as text.
 
 A hierarchy reads as one. `Tree` is a `RoleTree`, and each row a `RoleTreeItem` with its `Level` from 1, and
