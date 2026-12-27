@@ -237,6 +237,8 @@ type crumbBar struct {
 	crumbs []*crumb
 	// gone are places taken away, for the next layout to take out of the tree.
 	gone []*crumb
+	// built are the places this layout brought into the tree.
+	built builtKids
 	// pick runs as the button of n, the i'th place, is pressed, and beside, where set, as a press beside the places
 	// is let go.
 	pick   func(i int, n *crumb, u *gunim.UI)
@@ -302,6 +304,7 @@ func (c *crumbBar) set(cs []Crumb, u *gunim.UI) {
 // keep brings the tree in line with the places: those that went leave it, and the new ones arrive, in order after
 // those that stay. Without a UI, as a bar painted alone, the tree stays as it was.
 func (c *crumbBar) keep(u *gunim.UI, kids gunim.Children) {
+	c.built.reset()
 	if u == nil {
 		return
 	}
@@ -313,7 +316,7 @@ func (c *crumbBar) keep(u *gunim.UI, kids gunim.Children) {
 	c.gone = c.gone[:0]
 	for _, n := range c.crumbs {
 		if kids.Of(n).Node() == nil {
-			kids.Build(n)
+			c.built.build(kids, n)
 		}
 	}
 }
@@ -371,7 +374,7 @@ func (c *crumbBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	// Each place fits in the bar, its name cut short where it is longer.
 	room := gunim.Loose(geom.Sz(max(size.W-c.from-2*crumbEdge, 1), size.H))
 	total := float32(0)
-	for k := range kids.All {
+	for k := range c.built.all(kids) {
 		if k.Node() == gunim.Node(c.lead) || k.Presence() == gunim.Exiting {
 			continue
 		}
@@ -382,7 +385,7 @@ func (c *crumbBar) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	x := c.from + min(float32(crumbEdge), size.W-c.from-total-crumbEdge)
 	c.most = c.from + crumbEdge - x
 	x += min(max(c.shift.Value(), 0), c.most)
-	for k := range kids.All {
+	for k := range c.built.all(kids) {
 		if k.Node() == gunim.Node(c.lead) {
 			continue
 		}

@@ -58,6 +58,8 @@ var (
 // Taken out of the tree with its page open, the bar takes the page with it.
 type SearchBar struct {
 	Control
+	// built are the buttons this layout brought into the tree.
+	built builtKids
 	// Hint shows in the pill, faint, and names the pill for a screen reader. Each time the bar opens its page, the page
 	// takes it as its own Hint, for its empty field and its name.
 	Hint string
@@ -203,20 +205,20 @@ func (b *SearchBar) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	margin = min(margin, max(w/8, 0))
 	b.pill = geom.Rc(margin, (h-ph)/2, max(w-2*margin, 0), ph)
 	b.dress(th)
-	keepKids(f.UI(), b, kids, b.shown(), b)
+	keepKids(f.UI(), kids, &b.built, b.shown(), b)
 	bw := TopBarButton.Get(th)
 	inset := (SearchBarHeight.Get(th) - bw) / 2
 	top := b.pill.Min.Y + (ph-bw)/2
 	tight := gunim.Tight(geom.Sz(bw, bw))
 	b.hintX = b.pill.Min.X + inset + bw
-	if lk := kids.Of(b.leadButton); lk.Node() != nil {
+	if lk := b.built.of(kids, b.leadButton); lk.Node() != nil {
 		lk.Layout(tight)
 		lk.Place(geom.Pt(b.pill.Min.X+inset, top))
 	}
 	end := b.pill.Max.X - inset
 	if b.Action.Icon != nil {
 		end -= bw
-		if ak := kids.Of(b.actionButton); ak.Node() != nil {
+		if ak := b.built.of(kids, b.actionButton); ak.Node() != nil {
 			ak.Layout(tight)
 			ak.Place(geom.Pt(end, top))
 		}
@@ -360,8 +362,10 @@ func (b *SearchBar) AccessAct(r access.Request, u *gunim.UI) bool {
 
 // keepKids brings parent's children in line with want, in its order, from parent's Layout: a node wanted and not
 // there goes in after the wanted one before it, and one there and not wanted leaves, the keyboard on it going to
-// back. Without a UI, as a node painted alone, the tree stays as it was.
-func keepKids(u *gunim.UI, parent gunim.Node, kids gunim.Children, want []gunim.Node, back gunim.Node) {
+// back. What it brings goes in built, so the layout that brings it places it. Without a UI, as a node painted alone, the
+// tree stays as it was.
+func keepKids(u *gunim.UI, kids gunim.Children, built *builtKids, want []gunim.Node, back gunim.Node) {
+	built.reset()
 	if u == nil {
 		return
 	}
@@ -385,7 +389,7 @@ func keepKids(u *gunim.UI, parent gunim.Node, kids gunim.Children, want []gunim.
 			next = j + added + 1
 			continue
 		}
-		u.InsertAt(parent, next, n)
+		built.buildAt(kids, next, n)
 		next++
 		added++
 	}
@@ -414,6 +418,8 @@ func keepKids(u *gunim.UI, parent gunim.Node, kids gunim.Children, want []gunim.
 // with Close, busy while a search is under way.
 type SearchPage struct {
 	anim.Group
+	// built are the parts this layout brought into the tree.
+	built builtKids
 	// Hint shows faint in the empty field, and names the page for a screen reader. A bar sets its own as it opens it.
 	Hint string
 	// OnChange runs on the UI goroutine each time the user changes the query, × emptying it included, and OnCommit
@@ -678,35 +684,35 @@ func (s *SearchPage) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Child
 	s.back.Tooltip, s.clear.Tooltip = TopBarBackName.Get(th), SearchBarClearName.Get(th)
 	s.busy.Label = SearchBarSearching.Get(th)
 	s.nothing.Text = SearchBarNothing.Get(th)
-	keepKids(u, s, kids, s.shown(), s.field)
+	keepKids(u, kids, &s.built, s.shown(), s.field)
 	bw, pad := TopBarButton.Get(th), TopBarPadding.Get(th)
-	fk := kids.Of(s.field)
+	fk := s.built.of(kids, s.field)
 	fw := max(size.W-2*pad-2*bw-IconGap.Get(th), 0)
 	fs := fk.Layout(gunim.Loose(geom.Sz(fw, size.H)))
 	row := max(TopBarHeight.Get(th), fs.H+2*pad)
 	s.head = geom.Rc(0, top, size.W, row)
 	by := top + (row-bw)/2
 	tight := gunim.Tight(geom.Sz(bw, bw))
-	bk := kids.Of(s.back)
+	bk := s.built.of(kids, s.back)
 	bk.Layout(tight)
 	bk.Place(geom.Pt(pad, by))
 	fk.Layout(gunim.Tight(geom.Sz(fw, fs.H)))
 	fk.Place(geom.Pt(pad+bw+IconGap.Get(th)/2, top+(row-fs.H)/2))
-	if ck := kids.Of(s.clear); ck.Node() != nil {
+	if ck := s.built.of(kids, s.clear); ck.Node() != nil {
 		ck.Layout(tight)
 		ck.Place(geom.Pt(size.W-pad-bw, by))
 	}
-	if pk := kids.Of(s.busy); pk.Node() != nil {
+	if pk := s.built.of(kids, s.busy); pk.Node() != nil {
 		ps := pk.Layout(gunim.Loose(geom.Sz(size.W, size.H)))
 		pk.Place(geom.Pt(0, s.head.Max.Y-ps.H))
 	}
 	rt := s.head.Max.Y
 	room := max(size.H-kb-rt, 0)
-	if rk := kids.Of(s.results); s.results != nil && rk.Node() != nil {
+	if rk := s.built.of(kids, s.results); s.results != nil && rk.Node() != nil {
 		rk.Layout(gunim.Tight(geom.Sz(size.W, room)))
 		rk.Place(geom.Pt(0, rt))
 	}
-	if nk := kids.Of(s.nothing); nk.Node() != nil {
+	if nk := s.built.of(kids, s.nothing); nk.Node() != nil {
 		ns := nk.Layout(gunim.Loose(geom.Sz(max(size.W-2*SheetPadding.Get(th), 0), room)))
 		nk.Place(geom.Pt((size.W-ns.W)/2, rt+min(SearchBarNothingRoom.Get(th), max(room-ns.H, 0))))
 	}

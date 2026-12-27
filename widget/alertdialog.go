@@ -65,6 +65,8 @@ type DialogButton struct {
 // Enter presses the main button; Escape, a phone's Back and a tap on the shade cancel, unless NoCancel says no.
 type AlertDialog struct {
 	anim.Group
+	// built are the buttons and spinners this layout brought into the tree.
+	built builtKids
 	// Title names the dialog, set as a [Dialog]'s title is.
 	Title string
 	// Icon shows on a disc over the title.
@@ -263,6 +265,7 @@ func (d *AlertDialog) Stacked() bool { return d.stacked }
 // leave, and the words come into the column as Text is set and leave as it empties. Without a UI, as a dialog painted
 // alone, the tree stays as it was.
 func (d *AlertDialog) keep(u *gunim.UI, kids gunim.Children) {
+	d.built.reset()
 	if u == nil {
 		return
 	}
@@ -282,8 +285,8 @@ func (d *AlertDialog) keep(u *gunim.UI, kids gunim.Children) {
 	}
 	for i, b := range d.buttons {
 		if kids.Of(b).Node() == nil {
-			kids.Build(b)
-			kids.Build(d.spin[i])
+			d.built.build(kids, b)
+			d.built.build(kids, d.spin[i])
 		}
 	}
 	if want := d.Text != ""; want != d.wordsIn {
@@ -426,7 +429,7 @@ func (d *AlertDialog) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	widths := d.widths
 	total, bh := float32(0), float32(0)
 	for i, b := range d.buttons {
-		s := kids.Of(b).Layout(gunim.Loose(geom.Sz(iw, size.H)))
+		s := d.built.of(kids, b).Layout(gunim.Loose(geom.Sz(iw, size.H)))
 		widths[i] = s.W
 		total += s.W
 		bh = max(bh, s.H)
@@ -535,14 +538,14 @@ func (d *AlertDialog) placeButtons(kids gunim.Children, widths []float32, bh, ri
 	}
 	x, y := right, top
 	place := func(i int) {
-		b := kids.Of(d.buttons[i])
+		b := d.built.of(kids, d.buttons[i])
 		b.Layout(gunim.Tight(geom.Sz(widths[i], bh)))
 		bx := right - widths[i]
 		if !d.stacked {
 			bx = x - widths[i]
 		}
 		b.Place(geom.Pt(bx, y))
-		sk := kids.Of(d.spin[i])
+		sk := d.built.of(kids, d.spin[i])
 		sk.Layout(gunim.Tight(geom.Sz(spin, spin)))
 		if d.busy[i] {
 			sk.Place(geom.Pt(bx-bgap-spin, y+(bh-spin)/2))

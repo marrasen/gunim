@@ -61,6 +61,8 @@ type panelHead struct {
 	close *IconButton
 	// in says the close button is in the tree, or is to be as the holder is inserted.
 	in bool
+	// built is the close button as the holder's layout brought it into the tree.
+	built builtKids
 	// run and ell are the title shaped, and its ellipsis.
 	run shapedText
 	ell fitText
@@ -88,12 +90,13 @@ func (h *panelHead) kids(want bool) []gunim.Node {
 // holder the keyboard the button had. It runs in holder's Layout; without a UI, as a node painted alone, the button
 // stays as it was.
 func (h *panelHead) keep(want bool, holder gunim.Node, f gunim.Frame, kids gunim.Children) {
+	h.built.reset()
 	if want == h.in || f.UI() == nil {
 		return
 	}
 	h.in = want
 	if want {
-		kids.Build(h.close)
+		h.built.build(kids, h.close)
 		return
 	}
 	u := f.UI()
@@ -109,7 +112,7 @@ func (h *panelHead) child(kids gunim.Children) (gunim.Child, bool) {
 	if !h.in {
 		return gunim.Child{}, false
 	}
-	k := kids.Of(h.close)
+	k := h.built.of(kids, h.close)
 	return k, k.Node() != nil
 }
 
