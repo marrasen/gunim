@@ -692,14 +692,16 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   while `Chosen` is set. The change glides, but a chip laid out chosen shows so at once. Its end shows a cross only
   with `OnRemove`, and `Menu` puts a ▾ there, drawn as an icon, for a chip that opens a menu or a sheet; the whole
   chip is then its body. A press on the body runs `OnClick`, and one on the cross runs `OnRemove`. `chip.target`,
-  48 in `Touch`, is the least size each way of a finger's press on each: a lower or narrower chip reaches past its
-  box for a finger (`TouchReacher`), and a chip with a cross is wide enough for its body to keep 48 across beside the
-  cross's. Delete and Backspace run `OnRemove`. A screen reader hears a checkable button, checked while chosen,
+  48 in `Touch`, is the least size each way of a finger's press on each. A filter chip's box is that tall, the chip
+  `chip.height` high in its middle, so a row that slides and clips leaves the target whole. A chip with a cross is
+  wide enough for its body to keep 48 across beside the cross's. Its sides reach past its box for a finger
+  (`TouchReacher`) as far as the cross's target passes its end, so two chips share the gap between them down the
+  middle. Delete and Backspace run `OnRemove`. A screen reader hears a checkable button, checked while chosen,
   opening a popup with `Menu`, with Remove as an action of its own. The app sets `Chosen`, as a press turns the
   filter on or off.
   **`ChipRow`** sets chips in one row that slides sideways where they don't fit, with a finger's drag that is mostly
-  sideways, the wheel, and Tab, fading at the edges. A chip is never wider than the row inside its padding, so a long
-  label, or large text, ends in an ellipsis.
+  sideways, the wheel, and Tab, fading at the edges. Each child, a chip or any other node, is given no more than the
+  row's width inside its padding, so a long label, or large text, ends in an ellipsis rather than run past the screen.
 - A `NavList` label too long for its row takes up to three lines, and the row grows to hold them. A `NavItem` with
   `Divider` is a thin line between two groups of rows, `nav.divider.room` above and below, that the pointer, the arrow
   keys and a screen reader pass by. A `BottomSheet`'s title takes two lines too, and its close button's box is

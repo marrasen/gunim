@@ -79,8 +79,8 @@ func fingerPress(w *gunim.Window, run func(int), p geom.Point) {
 	run(1)
 }
 
-// A finger's press on a filter chip 32 high reaches its body and its cross each over 48 each way, past the chip's
-// box, and the body keeps 48 across beside the cross's 48; the mouse has to be on the chip.
+// A finger's press on a filter chip 32 high reaches its body and its cross each over 48 each way, in the chip's box
+// 48 high and past its end, and the body keeps 48 across beside the cross's 48; the mouse has to be in the box.
 func TestAFilterChipsBodyAndCrossEachTakeAFingerOver48(t *testing.T) {
 	for _, short := range []string{"PDF", "Shared with me"} {
 		c := newFilter(short)
@@ -88,8 +88,8 @@ func TestAFilterChipsBodyAndCrossEachTakeAFingerOver48(t *testing.T) {
 		w, run := stageIn(t, &standsAt{child: c, at: at, size: geom.Sz(600, 400)}, phoneChips(Light()))
 		run(2)
 		box := geom.Rect{Min: at, Max: at.Add(c.size.Point())}
-		if c.size.H != 32 {
-			t.Fatalf("%s: the chip is %v high, want 32", short, c.size.H)
+		if c.size.H != 48 || c.faceH() != 32 {
+			t.Fatalf("%s: the chip's box is %v high and the chip %v, want 48 and 32", short, c.size.H, c.faceH())
 		}
 		cross := at.X + c.crossX
 		// The body keeps 48 across inside the chip's own box, where a neighbour's box takes none of it.
@@ -97,7 +97,7 @@ func TestAFilterChipsBodyAndCrossEachTakeAFingerOver48(t *testing.T) {
 			t.Fatalf("%s: the body is %v across inside the chip, before the cross's target, want 48", short, c.crossX-24)
 		}
 		// The cross's target: 48 across round the cross's middle, 48 high round the chip's.
-		mid := box.Min.Y + 16
+		mid := box.Min.Y + 24
 		for _, p := range []geom.Point{{X: cross - 23.5, Y: mid}, {X: cross + 23.5, Y: mid}, {X: cross, Y: mid - 23.5},
 			{X: cross, Y: mid + 23.5}} {
 			fingerPress(w, run, p)
@@ -145,7 +145,7 @@ func TestAFilterChipWithAMenuIsAllBody(t *testing.T) {
 	if c.size.W < 48 {
 		t.Fatalf("the chip is %v wide, want 48 at least", c.size.W)
 	}
-	fingerPress(w, run, geom.Pt(at.X+c.crossX, at.Y+16))
+	fingerPress(w, run, geom.Pt(at.X+c.crossX, at.Y+24))
 	if got := sent(w); len(got) != 1 || got[0] != (filterOn{"Type"}) {
 		t.Fatalf("a finger on the ▾ sent %v, want the menu opened", got)
 	}
@@ -272,7 +272,7 @@ func TestADisabledFilterChipTakesNoPress(t *testing.T) {
 	if c.TouchReach() != (geom.Insets{}) {
 		t.Fatalf("disabled, the chip reaches %v past its box, want nothing", c.TouchReach())
 	}
-	for _, p := range []geom.Point{at.Add(geom.Pt(20, 16)), at.Add(geom.Pt(c.crossX, 16)), at.Add(geom.Pt(20, -6))} {
+	for _, p := range []geom.Point{at.Add(geom.Pt(20, 24)), at.Add(geom.Pt(c.crossX, 24)), at.Add(geom.Pt(-4, 24))} {
 		fingerPress(w, run, p)
 		if got := sent(w); len(got) != 0 {
 			t.Fatalf("a finger at %v sent %v, want nothing from a disabled chip", p, got)
@@ -321,10 +321,80 @@ func TestAFilterChipsColoursRead(t *testing.T) {
 			{"the words on the window", ink, window, 4.5},
 			{"the words under a press", ink, overColor(window, RowInk(RowPress, th)), 4.5},
 			{"the edge on the window", overColor(window, ChipFilterEdge.Get(th)), window, 3},
+			{"the chosen fill on the window", chosen, window, 3},
 		} {
 			if r := paint.ContrastRatio(c.fg, c.bg); r < c.least {
 				t.Errorf("%s: %s reads at %.2f:1, want %.1f:1", name, c.what, r, c.least)
 			}
+		}
+	}
+}
+
+// In a row that slides, as a phone's row of filters does where they don't fit, and in one that fits, a finger 6 px
+// above or below a filter chip 32 high still presses it, with ChipBox at its default: the chip's box is 48 high,
+// and the chip paints 32 high in its middle. A row of plain chips keeps its height.
+func TestAFilterChipKeepsItsTargetInARowThatSlides(t *testing.T) {
+	for _, slides := range []bool{true, false} {
+		labels := []string{"Unread", "Starred"}
+		if slides {
+			labels = append(labels, "Photos", "Videos", "Documents", "Shared with me")
+		}
+		chips := make([]gunim.Node, 0, len(labels))
+		for _, l := range labels {
+			chips = append(chips, newFilter(l))
+		}
+		row := NewChipRow(chips...)
+		at := geom.Pt(0, 100)
+		w, run := stageIn(t, &standsAt{child: row, at: at, size: geom.Sz(300, 400)}, phoneChips(Light()))
+		run(2)
+		if (row.most > 0) != slides {
+			t.Fatalf("slides %v: the row slides %v past its width", slides, row.most)
+		}
+		first := chips[0].(*Chip)
+		if row.size.H != 48 || first.size.H != 48 || first.faceH() != 32 {
+			t.Fatalf("slides %v: the row is %v high and the chip's box %v with the chip %v, want 48, 48 and 32", slides,
+				row.size.H, first.size.H, first.faceH())
+		}
+		if g := rrects(paintedIn(first, first.size, theme.NewLive(phoneChips(Light()))))[0]; g.Rect.Size().H != 32 {
+			t.Fatalf("slides %v: the chip paints %v high, want 32", slides, g.Rect.Size().H)
+		}
+		x := ChipRowPadding.Get(theme.NewLive(Light())) + 20
+		for _, y := range []float32{at.Y + 8 + 2, at.Y + 48 - 8 - 2, at.Y + 1, at.Y + 47} {
+			fingerPress(w, run, geom.Pt(x, y))
+			if got := sent(w); len(got) != 1 || got[0] != (filterOn{"Unread"}) {
+				t.Fatalf("slides %v: a finger at y %v, %v into the row, sent %v, want Unread on", slides, y, y-at.Y, got)
+			}
+		}
+	}
+	plain := NewChip("", "Plain")
+	_, run := stageIn(t, &standsAt{child: NewChipRow(plain), size: geom.Sz(300, 400)}, phoneChips(Light()))
+	run(1)
+	if plain.size.H != 32 {
+		t.Fatalf("a plain chip's box is %v high in a phone's theme with chips 32 high, want 32 as before", plain.size.H)
+	}
+}
+
+// Two filter chips side by side share the gap between them down the middle: a finger just short of the second
+// presses it, and one just past the first's end takes the first's filter off.
+func TestTwoFilterChipsShareTheGapBetweenThem(t *testing.T) {
+	a, b := newFilter("Unread"), newFilter("Starred")
+	row := NewChipRow(a, b)
+	at := geom.Pt(0, 100)
+	w, run := stageIn(t, &standsAt{child: row, at: at, size: geom.Sz(400, 400)}, phoneChips(Light()))
+	run(2)
+	pad, gap := ChipRowPadding.Get(theme.NewLive(Light())), ChipRowGap.Get(theme.NewLive(Light()))
+	aEnd := pad + a.size.W
+	y := at.Y + 24
+	for _, c := range []struct {
+		x    float32
+		want gunim.Intent
+	}{
+		{aEnd + 1, filterOff{"Unread"}}, {aEnd + gap/2 - 0.5, filterOff{"Unread"}},
+		{aEnd + gap/2 + 0.5, filterOn{"Starred"}}, {aEnd + gap - 1, filterOn{"Starred"}},
+	} {
+		fingerPress(w, run, geom.Pt(c.x, y))
+		if got := sent(w); len(got) != 1 || got[0] != c.want {
+			t.Fatalf("a finger %v past Unread's end, in a gap of %v, sent %v, want %v", c.x-aEnd, gap, got, c.want)
 		}
 	}
 }

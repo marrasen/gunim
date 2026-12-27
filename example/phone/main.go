@@ -388,7 +388,7 @@ func inboxBar(list *widget.Scroll) *widget.TopBar {
 }
 
 // inboxFilters is a row of filter chips under the inbox's bar, 32 high and squarer, as a phone's search page sets
-// them, each in a box 48 high, and a finger's press on a body or a cross has 48 across. Unread and Starred turn on and off. From opens the senders to
+// them; a finger's press on a body or a cross has 48 each way. Unread and Starred turn on and off. From opens the senders to
 // filter by: here each press picks the next, where a program opens a menu or a sheet. Has files is on, and its cross
 // takes it off.
 func inboxFilters() gunim.Node {
@@ -419,8 +419,7 @@ func inboxFilters() gunim.Node {
 		u.Remove(files)
 		return nil
 	}
-	return widget.NewThemed(row, theme.Make("filters", theme.Set(widget.ChipHeight, 32), theme.Set(widget.ChipBox, 48),
-		theme.Set(widget.ChipRadius, 8)))
+	return widget.NewThemed(row, theme.Make("filters", theme.Set(widget.ChipHeight, 32), theme.Set(widget.ChipRadius, 8)))
 }
 
 // answered ends a refresh as the program answers it.

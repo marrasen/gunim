@@ -22,7 +22,7 @@ func TestFilterChipPictures(t *testing.T) {
 			if dark {
 				base, name = Dark(), "dark"
 			}
-			th := theme.ScaleText(phoneChips(base).With(theme.Set(ChipBox, 48)), scale)
+			th := theme.ScaleText(phoneChips(base), scale)
 			name = fmt.Sprintf("filterchip-%d-%s.png", int(scale*100), name)
 			t.Run(name, func(t *testing.T) {
 				chip := func(label string, ic *icon.Icon, chosen, menu, cross bool) *Chip {

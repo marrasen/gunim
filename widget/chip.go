@@ -61,14 +61,16 @@ var (
 	ChipCapGap    = theme.Length("chip.cap.gap", 3)
 	ChipCapRadius = theme.Length("chip.cap.radius", 4)
 	// ChipFilterEdge rings a [Chip] with Filter set that is not chosen, ChipEdgeWidth wide, on no fill of its own.
-	// ChipChosenFill fills one that is chosen, and ChipChosenInk colours its words, its icon and its end's mark there.
+	// ChipChosenFill fills one that is chosen, at 3:1 or more on the window's ground, so the fill alone shows it is
+	// on, and ChipChosenInk colours its words, its icon and its end's mark there.
 	ChipFilterEdge = theme.Color("chip.filter.edge", color.NRGBA{R: 0x6b, G: 0x72, B: 0x80, A: 0xff})
-	ChipChosenFill = theme.Color("chip.chosen.fill", color.NRGBA{R: 0x2b, G: 0x3f, B: 0x63, A: 0xff})
-	ChipChosenInk  = theme.Foreground("chip.chosen.ink", color.NRGBA{R: 0xd8, G: 0xe5, B: 0xff, A: 0xff})
+	ChipChosenFill = theme.Color("chip.chosen.fill", color.NRGBA{R: 0x8f, G: 0xb3, B: 0xf2, A: 0xff})
+	ChipChosenInk  = theme.Foreground("chip.chosen.ink", color.NRGBA{R: 0x0d, G: 0x1b, B: 0x36, A: 0xff})
 	// ChipTarget is the least size, each way, of a finger's press on a filter chip: on its body, and on its cross
-	// apart from the body. A filter chip lower or narrower than that reaches past its box for a finger, and one with
-	// a cross is wide enough for its body to keep that much room beside the cross's. Unset, 0, a press lands on the
-	// chip alone; [Touch] sets 48.
+	// apart from the body. A filter chip's box is at least that tall, the chip ChipHeight high in its middle, and one
+	// with a cross is wide enough for its body to keep that much room beside the cross's. Its sides reach past its
+	// box for a finger as far as the cross's target passes its end, so two chips share the gap between them down the
+	// middle. Unset, 0, a press lands on the chip alone; [Touch] sets 48.
 	ChipTarget = theme.Length("chip.target", 0)
 )
 
@@ -245,6 +247,11 @@ func (c *Chip) Layout(cs gunim.Constraints, f gunim.Frame, kids gunim.Children) 
 	th := f.Theme
 	h := ChipHeight.Get(th)
 	box := max(ChipBox.Get(th), h)
+	if c.Filter {
+		// A filter chip's box is as tall as a finger's target, the chip in its middle, so a row round it that clips,
+		// as one that slides does, leaves the target whole.
+		box = max(box, ChipTarget.Get(th))
+	}
 	top := (box - h) / 2
 	c.face = h
 	size := ChipSize.Get(th)
@@ -320,12 +327,16 @@ func (c *Chip) reachFor() {
 	}
 	v := max((aim-c.size.H)/2, 0)
 	c.reach = geom.Insets{Top: v, Bottom: v}
+	// Each side reaches as far as the cross's target passes the chip's end, so the gap between two chips is in
+	// reach of both, and the nearer takes a press: a finger just short of a chip presses it, not its neighbour's
+	// cross.
+	edge := max((aim-c.faceH())/2, 0)
 	if c.crossTaken() {
-		c.reach.Right = max(c.crossX+aim/2-c.size.W, 0)
-		c.reach.Left = max(aim-(c.crossX-aim/2), 0)
+		c.reach.Right = max(c.crossX+aim/2-c.size.W, edge)
+		c.reach.Left = max(aim-(c.crossX-aim/2), edge)
 		return
 	}
-	side := max((aim-c.size.W)/2, 0)
+	side := max((aim-c.size.W)/2, edge)
 	c.reach.Left, c.reach.Right = side, side
 }
 
