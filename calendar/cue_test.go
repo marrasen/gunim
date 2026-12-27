@@ -32,7 +32,7 @@ func (c *cues) take() []gunim.Cue {
 	return got
 }
 
-// A day picked in a small month, or by a heading of the week, sounds the select cue.
+// A day picked in a small month, by the keys or a heading of the week, sounds the select cue.
 func TestPickingADaySounds(t *testing.T) {
 	m := NewMiniMonth(monday)
 	m.OnPick = func(day time.Time, _ *gunim.UI) gunim.Intent { return picked{day} }
@@ -43,9 +43,10 @@ func TestPickingADaySounds(t *testing.T) {
 	run(1)
 	l.take()
 	w.Input(input.KeyPress{Key: input.KeyRight})
+	w.Input(input.KeyPress{Key: input.KeyEnter})
 	run(1)
 	if got := l.take(); !slices.Equal(got, []gunim.Cue{gunim.CueSelect}) {
-		t.Fatalf("Right in a small month played %v, want the select cue", got)
+		t.Fatalf("Right and Enter in a small month played %v, want the select cue", got)
 	}
 	week := newWeek()
 	w, run, _ = stage(t, week)

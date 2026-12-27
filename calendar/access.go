@@ -111,7 +111,7 @@ func (m *MiniMonth) Access() access.Info {
 		if !day.Before(m.From) && !day.After(m.To) {
 			part.State = access.StateSelected
 		}
-		if SameDay(day, m.From) {
+		if SameDay(day, m.keyDay()) {
 			info.Active = len(info.Parts) + 1
 		}
 		info.Parts = append(info.Parts, part)
