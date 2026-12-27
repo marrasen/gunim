@@ -119,7 +119,7 @@ type TileGrid struct {
 	// its caption in the Caption tall band at the bottom. It does nothing to tiles of one size.
 	Caption float32
 	// Header builds the header of group k, from SetGroups, laid out across the grid HeaderHeight tall above the
-	// group's first row. Zero HeaderHeight is 40.
+	// group's first row. Zero HeaderHeight is 40. It is held to whole device pixels.
 	Header       func(group int) gunim.Node
 	HeaderHeight float32
 	// StickyHeaders holds the header of the group at the top of the view there while its tiles scroll under it, on
@@ -145,8 +145,9 @@ type TileGrid struct {
 	// tile is as tall as its width times Size.H over Size.W, so a grid made with a square Size has square tiles. Each
 	// column's edges, the padding and the gap fall on whole device pixels: the pixels left over go one each to
 	// columns spread across the row, so the row ends at the padding with no seam, no column drops for rounding, and
-	// the rows stand on the same pixels as they scroll. Zero lays out as many columns of Size as fit, in the middle.
-	// It does nothing in justified rows, with Aspect set.
+	// the rows stand on the same pixels as they scroll. A width too narrow for PerRow tiles of a device pixel each,
+	// with their gaps, lays out as many as it holds, one at the least. Zero lays out as many columns of Size as fit,
+	// in the middle. It does nothing in justified rows, with Aspect set.
 	PerRow int
 	// Gap is the room between tiles and Padding the room round them all, for this grid alone, over the theme's
 	// [TileGap] and [TilePadding] where they are set: theme.Fixed(0) for tiles edge to edge, as a phone's photo page
@@ -1004,6 +1005,8 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 	if head <= 0 {
 		head = 40
 	}
+	// On device pixels, so the rows under a header stand on whole pixels.
+	head = onPixels(head, f.Scale)
 	regrouped := g.regroup
 	if g.Aspect != nil {
 		g.cols, g.left = 0, pad
@@ -1027,6 +1030,7 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 			g.lay = newTileLayout(g.n, g.cols, g.left, g.pad, gap, g.step, size, g.groups, head)
 			if xs != nil {
 				g.lay.xs = slices.Clone(xs)
+				g.lay.span = xs[len(xs)-1] - gap - xs[0]
 			}
 			g.layShapes = g.shapes
 		}
@@ -1263,8 +1267,14 @@ func (g *TileGrid) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childre
 // gap and the padding, held to device pixels too.
 func (g *TileGrid) perRowEdges(w, gap, pad, scale float32) (xs []float32, size geom.Size, gapOut, padOut float32) {
 	gap, pad = max(onPixels(gap, scale), 0), max(onPixels(pad, scale), 0)
-	n := g.PerRow
-	room := max(w-2*pad+gap, 0)
+	// Each column keeps a device pixel at least: a width too narrow for PerRow of them lays out as many as it
+	// holds, and one at the least, so no tile is laid out less than nought wide.
+	px := float32(1)
+	if scale > 0 {
+		px = 1 / scale
+	}
+	room := max(w-2*pad+gap, gap)
+	n := max(1, min(g.PerRow, int(room/(gap+px)+1e-3)))
 	xs = g.edges[:0]
 	for c := range n + 1 {
 		xs = append(xs, pad+onPixels(room*float32(c)/float32(n), scale))

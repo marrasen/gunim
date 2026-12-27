@@ -680,7 +680,9 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   rounding, and the rows stand on the same pixels as they scroll. `Gap` and `Padding` set the room for one grid over
   `tiles.gap` and `tiles.padding`. Unset, they are the theme's, and `theme.Fixed(0)` puts tiles edge to edge. Groups,
   sticky headers, the keys by row, building only the tiles in view, and keeping the first tile shown in view as the
-  screen turns all work as with columns of `Size`.
+  screen turns all work as with columns of `Size`. A width too narrow for `PerRow` tiles of a device pixel each lays
+  out as many as it holds, one at the least, so no tile is less than nought wide. `HeaderHeight` is held to whole
+  device pixels, so the rows under a header do too.
 - **Content above the tiles.** A page whose tiles have a block above them, as a folder's sort line and rows over
   its photos, gives the block to the grid with `SetTop`, rather than putting the grid in a `Scroll`: a grid lays
   out as tall as its view, the view it builds tiles for. The block stands across the grid's width, as tall as it
