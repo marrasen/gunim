@@ -7,6 +7,7 @@ import (
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/geom"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/theme"
 )
 
 // BenchmarkTileGrid100000 times a frame of a grid of 100,000 tiles scrolling, half of them selected and one under
@@ -47,6 +48,28 @@ func BenchmarkTileGridSelecting100000(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		w.Input(input.Scroll{Pos: geom.Pt(200, 150), Delta: geom.Pt(0, -60)})
+		w.Frame(time.Second / 60)
+	}
+	b.ReportMetric(float64(g.Built()), "tiles/frame")
+}
+
+// BenchmarkTileGridPerRow100000 times a frame of a phone's photo page of 100,000 square tiles, four to a line edge to
+// edge under sticky headers, scrolling, with tiles built and dropped as they pass.
+func BenchmarkTileGridPerRow100000(b *testing.B) {
+	g := photoGrid(100_000, theme.Fixed[float32](2), theme.Fixed[float32](0))
+	g.Tile = func(int) gunim.Node { return &blank{} }
+	g.Header = func(int) gunim.Node { return &blank{} }
+	g.StickyHeaders = true
+	for i := 0; i < g.n; i += 100 {
+		g.groups = append(g.groups, i)
+	}
+	g.regroup = true
+	w, run := stage(b, &frame{child: g, size: geom.Sz(393, 851)})
+	run(30)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		w.Input(input.Scroll{Pos: geom.Pt(200, 400), Delta: geom.Pt(0, -60)})
 		w.Frame(time.Second / 60)
 	}
 	b.ReportMetric(float64(g.Built()), "tiles/frame")
