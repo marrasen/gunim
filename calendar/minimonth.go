@@ -16,10 +16,12 @@ import (
 	"github.com/marrasen/gunim/widget"
 )
 
-// Sizes of a [MiniMonth]: its heading at the least, and its week numbers' column.
+// Sizes of a [MiniMonth]: its heading at the least, its week numbers' column, and its arrows at the most, a finger's
+// target.
 const (
-	miniHeadH = 36
-	miniWeekW = 26
+	miniHeadH     = 36
+	miniWeekW     = 26
+	miniArrowMost = 48
 )
 
 // The tokens of a [MiniMonth]'s marks.
@@ -191,8 +193,9 @@ func (m *MiniMonth) arrows() (back, next geom.Rect) {
 func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children) geom.Size {
 	m.th = f.Theme
 	// The arrows are a control's height, 28 as before unless a theme sets it, as a touch theme does for a finger,
-	// and the heading grows to hold them.
-	m.arrow = max(28, widget.ControlHeight.Get(f.Theme))
+	// and the heading grows to hold them. They stop at miniArrowMost: a control's height grows with the text, and
+	// at twice the text, arrows of twice a finger left the month's name a few letters.
+	m.arrow = min(max(28, widget.ControlHeight.Get(f.Theme)), miniArrowMost)
 	m.head = max(miniHeadH, m.arrow+8)
 	side := MiniCell.Get(f.Theme)
 	if m.marks != nil {

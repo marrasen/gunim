@@ -74,7 +74,7 @@ func TestASmallMonthsArrowsTellTheTurn(t *testing.T) {
 }
 
 // The arrows are a control's height: 28 as before by default, so the heading stays as it was, and 48 under the touch
-// theme, a finger's target, with the heading grown to hold them.
+// theme, a finger's target, with the heading grown to hold them; and no larger, also at twice the text.
 func TestASmallMonthsArrowsTakeAFingerUnderTouch(t *testing.T) {
 	for _, c := range []struct {
 		name       string
@@ -83,6 +83,9 @@ func TestASmallMonthsArrowsTakeAFingerUnderTouch(t *testing.T) {
 	}{
 		{"plain", theme.Make("plain"), 28, miniHeadH + 22},
 		{"touch", widget.Light().With(widget.Touch()...), 48, 48 + 8 + 22},
+		// A control's height grows with the text; the arrows stop at a finger's, so the month's name keeps its room.
+		{"touch-text200", theme.ScaleText(widget.Light().With(widget.Touch()...), 2), 48, 48 + 8 + 22},
+		{"plain-text200", theme.ScaleText(theme.Make("plain"), 2), 48, 48 + 8 + 22},
 	} {
 		m := NewMiniMonth(monday)
 		m.Layout(gunim.Loose(geom.Sz(412, 900)), gunim.Frame{Scale: 1, Theme: theme.NewLive(c.th)}, gunim.Children{})
