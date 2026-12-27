@@ -174,7 +174,7 @@ func TestASwipeFromTheEdgeOpensTheNavDrawer(t *testing.T) {
 	if d.Open() || d.shown() > 0.01 {
 		t.Fatalf("a short slow pull left the drawer at %v", d.shown())
 	}
-	// Follow the finger on every frame, from where it left the slop, as anything a finger scrolls does.
+	// Follow the finger on every frame, by as far as it went past the slop of 8, as anything a finger scrolls does.
 	t0 := time.Now()
 	w.Input(input.PointerMove{Pos: geom.Pt(5, 350), Touch: true, Time: t0})
 	w.Input(input.PointerDown{Pos: geom.Pt(5, 350), Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: t0})
@@ -183,7 +183,7 @@ func TestASwipeFromTheEdgeOpensTheNavDrawer(t *testing.T) {
 		x := 5 + float32(i)*25
 		w.Input(input.PointerMove{Pos: geom.Pt(x, 350), Touch: true, Time: t0.Add(time.Duration(i) * 50 * time.Millisecond)})
 		run(1)
-		if want := (x - 30) / d.panelW; abs32(d.open.Value()-min(want, 1)) > 0.02 {
+		if want := (x - 5 - 8) / d.panelW; abs32(d.open.Value()-min(want, 1)) > 0.02 {
 			t.Fatalf("the finger at %v has the drawer at %v, want %v", x, d.open.Value(), want)
 		}
 	}

@@ -2833,6 +2833,8 @@ type UI struct {
 	// after one lifted; see touch.go.
 	touch *touchPress
 	fling *touchFling
+	// ending is the finger whose scroll's end is being handed on.
+	ending *touchPress
 	// pinch is two fingers pinching now; see pinch.go.
 	pinch *pinchGesture
 	// fingers is the node holding each finger down; see fingers.go.

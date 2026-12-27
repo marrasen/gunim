@@ -15,7 +15,9 @@ import (
 // window, always hands input over at once, and a window slow to read
 // its input leaves the others running. Pointer moves queued back to back
 // with the same modifiers arrive as the last of them, and so do each
-// finger's.
+// finger's: a window behind on its input scrolls once for them all. A
+// touch screen's moves that carry their times keep them: the last of them
+// carries the others in Earlier, for the finger's speed.
 type Inbox struct {
 	out  chan any
 	quit <-chan struct{}
@@ -133,7 +135,7 @@ func (q *Inbox) lastMove(ev any) any {
 		}
 		n++
 		if k == key {
-			ev = next
+			ev = merged(ev, next)
 		} else {
 			kept = append(kept, next)
 		}
@@ -142,6 +144,30 @@ func (q *Inbox) lastMove(ev any) any {
 		q.items = append(kept, q.items[n:]...)
 	}
 	return ev
+}
+
+// merged returns next, a move that supersedes ev: a finger's, with ev's
+// samples and ev itself among its Earlier, each with its own time, for the
+// finger's speed.
+func merged(ev, next any) any {
+	old, ok := ev.(input.PointerMove)
+	m, ok2 := next.(input.PointerMove)
+	if !ok || !ok2 || !m.Touch || old.Time.IsZero() || m.Time.IsZero() {
+		return next
+	}
+	var s input.Samples
+	if old.Earlier != nil {
+		s = append(s, *old.Earlier...)
+	}
+	s = append(s, input.Sample{Pos: old.Pos, Time: old.Time})
+	if m.Earlier != nil {
+		s = append(s, *m.Earlier...)
+	}
+	if len(s) > input.MaxSamples {
+		s = s[len(s)-input.MaxSamples:]
+	}
+	m.Earlier = &s
+	return m
 }
 
 // moveKey is what moves have in common that merge: the finger, or the pointer with the modifiers held.

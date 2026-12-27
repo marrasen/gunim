@@ -49,9 +49,14 @@ func goSurfaceDestroyed(w *C.ANativeWindow) { theDriver.surfaceDestroyed(w) }
 //export goMetrics
 func goMetrics(density, rate C.float) { theDriver.metrics(float32(density), float64(rate)) }
 
+// goTouch hands on the finger that drives the pointer, at its own time:
+// age is how long ago, in nanoseconds, the finger was there. A finger's
+// speed as it lifts goes by those times, not by when each move reached
+// Go.
+//
 //export goTouch
-func goTouch(action, id C.int, x, y C.float, ms C.longlong) C.int {
-	if theDriver.touch(int(action), int(id), float32(x), float32(y), time.Now()) {
+func goTouch(action, id C.int, x, y C.float, age C.longlong) C.int {
+	if theDriver.touch(int(action), int(id), float32(x), float32(y), time.Now().Add(-time.Duration(max(age, 0)))) {
 		return 1
 	}
 	return 0

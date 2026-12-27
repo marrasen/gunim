@@ -44,7 +44,24 @@ type PointerMove struct {
 	// Finger tells the fingers apart in a window that takes touches; see [PointerDown].
 	Finger int
 	Time   time.Time
+	// Earlier holds a finger's moves merged into this one as they waited
+	// to be read, oldest first: nil for none. A touch screen samples a
+	// finger more often than frames are drawn, and the engine reads the
+	// finger's speed from every sample, but scrolls once for them all.
+	Earlier *Samples
 }
+
+// Samples are where a finger was, and when, oldest first.
+type Samples []Sample
+
+// A Sample is where a finger was, and when.
+type Sample struct {
+	Pos  geom.Point
+	Time time.Time
+}
+
+// MaxSamples is the most samples [PointerMove.Earlier] holds: the newest.
+const MaxSamples = 32
 
 // PointerDown arrives when a button goes down over a node.
 type PointerDown struct {
@@ -138,8 +155,13 @@ func (s Scroll) Turns() geom.Point {
 // ScrollEnd says a finger that scrolled has lifted, or was taken for a pinch. It goes where the finger's scrolls
 // went, at Pos, from the node under it up through those round it. A node that follows the finger, as a sheet dragged
 // or a list pulled down, settles as it hears it, and returns false, so the nodes round it hear it too. A fling may
-// follow it, in scrolls with Fling set. It goes to what is drawn under Pos as the finger lifts, so a node hidden or
-// moved away meanwhile misses it, and lets go of its drag as the next finger comes down.
+// follow it, in scrolls with Fling set.
+//
+// A finger's scrolls go to what is under the point it landed on, Pos. What took the first of them keeps them, and
+// hears their end, even once it has slid from under that point, as a card swiped aside does: the rest go to it
+// wherever it is, and from it up through the nodes round it, a PointerClaimer among them that claims the point
+// taking them first. A node taken out or hidden meanwhile keeps nothing: the rest, and the end, go to what is under
+// Pos, and the node lets go of its drag as the next finger comes down.
 type ScrollEnd struct {
 	Pos  geom.Point
 	Time time.Time

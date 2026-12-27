@@ -347,6 +347,20 @@ func (s *scrolling) handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.Scroll:
 		to = s.base() - e.Delta.Y
+		if e.Touch {
+			// A finger's scroll, and its fling, move the content with
+			// the finger, on the frame the finger moved: a spring after
+			// it would leave the content behind it.
+			if s.clamp(to) == s.base() {
+				return false
+			}
+			s.flinging, s.reaching = false, false
+			s.target = s.clamp(to)
+			s.offset.Jump(s.target)
+			s.showBar()
+			u.Invalidate()
+			return true
+		}
 	case input.KeyPress:
 		switch e.Key {
 		case input.KeyUp:

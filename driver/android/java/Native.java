@@ -145,7 +145,9 @@ public final class Native {
 	static native void surfaceChanged(Surface surface, int width, int height);
 	static native void surfaceDestroyed(Surface surface);
 	static native void metrics(float density, float refreshRate);
-	static native boolean touch(int action, int id, float x, float y, long time);
+	// touch hands Go the finger that drives the pointer. age is how long ago
+	// it was there, in nanoseconds.
+	static native boolean touch(int action, int id, float x, float y, long age);
 	static native void pinch(int action, float x0, float y0, float x1, float y1);
 	static native void finger(int action, int id, float x, float y);
 	static native void key(boolean down, int code, int meta, int ch, int repeat);

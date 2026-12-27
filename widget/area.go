@@ -268,6 +268,11 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 		if to == a.scroll.Target() {
 			return false // at an end: for whatever scrolls outside
 		}
+		if e.Touch {
+			// A finger's scroll moves the text with the finger.
+			a.scroll.Jump(to)
+			break
+		}
 		a.scroll.Animate(to, Quick.Get(u.Theme()))
 	case input.TextInput:
 		a.commit(e.Text, u)

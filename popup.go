@@ -1223,6 +1223,13 @@ func withPos(ev input.Event, p geom.Point) input.Event {
 		e.Pos = p
 		return e
 	case input.PointerMove:
+		if e.Earlier != nil {
+			moved := slices.Clone(*e.Earlier)
+			for i := range moved {
+				moved[i].Pos = moved[i].Pos.Add(p.Sub(e.Pos))
+			}
+			e.Earlier = &moved
+		}
 		e.Pos = p
 		return e
 	case input.Scroll:

@@ -514,6 +514,12 @@ func (c *CodeEditor) Handle(e input.Event, u *gunim.UI) bool {
 		if x == c.scrollX.Target() && y == c.scrollY.Target() {
 			return false // at an end: for whatever scrolls outside
 		}
+		if e.Touch {
+			// A finger's scroll moves the text with the finger.
+			c.scrollX.Jump(x)
+			c.scrollY.Jump(y)
+			break
+		}
 		c.scrollX.Animate(x, CodeScroll.Get(th))
 		c.scrollY.Animate(y, CodeScroll.Get(th))
 	case input.TextInput:
