@@ -327,7 +327,8 @@ func (u *UI) handleRaw(root *state, ev any) {
 		}
 		focusing := u.focus != was
 		held := u.capture
-		// Whoever takes the press keeps the pointer until the release.
+		// Whoever takes the press keeps the pointer until its button's release.
+		u.captureButton = e.Button
 		u.capture = u.dispatchPress(root, e.Pos, func(local geom.Point) input.Event {
 			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind,
 				Touch: e.Touch, Finger: u.finger, Time: e.Time}
@@ -376,6 +377,11 @@ func (u *UI) handleRaw(root *state, ev any) {
 			pointerf("release %d at %.1f,%.1f in the %s, to %s", e.Button, e.Pos.X, e.Pos.Y, u.rootName(root), nodeName(u.capture))
 		}
 		if c := u.capture; c != nil {
+			if !e.Touch && e.Button != u.captureButton {
+				// A button held since before the press: the node keeps the pointer until its own is let go.
+				u.deliver(c, mk(u.localHeld(c, e.Pos)))
+				return
+			}
 			u.capture = nil
 			u.deliver(c, mk(u.localHeld(c, e.Pos)))
 			if !e.Touch {

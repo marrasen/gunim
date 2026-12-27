@@ -2825,8 +2825,9 @@ type UI struct {
 	// until it hears the finger has gone. See fingerGone.
 	fingerOn *state
 	// capture is the node that took the last press and keeps the
-	// pointer until its release.
-	capture *state
+	// pointer until its release. captureButton is the button of that press.
+	capture       *state
+	captureButton input.Button
 	// current is the node whose Handle, update or patch is running.
 	current *state
 	// touch is the finger pressing now, and fling the scroll coasting on

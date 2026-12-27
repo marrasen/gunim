@@ -578,3 +578,46 @@ func TestEveryEndOfANumberDragIsHeard(t *testing.T) {
 		t.Fatalf("a click sent %v", got)
 	}
 }
+
+// A second button pressed mid-drag ends the drag where it got to, as a fader's: the press may take the pointer
+// elsewhere, and the first button's release with it.
+func TestASecondButtonEndsANumberDrag(t *testing.T) {
+	n := NewNumberField(0, 1e6)
+	n.SetValue(100, nil)
+	n.OnCommit = func(v float64, u *gunim.UI) gunim.Intent { return numberCommitted{v} }
+	n.OnDragEnd = func(v float64, u *gunim.UI) gunim.Intent { return numberDragEnded{v} }
+	w, run := stage(t, &frame{child: n, size: geom.Sz(200, 32)})
+	w.Input(input.PointerDown{Pos: geom.Pt(100, 16), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, -24), Time: time.Now()})
+	run(1)
+	w.Input(input.PointerDown{Pos: geom.Pt(100, 16), Button: input.ButtonSecondary, Clicks: 1, Time: time.Now()})
+	run(1)
+	if got := sent(w); len(got) != 2 || got[0] != (numberCommitted{110}) || got[1] != (numberDragEnded{110}) || n.Dragging() {
+		t.Fatalf("a second button sent %v, dragging %v; want the commit and then the end", got, n.Dragging())
+	}
+	// Neither release sends more, and the pointer over the field turns nothing.
+	w.Input(input.PointerUp{Pos: geom.Pt(100, 200), Button: input.ButtonSecondary, Time: time.Now()})
+	w.Input(input.PointerUp{Pos: geom.Pt(100, 200), Button: input.ButtonPrimary, Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, 28), Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, 4), Time: time.Now()})
+	run(1)
+	if got := sent(w); len(got) != 0 || n.Value() != 110 || n.Dragging() {
+		t.Fatalf("after both releases the field sent %v, at %v, dragging %v", got, n.Value(), n.Dragging())
+	}
+}
+
+// A press with the button already down, as when the system lost its release, ends the drag before it starts another.
+func TestAPressAfterALostReleaseEndsTheNumberDrag(t *testing.T) {
+	n := NewNumberField(0, 1e6)
+	n.SetValue(100, nil)
+	n.OnDragEnd = func(v float64, u *gunim.UI) gunim.Intent { return numberDragEnded{v} }
+	w, run := stage(t, &frame{child: n, size: geom.Sz(200, 32)})
+	w.Input(input.PointerDown{Pos: geom.Pt(100, 16), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	w.Input(input.PointerMove{Pos: geom.Pt(100, -24), Time: time.Now()})
+	run(1)
+	w.Input(input.PointerDown{Pos: geom.Pt(100, 16), Button: input.ButtonPrimary, Clicks: 1, Time: time.Now()})
+	run(1)
+	if got := sent(w); len(got) != 1 || got[0] != (numberDragEnded{110}) || n.Dragging() {
+		t.Fatalf("a press after a lost release sent %v, dragging %v; want the end", got, n.Dragging())
+	}
+}

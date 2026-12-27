@@ -94,10 +94,11 @@ type NumberField struct {
 	OnCommit func(v float64, u *gunim.UI) gunim.Intent
 	// OnDragEnd runs on the UI goroutine each time a drag ends, with the
 	// value it ends on: let go, called off by Escape, or cut short as the
-	// keyboard leaves the field. It runs whether or not the value
-	// changed, after OnCommit, so a caller that shows the value live
-	// while the drag runs always hears that it is over. A non-nil result
-	// is sent to the application as the field's intent.
+	// keyboard leaves the field or another button is pressed. It runs
+	// whether or not the value changed, after OnCommit, so a caller that
+	// shows the value live while the drag runs always hears that it is
+	// over. A non-nil result is sent to the application as the field's
+	// intent.
 	OnDragEnd func(v float64, u *gunim.UI) gunim.Intent
 	// NoDrag keeps the field to typing, the arrows and the wheel, for a
 	// number such as a port that has no sense of near and far.
@@ -537,6 +538,10 @@ func (n *NumberField) handleDrag(e input.Event, u *gunim.UI) bool {
 		if !n.drags() || e.Button != input.ButtonPrimary || e.Touch || n.overClear(e.Pos) || e.Pos.Y > n.size.H {
 			return false
 		}
+		if d.held {
+			// The release of the press before was lost: its drag ends here.
+			n.endDrag(u)
+		}
 		n.showTip(e, u, n.TextField)
 		*d = numberDrag{held: true, down: e, last: e.Pos, was: n.value, raw: n.value}
 		n.pressed.Animate(1, Quick.Get(u.Theme()))
@@ -606,6 +611,14 @@ func (n *NumberField) handleDrag(e input.Event, u *gunim.UI) bool {
 		}
 	}
 	return false
+}
+
+// Overhear implements [gunim.Overhearer]: another press while one is held ends its drag where it got to, as the press
+// may take the pointer elsewhere, and the release with it.
+func (n *NumberField) Overhear(e input.Event, u *gunim.UI) {
+	if _, ok := e.(input.PointerDown); ok && n.drag.held {
+		n.endDrag(u)
+	}
 }
 
 // endDrag ends a drag where it got to, committing the change it made.
