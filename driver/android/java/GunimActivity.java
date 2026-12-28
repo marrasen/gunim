@@ -18,6 +18,14 @@ public class GunimActivity extends Activity {
 
 	private static final String CREATING = "gunim.creating";
 
+	// shown says the activity may draw, which lets Android's start window
+	// go: a frame of the program lights its surface, or that took longer
+	// than HOLD_MS. Until then the start window stays, on the theme's
+	// ground, with the launcher's icon, where the program's surface would
+	// show black.
+	private boolean shown;
+	private static final long HOLD_MS = 5000;
+
 	@Override
 	@SuppressWarnings({"deprecation", "unchecked"})
 	protected void onCreate(Bundle state) {
@@ -36,6 +44,7 @@ public class GunimActivity extends Activity {
 		Native.view = v;
 		Native.keepGestures(v);
 		setContentView(v);
+		holdStart(v);
 		edgeToEdge(v);
 		applyBars();
 		applyAwake();
@@ -339,6 +348,33 @@ public class GunimActivity extends Activity {
 		} catch (android.content.pm.PackageManager.NameNotFoundException e) {
 			// The build has no name to show.
 		}
+	}
+
+	// holdStart keeps the activity from drawing until it is shown, so the
+	// start window stays over it. Its views lay out meanwhile, and the
+	// program's surface comes and takes frames.
+	private void holdStart(View v) {
+		v.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+			@Override
+			public boolean onPreDraw() {
+				if (!shown) {
+					return false;
+				}
+				v.getViewTreeObserver().removeOnPreDrawListener(this);
+				return true;
+			}
+		});
+		v.postDelayed(this::lit, HOLD_MS);
+	}
+
+	// lit lets the activity draw, and its start window go: a frame of the
+	// program lights its surface. Native calls it on the UI thread.
+	void lit() {
+		if (shown) {
+			return;
+		}
+		shown = true;
+		view.invalidate();
 	}
 
 	// The program hears when the activity can no longer be seen, gone to

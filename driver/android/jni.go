@@ -345,6 +345,10 @@ func keepAwake(on bool) { C.gunim_keep_awake(cBool(on)) }
 // icons.
 func inkBars(dark bool) { C.gunim_ink_bars(cBool(dark)) }
 
+// litScreen tells the activity that a frame of the program lights its
+// surface, so its start window may go.
+func litScreen() { C.gunim_lit() }
+
 // hasCompass reports whether the phone has the sensors that tell which
 // way it faces.
 func hasCompass() bool { return C.gunim_has_compass() != 0 }

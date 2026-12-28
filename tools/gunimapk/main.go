@@ -214,6 +214,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image/color"
 	"io"
 	"io/fs"
 	"log"
@@ -260,6 +261,7 @@ func main() {
 	version := flag.String("version", "", "the version name users see, as 1.0.0; the commit and the time it was built by default")
 	iconPNG := flag.String("icon", "", "a PNG file for the launcher's icon, square, 288 pixels or more")
 	iconBG := flag.String("icon-background", "", "the colour under the launcher's icon, as #rrggbb; the colour of the icon's edge by default")
+	groundList := flag.String("ground", "", "the program's ground in the light look and the dark one, as #rrggbb,#rrggbb: Android's start window shows it, with the launcher's icon, until the program's first frame, in the look the phone has; black by default")
 	permList := flag.String("permissions", "", "what the program may do beyond drawing and sound, comma separated, of "+strings.Join(permissionNames(), ", "))
 	manifest := flag.String("manifest", "", "a manifest of the program's own parts, as its services, to add to the APK's")
 	javaDir := flag.String("java", "", "a directory of the program's own Java files, to compile with gunim's")
@@ -328,6 +330,10 @@ func main() {
 	if err := checkGODEBUG(*godebug); err != nil {
 		log.Fatal(err)
 	}
+	ground, gerr := parseGround(*groundList)
+	if gerr != nil {
+		log.Fatal(gerr)
+	}
 	if *genKey && *keystore == "" {
 		log.Fatal("-genkey needs -keystore, the file to make")
 	}
@@ -343,7 +349,7 @@ func main() {
 	if jerr != nil {
 		log.Fatal(jerr)
 	}
-	o := options{pkg: pkg, godebug: *godebug, out: *out, id: appID, own: own, java: javas, minSDK: *minSDK, noBackup: !*backup, keepData: *keepData, name: *name, version: *version, iconPNG: *iconPNG, iconBG: *iconBG, perms: perms,
+	o := options{pkg: pkg, godebug: *godebug, out: *out, id: appID, own: own, java: javas, minSDK: *minSDK, noBackup: !*backup, keepData: *keepData, name: *name, version: *version, iconPNG: *iconPNG, iconBG: *iconBG, ground: ground, perms: perms,
 		opens: opens, streams: *streams, quiet: *quiet, orientation: *orientation, category: *category, abis: strings.Split(*abiList, ","), keystore: *keystore, keyAlias: *keyAlias, genKey: *genKey,
 		install: *install || *run, start: *run}
 	err := buildAPK(ctx, o)
@@ -360,7 +366,9 @@ type options struct {
 	version string
 	// iconPNG is the launcher's icon, and iconBG the colour under it.
 	iconPNG, iconBG string
-	perms, abis     []string
+	// ground is the program's ground in the light look and the dark one, for the start window, or nil for none.
+	ground      []color.NRGBA
+	perms, abis []string
 	// own are the program's own parts of the manifest.
 	own parts
 	// java are the program's own Java files.
@@ -1001,7 +1009,8 @@ func (b *builder) dex(minSDK int, own []string) ([]string, error) {
 // resources compiles the resources o asks for, for aapt2 to link, or
 // returns "" for none: the launcher's icon from a PNG, as the adaptive
 // icon's layers, the background under the picture, and the plain icon;
-// and the rules that keep the program's files out of backups.
+// the rules that keep the program's files out of backups; and the start
+// window's theme.
 func (b *builder) resources(o options) (string, error) {
 	res := filepath.Join(b.tmp, "res")
 	if o.iconPNG != "" {
@@ -1011,6 +1020,11 @@ func (b *builder) resources(o options) (string, error) {
 	}
 	if o.noBackup {
 		if err := writeRules(res); err != nil {
+			return "", err
+		}
+	}
+	if o.ground != nil {
+		if err := writeStart(res, o.ground); err != nil {
 			return "", err
 		}
 	}
@@ -1317,7 +1331,7 @@ func manifestFor(o options) string {
 		<activity android:name="gunim.android.GunimActivity" android:exported="true"
 			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
 			android:windowSoftInputMode="adjustPan|stateAlwaysHidden"` + orientationAttr + launchMode + `
-			android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+			android:theme="` + activityTheme(o) + `">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN"/>
 				<category android:name="android.intent.category.LAUNCHER"/>

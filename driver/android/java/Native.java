@@ -676,6 +676,16 @@ public final class Native {
 		});
 	}
 
+	// lit tells the activity that a frame of the program lights its
+	// surface, so its start window may go.
+	static void lit() {
+		ui.post(() -> {
+			if (activity != null) {
+				activity.lit();
+			}
+		});
+	}
+
 	// secure says the activity keeps what it shows to the screen. It lives
 	// here for a new activity, as awake does.
 	static volatile boolean secure;
