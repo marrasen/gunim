@@ -336,6 +336,12 @@ type Placer interface {
 	Place(anchor geom.Rect, size geom.Size) error
 }
 
+// A Shadower is a popup [Window] that takes note of how much of its edges holds only a shadow, in logical pixels, as
+// [Options].Shadow says it for a window that opens. The engine tells it before the [Placer.Place] it goes for.
+type Shadower interface {
+	SetShadow(in geom.Insets)
+}
+
 // A PointerRegioner is a popup [Window] that can take the pointer on part of itself only, so the pointer goes to
 // the window under the rest: a menu whose window reaches past its card, for the shadow, over the menu bar that opened
 // it, leaves the bar its hover and clicks. rects are in the window's logical pixels; nil gives the whole window the

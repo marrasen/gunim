@@ -232,15 +232,22 @@ type Window struct {
 	// anchor is where a popup was last attached, and popups are the
 	// open popups that belong to this window, which follow it as it
 	// moves.
-	anchor     geom.Rect
-	popups     []*Window
-	closed     bool
-	cursor     geom.Point
-	mods       input.Mods
-	lastPress  time.Time
-	lastButton input.Button
-	lastPos    geom.Point
-	clicks     int
+	anchor geom.Rect
+	popups []*Window
+	// owned says a window manager stacks the popup, askedW and askedH are the size asked for it, edgeShadow is how much
+	// of its edges holds only a shadow, and margin is that as the window manager was last told: left, top, right and
+	// bottom, in screen coordinates. They are used on the main thread.
+	owned          bool
+	askedW, askedH int
+	edgeShadow     geom.Insets
+	margin         [4]int
+	closed         bool
+	cursor         geom.Point
+	mods           input.Mods
+	lastPress      time.Time
+	lastButton     input.Button
+	lastPos        geom.Point
+	clicks         int
 	// behind says a press left the window behind another and the button
 	// is still down, and escaped that Escape was held at the last look;
 	// see [glfw.Window.SetDragFromBehind]. The window hears no keys then,
@@ -773,6 +780,27 @@ func (w *Window) coordsPerLogical() float32 {
 // logical space, as [driver.Options] describes. It runs on the main
 // thread.
 func (w *Window) attach(anchor geom.Rect) error {
+	if w.owned {
+		return w.attachSized(anchor, w.askedW, w.askedH)
+	}
+	ww, wh, err := w.gw.GetSize()
+	if err != nil {
+		return err
+	}
+	return w.attachSized(anchor, ww, wh)
+}
+
+// placeOwned puts an owned popup, now shown, where it was asked to go: some window managers move a window as it shows.
+func (w *Window) placeOwned() {
+	if w.owned {
+		_ = w.attachSized(w.anchor, w.askedW, w.askedH)
+	}
+}
+
+// attachSized is attach for a popup asked to be ww by wh: a window manager may still be on its way to giving it that
+// size.
+func (w *Window) attachSized(anchor geom.Rect, ww, wh int) error {
+	w.askedW, w.askedH = ww, wh
 	p := w.parent
 	w.anchor = anchor
 	if !slices.Contains(p.popups, w) {
@@ -784,10 +812,6 @@ func (w *Window) attach(anchor geom.Rect) error {
 	}
 	f := p.coordsPerLogical()
 	a := onScreen(anchor, geom.Pt(float32(px), float32(py)), f)
-	ww, wh, err := w.gw.GetSize()
-	if err != nil {
-		return err
-	}
 	x, y, area := w.popupCorner(a, ww, wh)
 	if popupDebug {
 		fmt.Fprintf(os.Stderr, "gunim popup: parent at %d,%d, %.2f per logical pixel; anchor %v on screen; popup %dx%d in work area %v, put at %d,%d\n",
@@ -799,6 +823,17 @@ func (w *Window) attach(anchor geom.Rect) error {
 				fmt.Fprintf(os.Stderr, "gunim popup:   monitor %s: work area %d,%d %dx%d, %v\n", name, mx, my, mw, mh, err)
 			}
 		}
+	}
+	if w.owned {
+		in := w.edgeShadow
+		if m := [4]int{int(in.Left * f), int(in.Top * f), int(in.Right * f), int(in.Bottom * f)}; m != w.margin {
+			w.margin = m
+			if err := setShadowMargin(w, m[0], m[1], m[2], m[3]); err != nil {
+				return err
+			}
+		}
+		// A window manager told a new margin keeps the size without it, so the size is always asked for again
+		return w.gw.SetBounds(x, y, ww, wh)
 	}
 	return w.gw.SetPos(x, y)
 }
@@ -1043,6 +1078,11 @@ func (w *Window) notePlace() error {
 	return nil
 }
 
+// SetShadow implements [driver.Shadower].
+func (w *Window) SetShadow(in geom.Insets) {
+	w.d.post(func() { w.edgeShadow = in })
+}
+
 // Place implements [driver.Placer]. It returns before the window has moved; see later.
 func (w *Window) Place(anchor geom.Rect, size geom.Size) error {
 	asked := w.askPlace(anchor, size)
@@ -1061,7 +1101,7 @@ func (w *Window) Place(anchor geom.Rect, size geom.Size) error {
 		if err != nil {
 			return err
 		}
-		if cw != ww || ch != wh {
+		if !w.owned && (cw != ww || ch != wh) { // attachSized sizes an owned one as it moves it
 			if err := w.gw.SetSize(ww, wh); err != nil {
 				return err
 			}
@@ -1074,7 +1114,7 @@ func (w *Window) Place(anchor geom.Rect, size geom.Size) error {
 			fmt.Fprintf(os.Stderr, "gunim popup: a spare placed for %vx%v logical at %.2f per logical: was %dx%d, asked %dx%d, now %dx%d, framebuffer %dx%d at scale %.2f\n",
 				size.W, size.H, w.coordsPerLogical(), cw, ch, ww, wh, nw, nh, fbW, fbH, scale)
 		}
-		if err := w.attach(anchor); err != nil {
+		if err := w.attachSized(anchor, ww, wh); err != nil {
 			return err
 		}
 		// A hidden window may tell of no move, and PopupRoom goes by the place read here
@@ -1982,6 +2022,7 @@ func (w *Window) Show() error {
 		if err := w.gw.Show(); err != nil {
 			return err
 		}
+		w.placeOwned()
 		w.measure()
 		if w.flyout {
 			startFlyout(w)

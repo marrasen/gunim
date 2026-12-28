@@ -147,12 +147,19 @@ type Options struct {
 	// list of suggestions at the bottom of a window.
 	Above bool
 	// Owned keeps a popup just above Parent, under any window in front of Parent, in place of above every window, as
-	// for a glow round Parent. Only Windows does so; elsewhere a popup stays as it is.
+	// for a glow round Parent. Windows does so, and so does X11 where a window manager runs, for a popup that is not
+	// Passthrough and whose Parent does not stay above every window itself. Elsewhere a popup stays as it is.
+	//
+	// On X11 the window manager may then have a say in the popup's place and size: it keeps the popup on the screen,
+	// and i3 makes one smaller than 75 by 50 larger.
 	//
 	// An ordinary window that is Owned belongs to Parent, as a palette or a plugin's window does: it stays in front
 	// of Parent, Windows keeps it off the taskbar, and it opens at Place where that is set. Windows and X11 do so;
 	// macOS leaves it an ordinary window.
 	Owned bool
+	// Shadow is how much of a popup's edges holds only a shadow, which may lie past the screen's edge; see
+	// [Shadower].
+	Shadow geom.Insets
 	// Icons are the window's icon at several sizes, for the title bar
 	// and the taskbar to pick from. None leaves the system's own.
 	Icons []image.Image

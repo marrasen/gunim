@@ -16,6 +16,20 @@ type paddedMenu struct{ menu }
 
 func (m *paddedMenu) PopupPadding() geom.Insets { return geom.Uniform(10) }
 
+// shadowed is popup content of 200 by 200 with in round its card.
+type shadowed struct {
+	fadePanel
+	in geom.Insets
+}
+
+func (c *shadowed) Layout(cs Constraints, _ Frame, _ Children) geom.Size {
+	return cs.Constrain(geom.Sz(200, 200))
+}
+
+func (c *shadowed) Paint(*paint.Painter, Frame, geom.Size, Children) {}
+
+func (c *shadowed) PopupPadding() geom.Insets { return c.in }
+
 // springCard is popup content kept at 200 by 200, whose card springs to its width.
 type springCard struct {
 	fadePanel
@@ -133,5 +147,33 @@ func TestAnInjectedPressInAPopupsPaddingReachesTheWindowUnderIt(t *testing.T) {
 	w.ui.popups[0].opts.Passthrough = true
 	if _, _, ok := w.ui.injectedPopup(input.PointerDown{Pos: at(geom.Pt(30, 30))}); ok {
 		t.Fatal("a popup the pointer passes through took a press")
+	}
+}
+
+// A popup's window is told its content's padding, which holds only a shadow, as it opens and as it changes.
+func TestAPopupsWindowIsToldItsShadow(t *testing.T) {
+	w, _, opener := newStage(t, paint.Identity)
+	var asked driver.Options
+	open := w.open
+	w.open = func(o driver.Options) (driver.Window, error) {
+		asked = o
+		return open(o)
+	}
+	w.ui.OpenPopup(opener, &shadowed{fadePanel: *newFadePanel(), in: geom.Uniform(10)}, PopupOptions{Owned: true})
+	run(w, 1)
+	if asked.Shadow != geom.Uniform(10) {
+		t.Fatalf("the window opened with the shadow %v, want 10 all round", asked.Shadow)
+	}
+	s := w.ui.popups[0]
+	c, _ := s.root.kids[0].node.(*shadowed)
+	c.in = geom.Uniform(24)
+	d := popupWindow(t, w)
+	for range 3 {
+		shown(w, d)
+		w.ui.Invalidate()
+		run(w, 1)
+	}
+	if d.Shadow() != geom.Uniform(24) {
+		t.Fatalf("the window was told the shadow %v, want 24 all round", d.Shadow())
 	}
 }

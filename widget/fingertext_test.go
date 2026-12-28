@@ -83,7 +83,10 @@ func TestAFingersPressWaitsToShowWhatItIs(t *testing.T) {
 				run(1)
 				want("as a finger scrolls", 4, 7)
 			}
-			touchUp(w, from.Add(geom.Pt(-28, -28)))
+			// It stops before it lifts, by the events' times: a fling would go further the slower the machine is, and
+			// carry the text out of the box.
+			w.Input(input.PointerUp{Pos: from.Add(geom.Pt(-28, -28)), Button: input.ButtonPrimary, Touch: true, Time: time.Now().Add(100 * time.Millisecond)})
+			w.Input(input.PointerLeave{Time: time.Now()})
 			want("once a finger has scrolled", 4, 7)
 			run(120)
 			w.Input(input.Scroll{Pos: from, Delta: geom.Pt(500, 500)})
