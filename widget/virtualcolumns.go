@@ -62,6 +62,7 @@ func (l *VirtualList) layLines(sp lineSpan, keep map[Key]bool, children map[*row
 			r.at = i
 			kid := children[r]
 			r.presence = kid.Presence()
+			r.inLine = true
 			l.tell(r)
 			r.x, r.w = 0, sp.width
 			if c != colWide {

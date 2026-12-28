@@ -1161,6 +1161,8 @@ type row struct {
 	told    bool
 	// bare says the row is no list item for a screen reader: the view round its list reads the rows.
 	bare bool
+	// inLine says the row stands in a line of a [VirtualList] in columns, which measures it at its item's height.
+	inLine bool
 	// at is the row's index in a [VirtualList]'s order, from its last layout or change of the order.
 	at int
 }
@@ -1271,11 +1273,6 @@ func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) ge
 		Max: geom.Sz(c.Max.W, c.Max.H),
 	})
 	kid.Place(geom.Point{})
-	if f.Measuring() {
-		// Only measured, as a [VirtualList] in columns does to find a line's height: the row's own height, with its
-		// springs left as they are.
-		return geom.Sz(c.Max.W, inner.H)
-	}
 
 	// Open toward the item's own height, and closed while leaving. The
 	// list reads the result as this row's height, so the rows below it
@@ -1286,11 +1283,30 @@ func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) ge
 	// after it, the row would trail it, and clip its foot as it grows and
 	// leave a gap under it as it shrinks. A change that came at once, as a
 	// line of text more, the row springs to as ever.
+	var by float32
 	if r.laid && r.presence != gunim.Exiting {
 		grew, shrank := kid.SizeMoved()
-		if by := min(max(inner.H-r.inner, shrank.H), grew.H); by != 0 {
-			anim.Shift(r.height, by)
+		by = min(max(inner.H-r.inner, shrank.H), grew.H)
+	}
+	if f.Measuring() {
+		// Only measured, with the row's springs left as they are. A row in a line of a [VirtualList] in columns gives
+		// its item's own height, from which the list finds the line's height. Any other row gives the height it
+		// stands at, as a container that measures its children first gets it, so what follows the list moves with
+		// it: a row that comes or goes counts as far as it has opened.
+		h := r.height.Value() + by
+		switch {
+		case r.inLine:
+			h = inner.H
+		case !r.laid && r.instant && r.presence != gunim.Exiting:
+			// A row that comes at once stands at its whole height from its first frame.
+			h = inner.H
+		case !r.laid && r.instant:
+			h = 0
 		}
+		return geom.Sz(c.Max.W, h)
+	}
+	if by != 0 {
+		anim.Shift(r.height, by)
 	}
 	r.inner, r.gap = inner.H, ListSpacing.Get(f.Theme)
 	target := inner.H

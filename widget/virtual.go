@@ -1285,6 +1285,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		r.at = i
 		kid := children[r]
 		r.presence = kid.Presence()
+		r.inLine = false
 		l.tell(r)
 		rowW := width - aside(k)
 		size := kid.Layout(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)})

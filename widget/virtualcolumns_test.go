@@ -269,12 +269,14 @@ func TestTenThousandRowsInColumnsStayCheap(t *testing.T) {
 // never came to rest.
 func TestARowStaysAsTallAsItsLine(t *testing.T) {
 	ks := []Key{"0", "1"}
+	blocks := map[Key]*block{}
 	_, l, u, run := columnList(t, geom.Sz(300, 400), ks, func(k Key) gunim.Node {
 		h := float32(40)
 		if k == "1" {
 			h = 96
 		}
-		return &block{key: k, h: h}
+		blocks[k] = &block{key: k, h: h}
+		return blocks[k]
 	})
 	for _, frames := range []int{1, 10, 30, 120} {
 		run(frames)
@@ -286,6 +288,52 @@ func TestARowStaysAsTallAsItsLine(t *testing.T) {
 	for _, k := range ks {
 		if r := l.live[k]; r.height.Active() {
 			t.Fatalf("row %s still springs to %v, so the window keeps asking for frames", k, r.height.Value())
+		}
+	}
+	// The taller row gets shorter, and the line with it: the row beside it, measured at its item's own height, holds
+	// it no taller.
+	blocks["1"].h = 50
+	u.Invalidate()
+	run(120)
+	if h := l.live["0"].height.Value(); abs32(h-50) > 0.01 {
+		t.Fatalf("row 1 went down to 50, and row 0 beside it stands %v tall", h)
+	}
+}
+
+// A List in a cell of a Grid, which measures its children before it lays them out, grows and shrinks smoothly as rows
+// come and go. A row of an ordinary List, measured, gives the height it has opened to, as before rows in columns came:
+// measured at its item's whole height, a row that left counted in full until it was gone, and what followed the list
+// jumped then.
+func TestAListInAGridGrowsSmoothly(t *testing.T) {
+	l := NewList()
+	below := newSpot(50, 20)
+	w, run := stage(t, &frame{child: Column(NewGrid([]Track{Fr(1)}, l), below), size: geom.Sz(400, 0)})
+	set := func(keys ...string) {
+		do(t, w, func(u *gunim.UI) {
+			Sync(l, u, keys, func(k string) Key { return Key(k) }, func(string) *spot { return newSpot(50, 60) }, nil)
+		})
+	}
+	gap := Gap.Default()
+	set("a")
+	run(60)
+	for _, keys := range [][]string{{"a", "b"}, {"b"}, {"b", "c", "d"}, {}} {
+		set(keys...)
+		was, moved := below.at.Y, 0
+		for i := range 60 {
+			run(1)
+			if d := abs32(below.at.Y - was); d > 30 {
+				t.Fatalf("rows %v, frame %d: what follows the grid jumped %v, from %v to %v", keys, i, d, was, below.at.Y)
+			} else if d > 0.01 {
+				moved++
+			}
+			was = below.at.Y
+		}
+		if moved < 3 {
+			t.Fatalf("rows %v: what follows the grid moved on only %d frames", keys, moved)
+		}
+		least := float32(len(keys)) * 60
+		if top := below.at.Y - gap; top < least-0.5 || top > least+float32(len(keys))*gap+0.5 {
+			t.Fatalf("rows %v: what follows the grid starts at %v, want the list at least %v tall", keys, below.at.Y, least)
 		}
 	}
 }
