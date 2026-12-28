@@ -49,6 +49,7 @@ type platformWindowState struct {
 	textInputActiveCallback TextInputActiveCallback
 
 	overrideRedirect bool
+	managed          bool // gunim change: a popup a window manager stacks; see manage
 	iconified        bool
 	maximized        bool
 

@@ -50,10 +50,6 @@ func (w *Window) manage() error {
 	xSetWMHints(display, xw, hints)
 	xFree(hintsPtr)
 
-	xChangePropertyGeneric(display, xw, _glfw.platformWindow.NET_WM_STATE, _XA_ATOM, _PropModeReplace, []_Atom{
-		xInternAtom(display, "_NET_WM_STATE_SKIP_TASKBAR", false),
-		xInternAtom(display, "_NET_WM_STATE_SKIP_PAGER", false),
-	})
 	if _glfw.platformWindow.NET_WM_WINDOW_TYPE != 0 {
 		// A popup menu's type would keep it above every window here too. KWin hides a utility window while another
 		// program is active, so there it is a dialog; elsewhere a dialog may get an opening animation of the desktop's.
@@ -72,16 +68,24 @@ func (w *Window) manage() error {
 		xInternAtom(display, "WM_TAKE_FOCUS", false),
 	}
 	xSetWMProtocols(display, xw, &protocols[0], int32(len(protocols)))
-	// A user time of 0 keeps a window from the keyboard as it shows
-	xChangePropertyGeneric(display, xw, xInternAtom(display, "_NET_WM_USER_TIME", false), _XA_CARDINAL,
-		_PropModeReplace, []_Culong{0})
 
 	var attributes _XSetWindowAttributes
 	attributes.OverrideRedirect = 0
 	xChangeWindowAttributes(display, xw, _CWOverrideRedirect, &attributes)
-	w.platform.overrideRedirect = false
+	w.platform.overrideRedirect, w.platform.managed = false, true
 	w.floating = false
+	updateWindowHints(w)
 	return nil
+}
+
+// skipTaskbar asks for no place in the taskbar and the pager for a popup about to show. A window manager forgets it as
+// the popup hides.
+func (w *Window) skipTaskbar() {
+	display := _glfw.platformWindow.display
+	xChangePropertyGeneric(display, w.platform.handle, _glfw.platformWindow.NET_WM_STATE, _XA_ATOM, _PropModeReplace, []_Atom{
+		xInternAtom(display, "_NET_WM_STATE_SKIP_TASKBAR", false),
+		xInternAtom(display, "_NET_WM_STATE_SKIP_PAGER", false),
+	})
 }
 
 // SetShadowMargin tells the window manager how much of the window's edges is only shadow, in pixels: it keeps the rest on

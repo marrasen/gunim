@@ -311,6 +311,9 @@ func updateWindowHints(window *Window) {
 	if maximizable {
 		hints[1] |= _MWM_FUNC_MAXIMIZE
 	}
+	if window.platform.managed {
+		hints[1] = 0 // gunim change: a popup stays at its anchor
+	}
 
 	if window.decorated {
 		hints[2] |= _MWM_DECOR_BORDER | _MWM_DECOR_TITLE | _MWM_DECOR_MENU | _MWM_DECOR_MINIMIZE
@@ -2548,11 +2551,21 @@ func (w *Window) platformShowWindow() {
 		return
 	}
 
+	if w.platform.managed { // gunim change
+		w.skipTaskbar()
+	}
 	xMapWindow(_glfw.platformWindow.display, w.platform.handle)
 	waitForVisibilityNotify(w)
 }
 
 func (w *Window) platformHideWindow() {
+	if w.platform.managed {
+		// gunim change: a window manager that has unmapped the popup itself, as with its minimized owner, hears of it
+		// no other way, and would show it again.
+		xWithdrawWindow(_glfw.platformWindow.display, w.platform.handle, int32(_glfw.platformWindow.screen))
+		xFlush(_glfw.platformWindow.display)
+		return
+	}
 	xUnmapWindow(_glfw.platformWindow.display, w.platform.handle)
 	xFlush(_glfw.platformWindow.display)
 }

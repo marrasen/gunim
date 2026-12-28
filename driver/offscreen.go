@@ -38,6 +38,8 @@ type OffscreenWindow struct {
 	// pinned says the window was last asked to stay above other windows,
 	// and cloaked that it was last taken off the screen.
 	pinned, cloaked bool
+	// edgeShadow is what SetShadow last said.
+	edgeShadow geom.Insets
 	// zoom multiplies scale, and divides the size the content is laid out in.
 	zoom float32
 	// least is the least size the content is laid out in; see SetMinSize.
@@ -544,6 +546,20 @@ func (w *OffscreenWindow) Reshape(by geom.Insets) error {
 type attachment struct {
 	parent      *OffscreenWindow
 	over, above bool
+}
+
+// SetShadow implements [Shadower] by keeping in.
+func (w *OffscreenWindow) SetShadow(in geom.Insets) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.edgeShadow = in
+}
+
+// Shadow is how much of the window's edges was last said to hold only a shadow.
+func (w *OffscreenWindow) Shadow() geom.Insets {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.edgeShadow
 }
 
 // Attach makes the window a popup of parent, as [Options] does with its

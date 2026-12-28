@@ -234,10 +234,12 @@ type Window struct {
 	// moves.
 	anchor geom.Rect
 	popups []*Window
-	// owned says a window manager stacks the popup, askedW and askedH are the size asked for it, and margin is what
-	// tellMargin last told: left, top, right and bottom. They are used on the main thread.
+	// owned says a window manager stacks the popup, askedW and askedH are the size asked for it, edgeShadow is how much
+	// of its edges holds only a shadow, and margin is that as the window manager was last told: left, top, right and
+	// bottom, in screen coordinates. They are used on the main thread.
 	owned          bool
 	askedW, askedH int
+	edgeShadow     geom.Insets
 	margin         [4]int
 	closed         bool
 	cursor         geom.Point
@@ -823,7 +825,14 @@ func (w *Window) attachSized(anchor geom.Rect, ww, wh int) error {
 		}
 	}
 	if w.owned {
-		// A window manager that is told a new margin keeps the size without it, so the size is asked for again
+		in := w.edgeShadow
+		if m := [4]int{int(in.Left * f), int(in.Top * f), int(in.Right * f), int(in.Bottom * f)}; m != w.margin {
+			w.margin = m
+			if err := setShadowMargin(w, m[0], m[1], m[2], m[3]); err != nil {
+				return err
+			}
+		}
+		// A window manager told a new margin keeps the size without it, so the size is always asked for again
 		return w.gw.SetBounds(x, y, ww, wh)
 	}
 	return w.gw.SetPos(x, y)
@@ -1069,6 +1078,11 @@ func (w *Window) notePlace() error {
 	return nil
 }
 
+// SetShadow implements [driver.Shadower].
+func (w *Window) SetShadow(in geom.Insets) {
+	w.d.post(func() { w.edgeShadow = in })
+}
+
 // Place implements [driver.Placer]. It returns before the window has moved; see later.
 func (w *Window) Place(anchor geom.Rect, size geom.Size) error {
 	asked := w.askPlace(anchor, size)
@@ -1087,7 +1101,7 @@ func (w *Window) Place(anchor geom.Rect, size geom.Size) error {
 		if err != nil {
 			return err
 		}
-		if cw != ww || ch != wh {
+		if !w.owned && (cw != ww || ch != wh) { // attachSized sizes an owned one as it moves it
 			if err := w.gw.SetSize(ww, wh); err != nil {
 				return err
 			}

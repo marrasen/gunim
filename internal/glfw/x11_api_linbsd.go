@@ -96,6 +96,7 @@ var (
 	xGetWindowAttributes       func(display uintptr, w _XID, attributes *_XWindowAttributes) int32
 	xGetWindowProperty         func(display uintptr, w _XID, property _Atom, longOffset, longLength _Clong, delete bool, reqType _Atom, actualTypeReturn *_Atom, actualFormatReturn *int32, nitemsReturn *_Culong, bytesAfterReturn *_Culong, propReturn *uintptr) int32
 	xGrabPointer               func(display uintptr, grabWindow _XID, ownerEvents bool, eventMask uint32, pointerMode, keyboardMode int32, confineTo _XID, cursor _XID, time _Time) int32
+	xWithdrawWindow            func(display uintptr, w _XID, screen int32) int32 // gunim change
 	xIconifyWindow             func(display uintptr, w _XID, screen int32) int32
 	xInitThreads               func() int32
 	xInternAtom                func(display uintptr, atomName string, onlyIfExists bool) _Atom
@@ -270,6 +271,7 @@ func initLibX11() error {
 	purego.RegisterLibFunc(&xGetWindowAttributes, lib, "XGetWindowAttributes")
 	purego.RegisterLibFunc(&xGetWindowProperty, lib, "XGetWindowProperty")
 	purego.RegisterLibFunc(&xGrabPointer, lib, "XGrabPointer")
+	purego.RegisterLibFunc(&xWithdrawWindow, lib, "XWithdrawWindow") // gunim change
 	purego.RegisterLibFunc(&xIconifyWindow, lib, "XIconifyWindow")
 	purego.RegisterLibFunc(&xInitThreads, lib, "XInitThreads")
 	purego.RegisterLibFunc(&xInternAtom, lib, "XInternAtom")

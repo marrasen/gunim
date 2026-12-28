@@ -48,7 +48,8 @@ type PopupOptions struct {
 	Passthrough bool
 	// Over puts the popup's top-left corner at the anchor's, exactly,
 	// for a popup laid over the window, such as a glow reaching past
-	// its edges. It stays there even where the screen runs out.
+	// its edges. It stays there even where the screen runs out, except
+	// for one that is Owned; see there.
 	Over bool
 	// Above opens the popup above the anchor, or below it where the screen runs out above and there is more room
 	// below, as for suggestions at a message box along the bottom of a window.
@@ -61,9 +62,11 @@ type PopupOptions struct {
 	Beside bool
 	// Owned keeps the popup just above its window, under any window in front of it, as for a glow round the window.
 	// Without it a popup stays above every window, as a menu does. Set it on a popup that stays open while another
-	// program is used. Windows and Linux tell the two apart, macOS does not. On Linux the window manager also keeps
-	// the popup's content on the screen, so there a Passthrough popup, which may reach past it, stays above every
-	// window.
+	// program is used. Windows and Linux tell the two apart, macOS does not.
+	//
+	// On Linux the window manager also keeps the popup's content, less its [PopupPadder] padding, on the screen. So
+	// there a Passthrough popup, a picture that may reach past the screen, stays above every window. So does one
+	// opened from a popup that does, as a menu, to be seen over it.
 	Owned bool
 	// Dismiss runs when the pointer is pressed outside the popup and
 	// its anchor, or when the window loses the keyboard. It usually
@@ -204,6 +207,8 @@ type surface struct {
 	// pixels, anchor in the parent window's space.
 	size   geom.Size
 	anchor geom.Rect
+	// shadow is the content's padding as the window was last told it.
+	shadow geom.Insets
 	// painter records the frames the window is given, one at a time:
 	// the next only once the window has reported the last shown, as the
 	// main window's painter does. By then the window draws nothing of
@@ -399,6 +404,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 	u.fitPopup(s, parent)
 	size := u.layoutPopup(s, f)
 	anchor := u.popupAnchor(s)
+	shadow := u.popupPadding(s)
 	u.tellSlid(s, anchor)
 
 	switch {
@@ -411,11 +417,11 @@ func (u *UI) framePopup(s *surface, f Frame) {
 		var dw driver.Window
 		var err error
 		if !s.noSpare {
-			dw = u.reuse(parent, s.opts, anchor, size)
+			dw = u.reuse(parent, s.opts, anchor, size, shadow)
 		}
 		s.window, s.reused = "a spare window", dw != nil
 		if dw == nil {
-			dw, err = u.w.open(driver.Options{Kind: driver.KindPopup, Parent: parent, Anchor: anchor, Size: size, Passthrough: s.opts.Passthrough, Over: s.opts.Over, Above: s.opts.Above, Owned: s.opts.Owned})
+			dw, err = u.w.open(driver.Options{Kind: driver.KindPopup, Parent: parent, Anchor: anchor, Size: size, Passthrough: s.opts.Passthrough, Over: s.opts.Over, Above: s.opts.Above, Owned: s.opts.Owned, Shadow: shadow})
 			s.window = "a new window"
 		}
 		s.window += fmt.Sprintf(", got in %.1f ms", float64(time.Since(start).Microseconds())/1000)
@@ -424,7 +430,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			u.closePopup(s)
 			return
 		}
-		s.dw, s.parent, s.size, s.anchor = dw, parent, size, anchor
+		s.dw, s.parent, s.size, s.anchor, s.shadow = dw, parent, size, anchor, shadow
 		s.stop = make(chan struct{})
 		go u.w.forward(s, s.dw, s.stop)
 		if s.zoom = u.zoom; setZoom(dw, u.zoom) && !u.placePopup(s, anchor, size) {
@@ -434,13 +440,14 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			// The guess was wrong: lay out again before the first frame.
 			u.w.blends, f.Transparent = tr, tr
 			size, anchor = u.layoutPopup(s, f), u.popupAnchor(s)
+			u.tellShadow(s)
 			u.tellSlid(s, anchor)
 			if !u.placePopup(s, anchor, size) {
 				return
 			}
 			s.size, s.anchor = size, anchor
 		}
-	case size != s.size || anchor != s.anchor:
+	case size != s.size || anchor != s.anchor || shadow != s.shadow:
 		if s.inFlight && !zoomed {
 			// The window shows the frame in flight until it reports it shown. Placed now, it would show that
 			// frame at the new size and place, cut short or with room it never drew. This frame goes to scratch,
@@ -448,6 +455,7 @@ func (u *UI) framePopup(s *surface, f Frame) {
 			// zoom is placed at once, as its old place no longer holds at the new zoom.
 			break
 		}
+		u.tellShadow(s)
 		if !u.placePopup(s, anchor, size) {
 			return
 		}
@@ -492,6 +500,14 @@ func (u *UI) tellSlid(s *surface, anchor geom.Rect) {
 			dx = anchor.Min.X - u.askedAnchor(s).Min.X
 		}
 		sl.SlidPopup(dx)
+	}
+}
+
+// tellShadow tells s's window how much of its edges holds only a shadow, for its next place.
+func (u *UI) tellShadow(s *surface) {
+	s.shadow = u.popupPadding(s)
+	if sh, ok := s.dw.(driver.Shadower); ok {
+		sh.SetShadow(s.shadow)
 	}
 }
 
@@ -905,10 +921,10 @@ func (sp spareWindow) fits(parent driver.Window, o PopupOptions) bool {
 		sp.owned == o.Owned
 }
 
-// reuse asks a spare window to go to anchor, at size, and to show, and returns it. It returns nil when none fits, or
+// reuse asks a spare window to go to anchor, at size, with shadow the part of it that is only that, and to show, and returns it. It returns nil when none fits, or
 // when the one that did refused at once and was closed: a new window is then to be opened. A window may fail after it
 // is returned; see popupFailed.
-func (u *UI) reuse(parent driver.Window, o PopupOptions, anchor geom.Rect, size geom.Size) driver.Window {
+func (u *UI) reuse(parent driver.Window, o PopupOptions, anchor geom.Rect, size geom.Size, shadow geom.Insets) driver.Window {
 	for i, sp := range u.spare {
 		if !sp.fits(parent, o) {
 			continue
@@ -916,6 +932,9 @@ func (u *UI) reuse(parent driver.Window, o PopupOptions, anchor geom.Rect, size 
 		u.spare = slices.Delete(u.spare, i, i+1)
 		// What came in while it was hidden was for the popup before.
 		drain(sp.dw)
+		if sh, ok := sp.dw.(driver.Shadower); ok {
+			sh.SetShadow(shadow)
+		}
 		if err := showSpare(sp.dw, anchor, size); err != nil {
 			log.Printf("gunim: a spare popup window failed, so the popup opens in a new window: %v", err)
 			u.closePopupWindow(sp.dw)
@@ -1057,8 +1076,8 @@ func (u *UI) popupEvent(e popupEvent) {
 	u.handleOn(e.s.root, u.heldTime(e.ev))
 }
 
-// popupCovered notes whether s's window is out of sight. A popup is on top of other windows, so one can still be
-// seen, and be fading out, after the parent window is covered: the parent draws on while it is.
+// popupCovered notes whether s's window is out of sight. A popup is above its window, and mostly above every other, so
+// one can still be seen, and be fading out, after the parent window is covered: the parent draws on while it is.
 func (u *UI) popupCovered(s *surface, covered bool) {
 	drew := u.w.draws()
 	s.covered = covered

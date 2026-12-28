@@ -27,7 +27,6 @@ func (w *Window) SetPointerRegion(rects []geom.Rect) {
 func (w *Window) applyRegion() {
 	if !w.regionSet {
 		_ = w.gw.SetInputRegion(nil)
-		w.tellMargin(nil)
 		return
 	}
 	f := w.coordsPerLogical()
@@ -41,33 +40,4 @@ func (w *Window) applyRegion() {
 			int(math.Ceil(float64(r.Max.X*f))), int(math.Ceil(float64(r.Max.Y*f)))))
 	}
 	_ = w.gw.SetInputRegion(px)
-	w.tellMargin(px)
-}
-
-// tellMargin tells the window manager of an owned popup's margin, the part round where it takes the pointer, in screen
-// coordinates. The margin holds only a shadow, so it may lie past the screen's edge. Only on Linux is a popup marked
-// owned.
-func (w *Window) tellMargin(takes []image.Rectangle) {
-	if !w.owned {
-		return
-	}
-	var card image.Rectangle
-	for _, r := range takes {
-		card = card.Union(r)
-	}
-	if card.Empty() && w.regionSet {
-		// Hidden, to open again: the margin stands until the next popup's is known
-		return
-	}
-	var m [4]int
-	if w.regionSet {
-		m = [4]int{max(0, card.Min.X), max(0, card.Min.Y), max(0, w.askedW-card.Max.X), max(0, w.askedH-card.Max.Y)}
-	}
-	if m == w.margin {
-		return
-	}
-	w.margin = m
-	_ = setShadowMargin(w, m[0], m[1], m[2], m[3])
-	// It may have been moved to bring the margin onto the screen
-	_ = w.attachSized(w.anchor, w.askedW, w.askedH)
 }

@@ -73,57 +73,125 @@ func TestAnOwnedWindowIsATransientOfItsParent(t *testing.T) {
 	}
 }
 
-// An owned popup belongs to its parent, so the window manager stacks it with the parent; a menu, and a picture the
-// pointer passes through, belong to none and stay above every window. A new margin leaves the popup its size and place.
+// An owned popup belongs to its parent, so the window manager stacks it with the parent. One that must be seen past the
+// screen's edge or over a menu belongs to none and stays above every window.
 func TestAnOwnedPopupIsATransientOfItsParent(t *testing.T) {
 	if display == nil {
 		t.Skip("no display")
 	}
-	p, err := display.NewWindow(driver.Options{Title: "gunim test", Size: geom.Sz(200, 120)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = p.Close() }()
-	parent, ok := p.(*Window)
-	if !ok {
-		t.Fatalf("the window is a %T", p)
-	}
-	for _, tt := range []struct {
-		name               string
-		owned, passthrough bool
-		want               bool
-	}{{"a menu", false, false, false}, {"an owned popup", true, false, true}, {"an owned picture", true, true, false}} {
-		dw, err := display.NewWindow(driver.Options{Kind: driver.KindPopup, Parent: parent, Size: geom.Sz(90, 80),
-			Over: true, Owned: tt.owned, Passthrough: tt.passthrough})
+	open := func(o driver.Options) *Window {
+		dw, err := display.NewWindow(o)
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = dw.Close() })
 		w, ok := dw.(*Window)
 		if !ok {
 			t.Fatalf("the window is a %T", dw)
 		}
-		w.SetPointerRegion([]geom.Rect{geom.Rc(10, 20, 40, 30)})
-		var owner, ph uintptr
-		var asked [2]int
+		return w
+	}
+	parent := open(driver.Options{Title: "gunim test", Size: geom.Sz(200, 120)})
+	popup := func(p *Window, owned, passthrough bool) *Window {
+		return open(driver.Options{Kind: driver.KindPopup, Parent: p, Size: geom.Sz(90, 80), Over: true, Owned: owned,
+			Passthrough: passthrough})
+	}
+	menu, owned := popup(parent, false, false), popup(parent, true, false)
+	for _, tt := range []struct {
+		name  string
+		w     *Window
+		owner *Window
+	}{
+		{"a menu", menu, nil},
+		{"an owned popup", owned, parent},
+		{"an owned popup of an owned one", popup(owned, true, false), owned},
+		{"an owned popup of a menu", popup(menu, true, false), nil},
+		{"an owned picture", popup(parent, true, true), nil},
+	} {
+		var got, want uintptr
 		if err := display.call(func() (err error) {
-			if ph, err = parent.gw.GetX11Window(); err != nil {
-				return err
+			if tt.owner != nil {
+				if want, err = tt.owner.gw.GetX11Window(); err != nil {
+					return err
+				}
 			}
-			asked = [2]int{w.askedW, w.askedH}
-			owner, err = w.gw.Owner()
+			got, err = tt.w.gw.Owner()
 			return err
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if got := owner == ph; got != tt.want {
-			t.Errorf("%s is a transient of %#x, the parent is %#x: belongs to it %v, want %v", tt.name, owner, ph, got, tt.want)
+		if got != want {
+			t.Errorf("%s is a transient of %#x, want %#x", tt.name, got, want)
 		}
-		if tt.want {
-			f := w.coordsPerLogical()
-			if m := [4]int{int(10 * f), int(20 * f), asked[0] - int(50*f), asked[1] - int(50*f)}; w.margin != m {
-				t.Errorf("%s has margin %v, want %v", tt.name, w.margin, m)
-			}
-		}
-		_ = dw.Close()
 	}
+}
+
+// An owned popup goes to the place and size asked, with a new shadow and size at once, and again after it was hidden.
+// With a window manager running, that is up to it too.
+func TestAnOwnedPopupTakesItsSizeAndPlace(t *testing.T) {
+	if display == nil {
+		t.Skip("no display")
+	}
+	dp, err := display.NewWindow(driver.Options{Title: "gunim test", Size: geom.Sz(300, 200)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dp.Close() }()
+	dw, err := display.NewWindow(driver.Options{Kind: driver.KindPopup, Parent: dp, Size: geom.Sz(120, 100), Over: true, Owned: true,
+		Shadow: geom.Uniform(10), Anchor: geom.Rc(20, 20, 0, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dw.Close() }()
+	p, w := dp.(*Window), dw.(*Window)
+	bounds := func(at geom.Point, size geom.Size) (got, want [4]int) {
+		if err := display.call(func() error {
+			px, py, err := p.gw.GetPos()
+			if err != nil {
+				return err
+			}
+			f := p.coordsPerLogical()
+			ww, wh := w.coords(size)
+			want = [4]int{int(float32(px) + at.X*f), int(float32(py) + at.Y*f), ww, wh}
+			if got[0], got[1], err = w.gw.GetPos(); err != nil {
+				return err
+			}
+			got[2], got[3], err = w.gw.GetSize()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got, want
+	}
+	check := func(when string, at geom.Point, size geom.Size) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			got, want := bounds(at, size)
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s the popup is at %v, want %v", when, got, want)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	check("opened,", geom.Pt(20, 20), geom.Sz(120, 100))
+	place := func(at geom.Point, size geom.Size, shadow float32) {
+		w.SetShadow(geom.Uniform(shadow))
+		if err := w.Place(geom.Rect{Min: at, Max: at}, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place(geom.Pt(40, 30), geom.Sz(180, 150), 25)
+	check("grown,", geom.Pt(40, 30), geom.Sz(180, 150))
+	if err := w.Hide(); err != nil {
+		t.Fatal(err)
+	}
+	place(geom.Pt(10, 15), geom.Sz(140, 110), 5)
+	if err := w.Show(); err != nil {
+		t.Fatal(err)
+	}
+	check("shown again,", geom.Pt(10, 15), geom.Sz(140, 110))
 }

@@ -563,6 +563,7 @@ func (d *Driver) openWindow(o driver.Options) (*Window, error) {
 		_ = gw.Destroy()
 		return nil, err
 	}
+	w.edgeShadow = o.Shadow
 	if p, ok := o.Parent.(*Window); ok && o.Kind == driver.KindPopup && o.Owned {
 		if err := own(w, p); err != nil {
 			_ = gw.Destroy()
