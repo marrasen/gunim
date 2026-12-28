@@ -127,3 +127,25 @@ func TestASmallMonthsNameKeepsItsYear(t *testing.T) {
 		}
 	}
 }
+
+// The week numbers grow with the text, as the days do, and their column widens to hold them: at twice the text they
+// were left at 11 points beside days of 25.
+func TestASmallMonthsWeekNumbersGrowWithTheText(t *testing.T) {
+	phone := widget.Light().With(append(widget.Touch(), theme.Set(MiniCell, 48))...)
+	cols, sizes := make([]float32, 0, 2), make([]float32, 0, 2)
+	for _, th := range []theme.Theme{phone, theme.ScaleText(phone, 2)} {
+		m := NewMiniMonth(monday)
+		live := theme.NewLive(th)
+		m.Layout(gunim.Constraints{Min: geom.Sz(372, 0), Max: geom.Sz(372, 900)}, gunim.Frame{Scale: 1, Theme: live}, gunim.Children{})
+		if got := m.cell(0).Min.X; got != m.weekW {
+			t.Fatalf("the first day starts at %v, not after the week numbers' %v", got, m.weekW)
+		}
+		if last := m.cell(41); last.Max.X > 372 {
+			t.Fatalf("the last day ends at %v, past the month's 372", last.Max.X)
+		}
+		cols, sizes = append(cols, m.weekW), append(sizes, weekText(live))
+	}
+	if cols[0] != miniWeekW || cols[1] <= cols[0] || sizes[1] < 1.9*sizes[0] {
+		t.Errorf("the week numbers' column is %v and their size %v, at 100%% and 200%% text", cols, sizes)
+	}
+}
