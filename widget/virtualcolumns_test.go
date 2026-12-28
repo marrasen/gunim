@@ -156,15 +156,77 @@ func TestRowsInColumnsGoInOrder(t *testing.T) {
 	}
 }
 
-// A long press in columns picks the row under the finger, not another in its line.
+// A long press in columns picks the row under the finger, not another in its line, in each column.
 func TestALongPressInColumnsPicksItsRow(t *testing.T) {
-	w, l, u, run := columnList(t, geom.Sz(300, 400), keys(50), blocks40)
-	l.TouchSelect = true
-	at := cellBox(t, l, u, "3").Center()
-	holdFinger(w, run, at)
-	liftFinger(w, run, at)
-	if got := l.SelectedKeys(); !slices.Equal(got, []Key{"3"}) {
-		t.Fatalf("a long press on row 3 picked %v", got)
+	// Rows on a line share a top, so only the finger's X tells them apart: every row of three lines.
+	for _, key := range keys(6) {
+		w, l, u, run := columnList(t, geom.Sz(300, 400), keys(50), blocks40)
+		l.TouchSelect = true
+		at := cellBox(t, l, u, key).Center()
+		holdFinger(w, run, at)
+		liftFinger(w, run, at)
+		if got := l.SelectedKeys(); !slices.Equal(got, []Key{key}) {
+			t.Fatalf("a long press on row %s picked %v", key, got)
+		}
+	}
+}
+
+// A row in a line above the view that grows moves what is in view by nothing: the view moves with it.
+func TestARowGrowingAboveTheViewMovesNothingInColumns(t *testing.T) {
+	blocks := map[Key]*block{}
+	_, l, u, run := columnList(t, geom.Sz(300, 400), keys(1000), func(k Key) gunim.Node {
+		b := &block{key: k, h: 40}
+		blocks[k] = b
+		return b
+	})
+	l.ScrollToKey("500", u)
+	run(60)
+	if _, ok := l.Row("498"); !ok {
+		t.Fatal("the line above the view is not built")
+	}
+	before := cellBox(t, l, u, "500").Min
+	blocks["498"].h = 100
+	u.Invalidate()
+	// The row grows on its spring.
+	run(60)
+	// Without the view moving with it, row 500 would go 60 down.
+	if after := cellBox(t, l, u, "500").Min; abs32(after.Y-before.Y) > 0.5 || after.X != before.X {
+		t.Fatalf("row 498 above the view grew, and row 500 moved from %v to %v", before, after)
+	}
+}
+
+// Of the first line in view, the first row in order holds the view as the columns change, wherever in it the view
+// stands: here the view starts part way down a line, so the next line is the first in view.
+func TestTheFirstRowOfTheFirstLineHoldsTheView(t *testing.T) {
+	w, l, u, run := columnList(t, geom.Sz(600, 400), keys(10_000), blocks40)
+	l.ScrollToKey("500", u)
+	run(60)
+	l.ScrollTo(l.Offset()+20, Quick.Default())
+	run(60)
+	at := cellBox(t, l, u, "504").Min.Y
+	if at < 20 || at > 30 {
+		t.Fatalf("row 504 stands at %v, want the first line in view, about 26 down", at)
+	}
+	// Rows on a line share a top, so a wrong pick of them would hold by luck now and then: the cycle goes three times.
+	cycle := []geom.Size{geom.Sz(300, 400), geom.Sz(600, 400), geom.Sz(160, 400), geom.Sz(600, 400)}
+	for _, size := range slices.Concat(cycle, cycle, cycle) {
+		w.Offscreen().Resize(size)
+		run(3)
+		if r := cellBox(t, l, u, "504"); r.Min.Y < at-0.5 || r.Min.Y > at+0.5 {
+			t.Fatalf("at %v row 504 stands at %v, want %v, where it stood", size, r.Min, at)
+		}
+	}
+}
+
+// The columns' edges stand on whole pixels, also where the width doesn't share out evenly: a row's place and its
+// width, which the engine's own rounding of places leaves as they are.
+func TestColumnsStandOnWholePixels(t *testing.T) {
+	_, l, _, _ := columnList(t, geom.Sz(301, 400), keys(10), blocks40)
+	for _, k := range []Key{"0", "1"} {
+		r := l.live[k]
+		if r.x != float32(int(r.x)) || r.w != float32(int(r.w)) {
+			t.Fatalf("row %s's cell stands at %v, %v wide, between pixels", k, r.x, r.w)
+		}
 	}
 }
 

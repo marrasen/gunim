@@ -65,7 +65,10 @@ func (l *VirtualList) layLines(sp lineSpan, keep map[Key]bool, children map[*row
 			l.tell(r)
 			r.x, r.w = 0, sp.width
 			if c != colWide {
-				r.x, r.w = float32(c)*(cellW+l.ColumnGap), cellW
+				// The cell's edges stand on whole pixels, so its rows draw sharp, as a TileGrid's tiles do.
+				x := float32(c) * (cellW + l.ColumnGap)
+				r.x = onPixels(x, f.Scale)
+				r.w = onPixels(x+cellW, f.Scale) - r.x
 			}
 			rowW := max(r.w-aside(k), 0)
 			size := kid.Layout(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)})
@@ -79,7 +82,9 @@ func (l *VirtualList) layLines(sp lineSpan, keep map[Key]bool, children map[*row
 		}
 		if d := e - l.entry[lead]; d != 0 {
 			// A line above the view that changed height moves the offset with it, so what is on screen stays still.
-			above := y < offset && y+l.entry[lead] <= offset || lead < heldLine
+			// A line that ended at the view's top stays above it as it grows on, frame by frame, also where the
+			// sums carry a rounding error.
+			above := y < offset && y+l.entry[lead] <= offset+0.5 || lead < heldLine
 			l.entry[lead] = e
 			l.tops.add(lead, float64(d))
 			if above {
