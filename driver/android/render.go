@@ -42,7 +42,8 @@ func (d *Driver) render() {
 	}
 
 	var surface *C.ANativeWindow
-	attached := false
+	// attached says the EGL surface is the activity's, and lit that a frame with a window's picture went to it since.
+	attached, lit := false, false
 	for {
 		select {
 		case sc := <-d.surfaces:
@@ -77,7 +78,7 @@ func (d *Driver) render() {
 				log.Printf("gunim: android: EGL surface: error %#x", int(e))
 				continue
 			}
-			attached = true
+			attached, lit = true, false
 			if C.gunim_egl_stamps() == 0 {
 				log.Print("gunim: android: no frame timestamps: frames are taken to light the screen two refreshes after the swap")
 			}
@@ -87,7 +88,11 @@ func (d *Driver) render() {
 			// The last frame stays on an activity on its way out.
 			continue
 		}
-		d.frame(c)
+		if d.frame(c) && !lit {
+			// The activity's start window may go: what shows under it now is the program's, not an empty surface.
+			lit = true
+			litScreen()
+		}
 	}
 }
 
@@ -125,8 +130,9 @@ func (d *Driver) idle() {
 }
 
 // frame draws the frames waiting, lays the windows on the surface and
-// swaps.
-func (d *Driver) frame(c *compose.Compositor) {
+// swaps. It reports whether it swapped, with a window on the surface that
+// has drawn a frame.
+func (d *Driver) frame(c *compose.Compositor) bool {
 	d.mu.Lock()
 	type job struct {
 		w        *Window
@@ -169,7 +175,7 @@ func (d *Driver) frame(c *compose.Compositor) {
 		c.Release(p)
 	}
 	if len(jobs) == 0 && !c.Dirty(stack) {
-		return
+		return false
 	}
 	c.Begin(stack, surfW, surfH)
 	for _, j := range jobs {
@@ -201,6 +207,12 @@ func (d *Driver) frame(c *compose.Compositor) {
 		case <-j.w.quit:
 		}
 	}
+	for _, l := range stack {
+		if l.Pane.Last != nil && l.W > 0 && l.H > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // lagTold says the log has the first lag the frame timestamps measured.

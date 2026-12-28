@@ -26,7 +26,7 @@ static JavaVM *vm;
 // call asks javaReady first.
 static jclass nativeClass;
 static jmethodID midPermitted, midAsk, midAccess, midAskAll, midUserFolder, midChooseFolder, midChooseFiles;
-static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midInkBars, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
+static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midInkBars, midLit, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
 static jmethodID midHasCompass, midWatchHeading, midNoBackupDir, midRun, midEnded, midStreamEnd, midCloseStream, midOpenServed, midStopServed, midCreateDocument, midSaveFolder, midSave, midNotify, midNotifyOn, midNotifyEnd, midWatchNetwork;
 static jmethodID midSetClipboardSensitive, midClearClipboardIf, midSecure;
 static jmethodID midCameraStart, midCameraStop;
@@ -61,6 +61,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midFingers = (*env)->GetStaticMethodID(env, c, "takeFingers", "(Z)V");
 	midAwake = (*env)->GetStaticMethodID(env, c, "keepAwake", "(Z)V");
 	midInkBars = (*env)->GetStaticMethodID(env, c, "inkBars", "(Z)V");
+	midLit = (*env)->GetStaticMethodID(env, c, "lit", "()V");
 	midShare = (*env)->GetStaticMethodID(env, c, "share", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[J[JLjava/lang/String;)Z");
 	midOpenServed = (*env)->GetStaticMethodID(env, c, "openServed", "(JLjava/lang/String;Ljava/lang/String;J)I");
 	midStopServed = (*env)->GetStaticMethodID(env, c, "stopServed", "(J)V");
@@ -562,6 +563,13 @@ void gunim_ink_bars(int dark) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midInkBars, dark ? JNI_TRUE : JNI_FALSE);
+	envPut(a);
+}
+
+void gunim_lit(void) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midLit);
 	envPut(a);
 }
 
