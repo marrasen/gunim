@@ -36,6 +36,10 @@ import (
 // glide it with a spring, and a thin bar shows while it moves.
 //
 // Under a [Steady] parent that carries it at rest, rows move and reorder without the fades.
+//
+// With ColumnWidth set, the rows stand side by side in as many columns as fit, in the order of the keys: left to right,
+// then down. A screen reader and Tab go through them in that order, and the first row in view stays where it is as
+// the width changes and the columns with it, as when a phone turns. Rows in columns come, go and move at once.
 type VirtualList struct {
 	scrolling
 
@@ -45,6 +49,18 @@ type VirtualList struct {
 	// still says the rows built at the next layout come at once, for a
 	// view put back as it was.
 	still bool
+	// ColumnWidth, when above zero, lays the rows out in as many columns as fit, each at least this wide, with
+	// ColumnGap between them. Each row of a line is laid out as tall as the tallest in it, so what the rows draw at
+	// their feet lines up. Wide, when set, says which rows take a
+	// whole line of their own, as a page's top or a heading.
+	ColumnWidth, ColumnGap float32
+	Wide                   func(key Key) bool
+	// cols is how many columns the last layout laid the rows out in. With more than one, lead holds for each place in
+	// order the place of the first row of its line, which carries the line's height in entry while the others carry
+	// none, and col holds its column: colGone for a row leaving, colWide for a row that takes the whole line.
+	cols int
+	lead []int32
+	col  []int16
 	// Spacing is the room between rows. It defaults to the theme's
 	// [ListSpacing]; a table's rows sit against each other.
 	Spacing theme.Token[float32]
@@ -250,7 +266,8 @@ func (l *VirtualList) anchor() (Key, float32, bool) {
 		if l.gone[k] {
 			continue
 		}
-		if y := r.y.Target(); y >= offset && (!found || y < at) {
+		// In columns, of the rows in the first line in view, the first in order.
+		if y := r.y.Target(); y >= offset && (!found || y < at || y == at && r.at < l.live[best].at) {
 			best, at, found = k, y, true
 		}
 	}
@@ -292,13 +309,16 @@ func closing(spacing, h float32, r *row) float32 {
 // them when whole.
 func (l *VirtualList) index() {
 	l.indexHeads()
-	if l.whole || len(l.entry) != len(l.order) {
+	switch {
+	case l.cols > 1:
+		l.indexLines()
+	case l.whole || len(l.entry) != len(l.order):
 		l.indexed++
 		l.entry = l.entry[:0]
 		for _, k := range l.order {
 			l.entry = append(l.entry, l.entryFor(k, l.gap))
 		}
-	} else {
+	default:
 		for i := l.from; i < l.to; i++ {
 			l.entry[i] = l.entryFor(l.order[i], l.gap)
 		}
@@ -306,6 +326,73 @@ func (l *VirtualList) index() {
 	l.whole, l.from, l.to = false, 0, 0
 	l.tops.reset(l.entry)
 	l.dirty = false
+}
+
+// The columns of a row in a list laid out in columns, where it is none of them.
+const (
+	colGone int16 = -1
+	colWide int16 = -2
+)
+
+// indexLines builds entry, lead and col for rows in columns: each line's height, the tallest row in it and the
+// spacing after it, on its first row. It walks the whole order, which takes a fraction of a millisecond for ten
+// thousand rows.
+func (l *VirtualList) indexLines() {
+	l.indexed++
+	n := len(l.order)
+	l.entry = slices.Grow(l.entry[:0], n)[:n]
+	l.lead = slices.Grow(l.lead[:0], n)[:n]
+	l.col = slices.Grow(l.col[:0], n)[:n]
+	lead, c := -1, 0
+	var lineH float32
+	end := func() {
+		if lead >= 0 && lineH > 0 {
+			l.entry[lead] = lineH + l.gap
+		}
+	}
+	for i, k := range l.order {
+		l.entry[i] = 0
+		if _, moved := l.spacers[k]; moved || l.gone[k] {
+			// A row leaving or a place closing takes no room: rows in columns go at once. It counts with the line it
+			// stands in, so the line goes on past it.
+			l.lead[i], l.col[i] = int32(i), colGone
+			if lead >= 0 && c < l.cols {
+				l.lead[i] = int32(lead)
+			}
+			continue
+		}
+		wide := l.Wide != nil && l.Wide(k)
+		if lead < 0 || c >= l.cols || wide {
+			end()
+			lead, c, lineH = i, 0, 0
+		}
+		l.lead[i], l.col[i] = int32(lead), int16(c)
+		if wide {
+			l.col[i], c = colWide, l.cols
+		} else {
+			c++
+		}
+		lineH = max(lineH, l.entryFor(k, 0))
+	}
+	end()
+	l.whole, l.from, l.to = false, 0, 0
+}
+
+// topAt is where the row at place i in the order stands in the list, from the counts of the last index: the top of
+// its line, in columns.
+func (l *VirtualList) topAt(i int) float32 {
+	if l.cols > 1 && i < len(l.lead) {
+		i = int(l.lead[i])
+	}
+	return float32(l.tops.sum(i))
+}
+
+// columnsFor is how many columns of rows fit in width.
+func (l *VirtualList) columnsFor(width float32) int {
+	if l.ColumnWidth <= 0 {
+		return 1
+	}
+	return max(1, int((width+l.ColumnGap)/(l.ColumnWidth+l.ColumnGap)))
 }
 
 // splice puts mid in place of order[lo:hi], with left saying which of mid are leaving. The entries of mid are
@@ -586,6 +673,14 @@ func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
 			}
 			continue
 		}
+		if r, ok := l.live[k]; ok && l.cols > 1 {
+			// A row in columns goes at once.
+			r.instant = true
+			l.mount(r, false, u)
+			delete(l.live, k)
+			delete(l.heights, k)
+			continue
+		}
 		if r, ok := l.live[k]; ok {
 			leaving[k] = true
 			l.gone[k] = true
@@ -597,7 +692,13 @@ func (l *VirtualList) takeKeys(keys []Key, lo, hi, khi int, u *gunim.UI) {
 		}
 		delete(l.heights, k)
 	}
-	prev := l.moveRows(next, staying, leaving, lo, hi, u)
+	var prev []Key
+	if l.cols > 1 {
+		// Rows in columns take their new places at once.
+		prev = slices.Clone(l.order[lo:hi])
+	} else {
+		prev = l.moveRows(next, staying, leaving, lo, hi, u)
+	}
 	// An item removed with no row built goes at once.
 	prev = slices.DeleteFunc(prev, func(k Key) bool { return !staying[k] && !leaving[k] })
 	// Items before what was the first re-arm OnReachStart, and with HoldOnPrepend come at once.
@@ -719,7 +820,7 @@ func (l *VirtualList) keepRevealed(u *gunim.UI) {
 		l.revealKey = ""
 		return
 	}
-	top := float32(l.tops.sum(i))
+	top := l.topAt(i)
 	h := l.height(l.revealKey)
 	if r, ok := l.live[l.revealKey]; ok {
 		top, h = r.y.Value(), r.inner
@@ -886,8 +987,12 @@ func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
 		return
 	}
 	var y float32
+	if l.dirty && l.cols > 1 && l.laidOut {
+		// Rows in columns count the whole order at once.
+		l.index()
+	}
 	if !l.dirty && i < len(l.entry) {
-		y = float32(l.tops.sum(i))
+		y = l.topAt(i)
 	} else {
 		// The keys changed since the last layout: sum the room afresh.
 		spacing := l.Spacing.Get(u.Theme())
@@ -901,14 +1006,18 @@ func (l *VirtualList) ScrollToKey(key Key, u *gunim.UI) {
 
 // drawnAt returns the row drawn at y in the view, leaving rows aside. A row springing to a new place is found where
 // it is drawn now, and where two cross, the lower one.
-func (l *VirtualList) drawnAt(y float32) (key Key, ok bool) {
+func (l *VirtualList) drawnAt(y float32) (key Key, ok bool) { return l.drawnAtPoint(geom.Pt(-1, y)) }
+
+// drawnAtPoint is drawnAt for a point: in columns, the row drawn at p.X too. An X below zero takes any column.
+func (l *VirtualList) drawnAtPoint(p geom.Point) (key Key, ok bool) {
+	y := p.Y
 	if k, on := l.pinnedAt(y); on {
 		return k, true
 	}
 	off := l.offset.Value()
 	var top float32
 	for k, r := range l.live {
-		if l.gone[k] {
+		if l.gone[k] || p.X >= 0 && r.w > 0 && (p.X < r.x || p.X >= r.x+r.w) {
 			continue
 		}
 		if at := r.y.Value() - off; y >= at && y < at+r.height.Value() && (!ok || at > top) {
@@ -942,7 +1051,7 @@ func (l *VirtualList) drawnNear(key Key, hint int) (top, h float32, ok bool) {
 	if i < 0 || i >= len(l.entry) {
 		return 0, 0, false
 	}
-	return float32(l.tops.sum(i)) - off, l.height(key), true
+	return l.topAt(i) - off, l.height(key), true
 }
 
 func (l *VirtualList) height(k Key) float32 {
@@ -1064,6 +1173,10 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			}
 		}
 	}
+	if cols := l.columnsFor(width); cols != l.cols {
+		// The rows go into more columns or fewer, as a phone turns: the first row in view stays where it is.
+		l.cols, l.whole, l.dirty = cols, true, true
+	}
 	if l.dirty || spacing != l.gap {
 		// Items that come or go above the view shift what is in it.
 		// Hold the first row in view where it is, unless the list is at
@@ -1076,7 +1189,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		// holding the old first row would move it off.
 		if ok && !l.jumped {
 			if i := l.find(anchor, l.live[anchor].at); i >= 0 {
-				if d := float32(l.tops.sum(i)) - at; d != 0 {
+				if d := l.topAt(i) - at; d != 0 {
 					l.shift(d)
 					// The rows move by as much, so none moves on screen.
 					for _, r := range l.live {
@@ -1089,7 +1202,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 
 	if !l.laidOut && l.openAt != "" {
 		if i := l.indexOf(l.openAt); i >= 0 {
-			l.jumpToY(float32(l.tops.sum(i)))
+			l.jumpToY(l.topAt(i))
 		}
 	}
 	if l.stuck {
@@ -1106,10 +1219,17 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		sp.laid = false
 	}
 	keep := make(map[Key]bool, len(l.live))
+	if l.cols > 1 {
+		offset = l.layLines(lineSpan{top: top, bottom: bottom, offset: offset, held: held, width: width}, keep, children, kids, f, aside)
+	}
 	i := l.tops.find(float64(max(top, 0)))
+	if l.cols > 1 {
+		// The lines are laid out.
+		i = len(l.order)
+	}
 	// A row closed to nothing just above takes no room, and may be one
 	// growing in: lay it out too.
-	for i > 0 && l.entry[i-1] == 0 {
+	for l.cols <= 1 && i > 0 && l.entry[i-1] == 0 {
 		i--
 	}
 	y := float32(l.tops.sum(i))
@@ -1119,6 +1239,9 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 	for ; i < len(l.order) && y <= bottom; i++ {
 		k := l.order[i]
 		r, built := l.live[k]
+		if built {
+			r.x, r.w = 0, 0
+		}
 		if built && carry != 0 {
 			anim.Shift(r.y, carry)
 		}
@@ -1196,7 +1319,8 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 			r.instant = true
 			kids.Drop(r)
 			delete(l.live, k)
-			if i := r.at; i >= 0 && i < len(l.entry) && l.order[i] == k && l.entryFor(k, spacing) != l.entry[i] {
+			// A line in columns counts its rows as it is laid out.
+			if i := r.at; l.cols <= 1 && i >= 0 && i < len(l.entry) && l.order[i] == k && l.entryFor(k, spacing) != l.entry[i] {
 				l.recount(i)
 				l.again = true
 			}
@@ -1220,7 +1344,7 @@ func (l *VirtualList) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Chil
 		if at := l.stickTo(content, own.H); at != offset {
 			for k := range keep {
 				r := l.live[k]
-				children[r].Place(geom.Pt(aside(r.key), r.y.Value()-onPixels(at, f.Scale)))
+				children[r].Place(geom.Pt(r.x+aside(r.key), r.y.Value()-onPixels(at, f.Scale)))
 			}
 			l.again = true
 		}
@@ -1292,7 +1416,7 @@ func (l *VirtualList) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, kids
 				kid.Paint(p)
 				continue
 			}
-			if !ok || l.live[r.key] != r || r == l.pinned {
+			if !ok || l.live[r.key] != r || r == l.pinned || l.cols > 1 && l.gone[r.key] {
 				continue
 			}
 			// Only what reaches the view is drawn; the rows built

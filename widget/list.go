@@ -1143,6 +1143,9 @@ type row struct {
 	// laid is set by the row's first layout, and placed once the list
 	// has put it somewhere.
 	laid, placed bool
+	// x and w are where a [VirtualList] in columns put the row across, and how wide its cell is; w is 0 for the whole
+	// width.
+	x, w float32
 	// adv is how far the row and the room after it took in a [List]'s
 	// last layout.
 	adv float32
@@ -1262,8 +1265,9 @@ func (r *row) LeavesAlone() bool { return true }
 // Layout implements [gunim.Node].
 func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) geom.Size {
 	kid := kids.At(0)
+	// The item takes the least height asked, as a row of a line of a [VirtualList] in columns does.
 	inner := kid.Layout(gunim.Constraints{
-		Min: geom.Sz(c.Max.W, 0),
+		Min: geom.Sz(c.Max.W, c.Min.H),
 		Max: geom.Sz(c.Max.W, c.Max.H),
 	})
 	kid.Place(geom.Point{})
