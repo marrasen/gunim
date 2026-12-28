@@ -70,18 +70,17 @@ func (l *VirtualList) layLines(sp lineSpan, keep map[Key]bool, children map[*row
 				r.x = onPixels(x, f.Scale)
 				r.w = onPixels(x+cellW, f.Scale) - r.x
 			}
+			// Measured first, as a row laid out at its own height would spring back toward it, and stand short of
+			// its line's height, which clips what it draws at its foot.
 			rowW := max(r.w-aside(k), 0)
-			size := kid.Layout(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)})
-			l.heights[k] = r.inner
-			lineH = max(lineH, size.H)
+			lineH = max(lineH, kid.Measure(gunim.Constraints{Min: geom.Sz(rowW, 0), Max: geom.Sz(rowW, 0)}).H)
 			line = append(line, r)
 		}
 		for _, r := range line {
 			// The rows of a line stand as tall as it, so what they draw at their feet, as a rule, lines up.
-			if kid := children[r]; kid.Size().H < lineH {
-				w := max(r.w-aside(r.key), 0)
-				lineH = max(lineH, kid.Layout(gunim.Constraints{Min: geom.Sz(w, lineH), Max: geom.Sz(w, 0)}).H)
-			}
+			w := max(r.w-aside(r.key), 0)
+			lineH = max(lineH, children[r].Layout(gunim.Constraints{Min: geom.Sz(w, lineH), Max: geom.Sz(w, 0)}).H)
+			l.heights[r.key] = r.inner
 		}
 		e := float32(0)
 		if lineH > 0 {

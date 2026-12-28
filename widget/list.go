@@ -1271,6 +1271,11 @@ func (r *row) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Children) ge
 		Max: geom.Sz(c.Max.W, c.Max.H),
 	})
 	kid.Place(geom.Point{})
+	if f.Measuring() {
+		// Only measured, as a [VirtualList] in columns does to find a line's height: the row's own height, with its
+		// springs left as they are.
+		return geom.Sz(c.Max.W, inner.H)
+	}
 
 	// Open toward the item's own height, and closed while leaving. The
 	// list reads the result as this row's height, so the rows below it

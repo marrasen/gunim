@@ -263,3 +263,29 @@ func TestTenThousandRowsInColumnsStayCheap(t *testing.T) {
 		t.Fatalf("a change of the keys of 10,000 rows took %v on average", d)
 	}
 }
+
+// A row beside a taller one stays as tall as its line once it settles, so nothing clips what it draws at its foot.
+// Laid out at its own height to measure it each frame, it sprang back toward that height, stood a little short, and
+// never came to rest.
+func TestARowStaysAsTallAsItsLine(t *testing.T) {
+	ks := []Key{"0", "1"}
+	_, l, u, run := columnList(t, geom.Sz(300, 400), ks, func(k Key) gunim.Node {
+		h := float32(40)
+		if k == "1" {
+			h = 96
+		}
+		return &block{key: k, h: h}
+	})
+	for _, frames := range []int{1, 10, 30, 120} {
+		run(frames)
+		if h, r := cellBox(t, l, u, "0").Size().H, l.live["0"].height.Value(); h != 96 || r != 96 {
+			t.Fatalf("after %d more frames row 0 stands %v tall, its item %v, beside the taller row 1, want 96", frames,
+				r, h)
+		}
+	}
+	for _, k := range ks {
+		if r := l.live[k]; r.height.Active() {
+			t.Fatalf("row %s still springs to %v, so the window keeps asking for frames", k, r.height.Value())
+		}
+	}
+}
