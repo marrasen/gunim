@@ -37,6 +37,9 @@ var (
 	// PhotoDetailsMax the most of the view's height the details take.
 	PhotoDismiss    = theme.Length("photo.dismiss", 120)
 	PhotoDetailsMax = theme.Number("photo.details.max", 0.6)
+	// PhotoBackFollow is how much smaller, as a share of its size, the picture shown grows as a phone's back gesture
+	// goes, before the Back closes the pager from there.
+	PhotoBackFollow = theme.Number("photo.back.follow", 0.1)
 	// PhotoOf is what a screen reader hears of the picture shown, with its place and the count; PhotoPrevious and
 	// PhotoNext name the actions that go to the picture before and after.
 	PhotoOf       = theme.Choice("photo.of", "Photo %d of %d")
@@ -125,6 +128,11 @@ type PhotoPager struct {
 	// is dragged down; details how far the details are up, from 0 to 1; chrome how far the bar shows; and come
 	// how far the pager has arrived, from Arrive, and is left, as it leaves.
 	slide, drop, details, chrome, come *anim.Float
+	// backAt is how far a phone's back gesture has taken the pager, from 0 to 1, while following says one goes, and
+	// waits counts the Backs it ended in, so only the last one's wait brings the picture back.
+	backAt    *anim.Float
+	following bool
+	waits     int
 	// zoom and pan are the zoom of picture zoomAt, from 1 fitted, and how far it is moved from the middle.
 	zoom, panX, panY *anim.Float
 	zoomAt           int
@@ -191,9 +199,9 @@ func NewPhotoPager(n int, photo func(i int, want image.Point) Photo) *PhotoPager
 	p := &PhotoPager{n: max(n, 0), photo: photo, kept: map[int]*keptPhoto{}, viewed: [2]int{-1, -1},
 		slide: anim.NewFloat(0), drop: anim.NewFloat(0), details: anim.NewFloat(0), chrome: anim.NewFloat(1),
 		come: anim.NewFloat(1), zoom: anim.NewFloat(1), panX: anim.NewFloat(0), panY: anim.NewFloat(0),
-		ring: anim.NewFloat(0), fail: NewLabel("")}
+		ring: anim.NewFloat(0), backAt: anim.NewFloat(0), fail: NewLabel("")}
 	p.fail.Color = PhotoInk
-	p.Add(p.slide, p.drop, p.details, p.chrome, p.come, p.zoom, p.panX, p.panY, p.ring)
+	p.Add(p.slide, p.drop, p.details, p.chrome, p.come, p.zoom, p.panX, p.panY, p.ring, p.backAt)
 	return p
 }
 
@@ -512,15 +520,60 @@ func (p *PhotoPager) backWhenEmpty(e input.Event, u *gunim.UI) bool {
 	return false
 }
 
-// dismiss closes the pager for the user, with OnDismiss.
+// dismiss closes the pager for the user, with OnDismiss. A picture a back gesture shrank waits there for the pager to
+// leave, from where it stands, and grows back where it doesn't in a while, as where the program kept it open.
 func (p *PhotoPager) dismiss(u *gunim.UI) {
+	if p.following || p.backAt.Value() > 0 {
+		p.following = false
+		p.waits++
+		n := p.waits
+		u.After(photoBackWait, func(u *gunim.UI) {
+			if n == p.waits && !p.leaving {
+				p.backAt.Animate(0, Settle.Get(u.Theme()))
+				u.Invalidate()
+			}
+		})
+	}
 	act0(u, p, gunim.CueClose, p.OnDismiss)
+}
+
+// photoBackWait is how long a picture a back gesture shrank waits for the pager to leave.
+const photoBackWait = 600 * time.Millisecond
+
+// followBack shrinks the picture a little as a phone's back gesture goes, and grows it back where it is called off,
+// and reports whether it follows it. It follows only where the Back closes the pager: not where it zooms out or puts
+// the details away.
+func (p *PhotoPager) followBack(e input.BackGesture, u *gunim.UI) bool {
+	switch e.Phase {
+	case input.BackStarted:
+		if p.leaving || p.OnDismiss == nil || p.drag.on || !p.laid || p.n > 0 && p.Zoom() > 1.01 || p.details.Target() > 0 {
+			return false
+		}
+		p.following = true
+	case input.BackMoved:
+		if !p.following {
+			return false
+		}
+	case input.BackCancelled:
+		if p.following {
+			p.following = false
+			p.backAt.Animate(0, Settle.Get(u.Theme()))
+			u.Invalidate()
+		}
+		return true
+	}
+	p.backAt.Jump(clamp01(e.Progress))
+	u.Invalidate()
+	return true
 }
 
 // Handle implements [gunim.Handler].
 func (p *PhotoPager) Handle(e input.Event, u *gunim.UI) bool {
 	if p.leaving {
 		return false
+	}
+	if e, ok := e.(input.BackGesture); ok {
+		return p.followBack(e, u)
 	}
 	if p.n == 0 {
 		// With no pictures left, Back and Escape still close the pager.
@@ -956,6 +1009,13 @@ func (p *PhotoPager) shown() geom.Rect {
 	if p.zoomAt == p.at {
 		r = zoomRect(r, p.zoom.Value(), geom.Pt(p.panX.Value(), p.panY.Value()))
 	}
+	if b := clamp01(p.backAt.Value()); b > 0 {
+		// A phone's back gesture shrinks it a little, about its middle.
+		k := 1 - b*PhotoBackFollow.Get(p.th)
+		c := r.Center()
+		w, h := r.Size().W*k, r.Size().H*k
+		r = geom.Rc(c.X-w/2, c.Y-h/2, w, h)
+	}
 	if d := p.drop.Value(); d != 0 {
 		// Dragged down, it shrinks a little as it goes.
 		k := 1 - clamp01(d/max(p.box.H, 1))*0.3
@@ -999,7 +1059,7 @@ func (p *PhotoPager) Step(dt time.Duration) bool {
 func (p *PhotoPager) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids gunim.Children) {
 	th := f.Theme
 	come := clamp01(p.come.Value())
-	ground := come * (1 - clamp01(p.drop.Value()/max(box.H*0.6, 1)))
+	ground := come * (1 - clamp01(p.drop.Value()/max(box.H*0.6, 1))) * (1 - clamp01(p.backAt.Value())*0.3)
 	pt.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(paint.Faded(PhotoGround.Get(th), ground)))
 	view := geom.Rect{Max: box.Point()}
 	step := box.W + p.gap()

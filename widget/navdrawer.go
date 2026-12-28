@@ -44,6 +44,9 @@ var (
 		mixShadow)
 	// NavDrawerMenuName names the rail's button that opens the drawer, for its tooltip and a screen reader.
 	NavDrawerMenuName = theme.Choice("navdrawer.menu", "Open navigation")
+	// NavDrawerBackFollow is how far, as a share of its width, the drawer open over the page goes out as a phone's back
+	// gesture goes, before the Back shuts it from there.
+	NavDrawerBackFollow = theme.Number("navdrawer.back.follow", 0.2)
 )
 
 // navFling is the speed, in panel widths a second, past which a drawer let go goes on the way it was flung.
@@ -520,7 +523,9 @@ type navPanel struct {
 		from, moved float32
 		trail       anim.Trail
 	}
-	place windowPlace
+	// following says the panel follows a phone's back gesture.
+	following bool
+	place     windowPlace
 }
 
 // Modal implements [gunim.Modal]: over the page, the panel holds the keyboard.
@@ -607,12 +612,48 @@ func (p *navPanel) Handle(e input.Event, u *gunim.UI) bool {
 		return true
 	case input.AltTapped:
 		return true
+	case input.BackGesture:
+		return p.followBack(e, u)
 	case input.FocusRing:
 		p.ring.Animate(ringTo(e), RingFade.Get(u.Theme()))
 		u.Invalidate()
 		return true
 	}
 	return false
+}
+
+// followBack takes the drawer open over the page out a little as a phone's back gesture goes, and back where it is
+// called off, and reports whether it follows it. The Back, as Escape, shuts it from where it stands.
+func (p *navPanel) followBack(e input.BackGesture, u *gunim.UI) bool {
+	d := p.d
+	switch e.Phase {
+	case input.BackStarted:
+		if !d.opened || p.swipe.on || d.drag.on || d.open.Value() < 0.999 {
+			return false
+		}
+		p.following = true
+	case input.BackMoved:
+		if !p.following {
+			return false
+		}
+	case input.BackCancelled:
+		if p.following {
+			p.following = false
+			if d.opened {
+				d.open.Animate(1, Settle.Get(u.Theme()))
+			}
+			u.Invalidate()
+		}
+		return true
+	}
+	if !d.opened {
+		// Shut by something else meanwhile: it goes on shutting.
+		p.following = false
+		return true
+	}
+	d.open.Jump(1 - clamp01(e.Progress)*NavDrawerBackFollow.Get(u.Theme()))
+	u.Invalidate()
+	return true
 }
 
 // outsideAt is 1 where p lies on the shade, off the panel, and -1 on the panel, or at [input.Away].
