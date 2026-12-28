@@ -896,7 +896,8 @@ The touch kit is what a screen worked by a finger needs on top. `widget.Touch` i
 `widget.Dark().With(widget.Touch()...)`. It sets text in Inter, built into the program, makes every target at least
 48 pixels, and turns tooltips off. Every control lights and squashes under a finger on the frame it lands, with a
 glow from the finger. `widget.Stack` goes back by a swipe from the left edge, and follows Android's back gesture
-as it goes (`input.BackGesture`), and `widget.PinPad`,
+as it goes (`input.BackGesture`), as do a `BottomSheet`, which sinks, a `NavDrawer` open over the page, which goes
+out a little, and a `PhotoPager` about to close, whose picture shrinks a little. `widget.PinPad`,
 `widget.Keyboard` and `widget.HoldButton` take a PIN, typing and a hold to confirm. `WIDGETS.md` has the design
 language they follow. `example/kmshello` is a plant-watering panel built on them. It runs full screen on a Pi, and
 in a window the size of the 5" Touch Display 2 on a desktop, worked with a mouse:
