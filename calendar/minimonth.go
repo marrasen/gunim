@@ -17,8 +17,8 @@ import (
 	"github.com/marrasen/gunim/widget"
 )
 
-// Sizes of a [MiniMonth]: its heading at the least, its week numbers' column, and its arrows at the most, a finger's
-// target.
+// Sizes of a [MiniMonth]: its heading at the least, its week numbers' column at the least, and its arrows at the most,
+// a finger's target.
 const (
 	miniHeadH     = 36
 	miniWeekW     = 26
@@ -75,6 +75,9 @@ type MiniMonth struct {
 	slide *anim.Float
 	// side is a day's cell's side at the last layout, arrow an arrow's box's side, and head the heading's height.
 	side, arrow, head float32
+	// weekW is the week numbers' column's width at the last layout: wider with larger text, as the numbers grow with
+	// the days'.
+	weekW float32
 	// tap is a press on an arrow or a day, which acts as the pointer lets go.
 	tap tap
 	// ring runs from 0 to 1 as the month shows that it has the keyboard.
@@ -178,14 +181,14 @@ func (m *MiniMonth) day(i int) time.Time {
 // cell returns day i's box.
 func (m *MiniMonth) cell(i int) geom.Rect {
 	s := m.side
-	return geom.Rc(miniWeekW+float32(i%7)*s, m.head+22+float32(i/7)*s, s, s)
+	return geom.Rc(m.weeks()+float32(i%7)*s, m.head+22+float32(i/7)*s, s, s)
 }
 
 // arrows returns the boxes of the arrows to the month before and after, at the right, and from the left edge on
 // when the month is narrower than they are.
 func (m *MiniMonth) arrows() (back, next geom.Rect) {
 	a := m.arrow
-	right := max(miniWeekW+7*m.side, 2*a)
+	right := max(m.weeks()+7*m.side, 2*a)
 	return geom.Rc(right-2*a, 4, a, a), geom.Rc(right-a, 4, a, a)
 }
 
@@ -204,8 +207,9 @@ func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 		// under it.
 		side = max(side, m.markedSide(f.Theme))
 	}
+	m.weekW = max(miniWeekW, float32(math.Ceil(float64(widget.Font.Get(f.Theme).Shape("53", weekText(f.Theme)).Advance+10))))
 	if c.Max.W > 0 {
-		side = min(side, float32(int((c.Max.W-miniWeekW)/7)))
+		side = min(side, float32(int((c.Max.W-m.weekW)/7)))
 	}
 	if c.Max.H > 0 {
 		side = min(side, float32(int((c.Max.H-m.head-22)/6)))
@@ -223,8 +227,19 @@ func (m *MiniMonth) Layout(c gunim.Constraints, f gunim.Frame, _ gunim.Children)
 		m.band.Jump(geom.Rect{})
 	}
 	m.laid = true
-	return c.Constrain(geom.Sz(max(miniWeekW+7*m.side, 2*m.arrow), m.head+22+6*m.side))
+	return c.Constrain(geom.Sz(max(m.weekW+7*m.side, 2*m.arrow), m.head+22+6*m.side))
 }
+
+// weeks is the week numbers' column's width: miniWeekW before the first layout.
+func (m *MiniMonth) weeks() float32 {
+	if m.weekW == 0 {
+		return miniWeekW
+	}
+	return m.weekW
+}
+
+// weekText is the week numbers' size: a little under the days', and as they do, it grows with the text.
+func weekText(th *theme.Live) float32 { return EventText.Get(th) * 11 / 12.5 }
 
 // markedSide is the side a cell needs for a day's number in th with the dot under it, clear of the cell's edge: as
 // Paint places them, the number raised by half the dot, and the dot three quarters of its size under it.
@@ -300,9 +315,9 @@ func (m *MiniMonth) Paint(p *paint.Painter, f gunim.Frame, box geom.Size, _ guni
 	defer p.Push(paint.Translate(geom.Pt(m.slide.Value()*40, 0)))()
 	for w := range 6 {
 		_, wk := m.day(w * 7).ISOWeek()
-		n := regular.Shape(strconv.Itoa(wk), 11)
+		n := regular.Shape(strconv.Itoa(wk), weekText(th))
 		c := m.cell(w * 7)
-		n.Paint(p, geom.Pt(miniWeekW-6-n.Advance, c.Center().Y-n.Height()/2), faint)
+		n.Paint(p, geom.Pt(m.weeks()-6-n.Advance, c.Center().Y-n.Height()/2), faint)
 	}
 	// The marked days join into one band along each week.
 	marked := hotFill(th)
