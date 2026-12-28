@@ -9,6 +9,9 @@ import (
 
 // A popup of a window behind another shows just above its own window, and leaves that window behind: a program's
 // windows each showing one, as a ring round their edges, do not all come to the front.
+//
+// It shows above the other windows of its own, such as a tool window, but one the pointer passes through, as the ring,
+// shows under them.
 func TestAnOwnedPopupLeavesItsWindowBehind(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -84,5 +87,36 @@ func TestAnOwnedPopupLeavesItsWindowBehind(t *testing.T) {
 	}
 	if !_IsWindowVisible(pop.platform.handle) || !above(pop, front) || !above(front, behind) {
 		t.Error("the popup of the window in front does not show just above it")
+	}
+	// With a tool window of its owner's in front of it.
+	hint([2]int{int(Popup), False})
+	tool := open("tool")
+	if err := tool.SetOwner(behind); err != nil {
+		t.Fatal(err)
+	}
+	if err := tool.Show(); err != nil {
+		t.Fatal(err)
+	}
+	hint([2]int{int(Popup), True}, [2]int{int(MousePassthrough), True})
+	ring := open("ring")
+	for _, w := range []*Window{pop, ring} {
+		if err := w.Hide(); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.SetOwner(behind); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Show(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !above(front, tool) || !above(tool, behind) {
+		t.Fatal("the tool window is not between the window in front and its own")
+	}
+	if !above(pop, tool) || !above(front, pop) {
+		t.Error("the popup does not show just above its window's tool window")
+	}
+	if !above(tool, ring) || !above(ring, behind) {
+		t.Error("a popup the pointer passes through does not show under its window's tool window")
 	}
 }

@@ -62,7 +62,8 @@ type PopupOptions struct {
 	Beside bool
 	// Owned keeps the popup just above its window, under any window in front of it, as for a glow round the window.
 	// Without it a popup stays above every window, as a menu does. Set it on a popup that stays open while another
-	// program is used. Windows and Linux tell the two apart, macOS does not.
+	// program is used. Windows and Linux tell the two apart, macOS does not. It opens above the other windows that
+	// belong to its window too, as a tool window, unless it is Passthrough.
 	//
 	// On Linux the window manager also keeps the popup's content, less its [PopupPadder] padding, on the screen. So
 	// there a Passthrough popup, a picture that may reach past the screen, stays above every window. So does one
