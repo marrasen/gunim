@@ -72,3 +72,58 @@ func TestAnOwnedWindowIsATransientOfItsParent(t *testing.T) {
 		}
 	}
 }
+
+// An owned popup belongs to its parent, so the window manager stacks it with the parent; a menu, and a picture the
+// pointer passes through, belong to none and stay above every window. A new margin leaves the popup its size and place.
+func TestAnOwnedPopupIsATransientOfItsParent(t *testing.T) {
+	if display == nil {
+		t.Skip("no display")
+	}
+	p, err := display.NewWindow(driver.Options{Title: "gunim test", Size: geom.Sz(200, 120)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Close() }()
+	parent, ok := p.(*Window)
+	if !ok {
+		t.Fatalf("the window is a %T", p)
+	}
+	for _, tt := range []struct {
+		name               string
+		owned, passthrough bool
+		want               bool
+	}{{"a menu", false, false, false}, {"an owned popup", true, false, true}, {"an owned picture", true, true, false}} {
+		dw, err := display.NewWindow(driver.Options{Kind: driver.KindPopup, Parent: parent, Size: geom.Sz(90, 80),
+			Over: true, Owned: tt.owned, Passthrough: tt.passthrough})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, ok := dw.(*Window)
+		if !ok {
+			t.Fatalf("the window is a %T", dw)
+		}
+		w.SetPointerRegion([]geom.Rect{geom.Rc(10, 20, 40, 30)})
+		var owner, ph uintptr
+		var asked [2]int
+		if err := display.call(func() (err error) {
+			if ph, err = parent.gw.GetX11Window(); err != nil {
+				return err
+			}
+			asked = [2]int{w.askedW, w.askedH}
+			owner, err = w.gw.Owner()
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := owner == ph; got != tt.want {
+			t.Errorf("%s is a transient of %#x, the parent is %#x: belongs to it %v, want %v", tt.name, owner, ph, got, tt.want)
+		}
+		if tt.want {
+			f := w.coordsPerLogical()
+			if m := [4]int{int(10 * f), int(20 * f), asked[0] - int(50*f), asked[1] - int(50*f)}; w.margin != m {
+				t.Errorf("%s has margin %v, want %v", tt.name, w.margin, m)
+			}
+		}
+		_ = dw.Close()
+	}
+}

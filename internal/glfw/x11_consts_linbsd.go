@@ -218,6 +218,7 @@ const (
 	_PAspect     = 1 << 7
 	_PWinGravity = 1 << 9
 
+	_InputHint = 1 << 0 // gunim change
 	_StateHint = 1 << 1
 )
 

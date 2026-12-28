@@ -649,6 +649,7 @@ func (d *Driver) openWindow(o driver.Options) (*Window, error) {
 			return nil, err
 		}
 		w.debugf("shown")
+		w.placeOwned()
 		if w.flyout {
 			startFlyout(w)
 		}

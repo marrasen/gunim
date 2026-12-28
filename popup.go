@@ -60,7 +60,10 @@ type PopupOptions struct {
 	// edge left.
 	Beside bool
 	// Owned keeps the popup just above its window, under any window in front of it, as for a glow round the window.
-	// Without it a popup stays above every window, as a menu does. Only Windows tells the two apart.
+	// Without it a popup stays above every window, as a menu does. Set it on a popup that stays open while another
+	// program is used. Windows and Linux tell the two apart, macOS does not. On Linux the window manager also keeps
+	// the popup's content on the screen, so there a Passthrough popup, which may reach past it, stays above every
+	// window.
 	Owned bool
 	// Dismiss runs when the pointer is pressed outside the popup and
 	// its anchor, or when the window loses the keyboard. It usually

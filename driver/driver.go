@@ -147,7 +147,8 @@ type Options struct {
 	// list of suggestions at the bottom of a window.
 	Above bool
 	// Owned keeps a popup just above Parent, under any window in front of Parent, in place of above every window, as
-	// for a glow round Parent. Only Windows does so; elsewhere a popup stays as it is.
+	// for a glow round Parent. Windows does so, and X11 where a window manager runs, for a popup that is not
+	// Passthrough; elsewhere a popup stays as it is.
 	//
 	// An ordinary window that is Owned belongs to Parent, as a palette or a plugin's window does: it stays in front
 	// of Parent, Windows keeps it off the taskbar, and it opens at Place where that is set. Windows and X11 do so;
