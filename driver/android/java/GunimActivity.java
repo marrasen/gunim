@@ -37,6 +37,7 @@ public class GunimActivity extends Activity {
 		Native.keepGestures(v);
 		setContentView(v);
 		edgeToEdge(v);
+		applyBars();
 		applyAwake();
 		if (android.os.Build.VERSION.SDK_INT >= 30) {
 			// The view keeps its size as the keyboard opens; the driver
@@ -93,6 +94,29 @@ public class GunimActivity extends Activity {
 		} else {
 			getWindow().clearFlags(flag);
 		}
+	}
+
+	/**
+	 * applyBars has the status and navigation bars draw their icons in the
+	 * ink the program last asked for: dark over a light page, light over a
+	 * dark one, on the UI thread.
+	 */
+	@SuppressWarnings("deprecation")
+	void applyBars() {
+		boolean dark = Native.darkBars;
+		if (android.os.Build.VERSION.SDK_INT >= 30) {
+			android.view.WindowInsetsController c = getWindow().getInsetsController();
+			if (c != null) {
+				int both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+					| android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+				c.setSystemBarsAppearance(dark ? both : 0, both);
+			}
+			return;
+		}
+		View d = getWindow().getDecorView();
+		int both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+		int flags = d.getSystemUiVisibility() & ~both;
+		d.setSystemUiVisibility(dark ? flags | both : flags);
 	}
 
 	// view is this activity's own, as Native.view is the newest's.

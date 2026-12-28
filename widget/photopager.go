@@ -150,7 +150,10 @@ type PhotoPager struct {
 	th            *theme.Live
 	barH, detailH float32
 	laid, keyed   bool
-	ring          *anim.Float
+	// place is where the pager stood in its window, so its ground runs on under the phone's bars, as a [Surface]
+	// keeps it clear of them.
+	place windowPlace
+	ring  *anim.Float
 }
 
 // keptPhoto is a picture the pager keeps, how many pixels it was asked for at, and its key, from Key.
@@ -1060,7 +1063,13 @@ func (p *PhotoPager) Paint(pt *paint.Painter, f gunim.Frame, box geom.Size, kids
 	th := f.Theme
 	come := clamp01(p.come.Value())
 	ground := come * (1 - clamp01(p.drop.Value()/max(box.H*0.6, 1))) * (1 - clamp01(p.backAt.Value())*0.3)
-	pt.RRect(geom.Rect{Max: box.Point()}, 0, paint.Solid(paint.Faded(PhotoGround.Get(th), ground)))
+	// The ground runs on under the status bar and the gesture bar, where the pager stands right on them, so a
+	// picture over the whole screen has no band of the page's colour at either edge.
+	p.place.note(f, p)
+	under := geom.Rect{Max: box.Point()}
+	under.Min.Y -= p.place.runsOver(f)
+	under.Max.Y += p.place.runsUnder(f)
+	pt.RRect(under, 0, paint.Solid(paint.Faded(PhotoGround.Get(th), ground)))
 	view := geom.Rect{Max: box.Point()}
 	step := box.W + p.gap()
 	for i := max(p.at-1, 0); i <= min(p.at+1, p.n-1); i++ {

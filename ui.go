@@ -1747,6 +1747,22 @@ func (c Client) KeepAwake(on bool) error {
 	return a.KeepAwake(on)
 }
 
+// BarInk says whether a phone's status and navigation bars draw their clock
+// and icons in a dark ink, as they must to show over a light page, or a
+// light one, over a dark page, as they do until a window says. The newest
+// window that shows and has said decides. A program that draws a light
+// page under the bars, and a dark one such as a photo over the whole
+// screen, says so each time it changes. It returns at once, and
+// [driver.ErrNoBarInker] where no bars stand over the window, as on a
+// desktop. It is safe from any goroutine.
+func (c Client) BarInk(dark bool) error {
+	b, ok := c.w.dw.(driver.BarInker)
+	if !ok {
+		return driver.ErrNoBarInker
+	}
+	return b.BarInk(dark)
+}
+
 // Secure says whether what the window shows is kept to the screen alone,
 // as a password, a key or a letter may be: out of screenshots and
 // recordings, of the picture in the system's list of programs, and of

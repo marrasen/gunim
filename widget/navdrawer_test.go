@@ -2,13 +2,16 @@ package widget
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/marrasen/gunim"
 	"github.com/marrasen/gunim/access"
 	"github.com/marrasen/gunim/geom"
+	"github.com/marrasen/gunim/gunimtest"
 	"github.com/marrasen/gunim/input"
+	"github.com/marrasen/gunim/theme"
 )
 
 // navStage mounts a sample drawer in a window of size, and returns it.
@@ -433,6 +436,42 @@ func TestANavDrawerGoesStraightBetweenEveryPairOfForms(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// With large text the rail grows to the width of its widest word, so no label breaks inside a word, as "Transfers"
+// did into "Transfe" and "rs"; at the usual size it keeps its width.
+func TestTheRailsLabelsBreakOnlyBetweenWords(t *testing.T) {
+	for _, scale := range []float32{1, 2} {
+		d := navSample()
+		th := theme.ScaleText(Light().With(Touch()...), scale)
+		g := &grab{child: d}
+		w := gunimtest.NewWith(t, gunim.WindowOptions{Size: geom.Sz(800, 400), Root: NewSurface(), Theme: th})
+		w.PaintWhenLooked(false)
+		gunim.RegisterView(w, "phone", func(struct{}) gunim.Node { return g }, nil)
+		if err := w.Client().Mount(gunim.Root, "phone", "phone", struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+		w.TimeByFrames(true)
+		for range 5 {
+			w.Frame(time.Second / 60)
+		}
+		if d.form != NavRail {
+			t.Fatalf("at %v the drawer stands as %v, want a rail", scale, d.form)
+		}
+		if scale == 1 && d.railW != NavDrawerRailWidth.Get(g.ui.Theme()) {
+			t.Errorf("at the usual size the rail is %v wide, want %v", d.railW, NavDrawerRailWidth.Get(g.ui.Theme()))
+		}
+		for i, l := range d.railNode.labels {
+			words := len(strings.Fields(l.s))
+			if n := len(l.p.Lines); n > words {
+				t.Errorf("at %v label %d, %q, takes %d lines for %d words: a word breaks inside", scale, i, l.s, n, words)
+			}
+		}
+		page, _ := g.ui.Bounds(d.page)
+		if page.Min.X < d.railW-0.5 {
+			t.Errorf("at %v the page starts at %v, under a rail %v wide", scale, page.Min.X, d.railW)
 		}
 	}
 }

@@ -661,6 +661,21 @@ public final class Native {
 		});
 	}
 
+	// darkBars says the status and navigation bars draw dark icons, over a
+	// light page. It lives here for a new activity, as awake does, and the
+	// activity reads it through applyBars as it starts.
+	static volatile boolean darkBars;
+
+	// inkBars sets darkBars, and queues the change for the UI thread.
+	static void inkBars(boolean dark) {
+		darkBars = dark;
+		ui.post(() -> {
+			if (activity != null) {
+				activity.applyBars();
+			}
+		});
+	}
+
 	// secure says the activity keeps what it shows to the screen. It lives
 	// here for a new activity, as awake does.
 	static volatile boolean secure;

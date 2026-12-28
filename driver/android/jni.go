@@ -341,6 +341,10 @@ func vibrate(pattern []time.Duration) error {
 // keepAwake says whether the activity keeps the screen on.
 func keepAwake(on bool) { C.gunim_keep_awake(cBool(on)) }
 
+// inkBars says whether the activity's status and navigation bars draw dark
+// icons.
+func inkBars(dark bool) { C.gunim_ink_bars(cBool(dark)) }
+
 // hasCompass reports whether the phone has the sensors that tell which
 // way it faces.
 func hasCompass() bool { return C.gunim_has_compass() != 0 }

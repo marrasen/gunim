@@ -29,6 +29,7 @@ void gunim_ended(void);
 void gunim_buzz(void);
 void gunim_take_fingers(int on);
 void gunim_keep_awake(int on);
+void gunim_ink_bars(int dark);
 int gunim_share(const uint16_t *text, int nt, const uint16_t *subject, int ns, const uint16_t *paths, int np,
 	const long long *ids, const long long *sizes, int n, const uint16_t *served, int nd);
 // gunim_open_served returns 0, 1 where nothing opens the file, or 2 where

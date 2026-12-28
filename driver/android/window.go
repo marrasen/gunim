@@ -78,6 +78,8 @@ type Window struct {
 	backLeaves bool
 	// keepsAwake is what KeepAwake last said.
 	keepsAwake bool
+	// barsDark is what BarInk last said, and barsSaid that it said.
+	barsDark, barsSaid bool
 	// secure is what Secure last said.
 	secure bool
 	// excluded is the bands KeepEdgeSwipes last kept from the system's
@@ -275,6 +277,7 @@ func (w *Window) Hide() error {
 	w.hidden, w.stale = true, true
 	w.d.excludeGesturesLocked()
 	w.d.keepAwakeLocked()
+	w.d.inkBarsLocked()
 	w.d.keepBackLocked()
 	w.d.mu.Unlock()
 	w.d.kick()
@@ -288,6 +291,7 @@ func (w *Window) Show() error {
 	w.hidden = false
 	w.d.excludeGesturesLocked()
 	w.d.keepAwakeLocked()
+	w.d.inkBarsLocked()
 	w.d.keepBackLocked()
 	w.d.mu.Unlock()
 	w.d.kick()
@@ -453,6 +457,38 @@ func (d *Driver) keepAwakeLocked() {
 	keepAwake(on)
 }
 
+// BarInk implements [driver.BarInker] with the activity's status and
+// navigation bars, which draw dark icons over a light page. The newest open
+// window that shows and has said decides.
+func (w *Window) BarInk(dark bool) error {
+	w.d.mu.Lock()
+	defer w.d.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	w.barsDark, w.barsSaid = dark, true
+	w.d.inkBarsLocked()
+	return nil
+}
+
+// inkBarsLocked hands Java the ink of the bars that the newest open window
+// that shows and has said asks for, light where none has, where that differs
+// from the last it handed. It runs with mu held, as keepAwakeLocked does.
+func (d *Driver) inkBarsLocked() {
+	dark := false
+	for _, w := range slices.Backward(d.windows) {
+		if !w.closed && !w.hidden && w.barsSaid {
+			dark = w.barsDark
+			break
+		}
+	}
+	if dark == d.barsSent {
+		return
+	}
+	d.barsSent = dark
+	inkBars(dark)
+}
+
 // TakeFingers implements [driver.FingerTaker]: each finger of a touch
 // that starts in w is a finger of its own, and a second one starts no
 // pinch. The view holds one setting for the whole app, so the driver
@@ -563,6 +599,7 @@ var (
 	_ driver.LinkOpener      = (*Window)(nil)
 	_ driver.Vibrator        = (*Window)(nil)
 	_ driver.Awaker          = (*Window)(nil)
+	_ driver.BarInker        = (*Window)(nil)
 	_ driver.FingerTaker     = (*Window)(nil)
 	_ driver.EdgeSwipeKeeper = (*Window)(nil)
 	_ driver.Compass         = (*Window)(nil)

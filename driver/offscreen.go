@@ -80,6 +80,8 @@ type OffscreenWindow struct {
 	awake   func(bool) error
 	// secure answers Secure; see SetSecurer.
 	secure func(bool) error
+	// barInk answers BarInk; see SetBarInker.
+	barInk func(bool) error
 	// fingers is what TakeFingers last said.
 	fingers bool
 	// announced is what Announce said, in order.
@@ -1210,6 +1212,25 @@ func (w *OffscreenWindow) KeepAwake(on bool) error {
 		return ErrNoAwaker
 	}
 	return fn(on)
+}
+
+// SetBarInker sets what BarInk does, for a test standing in for a phone.
+func (w *OffscreenWindow) SetBarInker(fn func(dark bool) error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.barInk = fn
+}
+
+// BarInk implements [BarInker] with the function SetBarInker set, and
+// returns [ErrNoBarInker] without one.
+func (w *OffscreenWindow) BarInk(dark bool) error {
+	w.mu.Lock()
+	fn := w.barInk
+	w.mu.Unlock()
+	if fn == nil {
+		return ErrNoBarInker
+	}
+	return fn(dark)
 }
 
 // SetSecurer sets what Secure does, for a test standing in for the system.

@@ -2,7 +2,9 @@ package widget
 
 import (
 	"image/color"
+	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/marrasen/gunim"
@@ -113,6 +115,8 @@ type NavDrawer struct {
 	// size is the drawer's size, and panelW the panel's width, from the last layout.
 	size   geom.Size
 	panelW float32
+	// railW is the rail's width: NavDrawerRailWidth, or as wide as its widest word needs with large text.
+	railW float32
 	// edgeWidth and swipeHeight are NavDrawerEdge and NavDrawerSwipeHeight from the last layout.
 	edgeWidth, swipeHeight float32
 	// drag follows a finger's swipe in from the edge: armed while a finger that landed in the band has yet to move,
@@ -215,10 +219,10 @@ func (d *NavDrawer) formAt(w float32, th *theme.Live) NavForm {
 }
 
 // sideFor is the room the drawer takes beside the page in form.
-func (d *NavDrawer) sideFor(form NavForm, th *theme.Live) float32 {
+func (d *NavDrawer) sideFor(form NavForm) float32 {
 	switch form {
 	case NavRail:
-		return NavDrawerRailWidth.Get(th)
+		return d.railW
 	case NavStand:
 		return d.panelW
 	case NavOver:
@@ -233,6 +237,7 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	size := fillOr(c, geom.Sz(390, 700))
 	d.size = size
 	d.panelW = max(min(NavDrawerWidth.Get(th), size.W-NavDrawerGap.Get(th)), 0)
+	d.railW = min(d.railNode.width(f), max(d.panelW, NavDrawerRailWidth.Get(th)))
 	d.edgeWidth, d.swipeHeight = NavDrawerEdge.Get(th), NavDrawerSwipeHeight.Get(th)
 	d.menu.Tooltip = NavDrawerMenuName.Get(th)
 	form := d.formAt(size.W, th)
@@ -259,8 +264,8 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	}
 	if !d.laid {
 		d.laid = true
-		d.side.Jump(d.sideFor(form, th))
-	} else if want := d.sideFor(form, th); d.side.Target() != want {
+		d.side.Jump(d.sideFor(form))
+	} else if want := d.sideFor(form); d.side.Target() != want {
 		if d.side.Active() || d.side.Value() != want {
 			d.side.Animate(want, Settle.Get(th))
 		}
@@ -273,7 +278,7 @@ func (d *NavDrawer) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 		k.Layout(room)
 		k.Place(geom.Pt(side, 0))
 	}
-	railW := NavDrawerRailWidth.Get(th)
+	railW := d.railW
 	if k := d.child(kids, d.railNode); k.Node() != nil {
 		k.Layout(gunim.Tight(geom.Sz(railW, size.H)))
 		k.Place(geom.Pt(min(side, railW)-railW, 0))
@@ -304,7 +309,7 @@ func (d *NavDrawer) keep(f gunim.Frame, kids gunim.Children) {
 	if u == nil {
 		return
 	}
-	railW := NavDrawerRailWidth.Get(f.Theme)
+	railW := d.railW
 	// The rail comes as soon as the page slides toward it, while a panel sliding away still covers it, so it has its
 	// size by the time the panel goes.
 	wantRail := d.form == NavRail || d.side.Active() && d.side.Value() > 0.5 && d.side.Value() < d.panelW-0.5 &&
@@ -767,9 +772,12 @@ type navRail struct {
 	hot          int
 	click        Clicker
 	labels       []laidText
-	size         geom.Size
-	th           *theme.Live
-	laid         bool
+	// word is the width of the labels' widest word, measured for wordOf.
+	word   float32
+	wordOf railWords
+	size   geom.Size
+	th     *theme.Live
+	laid   bool
 }
 
 func newNavRail(d *NavDrawer) *navRail {
@@ -792,6 +800,37 @@ func (r *navRail) labelStyle(f gunim.Frame) text.Style {
 	st := f.TextStyle(BarLabelSize.Get(f.Theme))
 	st.Align, st.MaxLines = text.AlignCenter, 2
 	return st
+}
+
+// railWords is the labels, face and style the widest word of a rail's labels was measured for.
+type railWords struct {
+	face   *text.Face
+	labels string
+	style  text.Style
+}
+
+// width is the rail's width: [NavDrawerRailWidth], or wider where large text would break a word of a label in the
+// middle, so that each label breaks only between words.
+func (r *navRail) width(f gunim.Frame) float32 {
+	th := f.Theme
+	face, st := faceIn(Font, th), r.labelStyle(f)
+	items := r.d.nav.Items()
+	var b strings.Builder
+	for _, k := range r.d.Rail {
+		if i := slices.IndexFunc(items, func(it NavItem) bool { return it.Key == k && k != "" }); i >= 0 {
+			b.WriteString(items[i].Label)
+			b.WriteByte('\n')
+		}
+	}
+	if key := (railWords{face, b.String(), st}); key != r.wordOf {
+		words := strings.Fields(key.labels)
+		r.word = 0
+		for _, i := range widest(face, len(words), 8, func(i int) string { return words[i] }) {
+			r.word = max(r.word, face.ShapeStyle(words[i], st).Advance)
+		}
+		r.wordOf = key
+	}
+	return max(NavDrawerRailWidth.Get(th), float32(math.Ceil(float64(r.word)))+1+2*BarLabelGap.Get(th))
 }
 
 // slot is place i's box, its height from its label.

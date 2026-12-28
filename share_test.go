@@ -86,6 +86,23 @@ func TestKeepAwakeReachesTheDriver(t *testing.T) {
 	}
 }
 
+func TestBarInkReachesTheDriver(t *testing.T) {
+	w := NewOffscreen(geom.Sz(400, 300), nil)
+	if err := w.Client().BarInk(true); !errors.Is(err, driver.ErrNoBarInker) {
+		t.Fatalf("with no bars: %v", err)
+	}
+	var got []bool
+	w.Offscreen().SetBarInker(func(dark bool) error { got = append(got, dark); return nil })
+	for _, dark := range []bool{true, false} {
+		if err := w.Client().BarInk(dark); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(got, []bool{true, false}) {
+		t.Fatalf("the driver heard %v, want [true false]", got)
+	}
+}
+
 func TestVibrateHandsOverItsPattern(t *testing.T) {
 	w := NewOffscreen(geom.Sz(400, 300), nil)
 	var got []time.Duration

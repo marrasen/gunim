@@ -315,3 +315,25 @@ func TestAPhotoPagerArrivesFromItsTileAndAsksNoMoreThanMaxPixels(t *testing.T) {
 		t.Fatalf("zoomed in five times, the picture was asked for at %v, want 1000 by 750", a.want)
 	}
 }
+
+// On a phone the pager's ground runs on under the status bar and the gesture bar, so a picture over the whole screen
+// has no band of the page's colour at either edge; a pager that stands inside a page keeps its ground to its box.
+func TestAPhotoPagersGroundRunsUnderThePhonesBars(t *testing.T) {
+	lab := &photoLab{ready: true}
+	p := NewPhotoPager(3, lab.photo)
+	w, _, run := phoneStage(t, geom.Sz(390, 800), p)
+	w.Offscreen().SetSafeArea(geom.Insets{Top: 24, Bottom: 32})
+	w.Input(driver.Redraw{})
+	run(30)
+	ground := PhotoGround.Get(p.th)
+	top, bottom := float32(800), float32(0)
+	for _, op := range w.Offscreen().Ops() {
+		if r, ok := op.(*paint.RRectOp); ok && r.Fill.Solid == ground {
+			top = min(top, r.Transform.Apply(r.Rect.Min).Y)
+			bottom = max(bottom, r.Transform.Apply(r.Rect.Max).Y)
+		}
+	}
+	if top > 1 || bottom < 799 {
+		t.Fatalf("the ground runs from %v to %v, want from the window's top edge to its bottom one, under the bars", top, bottom)
+	}
+}
