@@ -167,9 +167,9 @@ func (l *VirtualList) back(u *gunim.UI) bool {
 // TakesEscape implements [gunim.EscapeTaker]: Escape stops selecting.
 func (l *VirtualList) TakesEscape(*gunim.UI) bool { return l.selecting }
 
-// rowKeyAt returns the key of the row drawn at y in the view that may be picked, leaving out a row leaving.
-func (l *VirtualList) rowKeyAt(y float32) (Key, bool) {
-	k, ok := l.drawnAt(y)
+// rowKeyAt returns the key of the row drawn at p in the view that may be picked, leaving out a row leaving.
+func (l *VirtualList) rowKeyAt(p geom.Point) (Key, bool) {
+	k, ok := l.drawnAtPoint(p)
 	if !ok || !l.pickable(k) {
 		return "", false
 	}
@@ -193,7 +193,7 @@ func (l *VirtualList) selectEvent(e input.Event, u *gunim.UI) bool {
 		if l.onStrip(e.Pos, e.Touch) || l.pinnedHit(e.Pos) {
 			return false
 		}
-		k, ok := l.rowKeyAt(e.Pos.Y)
+		k, ok := l.rowKeyAt(e.Pos)
 		if !ok {
 			return false
 		}
@@ -207,7 +207,7 @@ func (l *VirtualList) selectEvent(e input.Event, u *gunim.UI) bool {
 		}
 	case input.PointerMove:
 		if l.vrun.active {
-			l.runTo(e.Pos.Y, u)
+			l.runTo(e.Pos, u)
 			return true
 		}
 		if l.vtap.armed {
@@ -226,7 +226,7 @@ func (l *VirtualList) selectEvent(e input.Event, u *gunim.UI) bool {
 		if l.vtap.armed {
 			t := l.vtap
 			l.vtap = vlistTap{}
-			if k, ok := l.rowKeyAt(e.Pos.Y); ok && k == t.key {
+			if k, ok := l.rowKeyAt(e.Pos); ok && k == t.key {
 				l.toggle(k, u)
 			}
 			return true
@@ -265,10 +265,10 @@ func (l *VirtualList) toggle(k Key, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// runTo picks the rows from the one the long press was on to the one at y, in the view, with the rows picked as the
+// runTo picks the rows from the one the long press was on to the one at p, in the view, with the rows picked as the
 // run started. Over no row the run stays as it was.
-func (l *VirtualList) runTo(y float32, u *gunim.UI) {
-	k, ok := l.rowKeyAt(y)
+func (l *VirtualList) runTo(p geom.Point, u *gunim.UI) {
+	k, ok := l.rowKeyAt(p)
 	if !ok {
 		return
 	}
@@ -296,7 +296,7 @@ func (l *VirtualList) ClaimsPointer(p geom.Point) bool {
 	if !l.selecting || l.pinnedHit(p) {
 		return false
 	}
-	_, ok := l.rowKeyAt(p.Y)
+	_, ok := l.rowKeyAt(p)
 	return ok
 }
 
@@ -357,12 +357,16 @@ func (l *VirtualList) paintPicked(p *paint.Painter, box geom.Size, offset float3
 			continue
 		}
 		on := float32(0)
+		x, w := r.x, r.w
+		if w <= 0 {
+			x, w = 0, box.W
+		}
 		if l.pickedKeys[k] {
 			on = 1
-			p.RRect(geom.Rc(0, top, box.W, r.inner), radius, paint.Solid(ink))
+			p.RRect(geom.Rc(x, top, w, r.inner), radius, paint.Solid(ink))
 		}
 		if shown > 0.01 {
-			mid := geom.Pt(gutter/2, top+r.inner/2)
+			mid := geom.Pt(x+gutter/2, top+r.inner/2)
 			paintSelectCheck(p, geom.Rc(mid.X-s/2, mid.Y-s/2, s, s), shown*min(max(r.fade.Value(), 0), 1), on, look, th)
 		}
 	}

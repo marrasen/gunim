@@ -1143,6 +1143,9 @@ type row struct {
 	// laid is set by the row's first layout, and placed once the list
 	// has put it somewhere.
 	laid, placed bool
+	// x and w are where a [VirtualList] in columns put the row across, and how wide its cell is; w is 0 for the whole
+	// width.
+	x, w float32
 	// adv is how far the row and the room after it took in a [List]'s
 	// last layout.
 	adv float32

@@ -39,7 +39,7 @@ type AccessNamer interface {
 	AccessName(child Node) string
 }
 
-// An AccessOrderer is a node whose children reach a screen reader in an
+// An AccessOrderer is a node whose children reach a screen reader, and Tab, in an
 // order of its own, the order they stand on screen, rather than the order
 // they joined the tree in: a list that builds its rows as they scroll into
 // view, or open above rows built before. AccessOrder is child's place:

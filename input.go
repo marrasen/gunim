@@ -1,6 +1,7 @@
 package gunim
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
@@ -796,7 +797,13 @@ func (u *UI) nextFocus(forward, wrap bool) *state {
 		} else if ok && s == u.focus {
 			order, stale = append(order, s), s
 		}
-		for _, k := range s.kids {
+		kids := s.kids
+		if o, ok := s.node.(AccessOrderer); ok && len(kids) > 1 {
+			// Tab goes the way a screen reader does, as through a list's rows built out of order.
+			kids = slices.Clone(kids)
+			slices.SortStableFunc(kids, func(a, b *state) int { return cmp.Compare(o.AccessOrder(a.node), o.AccessOrder(b.node)) })
+		}
+		for _, k := range kids {
 			walk(k)
 		}
 	}
