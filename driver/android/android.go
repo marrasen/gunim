@@ -213,8 +213,9 @@ type Driver struct {
 	// secureUntil is when a secure window that closed has left the screen.
 	// mu guards it.
 	secureUntil time.Time
-	// awakeSent is what keepAwakeLocked last handed Java.
-	awakeSent bool
+	// awakeSent is what keepAwakeLocked last handed Java, and barsSent what
+	// inkBarsLocked did.
+	awakeSent, barsSent bool
 	// excludedSent is the rects, four device pixel coordinates each,
 	// last handed to Java to keep from the system's edge gestures.
 	excludedSent []int32
@@ -837,6 +838,7 @@ func (d *Driver) closed(w *Window) {
 	d.runCompassLocked()
 	d.excludeGesturesLocked()
 	d.keepAwakeLocked()
+	d.inkBarsLocked()
 	d.keepBackLocked()
 	d.gone = append(d.gone, &w.pane)
 	last := true

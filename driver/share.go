@@ -60,6 +60,18 @@ type Awaker interface {
 // on.
 var ErrNoAwaker = errors.New("driver: no way to keep the screen on here")
 
+// A BarInker is a [Window] that a phone's status and navigation bars stand
+// over. BarInk(true) has them draw their clock and icons in a dark ink, to
+// show on a light page under them, and BarInk(false) in a light ink, to show
+// on a dark one, as they do until a window says.
+type BarInker interface {
+	BarInk(dark bool) error
+}
+
+// ErrNoBarInker is returned where the platform draws no bars over the
+// window.
+var ErrNoBarInker = errors.New("driver: no system bars over the window here")
+
 // A Securer is a [Window] that can keep what it shows to the screen alone:
 // out of screenshots and recordings, of the picture the system's list of
 // programs shows, and of screens shared or cast. Secure(true) has taken

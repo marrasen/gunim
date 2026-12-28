@@ -26,7 +26,7 @@ static JavaVM *vm;
 // call asks javaReady first.
 static jclass nativeClass;
 static jmethodID midPermitted, midAsk, midAccess, midAskAll, midUserFolder, midChooseFolder, midChooseFiles;
-static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
+static jmethodID midNowPlaying, midShowKeyboard, midCaret, midBuzz, midFingers, midAwake, midInkBars, midShare, midVibrate, midExclude, midOpenLink, midTextState, midClearTextState, midGetClipboard, midSetClipboard, midFinish;
 static jmethodID midHasCompass, midWatchHeading, midNoBackupDir, midRun, midEnded, midStreamEnd, midCloseStream, midOpenServed, midStopServed, midCreateDocument, midSaveFolder, midSave, midNotify, midNotifyOn, midNotifyEnd, midWatchNetwork;
 static jmethodID midSetClipboardSensitive, midClearClipboardIf, midSecure;
 static jmethodID midCameraStart, midCameraStop;
@@ -60,6 +60,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *v, void *reserved) {
 	midBuzz = (*env)->GetStaticMethodID(env, c, "buzz", "()V");
 	midFingers = (*env)->GetStaticMethodID(env, c, "takeFingers", "(Z)V");
 	midAwake = (*env)->GetStaticMethodID(env, c, "keepAwake", "(Z)V");
+	midInkBars = (*env)->GetStaticMethodID(env, c, "inkBars", "(Z)V");
 	midShare = (*env)->GetStaticMethodID(env, c, "share", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[J[JLjava/lang/String;)Z");
 	midOpenServed = (*env)->GetStaticMethodID(env, c, "openServed", "(JLjava/lang/String;Ljava/lang/String;J)I");
 	midStopServed = (*env)->GetStaticMethodID(env, c, "stopServed", "(J)V");
@@ -554,6 +555,13 @@ void gunim_keep_awake(int on) {
 	int a;
 	JNIEnv *env = envGet(&a);
 	(*env)->CallStaticVoidMethod(env, nativeClass, midAwake, on ? JNI_TRUE : JNI_FALSE);
+	envPut(a);
+}
+
+void gunim_ink_bars(int dark) {
+	int a;
+	JNIEnv *env = envGet(&a);
+	(*env)->CallStaticVoidMethod(env, nativeClass, midInkBars, dark ? JNI_TRUE : JNI_FALSE);
 	envPut(a);
 }
 
