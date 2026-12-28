@@ -350,11 +350,6 @@ public class GunimActivity extends Activity {
 		}
 	}
 
-	// The program hears when the activity can no longer be seen, gone to
-	// the background, and when it can again, to stop and start what only
-	// matters while it is seen, as a game's music. Where Android replaces
-	// the activity, as at start, the new one starts before the old one
-	// stops, so only the activity the program runs in now speaks for it.
 	// holdStart keeps the activity from drawing until it is shown, so the
 	// start window stays over it. Its views lay out meanwhile, and the
 	// program's surface comes and takes frames.
@@ -382,6 +377,11 @@ public class GunimActivity extends Activity {
 		view.invalidate();
 	}
 
+	// The program hears when the activity can no longer be seen, gone to
+	// the background, and when it can again, to stop and start what only
+	// matters while it is seen, as a game's music. Where Android replaces
+	// the activity, as at start, the new one starts before the old one
+	// stops, so only the activity the program runs in now speaks for it.
 	@Override
 	protected void onStart() {
 		// Nothing has shown yet, and the program has set what it will in an
