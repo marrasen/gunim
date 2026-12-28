@@ -75,6 +75,9 @@ func TestAVirtualListLaysItsRowsOutInColumns(t *testing.T) {
 	if r0.Min.Y != r1.Min.Y || r0.Min.Y < top.Max.Y {
 		t.Fatalf("rows 0 and 1 stand at %v and %v, under the wide row at %v", r0.Min.Y, r1.Min.Y, top.Max.Y)
 	}
+	if h := r0.Size().H; h != 60 {
+		t.Fatalf("row 0 stands %v tall beside the taller row 1, want 60, the line's height", h)
+	}
 	if r2.Min.X != 0 || r2.Min.Y < r0.Min.Y+60 {
 		t.Fatalf("row 2 stands at %v, want the start of the next line, under the taller row 1", r2.Min)
 	}

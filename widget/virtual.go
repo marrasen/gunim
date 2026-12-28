@@ -50,7 +50,8 @@ type VirtualList struct {
 	// view put back as it was.
 	still bool
 	// ColumnWidth, when above zero, lays the rows out in as many columns as fit, each at least this wide, with
-	// ColumnGap between them. A row stands as tall as the tallest in its line. Wide, when set, says which rows take a
+	// ColumnGap between them. Each row of a line is laid out as tall as the tallest in it, so what the rows draw at
+	// their feet lines up. Wide, when set, says which rows take a
 	// whole line of their own, as a page's top or a heading.
 	ColumnWidth, ColumnGap float32
 	Wide                   func(key Key) bool

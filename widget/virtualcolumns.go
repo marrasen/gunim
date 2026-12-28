@@ -76,6 +76,13 @@ func (l *VirtualList) layLines(sp lineSpan, keep map[Key]bool, children map[*row
 			lineH = max(lineH, size.H)
 			line = append(line, r)
 		}
+		for _, r := range line {
+			// The rows of a line stand as tall as it, so what they draw at their feet, as a rule, lines up.
+			if kid := children[r]; kid.Size().H < lineH {
+				w := max(r.w-aside(r.key), 0)
+				lineH = max(lineH, kid.Layout(gunim.Constraints{Min: geom.Sz(w, lineH), Max: geom.Sz(w, 0)}).H)
+			}
+		}
 		e := float32(0)
 		if lineH > 0 {
 			e = lineH + l.gap
