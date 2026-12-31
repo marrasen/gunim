@@ -41,6 +41,11 @@ const swipeAwaySlop = 8
 // that starts up or sideways is left to what lies round it, as a page that scrolls. With less motion it goes and comes
 // back at once.
 //
+// With Sideways set, it holds a row of a list that a swipe to either side sends away, as a song swiped out of a queue:
+// the child follows a drag that starts sideways, left or right, goes on out the side it was swiped to, and then its
+// room closes up. A drag that starts up or down is left to what lies round it, so a list scrolls, and so is a press
+// that something inside the child takes and drags, as a grip that lifts the row.
+//
 // It takes no keys of its own: give the program's own way to close what it holds, such as a close button. A screen
 // reader hears a group named Label, with Close and Dismiss ([SwipeAwayDismiss]), which send the child away as a swipe
 // does. Gone, it says nothing to a screen reader.
@@ -52,25 +57,30 @@ type SwipeAway struct {
 	Disabled bool
 	// OnDismiss runs as a swipe or a screen reader sends the child away. SetGone runs nothing.
 	OnDismiss func(u *gunim.UI) gunim.Intent
+	// Sideways sends the child away by a swipe to either side, not down. Set it before the first layout.
+	Sideways bool
 
 	child gunim.Node
-	// dy is how far down the child stands from its place, and room how much of the child's height the box takes, from
-	// 0 to 1.
+	// dy is how far the child stands from its place: down, or with Sideways to the right, above zero, or the left,
+	// below. room is how much of the child's height the box takes, from 0 to 1.
 	dy, room *anim.Float
 	gone     bool
-	// h is the child's height, and box the size laid out, from the last layout; grew is how far the last step opened
-	// the room.
-	h    float32
+	// side is where a Sideways child goes away: 1 to the right, -1 to the left.
+	side float32
+	// h and w are the child's height and width, and box the size laid out, from the last layout; grew is how far the
+	// last step opened the room.
+	h, w float32
 	box  geom.Size
 	grew float32
 	// drag follows the child dragged: by a finger's scrolls, or by the mouse from press, at in window space, once it
-	// has gone past the slop. from is the pointer's y, in the node's space, where dy was 0. flung says a finger's drag
+	// has gone past the slop. from is where the pointer was, along the way the child moves, in the node's space, when dy
+	// was 0, once started is set. flung says a finger's drag
 	// just ended, so the fling after it is the SwipeAway's and goes no further.
 	drag struct {
-		on, mouse, pressed, flung bool
-		at                        geom.Point
-		from                      float32
-		trail                     anim.Trail
+		on, mouse, pressed, flung, started bool
+		at                                 geom.Point
+		from                               float32
+		trail                              anim.Trail
 	}
 	// live is the window's live theme, kept from Layout for Access, which has no frame.
 	live *theme.Live
@@ -80,7 +90,7 @@ type SwipeAway struct {
 
 // NewSwipeAway returns a SwipeAway of child, in place.
 func NewSwipeAway(child gunim.Node) *SwipeAway {
-	s := &SwipeAway{child: child, dy: anim.NewFloat(0), room: anim.NewFloat(1)}
+	s := &SwipeAway{child: child, dy: anim.NewFloat(0), room: anim.NewFloat(1), side: 1}
 	s.Add(s.dy, s.room)
 	return s
 }
@@ -104,10 +114,35 @@ func (s *SwipeAway) SetGone(gone bool, u *gunim.UI) {
 	u.Invalidate()
 }
 
+// away is where the child stands gone: its height down, or with Sideways its width out to the side it went.
+func (s *SwipeAway) away() float32 {
+	if s.Sideways {
+		return s.side * s.w
+	}
+	return s.h
+}
+
+// along is p's part along the way the child moves: down, or with Sideways across.
+func (s *SwipeAway) along(p geom.Point) float32 {
+	if s.Sideways {
+		return p.X
+	}
+	return p.Y
+}
+
+// startsOurWay says a move of d starts the way the child moves: down, or with Sideways to either side, more than
+// across it.
+func (s *SwipeAway) startsOurWay(d geom.Point) bool {
+	if s.Sideways {
+		return abs32(d.X) > abs32(d.Y)
+	}
+	return d.Y > abs32(d.X)
+}
+
 // jump puts the springs where the state has them, at once.
 func (s *SwipeAway) jump() {
 	if s.gone {
-		s.dy.Jump(s.h)
+		s.dy.Jump(s.away())
 		s.room.Jump(0)
 		return
 	}
@@ -119,7 +154,7 @@ func (s *SwipeAway) jump() {
 func (s *SwipeAway) glide(th *theme.Live) {
 	m := Settle.Get(th)
 	if s.gone {
-		s.dy.Retarget(s.h, m)
+		s.dy.Retarget(s.away(), m)
 		s.room.Retarget(0, m)
 		return
 	}
@@ -174,14 +209,18 @@ func (s *SwipeAway) Layout(c gunim.Constraints, f gunim.Frame, kids gunim.Childr
 	k := kids.At(0)
 	size := k.Layout(gunim.Constraints{Min: geom.Sz(c.Min.W, 0), Max: geom.Sz(c.Max.W, c.Max.H)})
 	first := !s.laid
-	s.h, s.laid, s.live = size.H, true, f.Theme
+	s.h, s.w, s.laid, s.live = size.H, size.W, true, f.Theme
 	if first || s.gone && !s.dy.Active() && !s.room.Active() {
-		// A state set before the first layout, or a child that changed height while gone, stands where it is meant to.
+		// A state set before the first layout, or a child that changed size while gone, stands where it is meant to.
 		s.jump()
-	} else if s.gone && s.dy.Target() != s.h {
-		s.dy.Retarget(s.h, Settle.Get(f.Theme))
+	} else if s.gone && s.dy.Target() != s.away() {
+		s.dy.Retarget(s.away(), Settle.Get(f.Theme))
 	}
-	k.Place(geom.Pt(0, s.dy.Value()))
+	if s.Sideways {
+		k.Place(geom.Pt(s.dy.Value(), 0))
+	} else {
+		k.Place(geom.Pt(0, s.dy.Value()))
+	}
 	s.box = c.Constrain(geom.Sz(size.W, size.H*s.Shown()))
 	return s.box
 }
@@ -193,7 +232,7 @@ func (s *SwipeAway) Covers(p geom.Point) bool {
 
 // Paint implements [gunim.Node]: the child, clipped to the box while it moves.
 func (s *SwipeAway) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids gunim.Children) {
-	if box.H < 0.001 || s.dy.Value() >= s.h-0.001 && s.h > 0 {
+	if box.H < 0.001 || !s.Sideways && s.dy.Value() >= s.h-0.001 && s.h > 0 || s.Sideways && abs32(s.dy.Value()) >= s.w-0.001 && s.w > 0 {
 		return
 	}
 	if s.dy.Value() == 0 && s.Shown() > 0.999 {
@@ -205,7 +244,7 @@ func (s *SwipeAway) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids g
 }
 
 // Overhear implements [gunim.Overhearer]: a mouse's press in the SwipeAway, wherever it goes, is watched, and once it
-// moves down past the slop the SwipeAway takes it from the child and drags.
+// moves past the slop the way the child moves, the SwipeAway takes it from the child and drags.
 func (s *SwipeAway) Overhear(e input.Event, u *gunim.UI) {
 	switch e := e.(type) {
 	case input.PointerDown:
@@ -221,16 +260,16 @@ func (s *SwipeAway) Overhear(e input.Event, u *gunim.UI) {
 			return
 		}
 		s.drag.pressed = false
-		if d.Y <= abs32(d.X) || !u.TakePointer(s) {
+		if !s.startsOurWay(d) || !u.TakePointer(s) {
 			return
 		}
 		s.drag.on, s.drag.mouse = true, true
-		s.drag.from = -1
+		s.drag.started = false
 		s.drag.trail = anim.Trail{}
 	}
 }
 
-// Handle implements [gunim.Handler]: a finger's scrolls down, or the mouse it took, drag the child.
+// Handle implements [gunim.Handler]: a finger's scrolls the way the child moves, or the mouse it took, drag the child.
 func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 	switch e := e.(type) {
 	case input.PointerDown:
@@ -240,11 +279,11 @@ func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 		if !s.drag.mouse {
 			return false
 		}
-		if s.drag.from < 0 {
+		if !s.drag.started {
 			// The move that took the press: the drag starts here, with no jump for the slop.
-			s.drag.from = e.Pos.Y - s.dy.Value()
+			s.drag.from, s.drag.started = s.along(e.Pos)-s.dy.Value(), true
 		}
-		s.moveTo(e.Pos.Y-s.drag.from, e.Time, u)
+		s.moveTo(s.along(e.Pos)-s.drag.from, e.Time, u)
 		return true
 	case input.PointerUp:
 		if !s.drag.mouse {
@@ -266,13 +305,13 @@ func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 			return s.drag.flung
 		}
 		if !s.drag.on {
-			if s.Disabled || s.gone || e.Delta.Y <= abs32(e.Delta.X) {
+			if s.Disabled || s.gone || !s.startsOurWay(e.Delta) {
 				return false
 			}
 			s.drag.on, s.drag.flung = true, false
 			s.drag.trail = anim.Trail{}
 		}
-		s.moveTo(s.dy.Value()+e.Delta.Y, e.Time, u)
+		s.moveTo(s.dy.Value()+s.along(e.Delta), e.Time, u)
 		return true
 	case input.ScrollEnd:
 		if !s.drag.on || s.drag.mouse {
@@ -295,9 +334,11 @@ func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 // DragsTouch implements [gunim.TouchDragger]: while a finger drags the child, the drag is the SwipeAway's.
 func (s *SwipeAway) DragsTouch() bool { return s.drag.on && !s.drag.mouse }
 
-// moveTo puts the child y down from its place, at once, and never above it.
+// moveTo puts the child y from its place, at once: down, and never above it, or with Sideways to either side.
 func (s *SwipeAway) moveTo(y float32, at time.Time, u *gunim.UI) {
-	y = max(0, y)
+	if !s.Sideways {
+		y = max(0, y)
+	}
 	s.dy.Jump(y)
 	s.drag.trail.Add(geom.Pt(0, y), at)
 	u.Invalidate()
@@ -310,6 +351,22 @@ func (s *SwipeAway) letGo(t time.Time, u *gunim.UI) {
 	y := s.dy.Value()
 	s.endDrag()
 	anim.Fling(s.dy, v, anim.Decay{})
+	if s.Sideways {
+		// Out the side it went, or was flung to, and back from a short drag.
+		side := float32(1)
+		if y < 0 {
+			side = -1
+		}
+		reach := s.w * SwipeAwayReach.Get(u.Theme())
+		if y != 0 && (abs32(y) > reach && v*side > -swipeAwayFling || v*side > swipeAwayFling) {
+			s.side = side
+			s.dismiss(u)
+			return
+		}
+		s.glide(u.Theme())
+		u.Invalidate()
+		return
+	}
 	if y > 0 && (y > s.h*SwipeAwayReach.Get(u.Theme()) && v > -swipeAwayFling || v > swipeAwayFling) {
 		s.dismiss(u)
 		return

@@ -658,7 +658,10 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   flung down, it slides on out of sight, `OnDismiss` runs, and its room closes up, so what lies after it in a `Flex`
   moves with it. A tap within the slop is the child's; a drag that starts up or sideways goes on to the page. Gone,
   it takes no room and no pointer, and the keyboard leaves it; `SetGone(false, u)` brings it back. A screen reader
-  hears a group named `Label`, with Close and Dismiss (`swipeaway.dismiss`), and nothing while it is gone. Give the program's own way to close it
+  hears a group named `Label`, with Close and Dismiss (`swipeaway.dismiss`), and nothing while it is gone. With
+  `Sideways`, it holds a row of a list that a swipe to either side sends away: the row follows a drag that starts
+  sideways, goes out the side it was swiped to, and its room closes up; a drag that starts up or down scrolls the list,
+  and a `List`'s grip still lifts the row. Give the program's own way to close it
   too, such as a close button. With less motion it goes and comes back at once. `example/phone` has one on its Notes
   page.
 - **`FloatingButton`** is a raised button in the end corner of the page, `FabSize` high, with an icon and a label,
