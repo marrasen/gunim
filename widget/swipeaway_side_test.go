@@ -160,3 +160,28 @@ func TestTheMouseSwipesARowAway(t *testing.T) {
 		t.Fatalf("the mouse sent %v away, want row 3", got)
 	}
 }
+
+// A row the finger holds partway to the side still shows, moved with the finger, and the room it left stays empty.
+func TestARowHalfwayToTheSideStillShows(t *testing.T) {
+	st := newSideStage(t, 10)
+	from := st.body(2)
+	at := time.Now()
+	st.w.Input(input.PointerDown{Pos: from, Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: at})
+	st.run(1)
+	for x := float32(10); x <= 80; x += 10 {
+		at = at.Add(16 * time.Millisecond)
+		st.w.Input(input.PointerMove{Pos: from.Add(geom.Pt(-x, 0)), Touch: true, Time: at})
+		st.run(1)
+	}
+	if dy := st.rows["2"].dy.Value(); dy > -40 {
+		t.Fatalf("the row stands %v across, want moved left with the finger", dy)
+	}
+	img := gunimtest.Pixels(t, st.w)
+	rest := img.At(100, int(st.body(3).Y))
+	if got := img.At(100, int(from.Y)); !colourNear(got, rest, 2) {
+		t.Fatalf("the moved row draws %v where a row at rest draws %v", got, rest)
+	}
+	if got := img.At(int(st.grip(2).X)-60, int(from.Y)); colourNear(got, rest, 2) {
+		t.Fatalf("the room the row left draws %v, the row's own colour", got)
+	}
+}
