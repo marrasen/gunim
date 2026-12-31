@@ -239,7 +239,7 @@ func (s *SwipeAway) Paint(p *paint.Painter, _ gunim.Frame, box geom.Size, kids g
 		kids.At(0).Paint(p)
 		return
 	}
-	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Clip: true})()
+	defer p.Layer(paint.LayerOpts{Bounds: geom.Rect{Max: box.Point()}, Opacity: 1, Clip: true})()
 	kids.At(0).Paint(p)
 }
 
