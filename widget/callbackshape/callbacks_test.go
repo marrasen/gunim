@@ -190,6 +190,7 @@ var structs = []any{
 	(*widget.Submenu)(nil),
 	(*widget.Surface)(nil),
 	(*widget.Swatch)(nil),
+	(*widget.SwipeAway)(nil),
 	(*widget.SwatchRow)(nil),
 	(*widget.Switch)(nil),
 	(*widget.Table)(nil),

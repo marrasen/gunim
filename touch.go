@@ -120,7 +120,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		boost := boostOn(u.fling, at)
 		u.fling = nil
 		if t := u.touch; t != nil && t.scrolling {
-			u.endScroll(t, e.Time)
+			u.endScroll(t, e.Time, true)
 		}
 		u.endTouch()
 		if e.Touch && e.Button == input.ButtonPrimary {
@@ -204,7 +204,7 @@ func (u *UI) touchEvent(root *state, ev any) bool {
 		case !t.scrolling:
 			return false
 		}
-		u.endScroll(t, e.Time)
+		u.endScroll(t, e.Time, e.Pos == input.Away)
 		if e.Pos == input.Away {
 			return true
 		}
@@ -340,12 +340,12 @@ func (u *UI) stepFling(dt time.Duration) bool {
 	return d != (geom.Point{}) || on || f.owed != (geom.Point{})
 }
 
-// endScroll hands on the end of t's scroll, at now.
-func (u *UI) endScroll(t *touchPress, now time.Time) {
+// endScroll hands on the end of t's scroll, at now. off says the finger didn't lift: see [input.ScrollEnd.Off].
+func (u *UI) endScroll(t *touchPress, now time.Time, off bool) {
 	was := u.ending
 	u.ending = t
 	defer func() { u.ending = was }()
-	u.handleRaw(t.root, input.ScrollEnd{Pos: t.start, Time: now})
+	u.handleRaw(t.root, input.ScrollEnd{Pos: t.start, Time: now, Off: off})
 }
 
 // touchTime returns t, a finger's event's own time, or the clock's time

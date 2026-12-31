@@ -310,7 +310,7 @@ func newPhone() *phone {
 	you := widget.NewScroll(widget.NewPad(widget.Column(
 		widget.NewLabel("Make the window 600 wide or more, and the bar stands as a rail."),
 		v.photos, v.pick, read, v.store, take, v.took, v.upload, v.says)))
-	v.BottomBar = widget.NewBottomBar(places, inbox, widget.NewPad(widget.Column(share)), you)
+	v.BottomBar = widget.NewBottomBar(places, inbox, notesPage(share), you)
 	v.Label = "Places"
 	v.OnSelect = func(i int, u *gunim.UI) gunim.Intent {
 		if i == 0 {
@@ -326,6 +326,32 @@ func newPhone() *phone {
 		return nil
 	}
 	return v
+}
+
+// notesPage is the Notes page: share, and a player's bar at its foot that a swipe down sends away, until the
+// button brings it back.
+func notesPage(share *widget.Button) gunim.Node {
+	play := widget.NewIconButton(icon.Pause, "Pause")
+	play.OnClick = func(u *gunim.UI) gunim.Intent {
+		if play.Icon == icon.Pause {
+			play.Icon, play.Tooltip = icon.Play, "Play"
+		} else {
+			play.Icon, play.Tooltip = icon.Pause, "Pause"
+		}
+		u.Invalidate()
+		return nil
+	}
+	bar := widget.NewBox(widget.Row(widget.NewIcon(icon.Music, ""), widget.NewLabel("A song, by a band"), widget.NewSpacer(), play))
+	bar.Fill, bar.Padding = widget.CardFill, theme.Fixed(geom.Insets{Left: 16, Right: 8, Top: 4, Bottom: 4})
+	player := widget.NewSwipeAway(bar)
+	player.Label = "Now playing"
+	back := widget.NewButton("Show the player")
+	back.OnClick = func(u *gunim.UI) gunim.Intent {
+		player.SetGone(false, u)
+		return nil
+	}
+	top := widget.NewPad(widget.Column(widget.NewLabel("Swipe the player down to send it away."), share, back))
+	return widget.Column(top, widget.NewSpacer(), player).Grow(top, 1)
 }
 
 // showPhotos shows how much of the user's photos the program may see. The button asks again, so that the user may pick

@@ -195,6 +195,11 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   node leaves alone. A node that scrolls with a finger moves by each `Touch` scroll's `Delta` on that frame, with no
   spring to ease it there, and so with each frame of the fling: the engine's fling already runs Android's curve, and a
   spring after it leaves the content behind the finger.
+- **A drag that takes a press from what it began on.** A node that drags its children, as a `SwipeAway` drags its
+  child down, leaves a press within the slop to the child under it, so a tap on a button presses the button. A
+  finger that goes on past the slop scrolls, and the node takes the scrolls. For the mouse, the node is an
+  `Overhearer`: it watches the press, and once the pointer is past the slop it calls `UI.TakePointer`, and the child
+  hears its release at `input.Away` and does nothing.
 - **Every control works from the keyboard.** A part that takes a click (a chip's remove cross, a split's divider, a
   curve's point) has a key too.
 
@@ -647,6 +652,15 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   it, and `OnDismiss` runs. It sinks as Android's back gesture goes (`sheet.back.follow`), and comes back up where the
   gesture is called off. It keeps above the keyboard on the screen, and stands centred, `SheetWidth` wide, in a
   wide window.
+- **`SwipeAway`** holds a node a swipe down sends away, as a music player's bar at the foot of a page. The child
+  follows a finger or the mouse dragged down and springs back short of `swipeaway.reach` of its height, and where the
+  system or a second finger calls the drag off (`input.ScrollEnd.Off`). Past it, or
+  flung down, it slides on out of sight, `OnDismiss` runs, and its room closes up, so what lies after it in a `Flex`
+  moves with it. A tap within the slop is the child's; a drag that starts up or sideways goes on to the page. Gone,
+  it takes no room and no pointer, and the keyboard leaves it; `SetGone(false, u)` brings it back. A screen reader
+  hears a group named `Label`, with Close and Dismiss (`swipeaway.dismiss`), and nothing while it is gone. Give the program's own way to close it
+  too, such as a close button. With less motion it goes and comes back at once. `example/phone` has one on its Notes
+  page.
 - **`FloatingButton`** is a raised button in the end corner of the page, `FabSize` high, with an icon and a label,
   over the page in an `Overlay`. A press runs `OnClick`; with `SetMore` it opens small buttons over a shade instead,
   `FabItemSize` square with their labels before them, a press on either running `OnAction` with the `BarAction`'s

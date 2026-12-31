@@ -170,6 +170,10 @@ func (s Scroll) Turns() geom.Point {
 type ScrollEnd struct {
 	Pos  geom.Point
 	Time time.Time
+	// Off says the finger didn't lift: its touch was called off, by the system or by a second finger that came down
+	// to pinch, or a new press came with no end of this one. A node that follows the finger puts back what it moved,
+	// as for a drag let go short, rather than finish it as a lift would. No fling follows it.
+	Off bool
 }
 
 // Pinch carries two fingers on a touch screen spreading apart or
