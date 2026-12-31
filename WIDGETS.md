@@ -727,6 +727,12 @@ Three widgets lay out a program for a phone held upright, and `example/phone` us
   nothing past the rows built: `SelectAll` on 5,000 rows paints as one.
   `Pickable` names the rows that may be picked; a row it refuses, such as a heading, keeps its own presses and
   its place, and neither a run nor `SelectAll` takes it.
+- **`Grips`** puts a grip at the end of each row of a `List` with `OnReorder` (`list.grip.width`, a finger's width),
+  as a phone's queue put in order by a finger. A finger or the mouse on a grip lifts its row at once and carries it,
+  and the views round the list scroll as it nears their edges; a finger on the rest of the row scrolls or taps as
+  ever. A drag that the system or a second finger calls off puts the row back. A screen reader hears each grip as a
+  button named by `GripName`, with Move up and Move down (`list.move.up`, `list.move.down`). Set it before the first
+  `Sync`.
 - **Headers that stick.** A `VirtualList` with `Sticky`, which names its header rows, and a `TileGrid` with
   `StickyHeaders` hold the header of what is at the top of the view there, on `sticky.fill`, while it scrolls under
   it, and the next header pushes it out. The header takes the pointer over what lies under it, the top's fade gives

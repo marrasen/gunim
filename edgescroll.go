@@ -30,6 +30,17 @@ type DragHolder interface {
 	DragHeld() bool
 }
 
+// A DragAimer is a DragHolder that says which way its drag heads: a
+// view scrolls only toward an edge the drag heads to, so a row held
+// near the foot of a view and moved up doesn't scroll the view down.
+// DragAim returns the way, in the node's space, as a point whose X and
+// Y are each below zero, zero or above zero. Zero on an axis lets the
+// views scroll either way along it.
+type DragAimer interface {
+	DragHolder
+	DragAim() geom.Point
+}
+
 // An EdgeScroller is a node that scrolls when a drag nears its edges,
 // as a scroll view does. Each frame a drag is held, the engine calls
 // EdgeScroll on the EdgeScrollers around it, innermost first, until
@@ -99,9 +110,13 @@ func (u *UI) edgeScroll(dt time.Duration) bool {
 		u.edgeLast = nil
 		return false
 	}
+	var aim geom.Point
+	if a, ok := from.node.(DragAimer); ok && from == u.capture {
+		aim = a.DragAim()
+	}
 	for _, s := range u.edgeScrollers(from, at, over) {
 		e, ok := s.node.(EdgeScroller)
-		if !ok {
+		if !ok || !aimsAt(aim, u.local(s, at), s.size.W, s.size.H) {
 			continue
 		}
 		var moved geom.Point
@@ -167,6 +182,14 @@ func (u *UI) edgeScrollers(from *state, at geom.Point, over bool) []*state {
 	}
 	u.edgeLast = nil
 	return nil
+}
+
+// aimsAt says a drag that heads as aim, held at p in a view w wide and
+// h high, heads toward the edge it is near: zero on an axis heads
+// either way.
+func aimsAt(aim, p geom.Point, w, h float32) bool {
+	toward := func(aim, speed float32) bool { return aim == 0 || speed == 0 || (aim < 0) == (speed < 0) }
+	return toward(aim.X, EdgeSpeed(p.X, 0, w)) && toward(aim.Y, EdgeSpeed(p.Y, 0, h))
 }
 
 func holdsDrag(s *state) bool {
