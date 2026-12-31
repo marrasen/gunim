@@ -110,6 +110,15 @@ type List struct {
 	// draws no fill under the row under the pointer. A [RowStater] row is
 	// still told it is Hot.
 	NoHover bool
+	// Grips, with OnReorder, puts a grip at the end of each row, [ListGripWidth] wide, as on a phone's list put in
+	// order by a finger. A finger or the mouse that presses a grip lifts its row at once, and the row follows it; a
+	// finger anywhere else on the row scrolls what holds the list, or taps the row, as ever. The views round the
+	// list scroll as the row nears their edges. A drag that the system or a second finger calls off puts the row
+	// back. A screen reader hears each grip as a button named by GripName, with Move up and Move down
+	// ([ListMoveUp], [ListMoveDown]). Set it before the first [Sync]: the rows built before keep no grip.
+	Grips bool
+	// GripName names a row's grip for a screen reader, as "Move Song title".
+	GripName func(key Key) string
 
 	rows   map[Key]*row
 	order  []Key
@@ -171,6 +180,8 @@ type List struct {
 	run       listRun
 	hook      *backHook
 	said      int
+	// gripKey is the row whose grip the press being handled fell on, set by the grip as the press passes it.
+	gripKey Key
 }
 
 // listRun is a finger's drag after a long press, which picks the rows from
@@ -236,7 +247,15 @@ func (l *List) Row(key Key) (gunim.Node, bool) {
 	if !ok {
 		return nil, false
 	}
-	return r.child, true
+	return itemOf(r.child), true
+}
+
+// itemOf is a row's item, without the grip a [List] with Grips puts round it.
+func itemOf(n gunim.Node) gunim.Node {
+	if g, ok := n.(*gripped); ok {
+		return g.item
+	}
+	return n
 }
 
 // RowOf returns the node rendering key, typed. Use it from a patch
@@ -297,14 +316,18 @@ func Sync[T any, N gunim.Node](l *List, u *gunim.UI, items []T,
 				r.presence = gunim.Entering
 			}
 			if update != nil {
-				if typed, ok := r.child.(N); ok {
+				if typed, ok := itemOf(r.child).(N); ok {
 					update(typed, item, u)
 				}
 			}
 			continue
 		}
 
-		r := newRow(k, build(item))
+		var n gunim.Node = build(item)
+		if l.Grips && l.OnReorder != nil {
+			n = &gripped{item: n, grip: &listGrip{l: l, key: k}}
+		}
+		r := newRow(k, n)
 		// What the list holds as it is first shown is there at once, as
 		// a widget's first layout jumps; what comes after grows in.
 		r.instant = !l.laidOut
@@ -589,7 +612,7 @@ func (l *List) light(r *row, s RowState, f gunim.Frame) {
 	th := f.Theme
 	if s != r.state || !r.told {
 		r.state, r.told = s, true
-		if st, ok := r.child.(RowStater); ok {
+		if st, ok := itemOf(r.child).(RowStater); ok {
 			st.RowState(s)
 		}
 	}

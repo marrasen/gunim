@@ -67,8 +67,8 @@ type reorder struct {
 	// and mods holds the keys held with the press.
 	again bool
 	mods  input.Mods
-	// touch says a finger pressed.
-	touch bool
+	// touch says a finger pressed, and grip that the press fell on the row's grip, which lifted it at once.
+	touch, grip bool
 }
 
 // pickUp is how far the pointer moves before it picks a row up, so a
@@ -116,6 +116,8 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		if e.Button != input.ButtonPrimary {
 			return false
 		}
+		grip := l.gripKey
+		l.gripKey = ""
 		k, top, ok := l.rowAt(e.Pos.Y)
 		if !ok {
 			return false
@@ -124,6 +126,9 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 			touch: e.Touch}
 		l.cursor = k
 		l.walk.Animate(0, Settle.Get(th))
+		if grip == k && l.OnReorder != nil && l.movable(k) {
+			l.liftAtOnce(u)
+		}
 	case input.PointerMove:
 		if l.run.active {
 			l.runTo(e.Pos.Y, u)
@@ -146,6 +151,11 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		if !l.drag.pressed {
 			return false
+		}
+		if l.drag.active && e.Pos == input.Away {
+			// Called off, not let go: the row goes back where it was.
+			l.letGo(u)
+			break
 		}
 		once := l.ClickOnce && l.drag.again
 		if k, _, ok := l.rowAt(e.Pos.Y); ok && !l.drag.active && k == l.drag.key && !l.tapRow(k, u) {
@@ -246,8 +256,10 @@ func (l *List) keepInGroup(rest []Key, k Key, at int) []Key {
 
 // moveRow moves the cursor's row a place down, or up, within its group,
 // and tells the application, as Alt and an arrow key do.
-func (l *List) moveRow(down bool, u *gunim.UI) bool {
-	k := l.cursor
+func (l *List) moveRow(down bool, u *gunim.UI) bool { return l.moveKey(l.cursor, down, u) }
+
+// moveKey moves row k a place down, or up, within its group, and tells the application.
+func (l *List) moveKey(k Key, down bool, u *gunim.UI) bool {
 	at := slices.Index(l.order, k)
 	if at < 0 || !l.movable(k) {
 		return false
