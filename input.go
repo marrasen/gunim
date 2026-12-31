@@ -1465,7 +1465,7 @@ func (u *UI) landedIn(root *state, p geom.Point, s *state, was bool) bool {
 // scroll and what is round it, so a node that followed the finger from
 // under that point settles all the same.
 func (u *UI) fingerScrollEnd(root *state, e input.ScrollEnd) {
-	mk := func(local geom.Point) input.Event { return input.ScrollEnd{Pos: local, Time: e.Time} }
+	mk := func(local geom.Point) input.Event { return input.ScrollEnd{Pos: local, Time: e.Time, Off: e.Off} }
 	var offered []*state
 	if got := u.dispatchTouch(root, e.Pos, mk, true); got != nil {
 		return

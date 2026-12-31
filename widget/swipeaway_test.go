@@ -393,3 +393,74 @@ func TestTheChildNeverGoesAboveItsPlace(t *testing.T) {
 		t.Fatalf("let go above where it began: gone %v, %v down", st.s.Gone(), st.s.dy.Value())
 	}
 }
+
+// A drag past the reach, and moving fast, that the system calls off, or that a second finger cuts short, or that a new
+// press follows with no end, springs back and sends nothing: only a lift sends the child away.
+func TestADragCalledOffSpringsBack(t *testing.T) {
+	ends := map[string]func(w *gunim.Window, at geom.Point, now time.Time){
+		"called off": func(w *gunim.Window, _ geom.Point, now time.Time) {
+			w.Input(input.PointerUp{Pos: input.Away, Button: input.ButtonPrimary, Touch: true, Time: now})
+		},
+		"a second finger": func(w *gunim.Window, at geom.Point, now time.Time) {
+			// A driver calls the first finger off as the second comes down, and the pinch starts.
+			w.Input(input.PointerUp{Pos: input.Away, Button: input.ButtonPrimary, Touch: true, Time: now})
+			w.Input(input.Pinch{Pos: at, Scale: 1, Phase: input.PinchStart, Time: now})
+			w.Input(input.Pinch{Pos: at, Scale: 1, Phase: input.PinchEnd, Time: now.Add(50 * time.Millisecond)})
+		},
+		"a new press": func(w *gunim.Window, _ geom.Point, now time.Time) {
+			w.Input(input.PointerDown{Pos: geom.Pt(10, 10), Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: now})
+			w.Input(input.PointerUp{Pos: geom.Pt(10, 10), Button: input.ButtonPrimary, Touch: true, Time: now.Add(30 * time.Millisecond)})
+		},
+	}
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			st := newSwipeStage(t)
+			from := st.bare()
+			t0 := time.Now()
+			st.w.Input(input.PointerDown{Pos: from, Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: t0})
+			st.run(1)
+			at := from
+			for i := 1; i <= 6; i++ {
+				at = geom.Pt(from.X, from.Y+float32(i)*10)
+				st.w.Input(input.PointerMove{Pos: at, Touch: true, Time: t0.Add(time.Duration(i) * 10 * time.Millisecond)})
+				st.run(1)
+			}
+			if d := st.s.dy.Value(); d < 64*0.4 {
+				t.Fatalf("the drag stands %v down, want past the reach", d)
+			}
+			end(st.w, at, t0.Add(70*time.Millisecond))
+			st.run(60)
+			if st.s.Gone() {
+				t.Fatal("the child went")
+			}
+			if d := st.s.dy.Value(); d > 0.01 {
+				t.Fatalf("a second after, the child stands %v down", d)
+			}
+			if st.s.box.H != 64 {
+				t.Fatalf("the SwipeAway takes %v, want 64 high", st.s.box)
+			}
+			if _, n := count(sent(st.w)); n != 0 {
+				t.Fatalf("OnDismiss ran %d times", n)
+			}
+		})
+	}
+}
+
+// Gone, the SwipeAway says nothing to a screen reader: no empty group stays where it stood.
+func TestAGoneSwipeAwayIsNoGroup(t *testing.T) {
+	st := newSwipeStage(t)
+	st.w.Offscreen().ListenForAccess()
+	st.run(2)
+	g := find(st.w.Offscreen().AccessTree().Root, access.RoleGroup, "Now playing")
+	if g == nil {
+		t.Fatal("no group named Now playing")
+	}
+	st.w.Input(access.Request{ID: g.ID, Action: "Dismiss"})
+	st.run(60)
+	if !st.s.Gone() {
+		t.Fatal("Dismiss left the child")
+	}
+	if g := find(st.w.Offscreen().AccessTree().Root, access.RoleGroup, "Now playing"); g != nil {
+		t.Fatalf("gone, a screen reader still hears the group, with %v", g.Actions)
+	}
+}

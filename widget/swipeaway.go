@@ -30,7 +30,8 @@ const swipeAwaySlop = 8
 
 // SwipeAway holds a node that a swipe down sends away, as a music player's bar at the foot of a page. The child
 // follows a finger or the mouse dragged down, and springs back as it is let go short of [SwipeAwayReach] of its
-// height. Let go past it, or flung down, it slides on down out of sight, OnDismiss runs, and the room it took closes
+// height. A drag called off, by the system or by a second finger, springs back too ([input.ScrollEnd.Off]). Let go
+// past it, or flung down, it slides on down out of sight, OnDismiss runs, and the room it took closes
 // up, so what lies after it in a [Flex] moves with it. A gone SwipeAway takes no room and no pointer, its child keeps
 // its state, and the keyboard leaves it. SetGone brings the child back: the room opens and the child slides up into
 // it.
@@ -42,7 +43,7 @@ const swipeAwaySlop = 8
 //
 // It takes no keys of its own: give the program's own way to close what it holds, such as a close button. A screen
 // reader hears a group named Label, with Close and Dismiss ([SwipeAwayDismiss]), which send the child away as a swipe
-// does.
+// does. Gone, it says nothing to a screen reader.
 type SwipeAway struct {
 	anim.Group
 	// Label names the group for a screen reader.
@@ -278,6 +279,13 @@ func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		s.drag.flung = true
+		if e.Off {
+			// Called off, not lifted: the child goes back up, whatever the finger did.
+			s.endDrag()
+			s.glide(u.Theme())
+			u.Invalidate()
+			return true
+		}
 		s.letGo(e.Time, u)
 		return true
 	}
@@ -310,8 +318,11 @@ func (s *SwipeAway) letGo(t time.Time, u *gunim.UI) {
 	u.Invalidate()
 }
 
-// Access implements [gunim.Accessible]: a group named Label, which Close and Dismiss send away.
+// Access implements [gunim.Accessible]: a group named Label, which Close and Dismiss send away. Gone, it says nothing.
 func (s *SwipeAway) Access() access.Info {
+	if s.gone {
+		return access.Info{Role: access.RoleNone}
+	}
 	info := access.Info{Role: access.RoleGroup, Name: s.Label}
 	if !s.Disabled && !s.gone {
 		info.Actions = []string{access.ActionClose, SwipeAwayDismiss.Get(s.live)}
