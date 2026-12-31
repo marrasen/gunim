@@ -215,3 +215,46 @@ func TestAGrippedRowIsStillItsItem(t *testing.T) {
 		t.Fatalf("RowOf gives %v, %v", b, ok)
 	}
 }
+
+// A pointer that rests on the grip of a row in the zone at the foot of the page, a finger or the mouse, lifts the row
+// and scrolls nothing: the page scrolls only once the row moved. Let go, the row stays where it was.
+func TestAStillPointerOnAGripAtTheFootScrollsNothing(t *testing.T) {
+	for _, touch := range []bool{true, false} {
+		st := newGripStage(t, 30)
+		at := st.grip(8)
+		if !touch {
+			st.w.Input(input.PointerMove{Pos: at})
+		}
+		st.w.Input(input.PointerDown{Pos: at, Button: input.ButtonPrimary, Clicks: 1, Touch: touch, Time: time.Now()})
+		st.run(60)
+		if off := st.scroll.offset.Value(); off != 0 {
+			t.Fatalf("touch %v: a pointer resting on the grip scrolled the page %v", touch, off)
+		}
+		st.w.Input(input.PointerUp{Pos: at, Button: input.ButtonPrimary, Touch: touch, Time: time.Now()})
+		st.run(60)
+		if !slices.Equal(st.l.Keys(), keys(30)) {
+			t.Fatalf("touch %v: order %v after a pointer rested on the grip", touch, st.l.Keys())
+		}
+		if got := reorders(st.w); len(got) != 0 {
+			t.Fatalf("touch %v: a resting pointer sent %v", touch, got)
+		}
+	}
+}
+
+// A row in the zone at the foot of the page, carried up by its grip but still in the zone, heads away from the foot:
+// the page doesn't scroll down under it.
+func TestARowCarriedUpInTheFootZoneScrollsNothing(t *testing.T) {
+	st := newGripStage(t, 30)
+	t0 := time.Now()
+	from := st.grip(8)
+	st.w.Input(input.PointerDown{Pos: from, Button: input.ButtonPrimary, Clicks: 1, Touch: true, Time: t0})
+	st.run(1)
+	up := geom.Pt(from.X, from.Y-12)
+	st.w.Input(input.PointerMove{Pos: up, Touch: true, Time: t0.Add(50 * time.Millisecond)})
+	st.run(60)
+	if off := st.scroll.offset.Value(); off != 0 {
+		t.Fatalf("a row carried up within the foot's zone scrolled the page down %v", off)
+	}
+	st.w.Input(input.PointerUp{Pos: up, Button: input.ButtonPrimary, Touch: true, Time: t0.Add(2 * time.Second)})
+	st.run(60)
+}

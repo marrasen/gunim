@@ -69,6 +69,10 @@ type reorder struct {
 	mods  input.Mods
 	// touch says a finger pressed, and grip that the press fell on the row's grip, which lifted it at once.
 	touch, grip bool
+	// moved says the pointer has gone pickUp from the press, and at is where it is now, in the list's space: a row
+	// lifted by its grip scrolls the views round it only once it moved, toward where it went.
+	moved bool
+	at    float32
 }
 
 // pickUp is how far the pointer moves before it picks a row up, so a
@@ -123,7 +127,7 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		l.drag = reorder{key: k, pressed: true, from: e.Pos.Y, grab: e.Pos.Y - top, y: top, again: e.Clicks > 1, mods: e.Mods,
-			touch: e.Touch}
+			touch: e.Touch, at: e.Pos.Y}
 		l.cursor = k
 		l.walk.Animate(0, Settle.Get(th))
 		if grip == k && l.OnReorder != nil && l.movable(k) {
@@ -136,6 +140,10 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		}
 		if !l.drag.pressed {
 			return false
+		}
+		l.drag.at = e.Pos.Y
+		if abs32(e.Pos.Y-l.drag.from) >= pickUp {
+			l.drag.moved = true
 		}
 		if l.OnReorder != nil && !l.drag.active && abs32(e.Pos.Y-l.drag.from) >= pickUp && l.movable(l.drag.key) {
 			l.drag.active, l.landNew = true, true
@@ -179,8 +187,19 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 }
 
 // DragHeld implements [gunim.DragHolder]: a row held up by the pointer
-// scrolls the views around the list when it nears their edges.
-func (l *List) DragHeld() bool { return l.drag.active || l.run.active }
+// scrolls the views around the list when it nears their edges, once
+// the pointer moved it. A row its grip lifted at once, under a pointer
+// that rests, scrolls nothing.
+func (l *List) DragHeld() bool { return l.drag.active && l.drag.moved || l.run.active }
+
+// DragAim implements [gunim.DragAimer]: a carried row scrolls the views
+// round it only toward where the pointer took it from the press.
+func (l *List) DragAim() geom.Point {
+	if !l.drag.active {
+		return geom.Point{}
+	}
+	return geom.Pt(0, l.drag.at-l.drag.from)
+}
 
 // drop ends a drag, into the gap, and tells the application of the new
 // order. The row springs into its place from where it was let go.

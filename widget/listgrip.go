@@ -119,6 +119,13 @@ func (l *List) canMove(k Key, down bool) bool {
 	if at < 0 {
 		return false
 	}
+	if l.ReorderGroup == nil {
+		// One group: any row but the first moves up, and any but the last down, with no copy of the order.
+		if down {
+			return at < len(l.order)-1
+		}
+		return at > 0
+	}
 	rest := slices.Delete(slices.Clone(l.order), at, at+1)
 	to := at - 1
 	if down {
