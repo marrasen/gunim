@@ -76,6 +76,11 @@ func TestEverySetterTakesANilUI(t *testing.T) {
 		"TextField.SetShown":  func() { f := NewTextField(); f.Secret = true; f.SetShown(true, u) },
 		"Histogram.SetCounts": func() { NewHistogram().SetCounts([3][256]uint32{}, u) },
 		"Fold.SetOpen":        func() { NewFold(newSpot(1, 1), false).SetOpen(true, u) },
+		"SwipeAway.SetGone": func() {
+			a := NewSwipeAway(newSpot(1, 1))
+			a.SetGone(true, u)
+			a.SetGone(false, u)
+		},
 		"FormPart.SetOpen": func() {
 			p := NewForm().Part("p").Add("a", newSpot(1, 1))
 			p.SetOpen(false, u)

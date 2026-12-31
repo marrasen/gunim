@@ -3943,6 +3943,29 @@ func (u *UI) FocusTakesText() bool { return takingText(u.focus) }
 // finger's presses to what lies under it.
 func (u *UI) ByFinger() bool { return u != nil && u.byFinger }
 
+// TakePointer has n take the mouse's press under way from the node inside it that holds it, as a card a drag sends
+// away takes the press from the button it began on once the pointer has moved too far for a click. The node that held
+// the press hears its release at [input.Away], so a button there does nothing, as one under a finger that goes on to
+// scroll does. From then on n hears the pointer's moves and its release. TakePointer reports whether n holds the press
+// now. It takes nothing and reports false without a press held, for a press held outside n, for a finger's press,
+// which goes on to scroll by itself, and for a node not in the tree.
+func (u *UI) TakePointer(n Node) bool {
+	if u == nil || u.capture == nil {
+		return false
+	}
+	s := u.index[n]
+	if s == nil || !u.capture.within(s) || u.touch != nil {
+		return false
+	}
+	old := u.capture
+	if old == s {
+		return true
+	}
+	u.capture = s
+	u.deliver(old, input.PointerUp{Pos: input.Away, Button: u.captureButton, Time: u.timerClock()})
+	return true
+}
+
 // HasFocus reports whether the keyboard is on n or on a node inside it.
 func (u *UI) HasFocus(n Node) bool {
 	s, ok := u.index[n]
