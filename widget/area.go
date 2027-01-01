@@ -259,7 +259,7 @@ func (a *TextArea) Handle(e input.Event, u *gunim.UI) bool {
 		if d, ok := a.tapped(e.Pos); ok {
 			a.closeHandles()
 			a.press(a.indexAt(d.Pos), d.Clicks, d.Mods.Has(input.ModShift), WordStops.Get(u.Theme()))
-		} else if e.Pos == input.Away {
+		} else if away(e.Pos) {
 			break
 		}
 		a.complete(u)

@@ -102,7 +102,8 @@ type PointerDown struct {
 }
 
 // PointerUp arrives when a button comes back up, at the node that took its press and nowhere else while that node holds
-// the pointer. It arrives at [Away] instead as another node takes the press of another button.
+// the pointer. It arrives at [Away] instead as another node takes the press of another button, or as the node is removed;
+// ask [IsAway].
 type PointerUp struct {
 	Pos    geom.Point
 	Button Button
@@ -116,10 +117,14 @@ type PointerUp struct {
 
 // Away is a point outside any window. A press let go at Away lets go of
 // nothing: it was called off, as when a finger that pressed a button
-// goes on to scroll, a second finger comes down to pinch, or another
-// node takes the press of another mouse button. A drag under way ends
+// goes on to scroll, a second finger comes down to pinch, another node
+// takes the press of another mouse button, or the node is removed. A drag under way ends
 // where it got to.
 var Away = geom.Pt(-1e6, -1e6)
+
+// IsAway reports whether p, a point in any node's space, is [Away] moved there. A node hears every point in its own
+// space, so a comparison with Away itself misses it.
+func IsAway(p geom.Point) bool { return p.X < Away.X/10 || p.Y < Away.Y/10 }
 
 // Scroll carries wheel or touchpad movement. Delta is in logical
 // pixels, so momentum scrolling keeps the fractional precision the

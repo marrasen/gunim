@@ -1172,12 +1172,13 @@ func (v *View) drag(p geom.Point) {
 func (v *View) up(p geom.Point, u *gunim.UI) {
 	pr := v.pr
 	v.pr = press{}
+	if input.IsAway(p) && (!pr.moved || pr.kind == pressLink || pr.kind == pressReplug) {
+		// Called off: no click, and a wire goes back to where it was.
+		return
+	}
 	switch pr.kind {
 	case pressMove:
 		if !pr.moved {
-			if p == input.Away {
-				break
-			}
 			// A click picks the box, or with Shift adds it.
 			switch {
 			case pr.shift && v.picked[pr.node]:

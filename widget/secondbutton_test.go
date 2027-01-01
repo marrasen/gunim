@@ -81,3 +81,40 @@ func TestAnotherNodesPressCallsOffADraggablesClick(t *testing.T) {
 		t.Fatalf("a click after it clicked the card %d times, want once", clicks)
 	}
 }
+
+// A press beside a popup that closes it ends the drag in it too.
+func TestAPopupClosedDuringASlidersDragEndsIt(t *testing.T) {
+	s := NewSlider(0, 100)
+	commits := 0
+	s.OnCommit = func(float32, *gunim.UI) gunim.Intent { commits++; return nil }
+	root := &frame{child: NewLabel(""), size: geom.Sz(10, 10)}
+	w, run := stage(t, root)
+	var p *gunim.Popup
+	p = gunimtest.UI(t, w, "stage").OpenPopup(root, besideFrame(s), gunim.PopupOptions{Max: geom.Sz(200, 100),
+		Dismiss: func(*gunim.UI) { p.Close() }})
+	run(2)
+	p.Input(input.PointerDown{Pos: geom.Pt(50, 16), Clicks: 1, Time: time.Now()})
+	p.Input(input.PointerMove{Pos: geom.Pt(150, 16), Time: time.Now()})
+	w.Input(input.PointerDown{Pos: geom.Pt(700, 500), Button: input.ButtonSecondary, Clicks: 1, Time: time.Now()})
+	run(1)
+	if v := s.Value(); p.Open() || v < 60 || commits != 1 {
+		t.Fatalf("the slider is at %v after %d commits, its popup open %v; want where the drag left it, one commit, and closed",
+			v, commits, p.Open())
+	}
+}
+
+// A click called off doesn't land, even on a control of one target that doesn't look where the button came up.
+func TestAClickCalledOffDoesntLand(t *testing.T) {
+	// Away as a node that isn't at the window's corner hears it.
+	off := input.PointerUp{Pos: input.Away.Sub(geom.Pt(100, 50))}
+	var one Clicker
+	one.Press(input.PointerDown{Clicks: 1}, 0)
+	var part Click[string]
+	part.Press(input.PointerDown{Clicks: 1}, "play")
+	if one.Release(off, 0) || part.Release(off, "play") {
+		t.Fatal("a click called off landed")
+	}
+	if one.Release(input.PointerUp{}, 0) || part.Release(input.PointerUp{}, "play") {
+		t.Fatal("a click called off landed later")
+	}
+}

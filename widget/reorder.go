@@ -160,7 +160,7 @@ func (l *List) Handle(e input.Event, u *gunim.UI) bool {
 		if !l.drag.pressed {
 			return false
 		}
-		if l.drag.active && e.Pos == input.Away {
+		if l.drag.active && away(e.Pos) {
 			// Called off, not let go: the row goes back where it was.
 			l.letGo(u)
 			break

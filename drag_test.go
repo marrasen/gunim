@@ -206,6 +206,10 @@ func TestADragLeavingEveryWindowGoesToOtherProgramsAsFiles(t *testing.T) {
 	if len(x.ended) != 1 || !x.ended[0].Taken {
 		t.Fatalf("the source heard %v, want one DragEnd, taken", x.ended)
 	}
+	// The system may keep the release, so the pointer is free once the drag is out.
+	if a.ui.capture != nil {
+		t.Fatal("the source still holds the pointer once the drag went out")
+	}
 }
 
 // exporter is a carrier whose drag carries data of its own.
@@ -427,6 +431,29 @@ func TestAnotherButtonLeavesADragRunning(t *testing.T) {
 	run(a, 1)
 	if !bk.got(input.Drop{}) || len(c.ended) != 1 || !c.ended[0].Taken {
 		t.Fatalf("the drag's own button dropped %v, and the carrier heard %v", bk.got(input.Drop{}), c.ended)
+	}
+}
+
+// A button pressed during a drag and let go after the drop is no node's to hear.
+func TestAButtonPressedDuringADragIsNotHeardAfterTheDrop(t *testing.T) {
+	a, _, c, _ := twoWindows(t)
+	under := &releases{}
+	a.ui.Insert(a.ui.Root(), under)
+	a.ui.Remove(c)
+	a.ui.Insert(a.ui.Root(), c)
+	run(a, 1)
+	at := geom.Pt(40, 5)
+	a.Input(input.PointerDown{Pos: geom.Pt(30, 5)})
+	a.Input(input.PointerMove{Pos: at})
+	a.Input(input.PointerDown{Pos: at, Button: input.ButtonSecondary})
+	a.Input(input.PointerUp{Pos: at})
+	if a.ui.drag != nil {
+		t.Fatal("the drag didn't drop")
+	}
+	a.ui.Remove(c)
+	a.Input(input.PointerUp{Pos: at, Button: input.ButtonSecondary})
+	if len(under.heard) != 0 {
+		t.Fatalf("a node heard %q, of a button pressed during the drag", under.heard)
 	}
 }
 

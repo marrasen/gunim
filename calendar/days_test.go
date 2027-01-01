@@ -307,3 +307,33 @@ func TestAnEventThatIsAMomentSaysOneTime(t *testing.T) {
 		t.Fatalf("the tip says %q", got)
 	}
 }
+
+func TestAPressCalledOffOpensAndCreatesNothing(t *testing.T) {
+	d, m := newWeek(), NewMonth(monday)
+	m.events = d.events
+	var did []string
+	d.OnOpen = func(string, geom.Rect, *gunim.UI) gunim.Intent { did = append(did, "open"); return nil }
+	d.OnCreate = func(time.Time, time.Time, bool, geom.Rect, *gunim.UI) gunim.Intent {
+		did = append(did, "create")
+		return nil
+	}
+	m.OnOpen = d.OnOpen
+	press := func(w *gunim.Window, run func(int), at geom.Point) {
+		t.Helper()
+		w.Input(input.PointerDown{Pos: at, Clicks: 1})
+		w.Input(input.PointerUp{Pos: input.Away})
+		run(1)
+		if len(did) != 0 {
+			t.Fatalf("a press at %v, called off, did %v", at, did)
+		}
+	}
+	w, run, _ := stage(t, d)
+	press(w, run, point(d, 1, 10*time.Hour+20*time.Minute))
+	press(w, run, point(d, 3, 13*time.Hour))
+	if d.ghostIn.Target() != 0 {
+		t.Fatal("the event drawn out stays once the press is called off")
+	}
+	w, run, _ = stage(t, m)
+	tue := m.cell(29)
+	press(w, run, geom.Pt(tue.Min.X+30, tue.Min.Y+dayNumH+chipH/2))
+}

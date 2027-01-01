@@ -423,6 +423,7 @@ func (u *UI) dragBack(id uint64, at geom.Point) {
 	u.pointer = at
 	u.openGhost(d)
 	u.drag = d
+	u.spent = u.spent.without(d.button)
 	u.dragTo(u.pointer)
 }
 
@@ -589,6 +590,9 @@ func (u *UI) dragOut(d *drag) bool {
 		u.closePopupNow(d.ghost.s)
 	}
 	u.drag = nil
+	// The system has the pointer now, and may keep its release.
+	u.spent |= u.captureButtons
+	u.capture, u.captureButtons = nil, 0
 	id := u.holdDrop(d.source, nil)
 	if err := do.DragOut(paths); err != nil {
 		u.endDrop(id, false)

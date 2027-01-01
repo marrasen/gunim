@@ -444,3 +444,33 @@ func TestThePlaneSaysTheWheelWouldMoveIt(t *testing.T) {
 			ws.ScrollsAlong(geom.Pt(0, 40)), ws.ScrollsAlong(geom.Pt(40, 0)), ws.ScrollsAlong(geom.Point{}))
 	}
 }
+
+// TestAPressCalledOffChangesNothing: a wire pulled out goes back in, and a press that hasn't moved clicks nothing.
+func TestAPressCalledOffChangesNothing(t *testing.T) {
+	v := NewView()
+	w, run, sent := stage(t, v, three())
+	box := func(id string) geom.Point { return v.ToView(v.rectOf(v.g.Node(id)).Min.Add(geom.Pt(40, 10))) }
+	click(w, run, box("snk"), 1, 0)
+	sent()
+	in := portIn(t, v, End{"flt", "in"}, false)
+	for _, c := range []struct {
+		what     string
+		from, to geom.Point
+	}{
+		{"a wire pulled out", in, in.Add(geom.Pt(0, 200))},
+		{"a press on a wire's end", in, in},
+		{"a press on free room", geom.Pt(500, 580), geom.Pt(500, 580)},
+		{"a press on a box", box("src"), box("src")},
+	} {
+		w.Input(input.PointerDown{Pos: c.from, Clicks: 1})
+		if c.to != c.from {
+			w.Input(input.PointerMove{Pos: c.to})
+		}
+		run(1)
+		w.Input(input.PointerUp{Pos: input.Away})
+		run(1)
+		if got := sent(); len(got) != 0 || !v.picked["snk"] || v.wire != "" {
+			t.Errorf("%s, called off, sent %v, with %v and wire %q picked", c.what, got, v.picked, v.wire)
+		}
+	}
+}

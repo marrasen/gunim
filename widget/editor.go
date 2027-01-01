@@ -674,7 +674,7 @@ func (e *editor) endWords(host textHost, at geom.Point, u *gunim.UI) bool {
 		return false
 	}
 	e.wording = false
-	if at == input.Away {
+	if away(at) {
 		// Called off, as by a second finger coming down to pinch.
 		return true
 	}
@@ -761,7 +761,7 @@ func (e *editor) fingerDown(d input.PointerDown) bool {
 func (e *editor) tapped(at geom.Point) (input.PointerDown, bool) {
 	was := e.tapping
 	e.tapping = false
-	return e.tap, was && at != input.Away
+	return e.tap, was && !away(at)
 }
 
 // clickRange returns what a click at rune i of rs selects: nothing on a

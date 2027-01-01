@@ -289,7 +289,7 @@ func (s *SwipeAway) Handle(e input.Event, u *gunim.UI) bool {
 		if !s.drag.mouse {
 			return false
 		}
-		if e.Pos == input.Away {
+		if input.IsAway(e.Pos) {
 			s.endDrag()
 			s.glide(u.Theme())
 			u.Invalidate()

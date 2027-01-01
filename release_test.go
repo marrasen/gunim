@@ -61,6 +61,9 @@ func TestANodeHearsTheReleaseOfWhatItTookOnce(t *testing.T) {
 			[]input.Event{down(a, l), down(a, r), up(l), up(r)}, []string{"down 0", "down 1", "up 0", "up 1"}, nil},
 		{"the first release was lost", []input.Button{l},
 			[]input.Event{down(a, l), down(none, l), up(l)}, []string{"down 0", "off 0"}, nil},
+		{"the first release was lost with two buttons down", []input.Button{l, r},
+			[]input.Event{down(a, l), down(a, r), down(a, l), up(r), up(l)},
+			[]string{"down 0", "down 1", "off 0", "off 1", "down 0", "up 0"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newTestWindow()
@@ -80,6 +83,24 @@ func TestANodeHearsTheReleaseOfWhatItTookOnce(t *testing.T) {
 				t.Error("the pointer is still held after the releases")
 			}
 		})
+	}
+}
+
+// A node removed while it is pressed hears its press called off, and the node under it hears nothing of the release.
+func TestANodeRemovedWhilePressedHearsItsPressEnd(t *testing.T) {
+	w := newTestWindow()
+	under := &releases{}
+	over := &releases{takes: []input.Button{input.ButtonPrimary}}
+	w.ui.Insert(w.ui.Root(), under)
+	w.ui.Insert(w.ui.Root(), over)
+	run(w, 1)
+	at := geom.Pt(5, 5)
+	w.ui.handlePlatform(input.PointerDown{Pos: at, Clicks: 1})
+	w.ui.Remove(over)
+	run(w, 1)
+	w.ui.handlePlatform(input.PointerUp{Pos: at})
+	if want := []string{"down 0", "off 0"}; !slices.Equal(over.heard, want) || len(under.heard) != 0 {
+		t.Fatalf("the node removed heard %q and the one under it %q, want %q and nothing", over.heard, under.heard, want)
 	}
 }
 

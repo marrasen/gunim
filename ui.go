@@ -2848,6 +2848,8 @@ type UI struct {
 	// that are still down.
 	capture        *state
 	captureButtons buttons
+	// spent are the buttons whose press is over while they are still down: no node hears their release.
+	spent buttons
 	// current is the node whose Handle, update or patch is running.
 	current *state
 	// touch is the finger pressing now, and fling the scroll coasting on
@@ -3803,7 +3805,8 @@ func reenter(s *state) {
 // exactly as long as it asks for.
 //
 // Input skips a leaving node, so focus and hover inside n end here,
-// with [input.FocusLost] and [input.PointerLeave] sent as usual.
+// with [input.FocusLost] and [input.PointerLeave] sent as usual. A node
+// pressed hears its press let go at [input.Away].
 //
 // Remove reports whether n was in the tree. Removing a node that has
 // already left, as a timer that closes a toast the user closed first
@@ -3838,7 +3841,7 @@ func (u *UI) Remove(n Node) bool {
 		u.fingerGone(u.now)
 	}
 	if u.capture != nil && u.capture.within(s) {
-		u.capture = nil
+		u.dropPointer()
 	}
 	u.losePinch(s)
 	u.loseFingers(s)
