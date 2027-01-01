@@ -46,6 +46,21 @@ func TestAHandleDragsItsEndOfTheSelection(t *testing.T) {
 	}
 }
 
+// Text that arrives while a finger drags a handle closes the handles, and opens no menu.
+func TestTypingWhileAHandleDragsOpensNoMenu(t *testing.T) {
+	ty := newTyper(t)
+	ty.typeText("one two three")
+	ty.secondary(ty.xOf(5), true)
+	ty.run(2)
+	f := ty.field
+	f.handles[1].Input(input.PointerDown{Pos: geom.Pt(handleW/2, handleH-8), Button: input.ButtonPrimary, Clicks: 1, Touch: true})
+	ty.typeText("x")
+	ty.run(2)
+	if f.handles[1] != nil || f.menuItems != nil {
+		t.Fatalf("typing left the handle %v, and the menu's items %v", f.handles[1] != nil, f.menuItems)
+	}
+}
+
 func TestAnEndOfTheSelectionStopsShortOfTheOther(t *testing.T) {
 	e := &editor{text: []rune("hello world"), anchor: 6, caret: 11}
 	e.moveEnd(1, 2) // the end's handle dragged back past the start

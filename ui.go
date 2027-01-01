@@ -2848,8 +2848,12 @@ type UI struct {
 	// that are still down.
 	capture        *state
 	captureButtons buttons
-	// spent are the buttons whose press is over while they are still down: no node hears their release.
-	spent buttons
+	// captureTouch says a finger pressed capture.
+	captureTouch bool
+	// spent are the buttons whose press is over while they are still down: no node hears their release. fingerSpent
+	// says the same of the finger.
+	spent       buttons
+	fingerSpent bool
 	// current is the node whose Handle, update or patch is running.
 	current *state
 	// touch is the finger pressing now, and fling the scroll coasting on
@@ -2868,7 +2872,7 @@ type UI struct {
 	takesTouches atomic.Bool
 	hand         touches
 	finger       int
-	aside        []*state
+	aside        []heldAside
 	// pressStopped says the last press came to a node another finger holds.
 	pressStopped bool
 	// padFingers is the node each touchpad's finger still down went to.
@@ -3966,7 +3970,7 @@ func (u *UI) TakePointer(n Node) bool {
 		return true
 	}
 	u.capture = s
-	u.callOff(old, u.captureButtons)
+	u.callOff(old, u.captureButtons, false, u.finger)
 	return true
 }
 
@@ -4868,6 +4872,7 @@ func (u *UI) forget(s *state) {
 	}
 	if u.capture == s {
 		u.capture = nil
+		u.pressOver(u.captureButtons, u.captureTouch)
 	}
 	u.losePinch(s)
 	u.loseFingers(s)

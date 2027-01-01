@@ -2,6 +2,7 @@ package gunim
 
 import (
 	"math"
+	"slices"
 
 	"github.com/marrasen/gunim/driver"
 	"github.com/marrasen/gunim/geom"
@@ -73,7 +74,20 @@ type fingerPress struct {
 	spent bool
 
 	capture, fingerOn *state
-	touch             *touchPress
+	// taken is the button the finger presses capture with, and over says that press is over though the finger is down.
+	taken buttons
+	over  bool
+	touch *touchPress
+}
+
+// heldAside is what a finger holds while another's press is handled in its place.
+type heldAside struct {
+	finger  int
+	capture *state
+	taken   buttons
+	touch   bool
+	// over says its press ended meanwhile.
+	over bool
 }
 
 // touchPinch is the first finger and another pinching.
@@ -116,21 +130,22 @@ func (u *UI) as(p *fingerPress, fn func()) {
 		return
 	}
 	finger, capture, on, touch, pointer, in := u.finger, u.capture, u.fingerOn, u.touch, u.pointer, u.pointerIn
-	taken := u.captureButtons
-	u.aside = append(u.aside, capture)
+	taken, byTouch, over := u.captureButtons, u.captureTouch, u.fingerSpent
+	u.aside = append(u.aside, heldAside{finger: finger, capture: capture, taken: taken, touch: byTouch})
 	u.finger, u.capture, u.fingerOn, u.touch, u.pointer = p.finger, p.capture, p.fingerOn, p.touch, p.at
+	u.captureButtons, u.captureTouch, u.fingerSpent = p.taken, true, p.over
 	fn()
 	p.capture, p.fingerOn, p.touch = u.capture, u.fingerOn, u.touch
+	p.taken, p.over = u.captureButtons, u.fingerSpent
 	// What fn did may have taken the first finger's node out of the tree.
-	if last := len(u.aside) - 1; u.aside[last] == nil {
-		capture = nil
-	}
+	last := u.aside[len(u.aside)-1]
+	capture, over = last.capture, over || last.over
 	u.aside = u.aside[:len(u.aside)-1]
 	if on != nil && u.index[on.node] != on {
 		on = nil
 	}
 	u.finger, u.capture, u.fingerOn, u.touch, u.pointer, u.pointerIn = finger, capture, on, touch, pointer, in
-	u.captureButtons = taken
+	u.captureButtons, u.captureTouch, u.fingerSpent = taken, byTouch, over
 }
 
 // asFinger is as for the finger nodes know as n, if it is still down.
@@ -338,7 +353,7 @@ func (u *UI) heldByOther(s *state) bool {
 		return false
 	}
 	for _, c := range u.aside {
-		if c == s {
+		if c.capture == s {
 			return true
 		}
 	}
@@ -350,20 +365,39 @@ func (u *UI) heldByOther(s *state) bool {
 	return false
 }
 
-// loseTouches lets go the fingers holding s, or a node inside it, which
-// is leaving the tree.
+// loseTouches ends the presses of the other fingers that hold s, or a
+// node inside it, which is leaving the tree. The nodes held hear them
+// let go at [input.Away].
 func (u *UI) loseTouches(s *state) {
-	for i, c := range u.aside {
-		if c != nil && c.within(s) {
-			u.aside[i] = nil
+	var lost []heldAside
+	for i := range u.aside {
+		h := &u.aside[i]
+		if h.capture == nil || !h.capture.within(s) {
+			continue
+		}
+		lost = append(lost, *h)
+		h.capture = nil
+		if h.touch {
+			h.over = true
+		} else {
+			u.spent |= h.taken
 		}
 	}
 	for _, p := range u.hand.down {
 		if p.capture != nil && p.capture.within(s) {
+			if p.finger != u.finger && !slices.ContainsFunc(u.aside, func(h heldAside) bool { return h.finger == p.finger }) {
+				lost = append(lost, heldAside{finger: p.finger, capture: p.capture, taken: p.taken, touch: true})
+				p.over = true
+			}
 			p.capture = nil
 		}
 		if p.fingerOn != nil && p.fingerOn.within(s) {
 			p.fingerOn = nil
+		}
+	}
+	for _, h := range lost {
+		if u.drag == nil || u.drag.source != h.capture {
+			u.callOff(h.capture, h.taken, h.touch, h.finger)
 		}
 	}
 }

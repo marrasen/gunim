@@ -1,6 +1,7 @@
 package gunim
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -181,5 +182,46 @@ func TestTakeTouchesTakesTheDriversFingers(t *testing.T) {
 	w := newWindow(off, nil)
 	if err := w.Client().TakeTouches(true); err != nil || !off.FingersTaken() || !w.ui.takesTouches.Load() {
 		t.Fatalf("TakeTouches gave %v", err)
+	}
+}
+
+// A node removed under one finger, by another finger's press or by the program, hears that finger let go, and the
+// finger's lift reaches no node.
+func TestANodeRemovedUnderAFingerHearsItLetGo(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// held is the finger whose node goes, and by says the other finger's press removes it.
+		held int
+		by   bool
+	}{{"the first finger's, by the second's press", 1, true}, {"the second finger's, by the program", 2, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			left := []input.Button{input.ButtonPrimary}
+			a, b := &releases{takes: left}, &releases{takes: left}
+			h := touchesStage(t, a, b)
+			gone, stays := a, b
+			if c.held == 2 {
+				gone, stays = b, a
+			}
+			if c.by {
+				stays.onDown = func(u *UI) { u.Remove(gone) }
+			}
+			h.down(1, 50, 5)
+			h.down(2, 150, 5)
+			h.w.ui.Remove(gone)
+			if want := []string{"down 0", "off 0"}; !slices.Equal(gone.heard, want) {
+				t.Errorf("the node removed heard %q, want %q", gone.heard, want)
+			}
+			run(h.w, 1)
+			if c.held == 1 {
+				h.up(1, 50, 5)
+				h.up(2, 150, 5)
+			} else {
+				h.up(2, 150, 5)
+				h.up(1, 50, 5)
+			}
+			if want := []string{"down 0", "up 0"}; !slices.Equal(stays.heard, want) || len(gone.heard) != 2 {
+				t.Errorf("the nodes heard %q and %q by the end, want %q of the one that stays", gone.heard, stays.heard, want)
+			}
+		})
 	}
 }

@@ -16,13 +16,18 @@ type releases struct {
 	listener
 	takes []input.Button
 	heard []string
+	// onDown, where set, runs as it takes a press.
+	onDown func(u *UI)
 }
 
-func (r *releases) Handle(e input.Event, _ *UI) bool {
+func (r *releases) Handle(e input.Event, u *UI) bool {
 	switch e := e.(type) {
 	case input.PointerDown:
 		if slices.Contains(r.takes, e.Button) {
 			r.heard = append(r.heard, fmt.Sprint("down ", e.Button))
+			if r.onDown != nil {
+				r.onDown(u)
+			}
 			return true
 		}
 	case input.PointerUp:
@@ -57,6 +62,10 @@ func TestANodeHearsTheReleaseOfWhatItTookOnce(t *testing.T) {
 			[]input.Event{down(a, l), down(a, r), down(none, input.ButtonMiddle), up(r), up(l)}, []string{"down 0", "up 0"}, nil},
 		{"another node takes the other button", []input.Button{l},
 			[]input.Event{down(a, l), down(b, r), up(l), up(r)}, []string{"down 0", "off 0"}, []string{"down 1", "up 1"}},
+		{"the first button comes up last, over the first node", []input.Button{l},
+			[]input.Event{down(a, l), down(b, r), up(r), input.PointerUp{Pos: a, Button: l}}, []string{"down 0", "off 0"}, []string{"down 1", "up 1"}},
+		{"the first button comes up last, over the other node", []input.Button{l},
+			[]input.Event{down(a, l), down(b, r), up(r), input.PointerUp{Pos: b, Button: l}}, []string{"down 0", "off 0"}, []string{"down 1", "up 1"}},
 		{"the node takes both", []input.Button{l, r},
 			[]input.Event{down(a, l), down(a, r), up(l), up(r)}, []string{"down 0", "down 1", "up 0", "up 1"}, nil},
 		{"the first release was lost", []input.Button{l},
@@ -101,6 +110,32 @@ func TestANodeRemovedWhilePressedHearsItsPressEnd(t *testing.T) {
 	w.ui.handlePlatform(input.PointerUp{Pos: at})
 	if want := []string{"down 0", "off 0"}; !slices.Equal(over.heard, want) || len(under.heard) != 0 {
 		t.Fatalf("the node removed heard %q and the one under it %q, want %q and nothing", over.heard, under.heard, want)
+	}
+}
+
+// The same holds for a node that removes itself as it hears the press, and for one under a finger.
+func TestANodeRemovedByItsPressOrUnderAFingerHearsItsPressEnd(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		for _, itself := range []bool{false, true} {
+			w := newTestWindow()
+			under := &releases{}
+			over := &releases{takes: []input.Button{input.ButtonPrimary}}
+			if itself {
+				over.onDown = func(u *UI) { u.Remove(over) }
+			}
+			w.ui.Insert(w.ui.Root(), under)
+			w.ui.Insert(w.ui.Root(), over)
+			run(w, 1)
+			at := geom.Pt(5, 5)
+			w.ui.handlePlatform(input.PointerDown{Pos: at, Clicks: 1, Touch: touch})
+			w.ui.Remove(over)
+			run(w, 2)
+			w.ui.handlePlatform(input.PointerUp{Pos: at, Touch: touch})
+			if want := []string{"down 0", "off 0"}; !slices.Equal(over.heard, want) || len(under.heard) != 0 {
+				t.Errorf("touch %v, removed by its own press %v: the node heard %q and the one under it %q, want %q and nothing",
+					touch, itself, over.heard, under.heard, want)
+			}
+		}
 	}
 }
 

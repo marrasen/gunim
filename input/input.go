@@ -123,7 +123,8 @@ type PointerUp struct {
 var Away = geom.Pt(-1e6, -1e6)
 
 // IsAway reports whether p, a point in any node's space, is [Away] moved there. A node hears every point in its own
-// space, so a comparison with Away itself misses it.
+// space, so a comparison with Away itself misses it. A node turned half round, or drawn ten times its size, may still
+// miss one from a finger.
 func IsAway(p geom.Point) bool { return p.X < Away.X/10 || p.Y < Away.Y/10 }
 
 // Scroll carries wheel or touchpad movement. Delta is in logical
