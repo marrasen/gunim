@@ -787,16 +787,16 @@ func (p *PhotoPager) release(e input.PointerUp, u *gunim.UI) {
 	switch d.mode {
 	case photoUndecided:
 		switch {
-		case d.clicks == 1 && e.Pos != input.Away && p.onPlay(d.start) && p.onPlay(e.Pos):
+		case d.clicks == 1 && !away(e.Pos) && p.onPlay(d.start) && p.onPlay(e.Pos):
 			p.play(u)
-		case d.clicks == 1 && e.Pos != input.Away:
+		case d.clicks == 1 && !away(e.Pos):
 			p.chrome.Animate(1-p.chrome.Target(), Quick.Get(th))
 		}
 	case photoSwipe:
 		// How far the finger went decides, not where the strip stands, so a swipe made while the last still settles
 		// goes on as well.
 		x := e.Pos.X - d.swipeX
-		if e.Pos == input.Away {
+		if away(e.Pos) {
 			x = d.at.X - d.swipeX
 		}
 		step := p.box.W + p.gap()
@@ -815,7 +815,7 @@ func (p *PhotoPager) release(e input.PointerUp, u *gunim.UI) {
 	case photoPan:
 	case photoDown:
 		// A finger taken away, as by a second one coming down to pinch, closes nothing: the picture springs back.
-		if e.Pos != input.Away && p.OnDismiss != nil &&
+		if !away(e.Pos) && p.OnDismiss != nil &&
 			(p.drop.Value() > PhotoDismiss.Get(th) || d.vel.Y > 900 && p.drop.Value() > 0) {
 			p.dismiss(u)
 			return

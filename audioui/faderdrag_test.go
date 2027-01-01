@@ -118,3 +118,21 @@ func TestASecondButtonEndsAFaderDrag(t *testing.T) {
 		t.Fatalf("letting go after the drag ended went on with %v", (*log)[n:])
 	}
 }
+
+// A button held since before the drag, let go during it, leaves the drag running.
+func TestAnotherButtonsReleaseLeavesAFaderDragRunning(t *testing.T) {
+	f, w, gain, log := mixerFader(t)
+	capY := 12 + (224-24)*(1-f.travel(0))
+	w.Input(input.PointerDown{Pos: geom.Pt(12, capY), Button: input.ButtonSecondary, Clicks: 1})
+	w.Input(input.PointerDown{Pos: geom.Pt(12, capY), Button: input.ButtonPrimary, Clicks: 1})
+	w.Input(input.PointerMove{Pos: geom.Pt(12, capY-20)})
+	w.Input(input.PointerUp{Pos: geom.Pt(12, capY-20), Button: input.ButtonSecondary})
+	w.Frame(time.Second / 60)
+	was := *gain
+	w.Input(input.PointerMove{Pos: geom.Pt(12, capY-40)})
+	w.Input(input.PointerUp{Pos: geom.Pt(12, capY-40), Button: input.ButtonPrimary})
+	w.Frame(time.Second / 60)
+	if *gain <= was || (*log)[len(*log)-1] != "end" || slices.Index(*log, "end") != len(*log)-1 {
+		t.Fatalf("the gain went from %v to %v, and the drag %v; want one end, at the last", was, *gain, *log)
+	}
+}

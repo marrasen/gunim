@@ -66,7 +66,7 @@ func (d *Draggable) Handle(e input.Event, u *gunim.UI) bool {
 		u.StartDrag(d, d.Data, ghost, d.press)
 		d.away.Animate(1, Quick.Get(th))
 	case input.PointerUp:
-		if d.held && !d.dragging && d.OnClick != nil {
+		if d.held && !d.dragging && d.OnClick != nil && !away(e.Pos) {
 			send(u, d, d.OnClick(u))
 		}
 		d.held = false

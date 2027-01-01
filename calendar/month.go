@@ -828,7 +828,7 @@ func (m *Month) Handle(e input.Event, u *gunim.UI) bool {
 		m.aimLifts(u.Theme())
 		u.Invalidate()
 		if !g.moved || g.to == g.start {
-			if m.OnOpen != nil {
+			if m.OnOpen != nil && !input.IsAway(e.Pos) {
 				send(u, m, m.OnOpen(g.id, g.box, u))
 			}
 			return true

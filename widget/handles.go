@@ -89,6 +89,10 @@ func (h *selHandle) Handle(e input.Event, u *gunim.UI) bool {
 			return false
 		}
 		h.dragging = false
+		if away(e.Pos) {
+			// Called off, as by text typed meanwhile, which closes the handles.
+			break
+		}
 		r := h.e.handleAnchor(h.host, h.end)
 		h.e.openMenu(h.host, geom.Pt(r.Min.X+handleW/2, r.Max.Y), u)
 	default:

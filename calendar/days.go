@@ -1266,7 +1266,7 @@ func (d *Days) Handle(e input.Event, u *gunim.UI) bool {
 		if d.drag == nil {
 			return false
 		}
-		d.release(u)
+		d.release(input.IsAway(e.Pos), u)
 		return true
 	case input.KeyPress:
 		if e.Key == input.KeyEscape && d.drag != nil {
@@ -1459,14 +1459,18 @@ func (d *Days) ghostBoxOf(g *dayDrag) geom.Rect {
 }
 
 // release ends a drag: a new event, a moved or longer one, or a click on an event, which a drag that ends where
-// it began counts as.
-func (d *Days) release(u *gunim.UI) {
+// it began counts as. One called off at [input.Away] is no click, and ends a drag where it got to.
+func (d *Days) release(off bool, u *gunim.UI) {
 	g := d.drag
 	d.drag = nil
 	th := u.Theme()
 	d.aimLifts(th)
 	u.Invalidate()
 	if g.kind == dragCreate {
+		if off && !g.moved {
+			d.ghostIn.Animate(0, widget.Settle.Get(th))
+			return
+		}
 		if !g.moved && !g.allDay {
 			// A click, not a drag, draws out an hour.
 			g.end = minTime(g.start.Add(time.Hour), AddDays(Day(g.start), 1))
@@ -1489,7 +1493,7 @@ func (d *Days) release(u *gunim.UI) {
 		return
 	}
 	if !g.moved || g.fixed || (ev.Start.Equal(g.start) && ev.End.Equal(g.end)) {
-		if d.OnOpen != nil {
+		if d.OnOpen != nil && !off {
 			if b, ok := d.EventBox(g.id); ok {
 				g.box = b
 			}

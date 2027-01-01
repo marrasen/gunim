@@ -151,6 +151,11 @@ box, as a link's. `FocusInk` follows `Accent` where a theme leaves it. The group
   - A double click acts once. Set `Repeats` where every click counts, as on a button or a checkbox.
   - A finger that goes on to scroll lets go at `input.Away`, over no target, so scrolling a list picks nothing.
   - Act on the release, so a press dragged away cancels.
+  - A node that takes a button's press hears that button let go once, and no button it didn't take. Where another node
+    takes another button's press meanwhile, the first hears its release at `input.Away` then: a click does nothing, and
+    a drag ends where it got to. A node removed while it is pressed hears the same. So a handler that acts on
+    `PointerUp` without a `Clicker` or a `Click` asks `input.IsAway(e.Pos)` first, and never reads a value from a
+    release's place. Comparing with `input.Away` itself misses it, as the position comes in the node's own space.
   - For a control drawn by hand, whose parts are something other than an index, use `widget.Click[T]`. Every press
     starts a click there, so check `Clicks` to act once on a double click.
 - **Keys.** Space and Enter activate; arrows move; Home and End go to the ends; Escape closes what is open; Tab moves

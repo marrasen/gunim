@@ -679,7 +679,7 @@ func (g *TileGrid) Handle(e input.Event, u *gunim.UI) bool {
 		if g.lift.armed {
 			l := g.lift
 			g.lift = tileLift{}
-			if l.later && !l.dragging {
+			if l.later && !l.dragging && !away(e.Pos) {
 				g.pick(l.tile, l.mods, u)
 			}
 			return true

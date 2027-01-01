@@ -135,6 +135,7 @@ func TestATiltedLayerTakesTapsInItsBoundsAlone(t *testing.T) {
 	if got := pressedAt(t, r); math.Abs(float64(got.X-25)) > 1e-3 || math.Abs(float64(got.Y-25)) > 1e-3 {
 		t.Fatalf("a tap on the part in the bounds reached the child at %v", got)
 	}
+	w.ui.handlePlatform(input.PointerUp{Pos: in})
 	r.events = nil
 	out := shows(geom.Pt(80, 25))
 	press(w, out.X, out.Y)
@@ -199,6 +200,7 @@ func TestADragGoesOnAsTheLayerNearsTheEye(t *testing.T) {
 	}
 	// By the last step the child nears the eye: it is not drawn, and a
 	// tap goes past it.
+	w.ui.handlePlatform(input.PointerUp{Pos: at})
 	r.events = nil
 	press(w, 60, 35)
 	if len(r.events) != 0 {

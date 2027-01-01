@@ -347,7 +347,7 @@ func scrollsAround(u *gunim.UI, n gunim.Node) bool {
 }
 
 // away reports whether p, in a node's space, is [input.Away] moved there: a press let go as its finger scrolled.
-func away(p geom.Point) bool { return p.X < input.Away.X/2 || p.Y < input.Away.Y/2 }
+func away(p geom.Point) bool { return input.IsAway(p) }
 
 // handleDisabled is what a disabled control does with e, and reports whether it took it. It takes the primary
 // button's presses, so a click on it reaches nothing round it, and passes the other buttons by, so a right click

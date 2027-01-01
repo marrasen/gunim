@@ -29,14 +29,14 @@ func (c *Clicker) Press(e input.PointerDown, at int) {
 }
 
 // Release takes e as the end of the click, and reports whether the click lands: the primary button let go over
-// target at, the one pressed.
+// target at, the one pressed. One called off at [input.Away] doesn't land, whatever at is.
 func (c *Clicker) Release(e input.PointerUp, at int) bool {
 	if e.Button != input.ButtonPrimary {
 		return false
 	}
 	held := c.held
 	c.held = false
-	return held && at >= 0 && at == c.at
+	return held && at >= 0 && at == c.at && !away(e.Pos)
 }
 
 // Cancel drops the click under way, so its release does nothing, as when the widget turns disabled.
@@ -68,13 +68,14 @@ func (c *Click[T]) Press(e input.PointerDown, at T) {
 }
 
 // Release ends the click and reports whether it lands: the primary button let go over at, the part pressed.
+// One called off at [input.Away] doesn't land, whatever at is.
 func (c *Click[T]) Release(e input.PointerUp, at T) bool {
 	if e.Button != input.ButtonPrimary {
 		return false
 	}
 	held := c.held
 	c.held = false
-	return held && at == c.at
+	return held && at == c.at && !away(e.Pos)
 }
 
 // Held reports whether a click is under way.

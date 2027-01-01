@@ -1151,12 +1151,16 @@ func (w *Window) route(ev input.Event) {
 	s, local, ok := u.injectedPopup(ev)
 	switch ev := ev.(type) {
 	case input.PointerDown:
-		u.injectHeld, u.injectButton = nil, ev.Button
+		if u.injectHeld == nil || s != u.injectHeld {
+			u.injectHeld, u.injectButtons = nil, 0
+		}
 		if ok {
 			u.injectHeld = s
+			u.injectButtons = u.injectButtons.with(ev.Button)
 		}
 	case input.PointerUp:
-		if ev.Button == u.injectButton {
+		u.injectButtons = u.injectButtons.without(ev.Button)
+		if u.injectButtons == 0 {
 			defer func() { u.injectHeld = nil }()
 		}
 	}
