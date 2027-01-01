@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/bits"
 	"os"
 	"slices"
 	"strings"
@@ -300,6 +301,14 @@ func (u *UI) handleRaw(root *state, ev any) {
 		u.altAlone = false
 		u.following = nil
 		u.showRings(false)
+		if d := u.drag; root == u.root && d != nil && d.finger == u.finger && !e.Touch {
+			if e.Button != d.button {
+				// Another button leaves the drag be, and presses nothing.
+				return
+			}
+			// The release of the button dragging was lost.
+			u.giveUpDrag()
+		}
 		// A side button presses nothing: it closes what a press closes, and goes back or forward as it is let go
 		if sideButton(e.Button) {
 			u.dismissFor(u.hit(root, e.Pos), u.onAnchorOf(root, e.Pos))
@@ -327,13 +336,15 @@ func (u *UI) handleRaw(root *state, ev any) {
 			u.focusAt(e.Pos, e.Touch)
 		}
 		focusing := u.focus != was
-		held := u.capture
-		// Whoever takes the press keeps the pointer until its button's release.
-		u.captureButton = e.Button
-		u.capture = u.dispatchPress(root, e.Pos, func(local geom.Point) input.Event {
+		held, dragged := u.capture, u.drag
+		took := u.dispatchPress(root, e.Pos, func(local geom.Point) input.Event {
 			return input.PointerDown{Pos: local, Button: e.Button, Mods: e.Mods, Clicks: e.Clicks, Focusing: focusing, Behind: e.Behind,
 				Touch: e.Touch, Finger: u.finger, Time: e.Time}
 		}, e.Touch)
+		if u.drag != dragged && u.drag != nil {
+			u.drag.button = e.Button
+		}
+		u.holdPointer(took, e.Button, e.Touch)
 		if pointerDebug {
 			pointerf("press %d at %.1f,%.1f in the %s: under it %s, taken by %s; held before %s, %d popups, drag %v, focus %s",
 				e.Button, e.Pos.X, e.Pos.Y, u.rootName(root), u.chainAt(root, e.Pos), nodeName(u.capture), nodeName(held),
@@ -359,6 +370,10 @@ func (u *UI) handleRaw(root *state, ev any) {
 			}
 		}
 		if root == u.root && u.drag != nil && u.drag.finger == u.finger {
+			if !e.Touch && e.Button != u.drag.button {
+				// The drag goes on until the button that began it is let go.
+				return
+			}
 			u.drag.mods = e.Mods
 			u.capture = nil
 			u.dragDrop(e.Pos)
@@ -378,10 +393,17 @@ func (u *UI) handleRaw(root *state, ev any) {
 			pointerf("release %d at %.1f,%.1f in the %s, to %s", e.Button, e.Pos.X, e.Pos.Y, u.rootName(root), nodeName(u.capture))
 		}
 		if c := u.capture; c != nil {
-			if !e.Touch && e.Button != u.captureButton {
-				// A button held since before the press: the node keeps the pointer until its own is let go.
-				u.deliver(c, mk(u.localHeld(c, e.Pos)))
-				return
+			if !e.Touch {
+				if !u.captureButtons.has(e.Button) {
+					// The node never took this button's press, so it doesn't hear the release.
+					return
+				}
+				u.captureButtons = u.captureButtons.without(e.Button)
+				if u.captureButtons != 0 {
+					// The node has taken another button that is still down.
+					u.deliver(c, mk(u.localHeld(c, e.Pos)))
+					return
+				}
 			}
 			u.capture = nil
 			u.deliver(c, mk(u.localHeld(c, e.Pos)))
@@ -519,6 +541,45 @@ func (u *UI) heldMods(ev any) {
 
 // sideButton reports whether b is a mouse's back or forward button.
 func sideButton(b input.Button) bool { return b == input.ButtonBack || b == input.ButtonForward }
+
+// buttons is a set of pointer buttons.
+type buttons uint8
+
+func (b buttons) has(one input.Button) bool        { return b&(1<<one) != 0 }
+func (b buttons) with(one input.Button) buttons    { return b | 1<<one }
+func (b buttons) without(one input.Button) buttons { return b &^ (1 << one) }
+
+// first is the primary button where b has it, or else the next, and the primary for none.
+func (b buttons) first() input.Button {
+	if b == 0 {
+		return input.ButtonPrimary
+	}
+	return input.Button(bits.TrailingZeros8(uint8(b)))
+}
+
+// holdPointer gives the pointer to took, the node that took a press of button, nil for none, until the button comes up.
+// A node that holds the pointer already keeps it where nothing else takes the press. Where another node does, the one
+// that held it hears its buttons let go at [input.Away], as it won't hear the real release.
+func (u *UI) holdPointer(took *state, button input.Button, touch bool) {
+	held, taken := u.capture, u.captureButtons
+	if held != nil && !touch && !taken.has(button) && (took == nil || took == held) {
+		if took == held {
+			u.captureButtons = taken.with(button)
+		}
+		return
+	}
+	u.capture, u.captureButtons = took, buttons(0).with(button)
+	if held != nil && held != took {
+		u.callOff(held, taken)
+	}
+}
+
+// callOff tells s that its press of the buttons taken is over, with nothing done.
+func (u *UI) callOff(s *state, taken buttons) {
+	for ; taken != 0; taken = taken.without(taken.first()) {
+		u.deliver(s, input.PointerUp{Pos: input.Away, Button: taken.first(), Time: u.timerClock()})
+	}
+}
 
 // isAlt reports whether k is either Alt key.
 func isAlt(k input.Key) bool { return k == input.KeyLeftAlt || k == input.KeyRightAlt }

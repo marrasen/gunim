@@ -408,6 +408,39 @@ func TestEscapeGivesADragUp(t *testing.T) {
 	}
 }
 
+// A drag goes on as another button is pressed and let go, and drops as its own comes up.
+func TestAnotherButtonLeavesADragRunning(t *testing.T) {
+	a, b, c, bk := twoWindows(t)
+	over := geom.Pt(1000, 50)
+	a.Input(input.PointerDown{Pos: geom.Pt(30, 30)})
+	a.Input(input.PointerMove{Pos: geom.Pt(40, 30)})
+	a.Input(input.PointerMove{Pos: over})
+	a.Input(input.PointerDown{Pos: over, Button: input.ButtonSecondary})
+	a.Input(input.PointerUp{Pos: over, Button: input.ButtonSecondary})
+	run(b, 1)
+	run(a, 1)
+	if bk.got(input.Drop{}) || len(c.ended) != 0 {
+		t.Fatal("another button ended the drag")
+	}
+	a.Input(input.PointerUp{Pos: over})
+	run(b, 1)
+	run(a, 1)
+	if !bk.got(input.Drop{}) || len(c.ended) != 1 || !c.ended[0].Taken {
+		t.Fatalf("the drag's own button dropped %v, and the carrier heard %v", bk.got(input.Drop{}), c.ended)
+	}
+}
+
+// A press of the button dragging means its release was lost: the drag is given up.
+func TestADragWhoseReleaseWasLostIsGivenUp(t *testing.T) {
+	a, _, c, _ := twoWindows(t)
+	a.Input(input.PointerDown{Pos: geom.Pt(30, 30)})
+	a.Input(input.PointerMove{Pos: geom.Pt(40, 30)})
+	a.Input(input.PointerDown{Pos: geom.Pt(30, 30)})
+	if len(c.ended) != 1 || c.ended[0].Taken {
+		t.Fatalf("the carrier heard %v, want one DragEnd, untaken", c.ended)
+	}
+}
+
 func TestThePictureOfADragStaysUntilTheDropIsTaken(t *testing.T) {
 	a, b, c, _ := twoWindows(t)
 	a.Input(input.PointerDown{Pos: geom.Pt(30, 30), Time: time.Now()})

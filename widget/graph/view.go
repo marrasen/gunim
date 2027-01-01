@@ -1175,6 +1175,9 @@ func (v *View) up(p geom.Point, u *gunim.UI) {
 	switch pr.kind {
 	case pressMove:
 		if !pr.moved {
+			if p == input.Away {
+				break
+			}
 			// A click picks the box, or with Shift adds it.
 			switch {
 			case pr.shift && v.picked[pr.node]:

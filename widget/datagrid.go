@@ -1721,7 +1721,7 @@ func (g *DataGrid) Handle(e input.Event, u *gunim.UI) bool {
 		return g.move(e, u)
 	case input.PointerUp:
 		if g.lift.armed {
-			g.release(u)
+			g.release(e, u)
 			return true
 		}
 		if g.drag == dragNone {
@@ -1862,10 +1862,10 @@ func (g *DataGrid) choose(i int, mods input.Mods, focusing bool, u *gunim.UI) {
 
 // release ends a press that may have become a drag, and changes the
 // selection now when the press left it for later.
-func (g *DataGrid) release(u *gunim.UI) {
+func (g *DataGrid) release(e input.PointerUp, u *gunim.UI) {
 	l := g.lift
 	g.lift = gridLift{}
-	if l.later && !l.dragging {
+	if l.later && !l.dragging && !away(e.Pos) {
 		g.choose(l.row, l.mods, false, u)
 	}
 }

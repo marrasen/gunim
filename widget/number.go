@@ -598,6 +598,10 @@ func (n *NumberField) handleDrag(e input.Event, u *gunim.UI) bool {
 			n.dragEnded(u)
 			return true
 		}
+		if away(e.Pos) {
+			// The press was called off, as another button's press took the pointer.
+			return true
+		}
 		// A click: the caret goes in where it landed, to type.
 		n.typing = true
 		n.TextField.Handle(down, u)

@@ -116,7 +116,7 @@ func (u *UI) as(p *fingerPress, fn func()) {
 		return
 	}
 	finger, capture, on, touch, pointer, in := u.finger, u.capture, u.fingerOn, u.touch, u.pointer, u.pointerIn
-	button := u.captureButton
+	taken := u.captureButtons
 	u.aside = append(u.aside, capture)
 	u.finger, u.capture, u.fingerOn, u.touch, u.pointer = p.finger, p.capture, p.fingerOn, p.touch, p.at
 	fn()
@@ -130,7 +130,7 @@ func (u *UI) as(p *fingerPress, fn func()) {
 		on = nil
 	}
 	u.finger, u.capture, u.fingerOn, u.touch, u.pointer, u.pointerIn = finger, capture, on, touch, pointer, in
-	u.captureButton = button
+	u.captureButtons = taken
 }
 
 // asFinger is as for the finger nodes know as n, if it is still down.

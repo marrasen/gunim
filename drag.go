@@ -332,6 +332,8 @@ type drag struct {
 	grab    geom.Point
 	// finger is the finger dragging, 0 for a mouse or the first.
 	finger int
+	// button is the mouse button dragging.
+	button input.Button
 	// over is the window the drag is over, or nil.
 	over *Window
 	// mods are the modifier keys held.
@@ -381,7 +383,7 @@ func (u *UI) StartDrag(n Node, data any, ghost Node, grab geom.Point) {
 	if !ok {
 		panic("gunim: StartDrag from a node that is not in the tree")
 	}
-	d := &drag{source: s, data: data, grab: grab, picture: ghost, finger: u.finger}
+	d := &drag{source: s, data: data, grab: grab, picture: ghost, finger: u.finger, button: u.captureButtons.first()}
 	// A drag from a press on the window as it lay behind another leaves
 	// it there.
 	u.dragged = u.behind
